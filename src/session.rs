@@ -429,8 +429,7 @@ impl Grid {
         };
         // The next delta can start mid-character or mid-CSI. Reproduce
         // the unfinished prefix without replaying any completed commands.
-        if let Some(prefix) = self.control.resume() {
-            bytes.extend_from_slice(prefix);
+        if self.control.resume(&mut bytes) {
             return bytes;
         }
         let mut suffix: Vec<_> = self.tail.iter().rev().take(128).copied().collect();

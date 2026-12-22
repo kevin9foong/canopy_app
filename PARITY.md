@@ -1,4 +1,4 @@
-# Canopy terminal compatibility · matrix 4
+# Canopy terminal compatibility · matrix 5
 
 The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/release-notes/1-3-0), including scrollback search. The [feature guide](https://ghostty.org/docs/features) and [VT interface](https://ghostty.org/docs/vt) supply categories. The documentation is rolling. This is a behavioral comparison with Canopy, without a side-by-side Ghostty run. Recheck on each native OS before promoting a row. No Windows result transfers to macOS.
 
@@ -15,7 +15,7 @@ The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/releas
 | Alternate screen, editors and pagers | Partial | Unrun | Synthetic editor reattached, [Vim and less probes](tests/parity.mjs) separate. Other DEC modes unverified |
 | Mouse reporting | Partial | Unrun | SGR click and Ctrl-drag verified in WebView2, including exact motion coordinates. Physical pointer and other modifiers unrun |
 | IME | Partial | Unrun | [WebView composition](https://chromedevtools.github.io/devtools-protocol/tot/Input/) cancellation and commit probe. No physical IME or candidate-window verification |
-| Control strings and reattachment | Partial | Unrun | [Grid replay](src/session/control_tests.rs) and [xterm reset](src/terminal-reset.test.ts) cover interrupted 7-bit OSC and DCS strings. Reattached views discard the unfinished payload. Complete title and clipboard operations are never replayed from history. C1 forms and malformed strings can diverge between parsers. |
+| Control strings and reattachment | Partial | Unrun | [Grid replay](src/session/control_tests.rs) and [xterm reset](src/terminal-reset.test.ts) cover interrupted 7-bit and UTF-8 encoded C1 OSC and DCS strings, including mixed ST terminators. Reattached views discard the unfinished payload. Complete title and clipboard operations are never replayed from history. Other C1 forms and malformed strings can diverge between parsers. |
 | Text and fonts | Partial | Unrun | CJK, box drawing, combining marks, emoji clusters and ligature samples. Cascadia Mono, Consolas, Menlo then monospace fallback. Combined accents visible. The joined technologist emoji split into two glyphs. Operators stayed separate |
 | Color and graphics | Partial | Unrun | RGB foreground verified. Kitty, Sixel and iTerm2 probes displayed no visible image. Text and prompt recovered. ConPTY may filter sequences. No image renderer installed |
 | Renderer and accessibility | Partial | Unrun | DOM renderer with [opt-in screen reader mode](tests/reader.mjs) for the active pane. Windows UI Automation exposed the test row. Replayed history stays out of live announcements. WebGL and actual screen reader speech unrun |

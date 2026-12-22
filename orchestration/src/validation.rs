@@ -79,18 +79,22 @@ fn finalize(
     }
     if outcome.status == Status::Succeeded && !task.cwd.is_empty() {
         let attempt = store.attempt(id)?;
-        let mut capture = task.provider != "shell" || !task.project.is_empty();
-        if !capture {
+        let mut revision_required = task.provider != "shell";
+        if !revision_required {
             for key in store.selection(attempt.run)?.ordered {
                 if store.task(key)?.workspace == Some(attempt.key.task) {
-                    capture = true;
+                    revision_required = true;
                     break;
                 }
             }
         }
-        if capture {
+        // A project label alone requests a best-effort revision for future reuse.
+        if revision_required || !task.project.is_empty() {
             match crate::worktree::revision(&task.cwd) {
                 Ok(revision) => outcome.artifacts.push(revision),
+                Err(_) if !revision_required => outcome
+                    .evidence
+                    .push("Optional workspace revision unavailable".into()),
                 Err(_) => {
                     outcome.status = Status::Interrupted;
                     outcome

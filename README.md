@@ -2,7 +2,7 @@
 
 Canopy is a desktop terminal for keeping shells and selected tasks running across workspaces. Split a pane, close the window and reopen it to reconnect to the same running shell. Use the board to choose which tasks may run, review dependencies and inspect results.
 
-**Development build.** Windows is the primary test platform. macOS desktop acceptance, terminal compatibility and live provider trials remain open. No signed release is available.
+**Development build.** Windows is the primary test platform. macOS desktop acceptance, terminal compatibility and live provider trials remain open. No signed release is available. The current candidate has passed local Windows functional checks. Performance under sustained load remains unverified for this build.
 
 ## Try it on Windows
 

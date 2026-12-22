@@ -5,7 +5,7 @@ The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/releas
 | Area | Windows ConPTY and WebView2 | macOS PTY and WebKit | Probe and limits |
 | --- | --- | --- | --- |
 | Windows, tabs and nested splits | Exercised | Unrun | Moves and splits cover process identity, zoom and resize |
-| Scrollback and wheel | Partial | Unrun | 300 lines, 1,000 retained lines in the mounted view. Historical scrollback lost on remount |
+| Scrollback and wheel | Partial | Unrun | 300 lines, up to 1,000 physical history rows within 256 KiB on remount. Soft wraps become separate lines, narrow panes may clip old contents and a repeated sequence at a full history boundary or a matching prefix after reset can hide newer history |
 | Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, current selection only, recalculated on input or navigation. No native Find menu or highlight-all |
 | Selection, copy and paste | Partial | Unrun | Mouse and delayed multiline in-memory clipboard in [interactions](tests/interactions.mjs). System clipboard permissions untested |
 | Bracketed paste | Partial | Unrun | [VT replay](tests/fixtures/) and [raw bytes](tests/parity.mjs) distinguish mode and transport |

@@ -494,6 +494,25 @@ async function scenario(mode, scale) {
         capture,
         dir,
       });
+      await close();
+      await open();
+      const restored = await prompt();
+      assert(restored.lines.includes("Record 300"));
+      assert(!restored.lines.includes("Record 123"));
+      await page.keyboard.press("Control+Shift+f");
+      const find = page.getByLabel("Find terminal", { exact: true });
+      await find.fill("Record 123");
+      await until("restored searchable scrollback", async () =>
+        (await grid()).lines.includes("Record 123"),
+      );
+      await capture("scrollback-reopened");
+      await page.keyboard.press("Escape");
+      await send("echo HISTORY-LIVE");
+      await until("input after history search", async () =>
+        (await grid()).lines.includes("HISTORY-LIVE"),
+      );
+      await prompt();
+      console.log("Reattached scrollback search and fresh input passed");
     } else if (scale) await checkScale();
     else await checkCmd();
     const quit = page.getByRole("button", { name: "Quit" });

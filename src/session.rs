@@ -59,8 +59,144 @@ fn bindings_match() {
 }
 
 const LIMIT: usize = 65536;
+const HISTORY_ROWS: usize = 1000;
+const HISTORY_BYTES: usize = 256 * 1024;
+
+fn underlying_screen(screen: &vt100::Screen) -> vt100::Parser {
+    let mut copy = vt100::Parser::default();
+    *copy.screen_mut() = screen.clone();
+    copy.process(b"\x1b[?1049l");
+    copy
+}
+
+#[derive(Default)]
+struct History {
+    cleared: Option<ClearBoundary>,
+}
+
+#[derive(Clone, Copy)]
+struct ClearBoundary {
+    depth: usize,
+    // Newest first. vt100 leaves history rows unchanged even on resize.
+    suffix: [u64; 8],
+}
+
+impl ClearBoundary {
+    fn capture(screen: &mut vt100::Screen) -> Option<Self> {
+        screen.set_scrollback(HISTORY_ROWS);
+        let depth = screen.scrollback();
+        let mut suffix = [0; 8];
+        for (i, marker) in suffix.iter_mut().take(depth).enumerate() {
+            screen.set_scrollback(i + 1);
+            *marker = history_marker(screen);
+        }
+        screen.set_scrollback(0);
+        (depth > 0).then_some(Self { depth, suffix })
+    }
+
+    fn reached(&self, screen: &mut vt100::Screen, count: usize, offset: usize) -> bool {
+        // At least this many rows were added. Until the first possible
+        // eviction, the depth alone gives the exact boundary.
+        if offset <= count.saturating_sub(self.depth) {
+            return false;
+        }
+        // RIS replaces the ring without calling History. Below capacity,
+        // only the original depth can contain the erased suffix. Confirm
+        // its identity before dropping rows in the replacement ring.
+        if count < HISTORY_ROWS && count - offset + 1 != self.depth {
+            return false;
+        }
+        // Only the older end can be evicted. Match every surviving marker,
+        // stopping conservatively if the whole available suffix repeats.
+        let matched =
+            self.suffix
+                .iter()
+                .take(count - offset + 1)
+                .enumerate()
+                .all(|(i, &marker)| {
+                    screen.set_scrollback(offset + i);
+                    history_marker(screen) == marker
+                });
+        screen.set_scrollback(offset);
+        matched
+    }
+}
+
+fn history_marker(screen: &vt100::Screen) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    screen
+        .rows_formatted(0, u16::MAX)
+        .next()
+        .unwrap()
+        .hash(&mut hash);
+    hash.finish()
+}
+
+impl vt100::Callbacks for History {
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut vt100::Screen,
+        _: Option<u8>,
+        _: Option<u8>,
+        params: &[&[u16]],
+        command: char,
+    ) {
+        if command == 'J' && params.first().and_then(|p| p.first()) == Some(&3) {
+            // Honor an erase even if the shell switched to a temporary screen.
+            let mut copy;
+            let screen = if screen.alternate_screen() {
+                copy = underlying_screen(screen);
+                copy.screen_mut()
+            } else {
+                screen
+            };
+            self.cleared = ClearBoundary::capture(screen);
+        }
+    }
+}
+
+fn history_bytes(screen: &mut vt100::Screen, cleared: Option<ClearBoundary>) -> Vec<u8> {
+    let (rows, cols) = screen.size();
+    screen.set_scrollback(HISTORY_ROWS);
+    let count = screen.scrollback();
+    let mut lines = Vec::new();
+    let mut size = usize::from(rows - 1);
+    for offset in 1..=count {
+        screen.set_scrollback(offset);
+        if cleared
+            .as_ref()
+            .is_some_and(|cut| cut.reached(screen, count, offset))
+        {
+            break;
+        }
+        // Format only the first physical row so wrapping cannot move the
+        // cursor between rows. Never wrap a clipped wide glyph on resize.
+        let clipped = screen.cell(0, cols - 1).is_some_and(|c| c.is_wide());
+        let width = cols - u16::from(clipped);
+        let mut line = screen.rows_formatted(0, width).next().unwrap();
+        line.extend_from_slice(b"\x1b[0m\r\n");
+        if size + line.len() > HISTORY_BYTES {
+            break;
+        }
+        size += line.len();
+        lines.push(line);
+    }
+    screen.set_scrollback(0);
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::with_capacity(size);
+    for line in lines.into_iter().rev() {
+        bytes.extend(line);
+    }
+    // Push the last rows above the viewport before repainting it.
+    bytes.resize(size, b'\n');
+    bytes
+}
+
 struct Grid {
-    parser: vt100::Parser,
+    parser: vt100::Parser<History>,
     tail: VecDeque<u8>,
     seq: u32,
     unread: bool,
@@ -70,7 +206,7 @@ struct Grid {
 impl Grid {
     fn new(rows: u16, cols: u16) -> Self {
         Self {
-            parser: vt100::Parser::new(rows, cols, 1000),
+            parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
             tail: VecDeque::new(),
             seq: 0,
             unread: false,
@@ -120,19 +256,20 @@ impl Grid {
         }
     }
 
-    fn snapshot(&self) -> Vec<u8> {
-        let screen = self.parser.screen();
-        let mut bytes = Vec::new();
-        if screen.alternate_screen() {
+    fn snapshot(&mut self) -> Vec<u8> {
+        let cleared = self.parser.callbacks().cleared;
+        let mut bytes = if self.parser.screen().alternate_screen() {
             // state_formatted only paints the visible grid. Exit on a copy to
             // recover the underlying prompt and save its cursor in the view.
-            let mut copy = vt100::Parser::default();
-            *copy.screen_mut() = screen.clone();
-            copy.process(b"\x1b[?1049l");
-            bytes = copy.screen().contents_formatted();
+            let mut copy = underlying_screen(self.parser.screen());
+            let mut bytes = history_bytes(copy.screen_mut(), cleared);
+            bytes.extend(copy.screen().contents_formatted());
             bytes.extend_from_slice(b"\x1b[?1049h");
-        }
-        bytes.extend(screen.state_formatted());
+            bytes
+        } else {
+            history_bytes(self.parser.screen_mut(), cleared)
+        };
+        bytes.extend(self.parser.screen().state_formatted());
         // The next delta can start mid-character or mid-CSI. Reproduce
         // the unfinished prefix without replaying any completed commands.
         let mut suffix: Vec<_> = self.tail.iter().rev().take(128).copied().collect();
@@ -544,4 +681,312 @@ fn assert_same_grid(expected: &vt100::Screen, actual: &vt100::Screen) {
     assert_eq!(actual.cursor_position(), expected.cursor_position());
     assert_eq!(actual.contents(), expected.contents());
     assert_eq!(actual.state_formatted(), expected.state_formatted());
+}
+
+#[cfg(test)]
+mod scrollback {
+    use super::*;
+    use vt100::Parser;
+
+    fn reset_view(grid: &mut Grid, after: Option<u32>) -> (Parser, u32) {
+        let ReplyV1::Frame {
+            rows,
+            cols,
+            seq,
+            reset: true,
+            bytes,
+        } = grid.read(after)
+        else {
+            panic!("expected a reset frame")
+        };
+        let mut view = Parser::new(rows, cols, 1000);
+        view.process(&bytes);
+        (view, seq)
+    }
+
+    fn compare(live: &Parser, view: &Parser, retained: usize) {
+        assert_same_grid(live.screen(), view.screen());
+        assert_eq!(live.screen().fgcolor(), view.screen().fgcolor());
+        let mut expected = live.screen().clone();
+        let mut actual = view.screen().clone();
+        for screen in [&mut expected, &mut actual] {
+            screen.set_scrollback(1001);
+            assert_eq!(screen.scrollback(), retained);
+        }
+        let rows = usize::from(expected.size().0);
+        for offset in (1..=retained).rev().step_by(rows) {
+            expected.set_scrollback(offset);
+            actual.set_scrollback(offset);
+            assert_eq!(expected.contents(), actual.contents(), "offset {offset}");
+            for row in 0..rows.min(offset) as u16 {
+                assert_eq!(
+                    expected.cell(row, 0).unwrap().fgcolor(),
+                    actual.cell(row, 0).unwrap().fgcolor(),
+                    "offset {offset}, row {row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn remount_during_editor_restores_normal_history_on_exit() {
+        let mut grid = Grid::new(3, 24);
+        let mut live = Parser::new(3, 24, 1000);
+        let normal = b"\x1b[31mfirst\r\n\r\n\x1b[32mthird\r\nfourth\r\nfifth\r\n> \x1b[34m";
+        grid.push(normal);
+        live.process(normal);
+        compare(&live, &reset_view(&mut grid, None).0, 3);
+
+        let editor = b"\x1b[?1049h\x1b[H\x1b[35meditor\r\na\r\nb\r\nc\x1b[2;8H";
+        grid.push(editor);
+        live.process(editor);
+        let (mut view, seq) = reset_view(&mut grid, None);
+        compare(&live, &view, 0);
+
+        let exit = b"\x1b[?1049lok";
+        grid.push(exit);
+        live.process(exit);
+        let ReplyV1::Frame {
+            reset: false,
+            bytes,
+            ..
+        } = grid.read(Some(seq))
+        else {
+            panic!("expected editor exit delta")
+        };
+        view.process(&bytes);
+        compare(&live, &view, 3);
+        compare(&live, &reset_view(&mut grid, None).0, 3);
+    }
+
+    #[test]
+    fn overflow_reset_keeps_last_thousand_rows_beyond_byte_tail() {
+        let mut grid = Grid::new(4, 80);
+        let mut live = Parser::new(4, 80, 1000);
+        let (_, stale) = reset_view(&mut grid, None);
+        for i in 0..1100 {
+            let line = format!("\x1b[3{}m{i:04} {}\r\n", i % 7, "x".repeat(65));
+            grid.push(line.as_bytes());
+            live.process(line.as_bytes());
+        }
+        grid.push(b"> \x1b[36m");
+        live.process(b"> \x1b[36m");
+        let (view, _) = reset_view(&mut grid, Some(stale));
+        compare(&live, &view, 1000);
+    }
+}
+
+#[cfg(test)]
+mod clear_history {
+    use super::*;
+    #[test]
+    fn clear_split_across_reads() {
+        for editor in [false, true] {
+            let mut grid = Grid::new(3, 25);
+            grid.push(b"discard_this\r\nsecond\r\nthird\r\nfourth\r\n");
+            if editor {
+                grid.push(b"\x1b[?1049h");
+            }
+            grid.push(b"\x1b[3");
+            grid.push(b"J");
+            if editor {
+                grid.push(b"\x1b[?1049l");
+            }
+            grid.push(b"\x1b[2J\x1b[Hnext_visible\r\n2\r\n3\r\n4\r\n");
+            let data = String::from_utf8(grid.snapshot()).unwrap();
+            assert!(!data.contains("discard_this"), "cleared text restored");
+            assert!(data.contains("next_visible"));
+        }
+    }
+    #[test]
+    fn grow_shrink() {
+        let mut grid = Grid::new(4, 24);
+        grid.push("A界 sample\r\nfirst\r\nsecond\r\nthird\r\nfourth\r\n".as_bytes());
+        for cols in [70, 2, 1, 24] {
+            grid.parser.screen_mut().set_size(4, cols);
+            let _ = grid.snapshot();
+            assert_eq!(grid.parser.screen().scrollback(), 0);
+        }
+    }
+}
+#[test]
+fn cleared_full_ring_recovers_new_rows() {
+    let mut grid = Grid::new(3, 24);
+    for i in 0..1020 {
+        grid.push(format!("old {i}\r\n").as_bytes());
+    }
+    grid.push(b"\x1b[3J\x1b[H\x1b[2Jnew-first\r\nsecond\r\nthird\r\nfourth\r\n");
+    grid.parser.screen_mut().set_size(3, 16);
+    let snapshot = String::from_utf8(grid.snapshot()).unwrap();
+    assert!(snapshot.contains("new-first"));
+    assert!(!snapshot.contains("old "));
+}
+#[test]
+fn capped_history_drops_whole_rows() {
+    let mut grid = Grid::new(4, 400);
+    for _ in 0..1010 {
+        grid.push(&[b'x'; 390]);
+        grid.push(b"\r\n");
+    }
+    let bytes = history_bytes(grid.parser.screen_mut(), None);
+    assert!(bytes.len() <= HISTORY_BYTES);
+    assert_eq!(
+        bytes.iter().filter(|&&b| b == 10).count(),
+        3 + bytes.iter().filter(|&&b| b == 13).count()
+    );
+}
+#[test]
+fn completed_clipboard_instruction_is_never_replayed() {
+    let mut grid = Grid::new(3, 24);
+    grid.push(b"safe\x1b]52;c;Q0xJUEJPQVJE\x07\r\nsecond\r\nthird\r\nfourth\r\n");
+    let data = String::from_utf8(grid.snapshot()).unwrap();
+    assert!(data.contains("safe") && !data.contains("Q0xJUEJPQVJE") && !data.contains("\x1b]52"));
+}
+
+#[test]
+fn mouse_modes_survive_reattach_and_gap_on_both_screens() {
+    use vt100::{MouseProtocolEncoding as Encoding, MouseProtocolMode as Mode, Parser};
+
+    let mut grid = Grid::new(6, 40);
+    let mut view = Parser::new(6, 40, 0);
+    let mut after = None;
+    let mut check = |data: &[u8], expect_reset, alternate, mode, encoding, text: &str| {
+        grid.push(data);
+        let ReplyV1::Frame {
+            seq,
+            rows,
+            cols,
+            reset,
+            bytes,
+        } = grid.read(after)
+        else {
+            panic!("expected a terminal frame")
+        };
+        assert_eq!(reset, expect_reset);
+        if reset {
+            view = Parser::new(rows, cols, 0);
+        } else {
+            assert_eq!(bytes, data);
+        }
+        view.process(&bytes);
+        after = Some(seq);
+        for screen in [grid.parser.screen(), view.screen()] {
+            assert_eq!(screen.alternate_screen(), alternate);
+            assert_eq!(screen.mouse_protocol_mode(), mode);
+            assert_eq!(screen.mouse_protocol_encoding(), encoding);
+            assert_eq!(screen.contents(), text);
+        }
+    };
+
+    // NULs force a sequence gap without moving the cursor or changing modes.
+    let gap = vec![0; LIMIT + 1];
+    let drag = Mode::ButtonMotion;
+    let sgr = Encoding::Sgr;
+    let off = Mode::None;
+    let plain = Encoding::Default;
+    check(
+        b"prompt\x1b[?1002h\x1b[?1006h",
+        true,
+        false,
+        drag,
+        sgr,
+        "prompt",
+    );
+    check(&gap, true, false, drag, sgr, "prompt");
+    check(b"\x1b[?1049h\x1b[Heditor", false, true, drag, sgr, "editor");
+    check(&gap, true, true, drag, sgr, "editor");
+    check(b"\x1b[?1002l", false, true, off, sgr, "editor");
+    check(b"\x1b[?1006l", false, true, off, plain, "editor");
+    check(&gap, true, true, off, plain, "editor");
+    check(b"\x1b[?1049l!", false, false, off, plain, "prompt!");
+    check(&gap, true, false, off, plain, "prompt!");
+}
+
+#[cfg(test)]
+mod duplicate_history {
+    use super::*;
+    #[test]
+    fn duplicate_boundary_partial_ring() {
+        check_duplicate_boundary(2, 3, false);
+    }
+
+    #[test]
+    fn duplicate_boundary_full_ring() {
+        check_duplicate_boundary(HISTORY_ROWS, 3, false);
+    }
+
+    #[test]
+    fn duplicate_boundary_last_erased_row_survives() {
+        check_duplicate_boundary(HISTORY_ROWS, HISTORY_ROWS - 1, false);
+    }
+
+    #[test]
+    fn duplicate_boundary_after_eviction() {
+        check_duplicate_boundary(HISTORY_ROWS, HISTORY_ROWS, false);
+    }
+
+    #[test]
+    fn duplicate_boundary_editor_clear_and_remount_after_resize() {
+        check_duplicate_boundary(HISTORY_ROWS, 3, true);
+    }
+
+    fn check_duplicate_boundary(old: usize, new: usize, editor: bool) {
+        let mut grid = Grid::new(3, 24);
+        grid.push(&b"secret\r\n".repeat(old - 1));
+        // Two more line feeds place "prompt" at the newest history position.
+        grid.push(b"prompt\r\nx\r\ny\r\n");
+        if editor {
+            grid.push(b"\x1b[?1049h");
+        }
+        grid.push(b"\x1b[3J");
+        if editor {
+            grid.push(b"\x1b[?1049l");
+        }
+        grid.push(b"\x1b[H\x1b[2Junique\r\nprompt\r\n");
+        for i in 2..new {
+            grid.push(format!("line {i}\r\n").as_bytes());
+        }
+        grid.push(b"a\r\nb\r\nc");
+        if editor {
+            grid.parser.screen_mut().set_size(4, 16);
+            grid.push(b"\x1b[?1049h\x1b[Heditor");
+        }
+
+        let ReplyV1::Frame {
+            rows,
+            cols,
+            reset: true,
+            bytes,
+            ..
+        } = grid.read(None)
+        else {
+            panic!("expected reset");
+        };
+        assert!(!String::from_utf8_lossy(&bytes).contains("secret"));
+        let mut view = vt100::Parser::new(rows, cols, HISTORY_ROWS + 1);
+        view.process(&bytes);
+        if editor {
+            assert!(view.screen().alternate_screen());
+            assert!(view.screen().contents().contains("editor"));
+            view.process(b"\x1b[?1049l");
+        }
+        view.screen_mut().set_scrollback(HISTORY_ROWS + 1);
+        assert_eq!(view.screen().scrollback(), new);
+        assert!(view
+            .screen()
+            .contents()
+            .starts_with("unique\nprompt\nline 2"));
+    }
+
+    #[test]
+    fn reset_after_clear_preserves_fresh_history() {
+        for depth in [1, 3, 50, HISTORY_ROWS] {
+            let mut grid = Grid::new(3, 24);
+            grid.push(&b"secret\r\n".repeat(depth + 2));
+            grid.push(b"\x1b[3J\x1bcnew-first\r\nnew-second\r\nnew-third\r\na\r\nb\r\nc");
+            let snapshot = String::from_utf8(grid.snapshot()).unwrap();
+            assert!(!snapshot.contains("secret"));
+            assert!(snapshot.contains("new-first") && snapshot.contains("new-third"));
+        }
+    }
 }

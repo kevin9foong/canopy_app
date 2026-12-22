@@ -20,6 +20,8 @@ mod control_tests;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(test)]
+mod resize_tests;
+#[cfg(test)]
 mod wrap_tests;
 
 #[derive(TS, Deserialize)]
@@ -304,6 +306,7 @@ struct Grid {
     parser: vt100::Parser<History>,
     control: control::Control,
     breaks: WrapBreaks,
+    during_resize: Option<VecDeque<u8>>,
     tail: VecDeque<u8>,
     seq: u32,
     unread: bool,
@@ -316,12 +319,36 @@ impl Grid {
             parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
             control: control::Control::default(),
             breaks: WrapBreaks::default(),
+            during_resize: None,
             tail: VecDeque::new(),
             seq: 0,
             unread: false,
             ended: false,
         }
     }
+    // Keep draining the PTY during resize. A repaint for the new geometry
+    // can arrive before the syscall returns. If a noisy process outruns
+    // this window, process only the oldest excess at the confirmed size.
+    fn receive(&mut self, data: &[u8]) {
+        let Some(mut pending) = self.during_resize.take() else {
+            self.push(data);
+            return;
+        };
+        let excess = (pending.len() + data.len()).saturating_sub(LIMIT);
+        let old = excess.min(pending.len());
+        if old > 0 {
+            let (a, b) = pending.as_slices();
+            self.push(&a[..old.min(a.len())]);
+            self.push(&b[..old.saturating_sub(a.len())]);
+            pending.drain(..old);
+        }
+        if excess > old {
+            self.push(&data[..excess - old]);
+        }
+        pending.extend(&data[excess - old..]);
+        self.during_resize = Some(pending);
+    }
+
     fn push(&mut self, data: &[u8]) {
         self.unread |= !data.is_empty();
         // vte's partial UTF-8 decoder can consume a following ASCII byte
@@ -504,6 +531,46 @@ impl OutputWatch {
     }
 }
 
+fn publish_output(grid: std::sync::MutexGuard<'_, Grid>, watch: &OutputWatch) {
+    watch.publish(&grid);
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("CANOPY_TEST") {
+        let contents = grid.parser.screen().contents();
+        drop(grid);
+        for i in 1..=3 {
+            let marker = format!("DETACHED-{i}-3");
+            if contents.lines().any(|s| s == marker) {
+                let _ = std::fs::write(std::path::PathBuf::from(&dir).join(marker), []);
+            }
+        }
+    }
+}
+
+fn resize_grid(
+    grid: &Mutex<Grid>,
+    watch: &OutputWatch,
+    rows: u16,
+    cols: u16,
+    native: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    // The caller serializes this entire operation with the master lock.
+    // Holding the grid across native I/O could deadlock the output reader.
+    grid.lock().unwrap().during_resize = Some(VecDeque::new());
+    let result = native();
+    let mut grid = grid.lock().unwrap();
+    if result.is_ok() {
+        grid.parser.screen_mut().set_size(rows, cols);
+    }
+    let pending = grid.during_resize.take().unwrap();
+    if !pending.is_empty() {
+        let (a, b) = pending.as_slices();
+        grid.push(a);
+        grid.push(b);
+        publish_output(grid, watch);
+    }
+    result
+}
+
 pub struct Session {
     output_watch: Arc<OutputWatch>,
     #[cfg(windows)]
@@ -570,17 +637,8 @@ impl Session {
                     break;
                 }
                 let mut g = output.lock().unwrap();
-                g.push(&buf[..n]);
-                pushed.publish(&g);
-                #[cfg(debug_assertions)]
-                if let Some(dir) = std::env::var_os("CANOPY_TEST") {
-                    for i in 1..=3 {
-                        let marker = format!("DETACHED-{i}-3");
-                        if g.parser.screen().contents().lines().any(|s| s == marker) {
-                            let _ = std::fs::write(std::path::PathBuf::from(&dir).join(marker), []);
-                        }
-                    }
-                }
+                g.receive(&buf[..n]);
+                publish_output(g, &pushed);
             }
         });
         let monitor = grid.clone();
@@ -639,17 +697,14 @@ impl Session {
             RequestV1::Resize { rows, cols }
                 if (2..=200).contains(&rows) && (2..=500).contains(&cols) =>
             {
-                self.master.lock().unwrap().resize(PtySize {
-                    rows,
-                    cols,
-                    ..Default::default()
+                let master = self.master.lock().unwrap();
+                resize_grid(&self.grid, &self.output_watch, rows, cols, || {
+                    master.resize(PtySize {
+                        rows,
+                        cols,
+                        ..Default::default()
+                    })
                 })?;
-                self.grid
-                    .lock()
-                    .unwrap()
-                    .parser
-                    .screen_mut()
-                    .set_size(rows, cols);
             }
             _ => anyhow::bail!("invalid terminal request"),
         }

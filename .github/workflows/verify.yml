@@ -16,6 +16,27 @@ jobs:
         run: node tests/ipc-check.mjs
       - run: rustup component add rustfmt clippy
       - run: cargo fetch --locked
+      - name: Check Windows desktop prerequisites
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = "Stop"
+          $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)
+          $runtime = foreach ($root in $roots) {
+            Get-ChildItem -Path (Join-Path $root 'Microsoft/EdgeWebView/Application/*/msedgewebview2.exe') -File -ErrorAction SilentlyContinue
+          }
+          if (!$runtime -and !$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER) {
+            if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'WebView2 missing on non-hosted runner' }
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup -TimeoutSec 60
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+              throw 'WebView2 bootstrapper publisher verification failed'
+            }
+            $install = Start-Process -FilePath $setup -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "WebView2 installer exited $($install.ExitCode)" }
+          }
+          node dev.mjs doctor
       - name: Exercise browser, debug and release
         run: node dev.mjs check
   macos-build:

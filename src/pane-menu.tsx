@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { Keymap } from "./keymap";
 
 export type PaneAction =
   | "right"
@@ -13,6 +14,7 @@ export interface MenuPosition {
 }
 
 export function PaneMenu({
+  keys,
   position,
   zoom,
   canZoom,
@@ -20,6 +22,7 @@ export function PaneMenu({
   choose,
   close,
 }: {
+  keys: Keymap;
   position: MenuPosition;
   zoom: boolean;
   canZoom: boolean;
@@ -99,24 +102,27 @@ export function PaneMenu({
       <button
         role="menuitem"
         aria-label="Split right"
+        aria-keyshortcuts={`Control+Shift+${keys.right}`}
         onClick={() => choose("right")}
       >
-        Split right <kbd>Ctrl ⇧ D</kbd>
+        Split right <kbd>Ctrl ⇧ {keys.right}</kbd>
       </button>
       <button
         role="menuitem"
         aria-label="Split down"
+        aria-keyshortcuts={`Control+Shift+${keys.down}`}
         onClick={() => choose("down")}
       >
-        Split down <kbd>Ctrl ⇧ E</kbd>
+        Split down <kbd>Ctrl ⇧ {keys.down}</kbd>
       </button>
       <button
         role="menuitem"
         aria-label={zoom ? "Restore panes" : "Zoom pane"}
+        aria-keyshortcuts={`Control+Shift+${keys.zoom}`}
         disabled={!canZoom}
         onClick={() => choose("zoom")}
       >
-        {zoom ? "Restore panes" : "Zoom pane"} <kbd>Ctrl ⇧ Z</kbd>
+        {zoom ? "Restore panes" : "Zoom pane"} <kbd>Ctrl ⇧ {keys.zoom}</kbd>
       </button>
       {destinations && (
         <>

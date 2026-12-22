@@ -9,7 +9,7 @@ The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/releas
 | Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, current selection only, recalculated on input or navigation. No native Find menu or highlight-all |
 | Selection, copy and paste | Partial | Unrun | Mouse and delayed multiline in-memory clipboard in [interactions](tests/interactions.mjs). System clipboard permissions untested |
 | Bracketed paste | Partial | Unrun | [VT replay](tests/fixtures/) and [raw bytes](tests/parity.mjs) distinguish mode and transport |
-| Resizing and keyboard | Partial | Unrun | Native resize, zoom, cursor and focus in 1B.3. Fixed [shortcuts](src/shortcuts.tsx), no key remapping |
+| Resizing and keyboard | Partial | Unrun | Native resize, zoom, cursor and focus in 1B.3. Five [workspace shortcuts](src/shortcuts.tsx) accept distinct Ctrl+Shift letters and reset across Windows views. Other modifiers and terminal bindings remain fixed |
 | Quick terminal and shell integration | Gap | Unrun | No global dropdown, prompt marks or jump between shell commands. Cwd supplied at launch |
 | Shells and native agent TUIs | Partial | Unrun | PowerShell 7 and cmd. Codex composer exercised offline. Claude absent. WSL unrun |
 | Alternate screen, editors and pagers | Partial | Unrun | Synthetic editor reattached, [Vim and less probes](tests/parity.mjs) separate. Other DEC modes unverified |

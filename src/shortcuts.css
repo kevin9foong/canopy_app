@@ -70,6 +70,28 @@
   padding: 1px 5px;
   border-radius: 3px;
 }
+.shortcut-help .shortcut-options,
+.shortcut-binding {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.shortcut-help .shortcut-options {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.shortcut-help .shortcut-options .palette-choice {
+  margin-top: 0;
+}
+.shortcut-binding select {
+  color: inherit;
+  font: inherit;
+  background: var(--graphite);
+  border: 1px solid var(--control, #788598);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
 @media (forced-colors: active) {
   .shortcut-help :focus-visible {
     outline-color: Highlight;

@@ -24,7 +24,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 
 ## Work in a terminal
 
-| Action | Keys or control |
+| Action | Default keys or control |
 | --- | --- |
 | Start a scratch shell or switch groups | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
 | Group work by folder | Choose **New project** in the sidebar |
@@ -34,6 +34,8 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
 | Change font size or reset | Ctrl+=, Ctrl+- or Ctrl+0 |
 | Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette** for this window. The setting resets when the view is recreated. |
+
+In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/ or the question mark in the terminal footer. Choose a letter for New scratch terminal, Pane actions, Split right, Split down or Zoom or restore. The modifier stays Ctrl+Shift. A letter already in use is unavailable. To swap two bindings, move one to a spare letter first. Changes apply across windows in the same profile. **Reset shortcuts** restores all five defaults. Press Escape to return to the terminal.
 
 Use Ctrl+Shift+F for a case-sensitive literal search in the current terminal. Enter advances, Shift+Enter goes back and Esc closes search. Only the current match is selected. Up to 1,000 scrollback lines are available while the view stays mounted. Reopening a view can lose that history.
 

@@ -251,6 +251,28 @@ async function exercise(root) {
     await action("Move to new window");
     await pane(2).waitFor({ state: "detached" });
     await secondWindow(main);
+    const newTerminal = main.getByRole("button", {
+      name: "New terminal",
+      exact: true,
+    });
+    const expectShortcut = (keys) =>
+      until(
+        "main window New terminal shortcut " + keys,
+        async () =>
+          (await newTerminal.getAttribute("aria-keyshortcuts")) === keys,
+      );
+    await expectShortcut("Control+Shift+T");
+    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    await page
+      .getByRole("combobox", { name: "New scratch terminal shortcut" })
+      .selectOption("H");
+    await expectShortcut("Control+Shift+H");
+    await page.getByRole("button", { name: "Reset shortcuts" }).click();
+    await expectShortcut("Control+Shift+T");
+    await page.keyboard.press("Escape");
+    await pane(2).locator(".xterm-helper-textarea:focus").waitFor({
+      state: "attached",
+    });
     const rejected = [...(await denied(main, 2)), ...(await denied(page, 1))];
     await capture("window");
     await send("node p.cjs 1");

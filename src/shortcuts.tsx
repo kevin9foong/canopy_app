@@ -1,13 +1,20 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import {
+  defaults,
+  letters,
+  saveKeymap,
+  type Action,
+  type Keymap,
+} from "./keymap";
 import "./shortcuts.css";
 import "./palette.css";
 import { isLightPalette, setLightPalette } from "./palette";
 
-const shortcuts = {
+const shortcuts: Record<string, [string, string | { action: Action }][]> = {
   Workspace: [
     ["Task board", "Ctrl+Shift+B"],
     ["Draft from selection", "Ctrl+Shift+N"],
-    ["New scratch terminal", "Ctrl+Shift+T"],
+    ["New scratch terminal", { action: "new" }],
     ["Previous group", "Ctrl+Page Up"],
     ["Next group", "Ctrl+Page Down"],
     ["Move group up", "Ctrl+Shift+Page Up"],
@@ -16,11 +23,11 @@ const shortcuts = {
     ["Show shortcuts", "Ctrl+Shift+/"],
   ],
   Panes: [
-    ["Pane actions", "Ctrl+Shift+P"],
-    ["Split right", "Ctrl+Shift+D"],
-    ["Split down", "Ctrl+Shift+E"],
+    ["Pane actions", { action: "menu" }],
+    ["Split right", { action: "right" }],
+    ["Split down", { action: "down" }],
     ["Focus adjacent pane", "Alt+Arrow"],
-    ["Zoom or restore", "Ctrl+Shift+Z"],
+    ["Zoom or restore", { action: "zoom" }],
     ["Resize focused divider", "Arrow keys"],
   ],
   Terminal: [
@@ -33,8 +40,22 @@ const shortcuts = {
   ],
 };
 
-export function ShortcutHelp({ onClose }: { onClose: () => void }) {
+export function ShortcutHelp({
+  keys,
+  onChange,
+  onClose,
+}: {
+  keys: Keymap;
+  onChange: (next: Keymap) => void;
+  onClose: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = useState(false);
+  function apply(next: Keymap) {
+    const saved = saveKeymap(next);
+    setFailed(!saved);
+    if (saved) onChange(next);
+  }
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -58,23 +79,62 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <div role="region" aria-label="Shortcut list" tabIndex={0}>
-        <label className="palette-choice">
-          <input
-            type="checkbox"
-            defaultChecked={isLightPalette()}
-            onChange={(event) => setLightPalette(event.currentTarget.checked)}
-          />
-          Light palette
-        </label>
+        <div className="shortcut-options">
+          <label className="palette-choice">
+            <input
+              type="checkbox"
+              defaultChecked={isLightPalette()}
+              onChange={(event) => setLightPalette(event.currentTarget.checked)}
+            />
+            Light palette
+          </label>
+          <button type="button" onClick={() => apply(defaults)}>
+            Reset shortcuts
+          </button>
+        </div>
+        {failed && (
+          <p role="alert">
+            Couldn’t save shortcuts. Your previous keys are still active.
+          </p>
+        )}
         {Object.entries(shortcuts).map(([group, rows]) => (
           <section key={group}>
             <h3>{group}</h3>
             <dl>
-              {rows.map(([action, keys]) => (
-                <div key={action}>
-                  <dt>{action}</dt>
+              {rows.map(([label, binding]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
                   <dd>
-                    <kbd>{keys}</kbd>
+                    {typeof binding === "string" ? (
+                      <kbd>{binding}</kbd>
+                    ) : (
+                      <label className="shortcut-binding">
+                        Ctrl+Shift+
+                        <select
+                          aria-label={label + " shortcut"}
+                          value={keys[binding.action]}
+                          onChange={(event) =>
+                            apply({
+                              ...keys,
+                              [binding.action]: event.currentTarget.value,
+                            })
+                          }
+                        >
+                          {letters.map((letter) => (
+                            <option
+                              key={letter}
+                              disabled={
+                                keys[binding.action] !== letter &&
+                                Object.values(keys).includes(letter)
+                              }
+                              value={letter}
+                            >
+                              {letter}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </dd>
                 </div>
               ))}

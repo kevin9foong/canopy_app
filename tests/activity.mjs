@@ -281,6 +281,98 @@ async function exercise(root, scale) {
       await dialog.waitFor({ state: "hidden" });
       await prompt(1);
     }
+    const shortcut = dialog.getByRole("combobox", {
+      name: "Pane actions shortcut",
+      exact: true,
+    });
+    const stored = () =>
+      page.evaluate(() => localStorage.getItem("canopy.shortcuts.v1"));
+    const menu = page.getByRole("menu", { name: "Pane actions", exact: true });
+    async function checkMenuShortcut(letter, split) {
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await prompt(1);
+      const actions = button("Pane actions");
+      const chord = "Control+Shift+" + letter;
+      assert.equal(await actions.getAttribute("aria-keyshortcuts"), chord);
+      assert.equal(
+        await actions.getAttribute("title"),
+        `Pane actions (Ctrl+Shift+${letter})`,
+      );
+      await page.keyboard.press(chord);
+      await menu.waitFor();
+      for (const [name, key] of [
+        ["Split right", split],
+        ["Split down", "E"],
+        ["Zoom pane", "Z"],
+      ]) {
+        const item = menu.getByRole("menuitem", { name, exact: true });
+        assert.equal(
+          await item.getAttribute("aria-keyshortcuts"),
+          "Control+Shift+" + key,
+        );
+        assert.equal(await item.locator("kbd").textContent(), "Ctrl ⇧ " + key);
+      }
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await prompt(1);
+    }
+
+    await button("Keyboard shortcuts").click();
+    assert.equal(await shortcut.inputValue(), "P");
+    assert(await shortcut.locator('option[value="D"]').isDisabled());
+    assert.equal(await stored(), null);
+    await shortcut.selectOption("H");
+    await dialog.getByLabel("Split right shortcut").selectOption("K");
+    assert.equal(await shortcut.inputValue(), "H");
+    assert.deepEqual(JSON.parse(await stored()), {
+      new: "T",
+      menu: "H",
+      right: "K",
+      down: "E",
+      zoom: "Z",
+    });
+    await capture("remapped");
+    await checkMenuShortcut("H", "K");
+    await page.reload();
+    await prompt(1);
+    // The released shortcut must reach the terminal, where xterm decides
+    // how to handle it. Unshifted Ctrl+K must still reach the shell as VT.
+    await page.evaluate(() => {
+      document.querySelector(".xterm-helper-textarea:focus").addEventListener(
+        "keydown",
+        (event) => {
+          if (
+            event.ctrlKey &&
+            event.shiftKey &&
+            event.key.toLowerCase() === "p"
+          )
+            window.releasedShortcut = true;
+        },
+        { capture: true, once: false },
+      );
+    });
+    await page.keyboard.press("Control+Shift+p");
+    assert.equal(await page.evaluate(() => window.releasedShortcut), true);
+    assert.equal(await menu.count(), 0);
+    fs.writeFileSync(
+      join(profile.cwd, "keys.cjs"),
+      'process.stdin.setRawMode(true);process.stdin.once("data",b=>{process.stdin.setRawMode(false);process.stdin.pause();console.log("Raw key "+b.toString("hex"))});console.log("Key probe ready")',
+      { flag: "wx" },
+    );
+    await send("node keys.cjs");
+    const rows = page.locator('[data-pane="1"] .xterm-rows');
+    await rows.getByText("Key probe ready", { exact: true }).waitFor();
+    await page.keyboard.press("Control+k");
+    await rows.getByText("Raw key 0b", { exact: true }).waitFor();
+    await prompt(1);
+
+    await button("Keyboard shortcuts").click();
+    assert.equal(await shortcut.inputValue(), "H");
+    await button("Reset shortcuts").click();
+    assert.equal(await shortcut.inputValue(), "P");
+    assert.equal(await stored(), null);
+    await checkMenuShortcut("P", "D");
     assert(pids.every(alive));
     await button("Quit").click();
     await until(
@@ -297,6 +389,7 @@ async function exercise(root, scale) {
       markers,
       cleared: true,
       focusAfterEscape: 1,
+      paneActions: { remapped: "H", restored: "P", storageCleared: true },
       shutdown: true,
     };
   } finally {

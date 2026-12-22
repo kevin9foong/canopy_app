@@ -16,6 +16,7 @@ import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
+import { loadKeymap, mappedAction, storageKey } from "./keymap";
 import { hasPendingInput } from "./input";
 import "./workspace.css";
 
@@ -47,6 +48,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     hidden?: boolean;
   }>();
   const [help, setHelp] = useState(false);
+  const [keys, setKeys] = useState(loadKeymap);
+  useEffect(() => {
+    const update = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null) setKeys(loadKeymap());
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
   const [metadataMissing, setMetadataMissing] = useState(false);
   const [projects, setProjects] = useState<ProjectsV1>({
     projects: [],
@@ -423,13 +432,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         key.startsWith("arrow") &&
         !zoom &&
         group.ids.length > 1;
+      const action = mappedAction(keys, event);
       const command =
         event.ctrlKey &&
         !event.altKey &&
-        (event.shiftKey
-          ? ["d", "e", "t", "z", "p"].includes(key) ||
-            (!!step && !!manager.reorder)
-          : !!step);
+        (event.shiftKey ? !!action || (!!step && !!manager.reorder) : !!step);
       if (!move && !command) return;
       event.preventDefault();
       event.stopPropagation();
@@ -442,9 +449,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       } else if (step) {
         const index = groups.indexOf(group);
         showGroup(groups[(index + step + groups.length) % groups.length].id);
-      } else if (key === "t") void change();
-      else if (key === "p") setMenu({ id: active, x: 8, y: innerHeight });
-      else choose(key === "d" ? "right" : key === "e" ? "down" : "zoom");
+      } else if (action === "new") void change();
+      else if (action === "menu") setMenu({ id: active, x: 8, y: innerHeight });
+      else if (action) choose(action);
     };
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);
@@ -515,7 +522,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           />,
           document.body,
         )}{" "}
-      {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+      {help && (
+        <ShortcutHelp
+          keys={keys}
+          onChange={setKeys}
+          onClose={() => setHelp(false)}
+        />
+      )}
       {expanded && (
         <nav
           aria-label="Terminals"
@@ -684,8 +697,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       </button>
                       <button
                         aria-label="New terminal"
-                        aria-keyshortcuts="Control+Shift+T"
-                        title="New scratch terminal (Ctrl+Shift+T)"
+                        aria-keyshortcuts={`Control+Shift+${keys.new}`}
+                        title={`New scratch terminal (Ctrl+Shift+${keys.new})`}
                         disabled={switching}
                         onClick={() => void change()}
                       >
@@ -696,8 +709,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <button
                         aria-label="Pane actions"
                         disabled={switching}
-                        title="Pane actions (Ctrl+Shift+P)"
-                        aria-keyshortcuts="Control+Shift+P"
+                        title={`Pane actions (Ctrl+Shift+${keys.menu})`}
+                        aria-keyshortcuts={`Control+Shift+${keys.menu}`}
                         aria-haspopup="menu"
                         onClick={(event) => {
                           const box =
@@ -772,6 +785,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       <div className="workspace-footer" ref={setFooter} />
       {menu && (
         <PaneMenu
+          keys={keys}
           position={menu}
           zoom={zoom}
           canZoom={multiple}

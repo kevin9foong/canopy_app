@@ -100,6 +100,9 @@ export function overnight(client: Client): SessionManager {
     },
     async queue(action) {
       if (action.kind === "list") return queue;
+      // A browser check can hold this fixture response until it inspects the UI.
+      if (action.kind === "replace")
+        await (window as Window & { queueWrite?: Promise<void> }).queueWrite;
       if (action.version !== queue.version || selected.length)
         throw Error("Reload the fixture to reset the queue");
       const ordered = action.ordered.map(({ id, revision }) => {

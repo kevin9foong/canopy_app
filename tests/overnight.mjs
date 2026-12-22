@@ -33,7 +33,21 @@ export async function overnight(page, capture) {
   await board.getByText("Offline simulation", { exact: true }).waitFor();
   assert.deepEqual(await visibleIds(), [...selected, "4"]);
   for (const id of selected) await card(id).getByRole("checkbox").check();
+  await page.evaluate(() => {
+    window.queueWrite = new Promise((resolve) => {
+      window.finishQueueWrite = resolve;
+    });
+  });
   await click("Add to queue");
+  const graphTrigger = board.getByRole("button", {
+    name: "Dependency graph",
+    exact: true,
+  });
+  assert(
+    await graphTrigger.isDisabled(),
+    "Graph must wait for pending queue edits",
+  );
+  await page.evaluate(() => window.finishQueueWrite());
   const queue = page.getByRole("dialog", { name: "Queue preview" });
   await queue.waitFor();
   assert.deepEqual(
@@ -48,6 +62,47 @@ export async function overnight(page, capture) {
     .first()
     .waitFor();
   await capture("overnight-queue");
+  await click("Close preview");
+  const search = board.getByLabel("Search tasks");
+  await search.fill("Generate client");
+  assert.deepEqual(await visibleIds(), ["2"]);
+  await click("Dependency graph");
+  const graph = page.getByRole("dialog", { name: "Dependency graph" });
+  const current = graph.locator("[data-graph-current]");
+  await current.getByText("Generate client").waitFor();
+  await click("Explore #1");
+  await current.getByText("Review schema").waitFor();
+  await graph.getByRole("button", { name: /Back/ }).click();
+  await current.getByText("Generate client").waitFor();
+  const picker = graph.getByLabel("Explore task");
+  await picker.focus();
+  await page.keyboard.press("ArrowDown");
+  await current.getByText("Run lint").waitFor();
+  assert(
+    await picker.evaluate((el) => el === document.activeElement),
+    "Keep picker focus",
+  );
+  await page.keyboard.press("ArrowUp");
+  await current.getByText("Generate client").waitFor();
+  await page.setViewportSize({ width: 400, height: 670 });
+  await page.evaluate(
+    () => (document.documentElement.dataset.palette = "light"),
+  );
+  await capture("overnight-graph");
+  assert(await graph.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.evaluate(() => delete document.documentElement.dataset.palette);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await click("Close graph");
+  assert.deepEqual(await visibleIds(), ["2"]);
+  await search.fill("");
+  await click("Queue (3)");
+  await queue.waitFor();
+  assert.deepEqual(
+    await queue
+      .locator("[data-queued]")
+      .evaluateAll((rows) => rows.map((row) => row.dataset.queued)),
+    selected,
+  );
   await click("Start selected (3)");
   await queue.waitFor({ state: "hidden" });
   await card(1)

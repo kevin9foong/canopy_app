@@ -1,3 +1,10 @@
+import { realpathSync } from "node:fs";
+
+// A hosted TEMP can use 8.3 aliases. Set-Location expands these in $PWD.
+export function fixtureDirectory(path) {
+  return realpathSync.native(path);
+}
+
 export function shellReady(g) {
   if (!g.focus?.includes("xterm-helper") || g.cursor === undefined)
     return false;
@@ -17,4 +24,29 @@ export function homeResult(lines) {
     return { pid: Number(match[1]), major: Number(match[2]) };
   }
   return null;
+}
+
+export function locationResult(lines, stage, pid) {
+  if (stage !== "BEFORE" && stage !== "AFTER") {
+    throw new Error("Invalid PowerShell location probe stage");
+  }
+  const pattern =
+    stage === "BEFORE"
+      ? /^BEFORE=(\d+) OK=(True|False) EQ=(True|False)$/
+      : /^AFTER=(\d+) EQ=(True|False)$/;
+  for (const line of lines) {
+    const match = pattern.exec(line);
+    if (!match) continue;
+    if (Number(match[1]) !== pid) {
+      throw new Error("PowerShell location probe PID mismatch");
+    }
+    if (stage === "BEFORE" && match[2] === "False") {
+      throw new Error("PowerShell directory change failed");
+    }
+    if (match.at(-1) === "False") {
+      throw new Error("PowerShell working directory mismatch");
+    }
+    return true;
+  }
+  return false;
 }

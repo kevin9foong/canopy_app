@@ -1,4 +1,4 @@
-# Canopy 1.0.0-rc.5 for Windows x64
+# Canopy for Windows x64
 
 This unsigned candidate is for local evaluation. Use a trusted build on Windows with ConPTY and the Microsoft Edge WebView2 Runtime. The installer bundles the WebView2 loader only. No account, project or agent is required for a terminal.
 
@@ -7,7 +7,9 @@ This unsigned candidate is for local evaluation. Use a trusted build on Windows 
 In PowerShell, open the folder containing the installer and `SHA256SUMS`. Compare the hash below with the installer entry from a trusted build. A matching checksum alone cannot identify the publisher. Stop if the hash differs or you cannot establish the source. Leave Windows security protections enabled.
 
 ```powershell
-$setup = '.\Canopy-1.0.0-rc.5-windows-x64-setup.exe'
+$setups = @(Get-ChildItem -File -Filter 'Canopy-*-windows-x64-setup.exe')
+if ($setups.Count -ne 1) { throw 'Use a folder with exactly one Canopy setup file.' }
+$setup = $setups[0].FullName
 Get-FileHash $setup -Algorithm SHA256
 Get-Content .\SHA256SUMS
 ```
@@ -44,6 +46,12 @@ Use Ctrl+Shift+F for a case-sensitive literal search in the current terminal. En
 If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+Down to jump to the previous or next prompt. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy leaves your shell profile unchanged.
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
+
+## Explore task dependencies
+
+In the task board, check a task and open **Dependency graph**. It starts on the first checked task, or the first visible task if none are checked. Use the picker to jump to any task. The graph includes tasks outside the board filters.
+
+Choose a prerequisite to see where a task gets an input, workspace or session. Choose a dependent to follow the work downstream. **Back** retraces your steps. Press Esc to return to the board with your filters, checked tasks and queue intact. The graph shows a snapshot. Reopen it for updated status.
 
 ## Try a selected run
 

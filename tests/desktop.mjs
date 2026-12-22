@@ -1,4 +1,9 @@
-import { homeResult, shellReady } from "./powershell.mjs";
+import {
+  fixtureDirectory,
+  homeResult,
+  locationResult,
+  shellReady,
+} from "./powershell.mjs";
 import { prepareProvider } from "./provider-env.mjs";
 import { platformEnvironment } from "../tools/profile.mjs";
 import { chromium } from "playwright-core";
@@ -90,7 +95,7 @@ async function scenario(mode, scale) {
     CLAUDE_CONFIG_DIR: file("claude-home"),
     ...(!defaults && { CANOPY_ISOLATED: "1", HOME: dir }),
     APPDATA: dir,
-    CANOPY_TEST: dir,
+    CANOPY_TEST: defaults ? fixtureDirectory(dir) : dir,
     WEBVIEW2_USER_DATA_FOLDER: file("webview"),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
       "--remote-debugging-port=" +
@@ -306,24 +311,32 @@ async function scenario(mode, scale) {
     await until("ls fixture", async () =>
       (await grid()).lines.includes("p.cjs"),
     );
-    await send("clear");
-    await until(
-      "clear removed listing and restored prompt",
-      async () => (await focused()) && !(await grid()).lines.includes("p.cjs"),
-    );
-    await send("Set-Location -LiteralPath $env:CANOPY_TEST");
-    const checkLocation = async (stage) => {
-      await send(`if ($PWD.Path -eq $env:CANOPY_TEST) { "${stage}=$PID" }`);
-      await until(stage + " changed directory", async () =>
-        (await grid()).lines.includes(stage + "=" + pid),
+    await send('clear; "CLEARED=$PID"');
+    await until("clear removed listing and restored prompt", async () => {
+      const { lines } = await grid();
+      return (
+        lines.includes("CLEARED=" + pid) &&
+        !lines.includes("p.cjs") &&
+        (await focused())
       );
-      await until("focused PowerShell prompt", focused);
-    };
+    });
+    // Submit the change and its receipt together. Never change directory on
+    // reattachment, since that would conceal a lost working directory.
+    await send(
+      'Set-Location -LiteralPath $env:CANOPY_TEST; "BEFORE=$PID OK=$? EQ=$($PWD.Path -eq $env:CANOPY_TEST)"',
+    );
+    const checkLocation = (stage) =>
+      until(
+        stage + " changed directory",
+        async () =>
+          locationResult((await grid()).lines, stage, pid) && (await focused()),
+      );
     await checkLocation("BEFORE");
     await close();
     assert(alive(pid));
     await open();
-    await until("reattached PowerShell prompt", focused);
+    await checkLocation("BEFORE");
+    await send('"AFTER=$PID EQ=$($PWD.Path -eq $env:CANOPY_TEST)"');
     await checkLocation("AFTER");
     console.log(
       "ls, clear and reattached PowerShell PID and changed directory verified",

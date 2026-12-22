@@ -1,0 +1,184 @@
+.dependency-graph {
+  width: min(890px, 94vw);
+  box-sizing: border-box;
+  max-height: 92vh;
+  margin: auto;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  border-radius: 12px;
+  background: var(--graphite);
+  border: 1px solid var(--edge);
+  --node: var(--panel, #21252e);
+  --line: var(--control, #515c70);
+}
+.dependency-graph::backdrop {
+  background: #05091299;
+}
+.dependency-graph[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dependency-graph header,
+.graph-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px 0;
+}
+.dependency-graph h2 {
+  margin: 0 auto 0 0;
+  font-size: 17px;
+}
+.dependency-graph :is(select, button) {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--node);
+  padding: 7px 11px;
+  cursor: pointer;
+}
+.dependency-graph button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dependency-graph :is(select, button):enabled:hover {
+  border-color: var(--accent);
+  background: var(--hover, #2c3442);
+}
+.dependency-graph :is(button, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.graph-nav select {
+  flex: 1;
+}
+.graph-flow {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px;
+  padding: 24px 20px 28px;
+  overflow-wrap: anywhere;
+}
+.graph-flow h3 {
+  font-size: 13px;
+  margin: 0 0 10px;
+  font-weight: 600;
+  outline: none;
+}
+.graph-flow h3 span,
+.graph-note,
+.graph-meta,
+.graph-state,
+.graph-branch p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.graph-flow h3 span {
+  margin-left: 5px;
+  font-weight: 400;
+}
+.graph-branch ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+.graph-branch li {
+  position: relative;
+}
+.graph-branch button,
+.graph-missing,
+[data-graph-current] {
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  padding: 14px;
+  display: block;
+  border-radius: 8px;
+  line-height: 1.45;
+}
+.graph-missing,
+.graph-branch p {
+  border: 1px dashed var(--edge);
+  padding: 14px;
+  margin: 0;
+  border-radius: 8px;
+}
+.graph-flow strong {
+  display: block;
+  margin: 7px 0 3px;
+  font-size: 14px;
+}
+.graph-meta {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+.graph-meta bdi {
+  text-align: right;
+}
+.graph-edge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--accent);
+  margin-top: 10px;
+  border-top: 1px solid var(--edge);
+  padding-top: 8px;
+}
+.graph-edge bdi + bdi:before {
+  content: "· ";
+  color: var(--muted);
+}
+.graph-branch li:before {
+  content: "→";
+  position: absolute;
+  top: 22px;
+  width: 36px;
+  text-align: center;
+  color: var(--accent);
+  font-size: 21px;
+}
+.graph-branch:first-child li:before {
+  left: 100%;
+}
+.graph-branch:last-child li:before {
+  right: 100%;
+}
+[data-graph-current] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--graphite));
+  border: 1px solid var(--accent);
+}
+[data-graph-current] p {
+  margin: 12px 0 0;
+}
+.graph-note {
+  padding: 12px 20px;
+  border-top: 1px solid var(--edge);
+  margin: 0;
+}
+@media (max-width: 690px) {
+  .graph-flow {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .graph-branch li:before {
+    display: none;
+  }
+  .graph-center {
+    grid-row: 1;
+  }
+  .graph-branch h3:before {
+    content: "← ";
+    color: var(--accent);
+  }
+  .graph-branch:last-child h3:before {
+    content: "→ ";
+  }
+}

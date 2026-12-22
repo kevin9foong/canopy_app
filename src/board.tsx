@@ -18,6 +18,8 @@ import type { SessionManager } from "./client";
 import type { QueueV1 } from "./queue-api";
 import type { ProgressV1, AttemptV1 } from "./progress-api";
 import { Morning } from "./morning";
+import { DependencyGraph } from "./dependency-graph";
+import { dependencyEdges } from "./dependencies";
 import { Details } from "./details";
 import type { ControlV1, BackupV1 } from "./control-api";
 type BoardProps = {
@@ -181,6 +183,8 @@ export function Board({
     };
   }, [managed, visibleBoard]);
   const [queued, setQueued] = useState<QueueV1>();
+  const [graph, setGraph] = useState<{ cards: CardV1[]; start: number }>();
+  const closeGraph = useCallback(() => setGraph(undefined), []);
   const [morning, setMorning] = useState(false);
   const [preview, setPreview] = useState(false);
   const [checked, setChecked] = useState<CardV1[]>([]);
@@ -432,10 +436,11 @@ export function Board({
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        if (!editor && !detail && !preview && !morning) close();
+        if (!graph && !editor && !detail && !preview && !morning) close();
       }}
       onKeyDown={(e) => {
         if (
+          graph ||
           morning ||
           detail ||
           preview ||
@@ -553,6 +558,23 @@ export function Board({
               )}
               {lost && <span role="alert">Live updates unavailable</span>}
             </>
+          )}
+          {projected.length > 0 && (
+            <button
+              disabled={updating}
+              aria-haspopup="dialog"
+              onClick={() =>
+                setGraph({
+                  cards: projected,
+                  start:
+                    projected.find((c) => c.id === checked[0]?.id)?.id ??
+                    visible[0]?.id ??
+                    projected[0].id,
+                })
+              }
+            >
+              Dependency graph
+            </button>
           )}
           {warning && <span role="alert">{warning}</span>}
           <button
@@ -787,6 +809,7 @@ export function Board({
           open={(card) => void evidence(card, true)}
         />
       )}
+      {graph && <DependencyGraph {...graph} close={closeGraph} />}
       {detail && (
         <Details
           title={detail.card.draft.title}
@@ -845,14 +868,7 @@ const TaskChoice = memo(function TaskChoice({
   children: ReactNode;
 }) {
   const { id, draft, reason } = card;
-  const count = new Set(
-    [
-      ...draft.dependencies,
-      ...draft.inputs.map((i) => i.source),
-      draft.workspace,
-      draft.mode === "continue" ? Number(draft.session) : null,
-    ].filter(Boolean),
-  ).size;
+  const count = dependencyEdges(draft).size;
   return (
     <div className="task-choice" data-task={id} data-status={card.state}>
       {queueEnabled && (

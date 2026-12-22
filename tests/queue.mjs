@@ -145,6 +145,48 @@ async function exercise(root, scale) {
     captures.push(file);
   }
 
+  async function exploreGraph() {
+    const trigger = button("Dependency graph");
+    const graph = dialog("Dependency graph");
+    const current = graph.locator("[data-graph-current]");
+    const selected = field("Select " + review);
+    const visits = [];
+    async function visit(id, title) {
+      if (visits.length)
+        await graph
+          .getByRole("button", { name: "Explore #" + id, exact: true })
+          .press("Enter");
+      await current.filter({ hasText: title }).waitFor();
+      visits.push(id);
+      noStart();
+    }
+
+    await button("Queue (0)").waitFor();
+    await selected.check();
+    await trigger.press("Enter");
+    await graph.waitFor();
+    await visit(2, review);
+    await capture("graph");
+    await visit(1, prepare);
+    await visit(2, review);
+    await visit(3, publish);
+    await visit(2, review);
+    await page.keyboard.press("Escape");
+    await graph.waitFor({ state: "hidden" });
+    await until("graph trigger focus", () =>
+      trigger.evaluate((el) => el === document.activeElement),
+    );
+    await button("Queue (0)").waitFor();
+    for (const title of [prepare, review, publish])
+      assert.equal(
+        await field("Select " + title).isChecked(),
+        title === review,
+      );
+    noStart();
+    await selected.uncheck();
+    return visits;
+  }
+
   try {
     await launch();
     await button("Board").click();
@@ -152,6 +194,7 @@ async function exercise(root, scale) {
     await draft(prepare, "original");
     await draft(review, "review", "#1 " + prepare);
     await draft(publish, "publish", "#2 " + review);
+    const graphVisits = await exploreGraph();
     await button("Run now " + prepare).click();
     await order(1);
     await button("Remove #1").click();
@@ -228,6 +271,7 @@ async function exercise(root, scale) {
       scale,
       runtimes,
       captures,
+      graphVisits,
       excluded: 1,
       preventedStaleStart: true,
       selected: [1, 2],

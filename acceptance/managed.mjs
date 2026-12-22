@@ -205,6 +205,35 @@ export async function terminal({ exe, cwd, env, port, output }) {
     }
     for (const [title] of cards.slice(0, 3))
       await field("Select " + title).check();
+    await button("Dependency graph").click();
+    const graph = page.getByRole("dialog", { name: "Dependency graph" });
+    await combo("Explore task").selectOption("3");
+    await graph
+      .locator("[data-graph-current]")
+      .getByText("Review finding")
+      .waitFor();
+    for (const [id, title] of [
+      [2, "Produce finding"],
+      [4, "Excluded follow-up"],
+    ]) {
+      const edge = graph.getByRole("button", {
+        name: "Explore #" + id,
+        exact: true,
+      });
+      await edge.getByText(title, { exact: true }).waitFor();
+      await edge
+        .getByText("Input finding from output", { exact: true })
+        .waitFor();
+    }
+    await graph.screenshot({ path: join(output, "managed-graph.png") });
+    await button("Explore #4").click();
+    await graph
+      .locator("[data-graph-current]")
+      .getByText("Excluded follow-up")
+      .waitFor();
+    await button("Close graph").click();
+    assert.equal(await field("Select Excluded follow-up").isChecked(), false);
+    assert.deepEqual(requests, []);
     await button("Add to queue").click();
     await combo("Concurrency").selectOption("1");
     assert.deepEqual(
@@ -272,7 +301,7 @@ export async function terminal({ exe, cwd, env, port, output }) {
     await state(2, "done");
     await state(3, "done");
     await state(1, "waiting");
-    const screenshots = ["managed-preview.png"];
+    const screenshots = ["managed-graph.png", "managed-preview.png"];
     async function capture(name) {
       const file = "managed-" + name + ".png";
       await page.screenshot({
@@ -357,6 +386,7 @@ export async function terminal({ exe, cwd, env, port, output }) {
       runtimePid: app.pid,
       shellPid,
       requests,
+      exploredExcludedWithoutSelection: true,
       sourceAttempt: source.attempt,
       receiverAttempt: receiver.attempt,
       distinctSessions: true,

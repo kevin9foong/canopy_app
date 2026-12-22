@@ -92,10 +92,77 @@ export async function parity({
             .locator(".terminal-find [aria-live=polite]")
             .innerText()) === expected,
       );
+    const marks = page.locator(
+      ".xterm-screen .terminal-matches .terminal-match",
+    );
+    // Both fixtures start at column zero. Check against rendered rows even
+    // after search has moved the viewport into scrollback.
+    const highlights = (wrapped) =>
+      until("aligned search highlights", () =>
+        marks.evaluateAll((hits, wrapped) => {
+          if (wrapped ? hits.length < 2 : hits.length !== 2) return false;
+          const rows = [...document.querySelectorAll(".xterm-rows > div")];
+          const current = hits.filter((hit) =>
+            hit.classList.contains("current"),
+          );
+          if (
+            wrapped
+              ? current.length !== hits.length
+              : current.length !== 1 || current[0] !== hits[1]
+          )
+            return false;
+          const matched = new Set();
+          for (const hit of hits) {
+            const box = hit.getBoundingClientRect();
+            const row = rows.find((el) => {
+              const rect = el.getBoundingClientRect();
+              return (
+                Math.abs(rect.top - box.top) < 1 &&
+                Math.abs(rect.left - box.left) < 1 &&
+                Math.abs(rect.height - box.height) < 1
+              );
+            });
+            if (
+              !row ||
+              matched.has(row) ||
+              box.width <= 0 ||
+              box.height <= 0 ||
+              getComputedStyle(hit).pointerEvents !== "none" ||
+              getComputedStyle(hit.parentElement).pointerEvents !== "none"
+            )
+              return false;
+            const text = row.textContent.trimEnd();
+            const range = document.createRange();
+            range.selectNodeContents(row);
+            const width = range.getBoundingClientRect().width;
+            if (
+              wrapped
+                ? Math.abs(width - box.width) > 2
+                : Math.abs(
+                    (width * "CanopyNeedle".length) / text.length - box.width,
+                  ) > 2
+            )
+              return false;
+            matched.add(row);
+          }
+          const lines = rows
+            .filter((row) => matched.has(row))
+            .map((row) => row.textContent.trimEnd());
+          return wrapped
+            ? lines.join("") === wrapped
+            : lines.every((line) => line.startsWith("CanopyNeedle"));
+        }, wrapped),
+      );
+    const clearHighlights = () =>
+      until(
+        "removed search highlights",
+        async () => (await marks.count()) === 0,
+      );
     await page.keyboard.type("CanopyNeedle");
     await count("1 of 2");
     await press("Enter");
     await count("2 of 2");
+    await highlights();
     await capture("parity-search");
     await press("Enter");
     await count("1 of 2");
@@ -103,6 +170,7 @@ export async function parity({
     await count("2 of 2");
     await page.keyboard.type("absent");
     await count("No matches");
+    await clearHighlights();
     await press("Escape");
     await input.waitFor({ state: "hidden" });
     await page.evaluate(() => window.releasePaste());
@@ -112,6 +180,17 @@ export async function parity({
     const resumed = await prompt();
     assert(resumed.lines.includes("CNP>echo RESUMED"));
     assert(!resumed.lines.some((row) => row.includes("absent")));
+    const togglePalette = async () => {
+      await page
+        .getByRole("button", { name: "Keyboard shortcuts", exact: true })
+        .click();
+      const palette = page.getByRole("checkbox", { name: "Light palette" });
+      await palette.click();
+      await press("Escape");
+      await palette.waitFor({ state: "hidden" });
+      await prompt();
+    };
+    await togglePalette();
     const query = "東京" + "WideWrap".repeat(20);
     write(
       "scroll.cjs",
@@ -131,7 +210,10 @@ export async function parity({
     await until("scrolled to wrap", async () =>
       (await grid()).lines.some((l) => l.includes("WideWrap")),
     );
+    await highlights(query);
+    await capture("parity-search-light");
     await press("Escape");
+    await clearHighlights();
     await press("Control+Shift+c");
     await until("copied wrapped selection", () =>
       page.evaluate((text) => window.copied === text, query),
@@ -139,6 +221,7 @@ export async function parity({
     await send("echo FROMWRAP");
     await line("FROMWRAP");
     await prompt();
+    await togglePalette();
     report.search = "passed";
     write(
       "input.cjs",
@@ -291,21 +374,43 @@ export async function parity({
         };
       }, after);
     const beforeMarks = await transport(null);
+    // Keep the cursor on the same row while ConPTY delivers each OSC.
+    // A console host can forward OSC before painting earlier line feeds.
+    const decoys = "\n" + "CNP> ordinary output\n".repeat(100);
+    const stages = [
+      "Probe ready\n",
+      "\x1b]133;A\x07First marked prompt",
+      decoys,
+      "\x1b]133;A\x07Second marked prompt",
+      decoys + "Prompt probe complete\n",
+    ];
     write(
       "marks.cjs",
       [
         "const { stdin, stdout } = process; stdin.setRawMode(true);",
-        "let step = 0;",
+        "const stages = " + JSON.stringify(stages) + ";",
         'stdin.on("data", () => {',
-        '  if (++step === 1) stdout.write("CNP> ordinary output\\n".repeat(100) + "\\x1b]133;A\\x07Second marked prompt\\n");',
-        '  else { stdin.setRawMode(false); stdin.pause(); stdout.write("CNP> ordinary output\\n".repeat(100) + "Prompt probe complete\\n"); }',
+        "  stdout.write(stages.shift());",
+        "  if (!stages.length) { stdin.setRawMode(false); stdin.pause(); }",
         "});",
-        'stdout.write("\\x1b]133;A\\x07First marked prompt\\n");',
+        "stdout.write(stages.shift());",
       ].join("\n"),
     );
     await send("node marks.cjs");
-    for (const name of ["First marked prompt", "Second marked prompt"]) {
-      await line(name);
+    for (const [last, cursor] of [
+      ["Probe ready", ""],
+      ["First marked prompt", "First marked prompt"],
+      ["CNP> ordinary output", ""],
+      ["Second marked prompt", "Second marked prompt"],
+    ]) {
+      await until("cursor after " + last, async () => {
+        const g = await grid();
+        return (
+          g.cursor === cursor &&
+          g.column === cursor.length &&
+          g.lines.filter(Boolean).at(-1) === last
+        );
+      });
       await press("Space");
     }
     await line("Prompt probe complete");

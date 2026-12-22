@@ -6,7 +6,7 @@ The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/releas
 | --- | --- | --- | --- |
 | Windows, tabs and nested splits | Exercised | Unrun | Moves and splits cover process identity, zoom and resize |
 | Scrollback and wheel | Partial | Unrun | 300 lines, up to 1,000 physical history rows within 256 KiB on remount. Soft wraps become separate lines, narrow panes may clip old contents and a repeated sequence at a full history boundary or a matching prefix after reset can hide newer history |
-| Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, current selection only, recalculated on input or navigation. No native Find menu or highlight-all |
+| Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, visible matches highlighted while Find has focus. Current selection and count update on input or navigation. No native Find menu |
 | Selection, copy and paste | Partial | Unrun | Mouse and delayed multiline in-memory clipboard in [interactions](tests/interactions.mjs). System clipboard permissions untested |
 | Bracketed paste | Partial | Unrun | [VT replay](tests/fixtures/) and [raw bytes](tests/parity.mjs) distinguish mode and transport |
 | Resizing and keyboard | Partial | Unrun | Native resize, zoom, cursor and focus in 1B.3. Five [workspace shortcuts](src/shortcuts.tsx) accept distinct Ctrl+Shift letters and reset across Windows views. Other modifiers and terminal bindings remain fixed |

@@ -1,20 +1,29 @@
 import type { Terminal } from "@xterm/xterm";
 
-// Search a fresh snapshot on each gesture. Keep offsets for just one logical
+// Search a fresh buffer on each gesture. Keep offsets for just one logical
 // line, since UTF-16 offsets and terminal columns differ for wide/combined cells.
-export function findTerminal(term: Terminal, query: string, step: number) {
-  if (!query) {
-    term.clearSelection();
-    return "";
-  }
+function scanMatches(
+  term: Terminal,
+  query: string,
+  top: number,
+  bottom: number,
+  visit: (starts: number[], ends: number[], index: number) => void,
+  skipped?: number[],
+) {
+  if (!query || top >= bottom) return;
   const buffer = term.buffer.active;
   const cell = buffer.getNullCell();
-  const current = term.getSelectionPosition()?.start;
-  const anchor = current && step ? current.y * term.cols + current.x : -1;
-  type Hit = { start: number; length: number; index: number };
-  let first: Hit | undefined, last: Hit | undefined, next: Hit | undefined;
-  let count = 0;
-  for (let row = 0; row < buffer.length;) {
+  // A wrapped row holds at least floor(cols / 2) characters, even
+  // with wide glyphs and padding. Include only the extra rows that
+  // can contain the start or end of a hit crossing the viewport.
+  const extra = Math.ceil(
+    (query.length - 1) / Math.max(1, Math.floor(term.cols / 2)),
+  );
+  let row = top;
+  while (row > Math.max(0, top - extra) && buffer.getLine(row)?.isWrapped)
+    row--;
+  while (row < bottom) {
+    const skip = skipped?.[row] ?? 0;
     let text = "";
     const starts: number[] = [],
       ends: number[] = [];
@@ -45,23 +54,126 @@ export function findTerminal(term: Terminal, query: string, step: number) {
         }
       }
       row++;
-    } while (buffer.getLine(row)?.isWrapped);
+    } while (row < bottom + extra && buffer.getLine(row)?.isWrapped);
 
     for (
-      let i = text.indexOf(query);
+      let i = text.indexOf(query, skip);
       i >= 0;
       i = text.indexOf(query, i + query.length)
     ) {
-      const start = starts[i];
-      last = {
-        start,
-        length: ends[i + query.length - 1] - start,
-        index: ++count,
-      };
-      first ??= last;
-      if (step < 0 ? start < anchor : !next && start > anchor) next = last;
+      visit(starts, ends, i);
     }
   }
+}
+
+export function visibleMatches(
+  term: Terminal,
+  query: string,
+  skipped?: number[],
+) {
+  const { cols, rows } = term;
+  const { viewportY: top, length } = term.buffer.active;
+  const bottom = Math.min(length, top + rows);
+  const ranges: Array<{ row: number; col: number; width: number }> = [];
+  scanMatches(
+    term,
+    query,
+    top,
+    bottom,
+    (starts, ends, index) => {
+      // Use the first and last matched cell per row so wrap padding stays blank.
+      for (let i = index; i < index + query.length;) {
+        const start = starts[i];
+        const row = Math.floor(start / cols);
+        do {
+          i++;
+        } while (i < index + query.length && starts[i] < (row + 1) * cols);
+        if (row >= top && row < bottom)
+          ranges.push({
+            row: row - top,
+            col: start % cols,
+            width: ends[i - 1] - start,
+          });
+      }
+    },
+    skipped,
+  );
+  return ranges;
+}
+
+function rememberWraps(
+  cols: number,
+  starts: number[],
+  i: number,
+  length: number,
+  skipped: number[],
+) {
+  // Count units already consumed by matches beginning on a previous row.
+  if (
+    Math.floor(starts[i] / cols) === Math.floor(starts[i + length - 1] / cols)
+  )
+    return;
+  for (let j = i + 1; j < i + length; j++) {
+    const row = Math.floor(starts[j] / cols);
+    if (starts[j - 1] < row * cols) skipped[row] = i + length - j;
+  }
+}
+
+// Only overlapping occurrences can change alignment when a chain of
+// matches extends outside the viewport. Refresh these on content changes,
+// never on a plain scroll. Do not move the user's selection.
+export function refreshWraps(term: Terminal, query: string, skipped: number[]) {
+  skipped.length = 0;
+  if (query.length < 2) return;
+  // A proper prefix can also be a suffix without the whole query
+  // being periodic (e.g. "aba"). Compute the longest such prefix.
+  const prefix = new Uint32Array(query.length);
+  for (let i = 1; i < query.length; i++) {
+    let size = prefix[i - 1];
+    while (size && query[i] !== query[size]) size = prefix[size - 1];
+    prefix[i] = size + Number(query[i] === query[size]);
+  }
+  if (!prefix[query.length - 1]) return;
+  const buffer = term.buffer.active;
+  for (let start = 0; start < buffer.length;) {
+    let end = start + 1;
+    while (buffer.getLine(end)?.isWrapped) end++;
+    if (end > start + 1)
+      scanMatches(term, query, start, end, (starts, _, i) =>
+        rememberWraps(term.cols, starts, i, query.length, skipped),
+      );
+    start = end;
+  }
+}
+
+export function findTerminal(
+  term: Terminal,
+  query: string,
+  step: number,
+  skipped?: number[],
+) {
+  if (skipped) skipped.length = 0;
+  if (!query) {
+    term.clearSelection();
+    return "";
+  }
+  const current = term.getSelectionPosition()?.start;
+  const anchor = current && step ? current.y * term.cols + current.x : -1;
+  type Hit = { start: number; length: number; index: number };
+  let first: Hit | undefined, last: Hit | undefined, next: Hit | undefined;
+  let count = 0;
+
+  scanMatches(term, query, 0, term.buffer.active.length, (starts, ends, i) => {
+    const start = starts[i];
+    if (skipped) rememberWraps(term.cols, starts, i, query.length, skipped);
+    last = {
+      start,
+      length: ends[i + query.length - 1] - start,
+      index: ++count,
+    };
+    first ??= last;
+    if (step < 0 ? start < anchor : !next && start > anchor) next = last;
+  });
   const hit = next ?? (step < 0 ? last : first);
   if (!hit) {
     term.clearSelection();

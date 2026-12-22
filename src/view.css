@@ -104,3 +104,24 @@ footer button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+.terminal-matches {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+.terminal-match {
+  position: absolute;
+  background: rgb(255 199 80 / 22%);
+  box-shadow: inset 0 -1px #efcb82;
+}
+[data-palette="light"] .terminal-match {
+  background: rgb(255 189 26 / 32%);
+  box-shadow: inset 0 -1px #926205;
+}
+.terminal-matches .terminal-match.current {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

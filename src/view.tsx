@@ -15,7 +15,7 @@ import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
 import { pump, inputWake } from "./pump";
 import { defaultFontSize, shortcut } from "./keys";
-import { findTerminal } from "./find";
+import { searchHighlights } from "./search-highlights";
 import { promptMarks } from "./prompt-marks";
 
 export function App({
@@ -212,7 +212,12 @@ export function App({
       return "";
     };
     const field = find.current!;
-    const search = () => setResult(findTerminal(term, field.value, 0));
+    const highlights = searchHighlights(term, field);
+    const navigate = (step: number) => {
+      setResult(highlights.navigate(step));
+    };
+    const search = () => navigate(0);
+    field.addEventListener("blur", highlights.clear);
     field.addEventListener("input", search);
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -242,8 +247,7 @@ export function App({
           if (event.key === "Escape") {
             setFinding(false);
             term.focus();
-          } else
-            setResult(findTerminal(term, field.value, event.shiftKey ? -1 : 1));
+          } else navigate(event.shiftKey ? -1 : 1);
         }
         return;
       }
@@ -324,6 +328,8 @@ export function App({
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       field.removeEventListener("input", search);
+      field.removeEventListener("blur", highlights.clear);
+      highlights.clear();
       document.removeEventListener("keydown", focusQuit, true);
       term.textarea?.removeEventListener("blur", invalidatePaste);
       window.removeEventListener("canopy-palette", applyPalette);

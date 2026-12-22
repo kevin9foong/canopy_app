@@ -13,6 +13,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
+import { pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
 import { defaultFontSize, shortcut } from "./keys";
 import { searchHighlights } from "./search-highlights";
@@ -122,9 +123,16 @@ export function App({
       focusTerminal.current = () => {
         if (quit.current && !node.inert) term.focus();
       };
+    const reads = pasteReads();
+    let focusGeneration = 0;
+    const invalidatePaste = () => {
+      focusGeneration++;
+      reads.cancel();
+    };
     const fail = () => {
       if (!active) return;
       active = false;
+      invalidatePaste();
       term.options.disableStdin = true;
       term.write("\x1b[?25l");
       setStatus("Connection lost");
@@ -172,10 +180,6 @@ export function App({
         })
         .catch(fail);
     };
-    let focusGeneration = 0;
-    const invalidatePaste = () => {
-      focusGeneration++;
-    };
     term.textarea?.addEventListener("blur", invalidatePaste);
     let noticeTimer: number | undefined;
     const clipboard = async (action: "copy" | "paste") => {
@@ -185,7 +189,7 @@ export function App({
           if (text) await navigator.clipboard.writeText(text);
         } else if (active && ready) {
           const generation = focusGeneration;
-          const text = await navigator.clipboard.readText();
+          const text = await reads.read(() => navigator.clipboard.readText());
           if (
             active &&
             ready &&
@@ -310,6 +314,7 @@ export function App({
       .then(() => {
         if (active) {
           active = false;
+          invalidatePaste();
           term.options.disableStdin = true;
           prompts.clear();
           term.reset();
@@ -320,6 +325,7 @@ export function App({
       .catch(fail);
     return () => {
       active = false;
+      invalidatePaste();
       unwatch();
       input.dispose();
       if (readSelection) readSelection.current = null;

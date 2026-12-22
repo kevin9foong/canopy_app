@@ -173,13 +173,22 @@ export async function parity({
     await clearHighlights();
     await press("Escape");
     await input.waitFor({ state: "hidden" });
-    await page.evaluate(() => window.releasePaste());
     assert.deepEqual((await prompt()).lines, before.lines);
     await send("echo RESUMED");
+    // The stale read is still unresolved. It must no longer block typing.
     await line("RESUMED");
+    await page.evaluate(() => window.releasePaste());
+    await send("echo AFTERPASTE");
+    await line("AFTERPASTE");
     const resumed = await prompt();
+    assert(resumed.lines.includes("CNP>echo AFTERPASTE"));
     assert(resumed.lines.includes("CNP>echo RESUMED"));
-    assert(!resumed.lines.some((row) => row.includes("absent")));
+    assert(
+      !resumed.lines.some(
+        (row) => row.includes("absent") || row.includes("DELAYED"),
+      ),
+    );
+    report.abandonedPaste = "resumed before clipboard completion";
     const togglePalette = async () => {
       await page
         .getByRole("button", { name: "Keyboard shortcuts", exact: true })

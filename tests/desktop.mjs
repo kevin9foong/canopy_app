@@ -1,3 +1,4 @@
+import { homeResult, shellReady } from "./powershell.mjs";
 import { prepareProvider } from "./provider-env.mjs";
 import { platformEnvironment } from "../tools/profile.mjs";
 import { chromium } from "playwright-core";
@@ -280,21 +281,25 @@ async function scenario(mode, scale) {
       // Command output below proves readiness independently of prompt text.
       return g.focus.includes("xterm-helper") && g.cursor !== undefined;
     };
-    await until("focused PowerShell prompt", focused);
+    // A fresh xterm can have focus and a cursor before the shell is ready.
+    // Prove evaluation with a value that never appears in the typed command.
+    await until("PowerShell prompt content", async () =>
+      shellReady(await grid()),
+    );
+    await send("123456+789");
+    await until("PowerShell expression result", async () =>
+      (await grid()).lines.includes("124245"),
+    );
     await send(
-      'if ($PWD.Path -eq $HOME) { "HOME=$PID PS=$($PSVersionTable.PSVersion.Major)" }',
+      '"HOME=$PID PS=$($PSVersionTable.PSVersion.Major) EQ=$($PWD.Path -eq $HOME)"',
     );
-    const match = await until("PowerShell in home", async () =>
-      (await grid()).lines.join("\n").match(/^HOME=(\d+) PS=(\d+)$/m),
+    const { pid, major } = await until("PowerShell in home", async () =>
+      homeResult((await grid()).lines),
     );
-    const pid = Number(match[1]);
     owned.push(pid);
-    assert(pwsh ? Number(match[2]) >= 7 : Number(match[2]) === 5);
+    assert(pwsh ? major >= 7 : major === 5);
     assert(alive(pid));
-    console.log("Build directory launch, home verified", {
-      pid,
-      major: match[2],
-    });
+    console.log("Build directory launch, home verified", { pid, major });
 
     // List a known fixture without exposing the user's home directory contents.
     await send("ls -Name -LiteralPath $env:CANOPY_TEST -Filter p.cjs");
@@ -575,6 +580,7 @@ try {
     for (const mode of process.argv.slice(3)) {
       assert(
         [
+          "default",
           "latency",
           "alternate",
           "parity",

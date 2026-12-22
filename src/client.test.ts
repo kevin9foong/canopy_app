@@ -1,13 +1,14 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SessionManager } from "./client";
 
-vi.mock("@tauri-apps/api/core", () => ({
+const { invoke, Channel } = vi.hoisted(() => ({
   invoke: vi.fn(),
   Channel: class {
     constructor(public onmessage: (value: boolean) => void) {}
   },
 }));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel }));
 
 let sessions: SessionManager;
 
@@ -32,7 +33,7 @@ function startWait(id = 1, after = 7) {
     wake: expect.any(Channel),
   });
   const { wake } = vi.mocked(invoke).mock.lastCall![1] as {
-    wake: Channel<boolean>;
+    wake: InstanceType<typeof Channel>;
   };
   return { wake, settled };
 }

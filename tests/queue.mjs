@@ -255,18 +255,49 @@ async function exercise(root, scale) {
       () =>
         fs.existsSync(log) && fs.readFileSync(log, "utf8").includes("review"),
     );
-    await delay(1200);
+    await page
+      .locator('section[data-state="done"]')
+      .getByRole("button", { name: "Edit " + review, exact: true })
+      .waitFor();
     await page
       .locator('section[data-state="draft"], section[data-state="blocked"]')
       .getByRole("button", { name: "Edit " + publish, exact: true })
       .waitFor();
+    const lines = () => fs.readFileSync(log, "utf8").trim().split(/\r?\n/);
+    const dispatches = lines();
+    assert.deepEqual(dispatches, ["revised", "review"]);
+
+    await field("Select " + review).check();
+    await button("Add to queue").click();
+    const reuse = button("Reuse #1 attempt #1");
+    await reuse.click();
+    await button("Undo reuse #1").click();
+    await reuse.click();
+    await button("Close preview").click();
+    await button("Queue (1)").click();
+    await reuse.click();
+    await button("Include #1").waitFor({ state: "hidden" });
+    await capture("reuse");
+    assert.deepEqual(lines(), dispatches);
+    await button("Start selected (1)").click();
+    await button("Queue (0)").waitFor();
+    await until("explicit reuse", () => lines().length >= 3);
+    await page
+      .locator('[data-task="2"][data-status="done"]')
+      .getByText(/Attempt #3/)
+      .waitFor();
+    await button("Details " + review).click();
+    await dialog("Task evidence")
+      .getByText("Reused task #1 ← attempt #1")
+      .waitFor();
+    await button("Close details").click();
     await page.keyboard.press("Escape");
     await dialog("Task board").waitFor({ state: "hidden" });
     await button("Quit").click();
     await until("Quit cleanup", () => app.exitCode !== null);
     assert.equal(app.exitCode, 0);
-    const dispatches = fs.readFileSync(log, "utf8").trim().split(/\r?\n/);
-    assert.deepEqual(dispatches, ["revised", "review"]);
+    const afterReuse = lines();
+    assert.deepEqual(afterReuse, ["revised", "review", "review"]);
     return {
       scale,
       runtimes,
@@ -276,6 +307,7 @@ async function exercise(root, scale) {
       preventedStaleStart: true,
       selected: [1, 2],
       dispatches,
+      afterReuse,
       unselected: 3,
     };
   } finally {

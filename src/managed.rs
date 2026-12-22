@@ -82,7 +82,7 @@ fn validate_prompt(task: &canopy_scheduler::Task) -> Result<()> {
             && task.retries == 0,
         "Managed Codex requires a new response-only prompt without retries"
     );
-    Ok(())
+    canopy_orchestration::validate_template(task)
 }
 
 #[cfg(windows)]
@@ -273,6 +273,25 @@ fn managed_bindings_match() {
         source
     );
 }
+#[test]
+fn input_placeholders_checked_before_start() {
+    let mut task = canopy_scheduler::Task::new("review", "Review {{typo}}");
+    task.provider = "codex".into();
+    assert!(validate_prompt(&task).is_ok(), "literal when unbound");
+    task.inputs.insert(
+        "draft".into(),
+        canopy_scheduler::Input {
+            source: 1,
+            output: "output".into(),
+        },
+    );
+    assert!(validate_prompt(&task).is_err());
+    task.instruction = "Review {{draft".into();
+    assert!(validate_prompt(&task).is_err());
+    task.instruction = "Review {{draft}}".into();
+    assert!(validate_prompt(&task).is_ok());
+}
+
 #[test]
 fn prompt_limits() {
     let mut t = canopy_scheduler::Task::new("test", "Plan");

@@ -350,6 +350,17 @@ impl Store {
             Ok(true)
         })
     }
+    /// Return the most recent successful attempt, even if later attempts failed.
+    /// Callers must still check lineage before offering or accepting reuse.
+    pub fn latest_success(&self, task: Id) -> Result<Option<Id>> {
+        Ok(self.db.query_row(
+            "SELECT max(a.id) FROM attempts a JOIN results r ON r.attempt=a.id
+             WHERE a.task=? AND json_extract(r.body,'$.status')='Succeeded'",
+            [task],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn is_stale(&self, id: Id) -> Result<bool> {
         let tx = self.db.unchecked_transaction()?;
         stale(&tx, id)

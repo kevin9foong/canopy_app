@@ -14,6 +14,16 @@ use std::{
 };
 use ts_rs::TS;
 
+mod reuse;
+
+#[derive(Deserialize, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ReuseV1 {
+    source: u32,
+    revision: u32,
+    attempt: u32,
+}
+
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct PickV1 {
@@ -33,12 +43,17 @@ pub enum QueueActionV1 {
         version: u32,
         ordered: Vec<PickV1>,
         concurrency: u16,
+        #[ts(optional)]
+        reuse: Option<Vec<ReuseV1>>,
     },
 }
 #[derive(Serialize, TS)]
 pub struct QueueV1 {
     version: u32,
     ordered: Vec<CardV1>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    reusable: Option<Vec<ReuseV1>>,
     run: Option<u32>,
     notice: String,
 }
@@ -294,6 +309,7 @@ impl Runner {
                 version,
                 ordered,
                 concurrency,
+                reuse,
             } => {
                 let mut worker = self.worker.lock().unwrap();
                 ensure!(
@@ -307,6 +323,9 @@ impl Runner {
                 let mut selection = Selection::new(keys(ordered));
                 selection.concurrency = concurrency;
                 validate(&db, &selection)?;
+                if let Some(pins) = reuse {
+                    reuse::apply(&db, &mut selection, pins)?;
+                }
                 let next_version = version.checked_add(1).context("Queue version exhausted")?;
                 let config = limits.unwrap_or(LimitsV1 {
                     deadline: None,
@@ -344,6 +363,7 @@ impl Runner {
                 return Ok(QueueV1 {
                     version: next_version,
                     ordered: vec![],
+                    reusable: None,
                     run,
                     notice: format!("Run #{id} started"),
                 });
@@ -356,6 +376,7 @@ impl Runner {
         );
         Ok(QueueV1 {
             version: version.try_into()?,
+            reusable: Some(reuse::candidates(&db, &ordered)?),
             ordered: ordered
                 .into_iter()
                 .map(|k| card(&db, k))
@@ -372,6 +393,7 @@ fn queue_bindings_match() {
         "// Generated from src/queue.rs\nimport type { CardV1 } from './board-api';\n".to_string();
     for decl in [
         PickV1::decl(),
+        ReuseV1::decl(),
         QueueActionV1::decl(),
         QueueV1::decl(),
         LimitsV1::decl(),
@@ -482,6 +504,7 @@ fn rejected_workspace_preserves_reviewed_queue() -> Result<()> {
                 revision: key.revision.try_into()?,
             }],
             concurrency: 1,
+            reuse: None,
         },
         None,
     );

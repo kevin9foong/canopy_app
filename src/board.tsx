@@ -214,6 +214,7 @@ export function Board({
             (c) => !queued.ordered.some((q) => q.id === c.id),
           );
           if (more.length) await replace([...queued.ordered, ...more]);
+          else setQueued(await queue({ kind: "list" }));
         } else setQueued(await queue({ kind: "list" }));
         setChecked([]);
         setCards(await request({ kind: "list" }));
@@ -780,9 +781,11 @@ export function Board({
           port={port}
           cards={cards}
           ordered={queued.ordered}
+          version={queued.version}
+          reusable={queued.reusable}
           replace={replace}
           close={() => setPreview(false)}
-          start={async (concurrency, limits) => {
+          start={async (concurrency, limits, reuse) => {
             setQueued(
               await queue(
                 {
@@ -790,6 +793,7 @@ export function Board({
                   version: queued.version,
                   ordered: picks(queued.ordered),
                   concurrency,
+                  ...(reuse.length ? { reuse } : {}),
                 },
                 limits,
               ),

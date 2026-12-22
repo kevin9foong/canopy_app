@@ -2,14 +2,20 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1 } from "./board-api";
 import "./queue.css";
 
-import type { LimitsV1 } from "./queue-api";
+import type { LimitsV1, ReuseV1 } from "./queue-api";
 type Props = {
   fixture: boolean;
   port?: number | null;
   cards: CardV1[];
   ordered: CardV1[];
+  version: number;
+  reusable?: ReuseV1[];
   replace: (next: CardV1[]) => Promise<void>;
-  start: (concurrency: number, limits: LimitsV1) => Promise<void>;
+  start: (
+    concurrency: number,
+    limits: LimitsV1,
+    reuse: ReuseV1[],
+  ) => Promise<void>;
   close: () => void;
 };
 
@@ -66,6 +72,8 @@ export function Queue({
   fixture,
   cards,
   ordered,
+  version,
+  reusable = [],
   replace,
   start,
   close,
@@ -79,13 +87,25 @@ export function Queue({
   const [max, setMax] = useState("100");
   const [limit, setLimit] = useState(1);
   const [target, setTarget] = useState<number>();
+  const [pins, setPins] = useState<ReuseV1[]>([]);
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const previewKey = JSON.stringify([
+    version,
+    ordered.map(({ id, revision }) => [id, revision]),
+    reusable.map(({ source, attempt, revision }) => [
+      source,
+      attempt,
+      revision,
+      byId.get(source)?.revision,
+    ]),
+  ]);
+  useLayoutEffect(() => setPins([]), [previewKey]);
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();
   }, []);
 
-  const byId = new Map(cards.map((c) => [c.id, c]));
   const selected = new Map(ordered.map((c) => [c.id, c]));
   const rows = ordered.map((card) => {
     const current = byId.get(card.id);
@@ -107,7 +127,10 @@ export function Queue({
     !fixture &&
     ordered.filter((c) => c.draft.provider === "codex").length > 8;
   const blocked = tooMany || rows.some((row) => row.stale || row.issue);
-  const waiting = rows.some((row) => row.deps.some((id) => !selected.has(id)));
+  const pinned = new Map(pins.map((pin) => [pin.source, pin]));
+  const waiting = rows.some((row) =>
+    row.deps.some((id) => !selected.has(id) && !pinned.has(id)),
+  );
 
   async function submit(action: () => Promise<void>) {
     if (busy) return;
@@ -121,12 +144,18 @@ export function Queue({
       setBusy(false);
     }
   }
+  function edit(next: CardV1[]) {
+    return submit(() => {
+      setPins([]);
+      return replace(next);
+    });
+  }
   function move(from: number, to?: number) {
     if (to === undefined || from === to || to < 0 || to >= ordered.length)
       return;
     const next = ordered.slice();
     next.splice(to, 0, ...next.splice(from, 1));
-    void submit(() => replace(next));
+    void edit(next);
   }
   function destination(e: React.PointerEvent) {
     const row = document
@@ -203,9 +232,7 @@ export function Queue({
                 <button
                   disabled={busy}
                   aria-label={"Remove #" + id}
-                  onClick={() =>
-                    submit(() => replace(ordered.filter((c) => c.id !== id)))
-                  }
+                  onClick={() => edit(ordered.filter((c) => c.id !== id))}
                 >
                   Remove
                 </button>
@@ -240,18 +267,28 @@ export function Queue({
               {deps.map((source) => {
                 const included = selected.get(source);
                 const other = included ?? byId.get(source);
+                const pin = pinned.get(source);
                 return (
                   <div
                     key={source}
                     className={
-                      included ? "queue-row" : "queue-row queue-excluded"
+                      included || pin ? "queue-row" : "queue-row queue-excluded"
                     }
                   >
                     <span>
-                      {included
-                        ? "Requires"
-                        : "Blocked · Excluded prerequisite"}{" "}
-                      #{source}{" "}
+                      {pin ? (
+                        <strong>
+                          Pinned #{source} attempt #{pin.attempt} for all
+                          selected dependents
+                        </strong>
+                      ) : (
+                        <>
+                          {included
+                            ? "Requires"
+                            : "Blocked · Excluded prerequisite"}{" "}
+                          #{source}
+                        </>
+                      )}{" "}
                       {other && (
                         <bdi>
                           {other.draft.project} · {other.draft.title} r
@@ -259,15 +296,43 @@ export function Queue({
                         </bdi>
                       )}
                     </span>
-                    {!included && other && !stale && (
+                    {pin ? (
                       <button
                         disabled={busy}
                         onClick={() =>
-                          submit(() => replace([...ordered, other]))
+                          setPins(pins.filter((p) => p.source !== source))
                         }
                       >
-                        Include #{source}
+                        Undo reuse #{source}
                       </button>
+                    ) : (
+                      !included &&
+                      other &&
+                      !stale && (
+                        <>
+                          <button
+                            disabled={busy}
+                            onClick={() => edit([...ordered, other])}
+                          >
+                            Include #{source}
+                          </button>
+                          {reusable
+                            .filter(
+                              (candidate) =>
+                                candidate.source === source &&
+                                candidate.revision === other.revision,
+                            )
+                            .map((candidate) => (
+                              <button
+                                key={candidate.attempt}
+                                disabled={busy}
+                                onClick={() => setPins([...pins, candidate])}
+                              >
+                                Reuse #{source} attempt #{candidate.attempt}
+                              </button>
+                            ))}
+                        </>
+                      )
                     )}
                   </div>
                 );
@@ -331,7 +396,8 @@ export function Queue({
           ) : (
             waiting && (
               <div className="queue-warning">
-                Tasks with excluded prerequisites stay blocked.
+                Tasks stay blocked for each excluded prerequisite without a
+                pinned result.
               </div>
             )
           )}
@@ -372,11 +438,15 @@ export function Queue({
                 throw Error("Choose a future local time.");
               if (!Number.isInteger(+max) || +max < 1 || +max > 10000)
                 throw Error("Enter an attempt limit between 1 and 10000.");
-              await start(limit, {
-                deadline: stamp?.toString() ?? null,
-                maxAttempts: +max,
-                awake,
-              });
+              await start(
+                limit,
+                {
+                  deadline: stamp?.toString() ?? null,
+                  maxAttempts: +max,
+                  awake,
+                },
+                pins,
+              );
             })
           }
         >

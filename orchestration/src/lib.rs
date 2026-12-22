@@ -2,7 +2,7 @@
 mod managed;
 mod transfer;
 mod worktree;
-pub use transfer::{preview, Transfer};
+pub use transfer::{preview, validate_inline, validate_template, Transfer};
 pub use worktree::identity as workspace_identity;
 mod shell;
 use anyhow::{ensure, Context, Result};

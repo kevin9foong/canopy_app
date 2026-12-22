@@ -166,6 +166,15 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
             .map(|(n, v)| format!("{n} · {}", if v { "passed" } else { "failed" }))
             .collect();
     }
+    let reuse = db.selection(attempt.run)?.reuse;
+    if !reuse.is_empty() {
+        for source in db.task(attempt.key)?.prerequisites() {
+            if let Some(pin) = reuse.get(&source) {
+                row.inputs
+                    .push(format!("Reused task #{source} ← attempt #{pin}"));
+            }
+        }
+    }
     Ok(row)
 }
 pub fn read(

@@ -65,6 +65,8 @@ Choose a prerequisite to see where a task gets an input, workspace or session. C
 
 **Pause run** holds new launches until **Resume run**. **Cancel run** cancels pending work and lets running commands finish. **Stop processes** cancels the run and stops its owned commands. None of these actions reverses writes already made.
 
+**Reuse an earlier result** by choosing **Reuse** beside an excluded prerequisite in the preview. The button identifies the task and its latest valid successful attempt. This choice applies to every selected task that needs that prerequisite. The prerequisite stays out of the run. Use **Undo reuse** to clear the choice. Closing or editing the preview clears it too. If an input changes before launch, reopen the preview and review the result again. A workspace must still match its recorded contents at dispatch.
+
 The queue accepts one cmd line per task and literal `stdout contains:` checks. By default Codex and Claude Code cards are drafts only. Separately installed CLIs still work manually in an interactive terminal. The optional Windows mode below supports new Codex prompts. Claude Code, goals and authenticated services remain unavailable on the board. Terminal compatibility is partial, including Unicode rendering, IME and full-screen programs. See [terminal compatibility](PARITY.md) for gaps. This guide covers Windows only.
 
 ## Optional local Codex prompts

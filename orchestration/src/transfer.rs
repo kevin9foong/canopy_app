@@ -57,6 +57,63 @@ fn sensitive(value: &str) -> bool {
     })
 }
 
+fn validate_name(name: &str) -> Result<()> {
+    ensure!(
+        name.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+        "Invalid input name"
+    );
+    Ok(())
+}
+
+fn validate_value(name: &str, value: &str, remaining: &mut usize) -> Result<()> {
+    *remaining = remaining
+        .checked_sub(name.len())
+        .and_then(|n| n.checked_sub(value.len()))
+        .context("Input requires a scoped artifact")?;
+    ensure!(!value.trim().is_empty(), "Empty input");
+    ensure!(!sensitive(value), "Possible credential in input");
+    Ok(())
+}
+
+// Check the encoded size after bounding raw input, since escaping expands JSON.
+fn inline_json(data: &BTreeMap<String, String>) -> Result<String> {
+    let json = serde_json::to_string(data)?;
+    ensure!(json.len() <= MAX_INLINE, "Input requires a scoped artifact");
+    Ok(json)
+}
+
+pub fn validate_inline(data: &BTreeMap<String, String>) -> Result<()> {
+    let mut remaining = MAX_INLINE;
+    for (name, value) in data {
+        validate_name(name)?;
+        validate_value(name, value, &mut remaining)?;
+    }
+    inline_json(data)?;
+    Ok(())
+}
+
+pub fn validate_template(task: &canopy_scheduler::Task) -> Result<()> {
+    let sources = &task.inputs;
+    // Parse only the authorized template. Picker bindings can also be supplied
+    // without a placeholder. No provider output ever enters this parser.
+    // No bindings means a literal instruction, including braces in source code.
+    let mut rest = if sources.is_empty() {
+        ""
+    } else {
+        task.instruction.as_str()
+    };
+    while let Some((_, tail)) = rest.split_once("{{") {
+        let (name, after) = tail
+            .split_once("}}")
+            .context("Incomplete input placeholder")?;
+        ensure!(sources.contains_key(name), "Undeclared input placeholder");
+        rest = after;
+    }
+
+    Ok(())
+}
+
 pub fn preview(store: &Store, id: Id) -> Result<Transfer> {
     render(store, id, true)
 }
@@ -83,31 +140,13 @@ pub(crate) fn render(store: &Store, id: Id, for_send: bool) -> Result<Transfer> 
         "Input bindings require a managed agent"
     );
 
-    // Parse only the authorized template. Picker bindings can also be supplied
-    // without a placeholder. No provider output ever enters this parser.
-    // No bindings means a literal instruction, including braces in source code.
-    let mut rest = if sources.is_empty() {
-        ""
-    } else {
-        task.instruction.as_str()
-    };
-    while let Some((_, tail)) = rest.split_once("{{") {
-        let (name, after) = tail
-            .split_once("}}")
-            .context("Incomplete input placeholder")?;
-        ensure!(sources.contains_key(name), "Undeclared input placeholder");
-        rest = after;
-    }
+    validate_template(&task)?;
 
     let mut cross_project = false;
     let mut data = BTreeMap::new();
     let mut remaining = MAX_INLINE;
     for (name, input) in &task.inputs {
-        ensure!(
-            name.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
-            "Invalid input name"
-        );
+        validate_name(name)?;
         let pin = if for_send {
             store.predecessor(id, input.source)?
         } else {
@@ -122,18 +161,12 @@ pub(crate) fn render(store: &Store, id: Id, for_send: bool) -> Result<Transfer> 
             .outputs
             .remove(&input.output)
             .context("Missing named output")?;
-        remaining = remaining
-            .checked_sub(name.len())
-            .and_then(|n| n.checked_sub(value.len()))
-            .context("Input requires a scoped artifact")?;
-        ensure!(!value.trim().is_empty(), "Empty input");
-        ensure!(!sensitive(&value), "Possible credential in input");
-        data.insert(name, value);
+        validate_value(name, &value, &mut remaining)?;
+        data.insert(name.clone(), value);
     }
     let mut instruction = task.instruction;
     if !data.is_empty() {
-        let json = serde_json::to_string(&data)?;
-        ensure!(json.len() <= MAX_INLINE, "Input requires a scoped artifact");
+        let json = inline_json(&data)?;
         instruction.push_str(HEADER);
         instruction.push_str(&json);
     }
@@ -155,6 +188,32 @@ mod tests {
     use canopy_scheduler::{Input, Outcome, Selection, Task};
 
     const RAW: &str = "/goal Review {{01.output}}\n  carefully";
+
+    #[test]
+    fn preview_rejects_invalid_inline_inputs() {
+        assert!(validate_inline(&BTreeMap::new()).is_ok());
+        for (name, value, error) in [
+            ("bad name", "ok", "Invalid input name"),
+            ("a", " \n", "Empty input"),
+            ("a", "token=fixture", "Possible credential in input"),
+        ] {
+            let data = BTreeMap::from([(name.into(), value.into())]);
+            assert_eq!(validate_inline(&data).unwrap_err().to_string(), error);
+        }
+    }
+
+    #[test]
+    fn preview_counts_escaping_across_all_inputs() -> Result<()> {
+        let value = "\"".repeat(MAX_INLINE / 4);
+        let mut data = BTreeMap::from([("a".into(), value.clone())]);
+        validate_inline(&data)?;
+        data.insert("b".into(), value);
+        assert_eq!(
+            validate_inline(&data).unwrap_err().to_string(),
+            "Input requires a scoped artifact"
+        );
+        Ok(())
+    }
 
     fn fixture(provider: &str, raw: &str, value: &str) -> Result<(Store, Id, Id)> {
         let mut store = Store::open(":memory:")?;

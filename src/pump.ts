@@ -6,12 +6,14 @@ type Frame = Extract<ReplyV1, { kind: "frame" }>;
 // still be preparing the echo when the first read after input returns.
 export function inputWake() {
   let rapidUntil = 0;
+  let reread = false;
   let disposed = false;
   let resume: (() => void) | undefined;
   let pending = false;
   let parked: ((ready: boolean) => void) | undefined;
 
   function interrupt() {
+    reread = true;
     resume?.();
     parked?.(true);
     parked = undefined;
@@ -19,11 +21,20 @@ export function inputWake() {
 
   function notified(ready: boolean) {
     pending = false;
-    parked?.(ready);
+    if (disposed) return;
+    if (ready) return interrupt();
+    parked?.(false);
     parked = undefined;
   }
 
   return {
+    beginRead() {
+      // This read covers all earlier wakes. Keep later ones through draw.
+      reread = false;
+    },
+    get reread() {
+      return reread;
+    },
     wake() {
       if (disposed) return;
       rapidUntil = performance.now() + 45;
@@ -33,7 +44,7 @@ export function inputWake() {
       return disposed;
     },
     park(register: () => Promise<boolean>) {
-      if (disposed || performance.now() < rapidUntil) return false;
+      if (disposed || reread || performance.now() < rapidUntil) return false;
       // Keep one handler on the native wait. Input detaches just the local
       // sleeper, so repeated interruptions can reuse the same registration.
       return new Promise<boolean>((resolve) => {
@@ -75,6 +86,7 @@ export async function pump(
   let after: number | null = null;
   let quiet = 0;
   while (active() && !input?.disposed) {
+    input?.beginRead();
     const reply: ReplyV1 = await client({ kind: "read", after });
     if (!active() || input?.disposed || reply.kind === "ended") return;
     if (reply.kind !== "frame") throw Error("Unexpected terminal response");
@@ -92,6 +104,7 @@ export async function pump(
       if (waiting && (await waiting)) continue;
       if (input?.disposed) return;
     }
-    await sleep(reply.bytes.length ? 0 : 25);
+    // Input can also arrive while a declined wait is resolving.
+    if (!input?.reread) await sleep(reply.bytes.length ? 0 : 25);
   }
 }

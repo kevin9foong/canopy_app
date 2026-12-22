@@ -152,3 +152,37 @@ test("a late notification after acknowledged input rechecks the latest rendered 
   unwatch();
   p.dispose();
 });
+
+test.each([true, false])(
+  "a late native signal (%s) during rapid polling only wakes for readiness",
+  async (ready) => {
+    const p = await parked();
+    p.input.wake();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.reads).toHaveLength(6);
+    p.echo();
+    p.notify(ready);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.drawn).toEqual(ready ? [65] : []);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.drawn).toEqual([65]);
+    p.dispose();
+  },
+);
+
+test("input between a declined wait and its continuation skips fallback sleep", async () => {
+  const p = await parked();
+  p.notify(false);
+  // The notification resolves the park first, then this microtask runs
+  // before pump resumes from awaiting that park.
+  await Promise.resolve();
+  p.echo();
+  p.input.wake();
+  // Let the read and draw finish without running the next zero-delay poll.
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(p.reads.slice(5)).toEqual([7]);
+  expect(p.drawn).toEqual([65]);
+  p.dispose();
+});

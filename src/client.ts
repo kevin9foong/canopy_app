@@ -1,0 +1,83 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { RequestV1, ReplyV1 } from "./api";
+export type Client = ((request: RequestV1) => Promise<ReplyV1>) & {
+  waitOutput?: (after: number) => Promise<boolean>;
+};
+export const desktop: Client = (request) => invoke("terminal", { request });
+import type { CatalogV1 } from "./catalog";
+
+import type { ActionV1, WindowStateV1 } from "./layout";
+import type { ProjectsV1, ProjectActionV1 } from "./projects";
+import type { BoardActionV1, CardV1 } from "./board-api";
+import type { ManagedActionV1 } from "./managed-api";
+import type { QueueActionV1, QueueV1, LimitsV1 } from "./queue-api";
+import type { ProgressActionV1, ProgressV1 } from "./progress-api";
+import type { ControlActionV1, ControlV1 } from "./control-api";
+export interface SessionManager {
+  managed?(action: ManagedActionV1): Promise<number | null>;
+  control?(action: ControlActionV1): Promise<ControlV1>;
+  progress?(action: ProgressActionV1): Promise<ProgressV1>;
+  queue?(action: QueueActionV1, limits?: LimitsV1): Promise<QueueV1>;
+  board?(action: BoardActionV1): Promise<CardV1[]>;
+  discard?(): Promise<void>;
+  notice?(): Promise<string | null>;
+  reorder?(id: number, step: number): Promise<WindowStateV1>;
+  projects?(): Promise<ProjectsV1>;
+  project?(action: ProjectActionV1): Promise<WindowStateV1>;
+  ready?(id: number): Promise<void>;
+  apply?(action: ActionV1): Promise<WindowStateV1>;
+  list(): Promise<CatalogV1 | WindowStateV1>;
+  create(): Promise<CatalogV1>;
+  select(id: number): Promise<CatalogV1>;
+  client(id: number): Client;
+}
+
+const clients = new Map<number, Client>();
+export const sessions: SessionManager = {
+  managed: (action) => invoke("managed_action", { action }),
+  control: (action) => invoke("run_control_action", { action }),
+  progress: (action) => invoke("progress_action", { action }),
+  queue: (action, limits) =>
+    invoke("queue_action", { action, limits: limits ?? null }),
+  board: (action) => invoke("board_action", { action }),
+  discard: () => invoke("quit_unsaved"),
+  notice: () => invoke("recovery_notice"),
+  reorder: (id, step) => invoke("reorder_group", { id, step }),
+  projects: () => invoke("project_list"),
+  project: (action) => invoke("project_action", { action }),
+  ready: (id) => invoke("pane_ready", { id }),
+  list: () => invoke("window_state"),
+  apply: (action) => invoke("pane_action", { action }),
+  create: () => invoke("create_session"),
+  select: (id) => invoke("select_session", { id }),
+  client(id) {
+    const existing = clients.get(id);
+    if (existing) return existing;
+    const client: Client = (request) =>
+      request.kind === "quit"
+        ? desktop(request)
+        : invoke("session_terminal", { id, request });
+
+    let pollingOnly = false;
+    client.waitOutput = (after) => {
+      if (pollingOnly) return Promise.resolve(false);
+      return new Promise<boolean>((resolve) => {
+        // The acknowledgement only registers a waiter. Wake comes separately.
+        const timer = setTimeout(() => {
+          pollingOnly = true;
+          resolve(false);
+        }, 500);
+        const finish = (ready: boolean) => {
+          clearTimeout(timer);
+          resolve(ready);
+        };
+        const wake = new Channel<boolean>(finish);
+        void invoke<void>("wait_output", { id, after, wake }).catch(() =>
+          finish(false),
+        );
+      });
+    };
+    clients.set(id, client);
+    return client;
+  },
+};

@@ -1,0 +1,15 @@
+{
+  "productName": "Canopy",
+  "identifier": "local.canopy.terminal",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'",
+      "capabilities": [
+        { "identifier": "terminal", "windows": ["main", "pane-*"], "permissions": [] }
+      ]
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

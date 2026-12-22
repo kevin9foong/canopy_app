@@ -1,0 +1,798 @@
+import { Board } from "./board";
+import { createPortal } from "react-dom";
+import { createRef } from "react";
+import { Splits, leaves, split, type Tree } from "./splits";
+import {
+  PaneMenu,
+  neighbor,
+  type MenuPosition,
+  type PaneAction,
+} from "./pane-menu";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CatalogV1 } from "./catalog";
+import type { ActionV1, WindowStateV1 } from "./layout";
+import type { SessionManager } from "./client";
+import type { ProjectsV1, ProjectActionV1 } from "./projects";
+import { ProjectDialog, folderLabel } from "./project-ui";
+import { App } from "./view";
+import { ShortcutHelp } from "./shortcuts";
+import { hasPendingInput } from "./input";
+import "./workspace.css";
+
+const refreshError = "Could not refresh projects. Retrying…";
+
+export function Workspace({ manager }: { manager: SessionManager }) {
+  const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
+  const native = catalog && "groups" in catalog ? catalog : undefined;
+  const writes = useRef(Promise.resolve());
+  const version = useRef(0);
+  const busy = useRef(false);
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!manager.notice) return;
+    const check = () =>
+      void manager.notice!()
+        .then(setNotice)
+        .catch(() => {});
+    check();
+    const interval = window.setInterval(check, 3000);
+    return () => window.clearInterval(interval);
+  }, [manager]);
+  const [switching, setSwitching] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [board, setBoard] = useState<{
+    initialText?: string;
+    hidden?: boolean;
+  }>();
+  const [help, setHelp] = useState(false);
+  const [metadataMissing, setMetadataMissing] = useState(false);
+  const [projects, setProjects] = useState<ProjectsV1>({
+    projects: [],
+    bindings: [],
+  });
+
+  const selected = useRef<HTMLButtonElement>(null);
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
+  const [layouts, setLayouts] = useState<Record<number, Tree>>({});
+  const [zoom, setZoom] = useState(false);
+  const [menu, setMenu] = useState<MenuPosition>();
+  const recent = useRef(new Map<number, number>());
+  const active = catalog?.active;
+  const rawGroups = useMemo(() => {
+    if (native)
+      return native.groups.map((tree) => {
+        const ids = leaves(tree);
+        return {
+          id: ids[0],
+          ended: ids.every(
+            (id) => native.sessions.find((s) => s.id === id)?.ended,
+          ),
+          tree,
+          ids,
+        };
+      });
+    const assigned = new Set(Object.values(layouts).flatMap(leaves));
+    return (catalog?.sessions ?? [])
+      .filter((s) => layouts[s.id] !== undefined || !assigned.has(s.id))
+      .map((s) => {
+        const tree = layouts[s.id] ?? s.id;
+        return { ...s, tree, ids: leaves(tree) };
+      });
+  }, [native, catalog, layouts]);
+  const bindings = new Map(projects.bindings.map((b) => [b.id, b]));
+  const sections = [undefined, ...projects.projects].map((project) => ({
+    project,
+    groups: rawGroups.filter(
+      (g) => bindings.get(g.id)?.project === project?.id,
+    ),
+  }));
+  const groups = sections.flatMap((section) => section.groups);
+  const group = groups.find((g) => g.ids.includes(active!));
+  const unread = new Set(
+    catalog?.sessions.filter((s) => s.unread && !s.ended).map((s) => s.id),
+  );
+  const pending = groups.flatMap((g) =>
+    g === group && !zoom
+      ? []
+      : g.ids.filter((id) => id !== active && unread.has(id)),
+  );
+  const compatible = (id: number) => {
+    const source = bindings.get(active!);
+    const destination = bindings.get(id);
+    return (
+      source?.project === destination?.project &&
+      source?.folder === destination?.folder
+    );
+  };
+  const views = useMemo(
+    () =>
+      new Map<
+        number,
+        {
+          client: ReturnType<SessionManager["client"]>;
+          selection: React.RefObject<(() => string) | null>;
+          focus: React.RefObject<(() => void) | null>;
+        }
+      >(),
+    [manager],
+  );
+  const view = (id: number) => {
+    let item = views.get(id);
+    if (!item) {
+      item = {
+        client: manager.client(id),
+        selection: createRef<() => string>(),
+        focus: createRef<() => void>(),
+      };
+      views.set(id, item);
+    }
+    return item;
+  };
+  const focus = () => {
+    if (!active) return;
+    document
+      .querySelector('[data-focused="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    view(active).focus.current?.();
+  };
+
+  useEffect(() => {
+    let disposed = false;
+    void manager
+      .list()
+      .then(async (initial) => {
+        const metadata = await manager.projects?.().catch(() => undefined);
+        if (disposed) return;
+        if (metadata) setProjects(metadata);
+        else if (manager.projects) {
+          setMetadataMissing(true);
+          setError(refreshError);
+        }
+        setExpanded(
+          ("groups" in initial ? initial.groups : initial.sessions).length > 1,
+        );
+        setCatalog(initial);
+      })
+      .catch(() => {
+        if (!disposed) setError("Could not load terminals");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [manager]);
+
+  // Hidden terminals have no renderer. Refresh only their list metadata.
+  useEffect(() => {
+    if (switching || !catalog) return;
+    let disposed = false;
+    let timer: number;
+    const refresh = async () => {
+      try {
+        await writes.current;
+        if (disposed || busy.current) return;
+        const start = version.current;
+        const update = await manager.list();
+        const metadata = await manager.projects?.().catch(() => undefined);
+        if (!disposed && start === version.current && manager.projects) {
+          setMetadataMissing(!metadata);
+          if (!metadata) setError(refreshError);
+        }
+        if (!disposed && start === version.current && metadata) {
+          setError((current) => (current === refreshError ? "" : current));
+          setProjects((previous) =>
+            JSON.stringify(previous) === JSON.stringify(metadata)
+              ? previous
+              : metadata,
+          );
+        }
+        if (
+          !disposed &&
+          start === version.current &&
+          JSON.stringify(update) !== JSON.stringify(catalog)
+        ) {
+          // The previous view may have closed while the runtime was spawning.
+          if (update.sessions.length > catalog.sessions.length) {
+            setExpanded(true);
+            setZoom(false);
+            setMenu(undefined);
+          }
+          setCatalog((current) => (current === catalog ? update : current));
+        }
+      } catch {
+        // A transient failure shouldn't interrupt the foreground shell.
+      }
+      if (!disposed) timer = window.setTimeout(refresh, 1000);
+    };
+    timer = window.setTimeout(refresh, 1000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [manager, switching, catalog]);
+
+  useLayoutEffect(() => {
+    if (active && footer && !switching && native) {
+      void manager
+        .ready?.(active)
+        .catch(() => setError("Could not focus window"));
+    }
+  }, [active, footer, switching, manager, native?.window]);
+
+  useLayoutEffect(() => {
+    if (group && active) recent.current.set(group.id, active);
+    if (!switching && !menu && !creating && !help && (!board || board.hidden)) {
+      selected.current?.scrollIntoView({ block: "nearest" });
+      focus();
+    }
+  }, [active, expanded, switching, zoom, footer, creating, help, board]);
+
+  // Show drag updates immediately. Coalesce queued resize events and send the
+  // final tree before any subsequent operation that changes group membership.
+  const resizeGroup = (tree: Tree) => {
+    if (!group || busy.current || tree === group.tree) return;
+    if (!native) {
+      setLayouts((old) => ({ ...old, [group.id]: tree }));
+      return;
+    }
+    setCatalog({
+      ...native,
+      groups: native.groups.map((t) => (t === group.tree ? tree : t)),
+    });
+    const revision = ++version.current;
+    writes.current = writes.current.then(async () => {
+      if (revision !== version.current) return;
+      try {
+        const result = await manager.apply!({ kind: "resize", tree });
+        if (revision === version.current && !busy.current) setCatalog(result);
+      } catch {
+        if (revision === version.current) setError("Could not save pane sizes");
+      }
+    });
+  };
+  const apply = async (
+    action:
+      | ActionV1
+      | ProjectActionV1
+      | { kind: "reorder"; id: number; step: number },
+    maximize = false,
+  ) => {
+    if (busy.current || !manager.apply) return;
+    busy.current = true;
+    setSwitching(true);
+    setError("");
+    setMenu(undefined);
+    try {
+      await writes.current;
+      if (action.kind === "move" && hasPendingInput(view(action.id).client)) {
+        setError("Input in progress. Retry the move once it finishes.");
+        return;
+      }
+      version.current++;
+      const next =
+        action.kind === "reorder"
+          ? await manager.reorder!(action.id, action.step)
+          : action.kind === "add" || action.kind === "open"
+            ? await manager.project!(action)
+            : await manager.apply(action);
+      if (action.kind === "add") setCreating(false);
+      if (action.kind !== "select" && manager.projects) {
+        try {
+          setProjects(await manager.projects());
+          setMetadataMissing(false);
+        } catch {
+          setMetadataMissing(true);
+          setError(refreshError);
+        }
+      }
+      if (
+        action.kind === "open" ||
+        (action.kind === "create" && !action.target) ||
+        (action.kind === "move" && action.window === next.window)
+      )
+        setExpanded(true);
+      if (action.kind !== "add") setZoom(maximize);
+      setCatalog(next);
+    } catch (reason) {
+      setError(
+        action.kind === "add" || action.kind === "open"
+          ? String(reason)
+          : String(reason).includes("window unavailable")
+            ? "Pane moved. Reopen Canopy to recover its window."
+            : "Could not " + action.kind + " pane",
+      );
+    } finally {
+      busy.current = false;
+      setSwitching(false);
+    }
+  };
+  const change = async (
+    id?: number,
+    axis?: "x" | "y",
+    target = active,
+    maximize = false,
+  ) => {
+    if (switching) return;
+    if (id === active) {
+      focus();
+      return;
+    }
+    if (native)
+      return apply(
+        id === undefined
+          ? {
+              kind: "create",
+              axis: axis ?? null,
+              target: axis ? (target ?? null) : null,
+            }
+          : { kind: "select", id },
+        maximize,
+      );
+    if (!group || !target) return;
+    setSwitching(true);
+    setError("");
+    try {
+      const next = await (id === undefined
+        ? manager.create()
+        : manager.select(id));
+      if (axis) {
+        setLayouts((old) => ({
+          ...old,
+          [group.id]: split(group.tree, target, next.active, axis),
+        }));
+      } else if (id === undefined) setExpanded(true);
+      setZoom(maximize);
+      setCatalog(next);
+    } catch {
+      setError(
+        id === undefined
+          ? "Could not open terminal"
+          : "Could not switch terminal",
+      );
+    } finally {
+      setSwitching(false);
+    }
+  };
+  const choose = (action: PaneAction, target = active) => {
+    setMenu(undefined);
+    if (!group || !target || !group.ids.includes(target) || switching) return;
+    if (typeof action === "object")
+      void apply({ kind: "move", id: target, ...action });
+    else if (action === "close") void apply({ kind: "close", id: target });
+    else if (action === "zoom") {
+      if (group.ids.length < 2) return;
+      if (target !== active) {
+        void change(target, undefined, active, true);
+      } else setZoom(!zoom);
+    } else void change(undefined, action === "right" ? "x" : "y", target);
+  };
+  const showGroup = (id: number) => {
+    const last = recent.current.get(id);
+    void change(
+      last && groups.find((g) => g.id === id)?.ids.includes(last) ? last : id,
+    );
+  };
+  useLayoutEffect(() => {
+    const navigate = (event: KeyboardEvent) => {
+      if (
+        !active ||
+        !group ||
+        event.metaKey ||
+        menu ||
+        creating ||
+        help ||
+        (board && !board.hidden)
+      )
+        return;
+      if (
+        event.ctrlKey &&
+        event.shiftKey &&
+        !event.altKey &&
+        event.code === "Slash"
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && !switching) setHelp(true);
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (
+        manager.board &&
+        event.ctrlKey &&
+        event.shiftKey &&
+        !event.altKey &&
+        (key === "b" || key === "n")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && !switching)
+          setBoard(
+            key === "b"
+              ? {}
+              : { initialText: view(active).selection.current?.() ?? "" },
+          );
+        return;
+      }
+      const step =
+        event.key === "PageDown" ? 1 : event.key === "PageUp" ? -1 : 0;
+      const move =
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        key.startsWith("arrow") &&
+        !zoom &&
+        group.ids.length > 1;
+      const command =
+        event.ctrlKey &&
+        !event.altKey &&
+        (event.shiftKey
+          ? ["d", "e", "t", "z", "p"].includes(key) ||
+            (!!step && !!manager.reorder)
+          : !!step);
+      if (!move && !command) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || switching) return;
+      if (move) {
+        const next = neighbor(active, event.key);
+        if (next) void change(next);
+      } else if (step && event.shiftKey) {
+        void apply({ kind: "reorder", id: active, step });
+      } else if (step) {
+        const index = groups.indexOf(group);
+        showGroup(groups[(index + step + groups.length) % groups.length].id);
+      } else if (key === "t") void change();
+      else if (key === "p") setMenu({ id: active, x: 8, y: innerHeight });
+      else choose(key === "d" ? "right" : key === "e" ? "down" : "zoom");
+    };
+    document.addEventListener("keydown", navigate, true);
+    return () => document.removeEventListener("keydown", navigate, true);
+  });
+
+  const recovery = notice && (
+    <span role="alert">
+      {notice}
+      {notice.startsWith("Workspace save failed") && manager.discard && (
+        <button
+          onClick={() =>
+            void manager.discard!().catch(() => setError("Retry Quit"))
+          }
+        >
+          Quit without saving
+        </button>
+      )}
+    </span>
+  );
+  if (native && !active)
+    return (
+      <div className="empty-window">
+        <p>No terminals in this window</p>
+        <button autoFocus disabled={switching} onClick={() => void change()}>
+          New terminal
+        </button>
+        <button
+          title="Quit Canopy and end all sessions"
+          onClick={() =>
+            void manager
+              .client(1)({ kind: "quit" })
+              .catch(() => setError("Quit failed"))
+          }
+        >
+          Quit
+        </button>
+        {error && <p role="alert">{error}</p>}
+        {recovery}
+      </div>
+    );
+  if (!catalog || !active || !group)
+    return error ? <p role="alert">{error}</p> : null;
+  const multiple = group.ids.length > 1;
+  return (
+    <div className="workspace">
+      <div
+        className="activity-announcement"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {pending.length
+          ? "New output in " + pending.map((id) => "pane " + id).join(", ")
+          : ""}
+      </div>
+      {board &&
+        manager.board &&
+        createPortal(
+          <Board
+            request={manager.board}
+            control={manager.control}
+            progress={manager.progress}
+            managed={manager.managed}
+            visibleBoard={!board.hidden}
+            queue={manager.queue}
+            projects={projects.projects}
+            initialText={board.initialText}
+            close={() => setBoard({ hidden: true })}
+          />,
+          document.body,
+        )}{" "}
+      {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+      {expanded && (
+        <nav
+          aria-label="Terminals"
+          aria-keyshortcuts="Control+PageUp Control+PageDown"
+        >
+          {manager.project && (
+            <button
+              className="new-project"
+              disabled={switching}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setError("");
+                setCreating(true);
+              }}
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16">
+                <path d="M8 2v12M2 8h12" />
+              </svg>
+              New project
+            </button>
+          )}
+          {sections.map(({ project, groups }) => (
+            <div key={project?.id ?? "scratch"} className="project-section">
+              <h2 title={project?.name}>
+                {project?.name ??
+                  (metadataMissing
+                    ? "Unverified terminals"
+                    : manager.project
+                      ? "Scratch"
+                      : "Terminals")}
+              </h2>
+              {project?.folders.length === 0 && (
+                <p className="empty-project">No folders</p>
+              )}
+              {project?.folders.map((path, folder) => {
+                const label = folderLabel(project.folders, folder);
+                return (
+                  <button
+                    key={folder}
+                    title={path}
+                    aria-label={"Open " + label}
+                    className="open-folder"
+                    disabled={switching}
+                    onClick={() =>
+                      void apply({ kind: "open", project: project.id, folder })
+                    }
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="M1.5 3h5l2 2h6v8h-13z" />
+                    </svg>
+                    <div className="folder-name">{label}</div>
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="M8 3v10M3 8h10" />
+                    </svg>
+                  </button>
+                );
+              })}
+              {groups.map(({ id, ended, ids }) => {
+                const activity = ids.find((pane) => pending.includes(pane));
+                const folder = bindings.get(id)?.folder;
+                const path =
+                  project && folder !== undefined
+                    ? project.folders[folder]
+                    : undefined;
+                return (
+                  <button
+                    key={id}
+                    ref={id === group.id ? selected : null}
+                    aria-current={id === group.id ? "true" : undefined}
+                    aria-label={`Terminal ${id}`}
+                    aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
+                    title={path}
+                    aria-description={
+                      [activity && "New output", ended && "Session ended", path]
+                        .filter(Boolean)
+                        .join(", ") || undefined
+                    }
+                    disabled={switching}
+                    onClick={() =>
+                      activity ? void change(activity) : showGroup(id)
+                    }
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="m2 4 4 4-4 4m6 0h6" />
+                    </svg>
+                    <div className="folder-name">
+                      Terminal {id}
+                      {project && folder !== undefined && (
+                        <small>{folderLabel(project.folders, folder)}</small>
+                      )}
+                    </div>
+                    {activity ? (
+                      <span className="new-output">New</span>
+                    ) : ids.length > 1 ? (
+                      <span>{ids.length} panes</span>
+                    ) : (
+                      ended && <span>Ended</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+      )}
+      {creating && (
+        <ProjectDialog
+          busy={switching}
+          error={error}
+          close={() => {
+            setCreating(false);
+            setError("");
+          }}
+          create={(name, folders) => void apply({ kind: "add", name, folders })}
+        />
+      )}
+      <div className="pane-area" data-multiple={multiple && !zoom}>
+        {footer && (
+          <Splits
+            tree={zoom ? active : group.tree}
+            onChange={resizeGroup}
+            onResizeEnd={focus}
+            renderPane={(id) => (
+              <section
+                data-pane={id}
+                data-focused={id === active}
+                aria-label={"Pane " + id}
+                onFocusCapture={(event) => {
+                  if (
+                    event.target instanceof HTMLTextAreaElement &&
+                    id !== active
+                  )
+                    void change(id);
+                }}
+                onContextMenu={(event) => {
+                  if (event.shiftKey) return;
+                  event.preventDefault();
+                  setMenu({ id, x: event.clientX, y: event.clientY });
+                }}
+              >
+                <App
+                  client={view(id).client}
+                  focused={id === active}
+                  footerHost={footer}
+                  switching={switching}
+                  readSelection={view(id).selection}
+                  focusTerminal={view(id).focus}
+                  controls={
+                    <>
+                      <button
+                        aria-label="Toggle sidebar"
+                        aria-expanded={expanded}
+                        title="Toggle sidebar"
+                        onClick={() => setExpanded(!expanded)}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <rect
+                            x="1.5"
+                            y="2.5"
+                            width="13"
+                            height="11"
+                            rx="1.5"
+                          />
+                          <path d="M6 3v10" />
+                        </svg>
+                      </button>
+                      <button
+                        aria-label="New terminal"
+                        aria-keyshortcuts="Control+Shift+T"
+                        title="New scratch terminal (Ctrl+Shift+T)"
+                        disabled={switching}
+                        onClick={() => void change()}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <path d="M8 2v12M2 8h12" />
+                        </svg>
+                      </button>
+                      <button
+                        aria-label="Pane actions"
+                        disabled={switching}
+                        title="Pane actions (Ctrl+Shift+P)"
+                        aria-keyshortcuts="Control+Shift+P"
+                        aria-haspopup="menu"
+                        onClick={(event) => {
+                          const box =
+                            event.currentTarget.getBoundingClientRect();
+                          setMenu({
+                            id: active,
+                            x: box.left,
+                            y: box.top - 124,
+                          });
+                        }}
+                      >
+                        •••
+                      </button>
+                      <button
+                        aria-label="Keyboard shortcuts"
+                        aria-keyshortcuts="Control+Shift+/"
+                        title="Keyboard shortcuts (Ctrl+Shift+/)"
+                        aria-haspopup="dialog"
+                        disabled={switching}
+                        onClick={() => setHelp(true)}
+                      >
+                        ?
+                      </button>
+                      {manager.board && (
+                        <button
+                          aria-keyshortcuts="Control+Shift+B"
+                          title="Task board (Ctrl+Shift+B)"
+                          aria-haspopup="dialog"
+                          disabled={switching}
+                          onClick={() => setBoard({})}
+                        >
+                          Board
+                        </button>
+                      )}{" "}
+                      {pending.length > 0 && (
+                        <button
+                          className="new-output"
+                          aria-label={"Show new output in pane " + pending[0]}
+                          disabled={switching}
+                          onClick={() => void change(pending[0])}
+                        >
+                          New ({pending.length})
+                        </button>
+                      )}
+                      {multiple && (
+                        <button
+                          disabled={switching}
+                          aria-label={zoom ? "Restore panes" : "Zoom pane"}
+                          onClick={() => choose("zoom")}
+                        >
+                          {zoom ? "Restore" : "Zoom"}
+                        </button>
+                      )}
+                      {multiple ? (
+                        <span>Pane {active}</span>
+                      ) : (
+                        !expanded &&
+                        catalog.sessions.length > 1 && (
+                          <span>Terminal {active}</span>
+                        )
+                      )}
+                      {error && !creating && <span role="alert">{error}</span>}
+                      {recovery}
+                    </>
+                  }
+                />
+              </section>
+            )}
+          />
+        )}
+      </div>
+      <div className="workspace-footer" ref={setFooter} />
+      {menu && (
+        <PaneMenu
+          position={menu}
+          zoom={zoom}
+          canZoom={multiple}
+          destinations={
+            native
+              ? {
+                  current: native.window,
+                  groups: groups
+                    .filter((g) => g !== group && compatible(g.id))
+                    .map((g) => g.id),
+                  windows: native.windows.filter((w) => w !== native.window),
+                }
+              : undefined
+          }
+          choose={(action) => choose(action, menu.id)}
+          close={(restore) => {
+            setMenu(undefined);
+            if (restore) focus();
+          }}
+        />
+      )}
+    </div>
+  );
+}

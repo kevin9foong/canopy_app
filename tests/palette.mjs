@@ -1,0 +1,347 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright-core";
+import { createProfile } from "../tools/profile.mjs";
+
+const exe = resolve(
+  process.env.CARGO_TARGET_DIR || "target",
+  "debug",
+  "canopy.exe",
+);
+const evidence = process.env.CANOPY_EVIDENCE_DIR || resolve("evidence");
+
+function alive(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+    return false;
+  }
+}
+
+async function until(label, check) {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const result = await check();
+    if (result) return result;
+    await delay(100);
+  }
+  throw Error("Timeout waiting for " + label);
+}
+
+async function exercise(root, scale) {
+  const prefix = "palette-" + scale * 100;
+  const profile = await createProfile(root, prefix);
+  profile.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS +=
+    " --force-device-scale-factor=" + scale;
+  const url = "http://127.0.0.1:" + profile.port + "/json/list";
+  const runtimes = [],
+    captures = [];
+  let app, browser, page, shell;
+  const targets = () =>
+    fetch(url, { signal: AbortSignal.timeout(1500) })
+      .then((response) => response.json())
+      .catch(() => null);
+
+  async function launch() {
+    app = spawn(exe, ["--shell", "cmd.exe", "--cwd", profile.cwd], {
+      cwd: dirname(exe),
+      env: profile.env,
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    await once(app, "spawn");
+    runtimes.push(app.pid);
+    await until("WebView2", async () => {
+      assert(alive(app.pid), "runtime exited before connection");
+      return (await targets())?.some((t) => t.url.includes("tauri.localhost"));
+    });
+    await delay(650);
+    browser = await chromium.connectOverCDP(
+      "http://127.0.0.1:" + profile.port,
+      {
+        timeout: 8000,
+      },
+    );
+    page = await until("page", () =>
+      browser
+        .contexts()
+        .flatMap((context) => context.pages())
+        .find((p) => p.url().includes("tauri.localhost")),
+    );
+    page.setDefaultTimeout(10000);
+    await page.bringToFront();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await page.evaluate(() => devicePixelRatio), scale);
+  }
+
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const dialog = (name) => page.getByRole("dialog", { name, exact: true });
+  const key = (value) => page.keyboard.press(value);
+  const board = () => dialog("Task board");
+  const edit = (title) => button("Edit " + title);
+  const hidden = (locator) => locator.waitFor({ state: "hidden" });
+
+  async function quit() {
+    await button("Quit").click();
+    await until("Quit cleanup", () => app.exitCode !== null && !alive(shell));
+    assert.equal(app.exitCode, 0);
+    await browser.close();
+    await until("WebView2 shutdown", async () => (await targets()) === null);
+  }
+
+  async function checkSessions(ended) {
+    const snapshot = await page.evaluate(() =>
+      window.__TAURI_INTERNALS__.invoke("window_state"),
+    );
+    assert.equal(snapshot.active, 1);
+    assert.deepEqual(snapshot.sessions, [{ id: 1, ended }]);
+    const children = execFileSync(
+      "pwsh.exe",
+      [
+        "-NoProfile",
+        "-Command",
+        `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} AND Name='cmd.exe'" | ForEach-Object { $_.ProcessId }`,
+      ],
+      { windowsHide: true, timeout: 15000, encoding: "utf8" },
+    );
+    assert.equal(children.trim(), ended ? "" : String(shell));
+  }
+
+  async function probe(marker) {
+    await page.waitForFunction(() => {
+      const pane = document.querySelector('[data-pane="1"][data-focused=true]');
+      return (
+        pane?.querySelector(".xterm-helper-textarea:focus") &&
+        pane
+          .querySelector(".xterm-cursor")
+          ?.parentElement?.textContent.trimEnd() === "CNP>"
+      );
+    });
+    await page.keyboard.type("set CNP_TOKEN=" + marker);
+    await key("Enter");
+    await page.keyboard.type("node p.cjs");
+    await key("Enter");
+    const pid = await until("live prompt " + marker, async () => {
+      const grid = (await page.locator(".xterm-rows").textContent()).replace(
+        /\s/g,
+        "",
+      );
+      const match = new RegExp(
+        "PID=(\\d+)TOKEN=" + marker + "SIZE=\\d+x\\d+CNP>",
+      ).exec(grid);
+      return match && Number(match[1]);
+    });
+    assert(alive(pid));
+    return pid;
+  }
+
+  async function capture(name) {
+    const visible = await page.evaluate(() =>
+      [
+        document.body.innerText,
+        ...Array.from(
+          document.querySelectorAll("input, textarea"),
+          (el) => el.value,
+        ),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .replace(/\s/g, ""),
+    );
+    assert(!/[a-z]:[\\/]/i.test(visible), "Drive path");
+    for (const path of [
+      tmpdir(),
+      process.env.USERPROFILE,
+      profile.cwd,
+      profile.dir,
+    ])
+      assert(
+        !visible.includes(path.toLowerCase().replace(/\s/g, "")),
+        "Private path",
+      );
+    assert(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth + 1 &&
+          Array.from(document.querySelectorAll("dialog[open]")).every(
+            (el) => el.scrollWidth <= el.clientWidth + 1,
+          ),
+      ),
+      "Horizontal overflow",
+    );
+    const file = prefix + "-" + name + ".png";
+    await page.screenshot({ path: join(evidence, file) });
+    captures.push(file);
+  }
+
+  const titles = [
+    "Audit compatibility across archived API revisions and document migration risks for existing mobile clients before the next rollout",
+    "Check pagination under load",
+    "Review application logs",
+    "Compare network traces",
+    "Verify schema migration",
+    "Summarize test results",
+    "Review deployment plan",
+    "Document rollback steps",
+    "Update release notes",
+    "Verify offline recovery",
+    "Inspect pending approvals",
+    "Test date formatting",
+  ];
+  const colors = [];
+  async function prompt(name) {
+    const pair = await page.locator(".xterm-rows").evaluate((rows) => {
+      let surface = rows;
+      while (
+        surface &&
+        getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)"
+      )
+        surface = surface.parentElement;
+      return [
+        getComputedStyle(rows).color,
+        getComputedStyle(surface).backgroundColor,
+      ];
+    });
+    const [fg, bg] = pair.map((rgb) => {
+      const [r, g, b] = rgb
+        .match(/\d+/g)
+        .map(Number)
+        .map((n) => {
+          const c = n / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    });
+    assert.equal(bg > fg, name === "light");
+    assert((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 4.5);
+    colors.push(pair);
+    await capture(name + "-prompt");
+  }
+
+  async function toggle(light) {
+    await button("Keyboard shortcuts").click();
+    const help = dialog("Keyboard shortcuts");
+    const choice = help.getByRole("checkbox", { name: "Light palette" });
+    await choice.waitFor();
+    assert.equal(await choice.isChecked(), !light);
+    await choice.focus();
+    await key("Space");
+    assert.equal(await choice.isChecked(), light);
+    await capture((light ? "light" : "dark") + "-focus");
+    await key("Escape");
+    await hidden(help);
+  }
+
+  async function openBoard(count) {
+    await key("Control+Shift+b");
+    await board()
+      .getByText(count + " of " + count + " tasks", { exact: true })
+      .waitFor();
+  }
+  async function closeBoard() {
+    await key("Escape");
+    await hidden(board());
+  }
+  async function draft(title, text) {
+    await button("New task").click();
+    const editor = dialog("New task");
+    await editor.getByLabel("Title", { exact: true }).fill(title);
+    await editor
+      .getByRole("textbox", { name: "Instruction", exact: true })
+      .fill(text);
+    await editor.getByLabel("Project", { exact: true }).fill("FormSG");
+    await button("Save draft").click();
+  }
+  async function dense(name) {
+    await edit(titles[0]).focus();
+    assert.equal(
+      await board()
+        .getByRole("button", { name: /^Edit / })
+        .count(),
+      titles.length,
+    );
+    await capture(name + "-dense");
+    await draft("Review the export", "   ");
+    const editor = dialog("New task");
+    await editor.getByText("Enter an instruction.", { exact: true }).waitFor();
+    await capture(name + "-error");
+    await key("Escape");
+    await hidden(editor);
+    await closeBoard();
+  }
+  try {
+    await launch();
+    shell = await probe("before");
+    const initial = await page
+      .locator(".xterm-helper-textarea")
+      .elementHandle();
+    const preserved = async () =>
+      assert(
+        await initial.evaluate(
+          (el) => el.isConnected && document.activeElement === el,
+        ),
+      );
+    await prompt("dark");
+    await openBoard(0);
+    await capture("dark-empty");
+    await closeBoard();
+    await toggle(true);
+    assert.equal(await probe("light"), shell);
+    await preserved();
+    await prompt("light");
+    await openBoard(0);
+    await capture("light-empty");
+    for (const title of titles) {
+      await draft(title, title + ".");
+      await edit(title).waitFor();
+    }
+    await dense("light");
+    await toggle(false);
+    assert.equal(await probe("after"), shell);
+    await preserved();
+    await prompt("restored");
+    assert.deepEqual(colors[2], colors[0]);
+    await openBoard(titles.length);
+    await dense("dark");
+    await checkSessions(false);
+    await quit();
+    return {
+      scale,
+      runtimes,
+      shell,
+      captures,
+      colors,
+      drafts: titles.length,
+      focusAndPidRestored: true,
+      quit: true,
+    };
+  } finally {
+    if (app?.pid && app.exitCode === null && app.signalCode === null)
+      app.kill();
+    try {
+      await browser?.close();
+    } finally {
+      await profile.dispose();
+    }
+  }
+}
+if (process.platform !== "win32") throw Error("Requires Windows WebView2");
+fs.mkdirSync(evidence, { recursive: true });
+const root = fs.mkdtempSync(join(tmpdir(), "canopy-palette-"));
+try {
+  const results = [];
+  for (const scale of [1, 1.5]) results.push(await exercise(root, scale));
+  fs.writeFileSync(
+    join(evidence, "palette.json"),
+    JSON.stringify(results, null, 2) + "\n",
+  );
+  console.log("Palette passed", results);
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}

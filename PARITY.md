@@ -1,0 +1,20 @@
+# Canopy terminal compatibility · matrix 1
+
+The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/release-notes/1-3-0), including scrollback search. The [feature guide](https://ghostty.org/docs/features) and [VT interface](https://ghostty.org/docs/vt) supply categories. The documentation is rolling. This is a behavioral comparison with Canopy, without a side-by-side Ghostty run. Recheck on each native OS before promoting a row. No Windows result transfers to macOS.
+
+| Area | Windows ConPTY and WebView2 | macOS PTY and WebKit | Probe and limits |
+| --- | --- | --- | --- |
+| Windows, tabs and nested splits | Exercised | Unrun | Moves and splits cover process identity, zoom and resize |
+| Scrollback and wheel | Partial | Unrun | 300 lines, 1,000 retained lines in the mounted view. Historical scrollback lost on remount |
+| Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, current selection only, recalculated on input or navigation. No native Find menu or highlight-all |
+| Selection, copy and paste | Partial | Unrun | Mouse and delayed multiline in-memory clipboard in [interactions](tests/interactions.mjs). System clipboard permissions untested |
+| Bracketed paste | Partial | Unrun | [VT replay](tests/fixtures/) and [raw bytes](tests/parity.mjs) distinguish mode and transport |
+| Resizing and keyboard | Partial | Unrun | Native resize, zoom, cursor and focus in 1B.3. Fixed [shortcuts](src/shortcuts.tsx), no key remapping |
+| Quick terminal and shell integration | Gap | Unrun | No global dropdown, prompt marks or jump between shell commands. Cwd supplied at launch |
+| Shells and native agent TUIs | Partial | Unrun | PowerShell 7 and cmd. Codex composer exercised offline. Claude absent. WSL unrun |
+| Alternate screen, editors and pagers | Partial | Unrun | Synthetic editor reattached, [Vim and less probes](tests/parity.mjs) separate. Other DEC modes unverified |
+| Mouse reporting | Partial | Unrun | SGR mouse press and release verified at identical coordinates. Motion and modifier reporting unrun |
+| IME | Partial | Unrun | [WebView composition](https://chromedevtools.github.io/devtools-protocol/tot/Input/) cancellation and commit probe. No physical IME or candidate-window verification |
+| Text and fonts | Partial | Unrun | CJK, box drawing, combining marks, emoji clusters and ligature samples. Cascadia Mono, Consolas, Menlo then monospace fallback. Combined accents visible. The joined technologist emoji split into two glyphs. Operators stayed separate |
+| Color and graphics | Partial | Unrun | RGB foreground verified. Kitty probe displayed no image. No image renderer installed. Sixel and iTerm images unrun |
+| Renderer and accessibility | Partial | Unrun | DOM renderer, keyboard focus and status labels. WebGL and native screen reader trials unrun |

@@ -1,0 +1,65 @@
+import { createRoot } from "react-dom/client";
+import { App } from "../../src/view";
+import { createFixture } from "./fake";
+import { overnight } from "./overnight";
+import { Workspace } from "../../src/workspace";
+import type { SessionManager } from "../../src/client";
+
+if (import.meta.env.MODE !== "canopy-fixture")
+  throw Error("Development fixture disabled");
+const { client, sleep, controls } = createFixture();
+Object.assign(window, { canopyFixture: controls });
+const root = createRoot(document.getElementById("root")!);
+if (location.hash === "#overnight") {
+  root.render(<Workspace manager={overnight(client)} />);
+} else if (location.hash === "#splits") {
+  const fixtures = [createFixture()];
+  let active = 1;
+  const manager: SessionManager = {
+    async list() {
+      return {
+        active,
+        sessions: fixtures.map((_, i) => ({ id: i + 1, ended: false })),
+      };
+    },
+    async create() {
+      active = fixtures.push(createFixture());
+      return manager.list();
+    },
+    async select(id) {
+      active = id;
+      return manager.list();
+    },
+    client: (id) => fixtures[id - 1].client,
+  };
+  root.render(<Workspace manager={manager} />);
+} else if (location.hash === "#reopen") {
+  const second = createFixture();
+  second.controls.output("second shell");
+  let active = 1;
+  let firstList = true;
+  const manager: SessionManager = {
+    async list() {
+      const ids = firstList ? [1] : [1, 2];
+      const snapshot = {
+        active,
+        sessions: ids.map((id) => ({ id, ended: false })),
+      };
+      // A pending launch commits after the reopened view's first snapshot.
+      if (firstList) active = 2;
+      firstList = false;
+      return snapshot;
+    },
+    async create() {
+      throw Error("capacity");
+    },
+    async select(id) {
+      active = id;
+      return manager.list();
+    },
+    client: (id) => (id === 1 ? client : second.client),
+  };
+  root.render(<Workspace manager={manager} />);
+} else {
+  root.render(<App client={client} sleep={sleep} />);
+}

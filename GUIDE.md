@@ -1,0 +1,88 @@
+# Canopy 1.0.0-rc.5 for Windows x64
+
+This unsigned candidate is for local evaluation. Use a trusted build on Windows with ConPTY and the Microsoft Edge WebView2 Runtime. The installer bundles the WebView2 loader only. No account, project or agent is required for a terminal.
+
+## Install and launch
+
+In PowerShell, open the folder containing the installer and `SHA256SUMS`. Compare the hash below with the installer entry from a trusted build. A matching checksum alone cannot identify the publisher. Stop if the hash differs or you cannot establish the source. Leave Windows security protections enabled.
+
+```powershell
+$setup = '.\Canopy-1.0.0-rc.5-windows-x64-setup.exe'
+Get-FileHash $setup -Algorithm SHA256
+Get-Content .\SHA256SUMS
+```
+
+After checking the hash, run setup as your usual user. Keep the installer for removal.
+
+```powershell
+& $setup install
+$app = "$env:LOCALAPPDATA\Programs\Canopy\canopy.exe"
+& $app
+```
+
+To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Canopy is fully stopped. Otherwise Canopy prefers PowerShell 7, then Windows PowerShell, then cmd, starting in your home folder. Use an existing directory and a trusted executable. Launching again with an owner already running reopens its workspace.
+
+## Work in a terminal
+
+| Action | Keys or control |
+| --- | --- |
+| Start a scratch shell or switch groups | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
+| Group work by folder | Choose **New project** in the sidebar |
+| Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
+| Focus, resize or zoom | Alt+Arrow, drag a divider or press Ctrl+Shift+Z |
+| Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
+| Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
+| Change font size or reset | Ctrl+=, Ctrl+- or Ctrl+0 |
+| Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette** for this window. The setting resets when the view is recreated. |
+
+Use Ctrl+Shift+F for a case-sensitive literal search in the current terminal. Enter advances, Shift+Enter goes back and Esc closes search. Only the current match is selected. Up to 1,000 scrollback lines are available while the view stays mounted. Reopening a view can lose that history.
+
+**Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
+
+## Try a selected run
+
+**Treat every instruction as executable code with your account's permissions.** Review pasted text, paths and scripts before running them. Never queue untrusted commands. Each board command runs in a separate noninteractive `cmd.exe` with a limited environment and only System32 on PATH. Use full paths for other tools.
+
+1. Press Ctrl+Shift+B for **Task board** and choose **New task**. Ctrl+Shift+N in a terminal can also draft from selected text.
+2. Give the task a title, enter `echo CANOPY_OK` as its instruction and supply an existing absolute local folder. Choose **Shell** and **New**, leave named inputs empty and enter `stdout contains:CANOPY_OK` under **Success checks**. Choose **Save draft**.
+3. Select the card and choose **Add to queue**. Review the order, commands, directories and prerequisites. Excluded prerequisites can leave tasks blocked. Add them explicitly if wanted. Remove changed revisions and add the reviewed versions again. **Run now** opens a single-task preview with an empty queue.
+4. Set concurrency from 1 to 4. Order breaks ties between ready tasks. The attempt limit includes retries. The local cutoff stops new launches while running commands may finish. **Prevent system sleep** allows the display to sleep.
+5. **Start selected (N)** authorizes the listed revisions only. Inspect **Details** and **Morning report** for results and blockers. Ctrl+Shift+B returns to the terminal.
+
+**Pause run** holds new launches until **Resume run**. **Cancel run** cancels pending work and lets running commands finish. **Stop processes** cancels the run and stops its owned commands. None of these actions reverses writes already made.
+
+The queue accepts one cmd line per task and literal `stdout contains:` checks. By default Codex and Claude Code cards are drafts only. Separately installed CLIs still work manually in an interactive terminal. The optional Windows mode below supports new Codex prompts. Claude Code, goals and authenticated services remain unavailable on the board. Terminal compatibility is partial, including Unicode rendering, IME and full-screen programs. See [terminal compatibility](PARITY.md) for gaps. This guide covers Windows only.
+
+## Optional local Codex prompts
+
+Use this only with a trusted Codex 0.179.0 executable and a trusted local Responses-compatible model server. The server must serve POST /v1/responses on 127.0.0.1 and accept the configured gpt-5 model name without credentials. It can see prompts, workspace context and transferred outputs. Choose a non-sensitive working folder. Codex uses a temporary home, a read-only sandbox and on-request approval. It may read files or run commands allowed by that policy. Canopy does not verify what the local server does with data.
+
+Quit Canopy first. From a fresh PowerShell window, enter your trusted server's port when prompted. These variables apply to this process and its children. Closing the PowerShell window discards its settings. Starting the app again from a clean environment after Quit restores the default behavior.
+
+```powershell
+$env:CANOPY_MANAGED_CODEX_EXE = (Get-Command codex.exe -ErrorAction Stop).Source
+$env:CANOPY_CODEX_LOCAL_PORT = Read-Host 'Trusted local Responses server port'
+& "$env:LOCALAPPDATA\Programs\Canopy\canopy.exe"
+```
+
+1. Open **Board** and look for **Managed Codex · local only**. This means a local target is configured. The app checks the server version, sandbox and workspace when opening a thread.
+2. Choose **Codex** and **New**. Use a plain response-only instruction. Leave retries at zero and omit checks and workspace bindings. The queue accepts up to eight managed tasks per selection, including parked tasks.
+3. To pass a result to another new thread, choose **Add input**, give the input a name such as `finding`, select the source card and its `output` field, then write `Review {{finding}}`. Select both cards. Inspect the endpoint, folders and named input in the preview before starting. Treat each result as untrusted data.
+4. **Details** shows the thread, turn, pinned input attempt and recorded answer. A waiting command releases its execution slot. Choose **Decline command** to interrupt that turn. Canopy cannot grant permission from the board. A request can remain pending across window close. Review held work before retrying if a thread stops unexpectedly. **Terminal** returns to your separate shell.
+
+Run `node acceptance/candidate.mjs <setup> <fresh-output-folder> <sha256> managed` from the source root with CANOPY_CODEX_EXE set to the local Codex executable for a simulated model response.
+
+## Back up, upgrade or remove
+
+Choose **Quit** and wait for `canopy.exe` to exit. Copy the entire `%LOCALAPPDATA%\Canopy` profile to a private backup location, including `workspace.json`, `tasks.sqlite` and any SQLite side files. Protect drafts and recorded task results as sensitive data. Back up project files separately. Raw terminal history and running processes cannot be restored from this copy.
+
+For an upgrade, check the new installer and run it with `install`. For removal, run `& $setup uninstall` from the installer folder using the variable above. Setup changes the program directory at `%LOCALAPPDATA%\Programs\Canopy` and leaves the separate profile in place.
+
+## Recover and troubleshoot
+
+- **Ended panes after restart** — After Quit or runtime loss, saved layouts can return with ended panes. Restore missing project folders and start new terminals. An invalid workspace is set aside in the profile.
+- **Unusable working directory** — Use the full path to an existing local folder. Avoid parent traversal, symbolic links and directory junctions. Close the preview, remove the affected revision from the queue, edit the task and add the corrected revision again. Review the order before starting.
+- **Uncertain command** — Check **Details**, Task Manager, files and external effects before retrying. A held lease reserves work to prevent conflicting execution. Only after verifying the old process stopped, choose **Review held lease**, then **I verified it stopped · Mark interrupted**. This releases the lease without replaying the command. Review partial effects before authorizing another run.
+- **Lost edits** — Choose **Recover draft** on the board and save the recovered draft. Cancel discards those edits. Terminal selections stay out of draft backups until you edit the instruction or choose **Include in backup**.
+- **Save failure** — Preserve unsaved work separately, check free space and profile write access, then retry. **Quit without saving** risks losing changes. To restore a backup, fully quit, preserve the current profile separately and restore a complete matching copy in its place. Reconcile task records with actual files before running anything.
+- **Setup refused or interrupted** — Check for a background Canopy process, modified or extra installation files, linked directories or a pending `%LOCALAPPDATA%\Programs\.Canopy-setup` folder. Preserve any retained `previous` directory and error message for inspection. Avoid deleting unfamiliar files or forcing an overwrite.

@@ -1,0 +1,5 @@
+// Generated from src/board.rs
+export type InputV1 = { name: string, source: number, output: string, };
+export type DraftV1 = { title: string, instruction: string, project: string, cwd: string, provider: string, mode: string, session: string, dependencies: Array<number>, inputs: Array<InputV1>, workspace: number | null, checks: Array<string>, retries: number, timeoutSeconds: number, };
+export type CardV1 = { id: number, revision: number, draft: DraftV1, state: string, reason: string, };
+export type BoardActionV1 = { "kind": "list" } | { "kind": "save", id: number | null, revision: number | null, draft: DraftV1, };

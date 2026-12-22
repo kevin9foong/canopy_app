@@ -1,0 +1,359 @@
+import { isLightPalette, lightTheme } from "./palette";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+import "./view.css";
+import type { Client } from "./client";
+import { sendInput, watchInput } from "./input";
+import { pump, inputWake } from "./pump";
+import { defaultFontSize, shortcut } from "./keys";
+import { findTerminal } from "./find";
+
+export function App({
+  client,
+  sleep,
+  controls,
+  switching,
+  focusTerminal,
+  readSelection,
+  focused = true,
+  footerHost,
+}: {
+  client: Client;
+  sleep?: (ms: number) => Promise<void>;
+  controls?: ReactNode;
+  switching?: boolean;
+  readSelection?: RefObject<(() => string) | null>;
+  focusTerminal?: RefObject<(() => void) | null>;
+  focused?: boolean;
+  footerHost?: HTMLElement;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const quit = useRef<HTMLButtonElement>(null);
+  const find = useRef<HTMLInputElement>(null);
+  const [finding, setFinding] = useState(false);
+  const [result, setResult] = useState("");
+  useLayoutEffect(() => {
+    if (!focused || switching) setFinding(false);
+    else if (finding) find.current?.focus();
+  }, [finding, focused, switching]);
+  const [status, setStatus] = useState("Connecting…");
+  const [notice, setNotice] = useState("");
+  useLayoutEffect(() => {
+    const node = host.current!;
+    const currentTheme = () => {
+      if (isLightPalette()) return lightTheme;
+      const surface = getComputedStyle(node);
+      return {
+        background: surface.backgroundColor,
+        foreground: surface.color,
+        cursor: surface.getPropertyValue("--accent").trim(),
+        cursorAccent: surface.backgroundColor,
+        selectionBackground: "#435671",
+        red: "#ff8c88",
+        green: "#91d6a1",
+        yellow: "#efcb82",
+        blue: "#89b4ff",
+        magenta: "#d5a2f3",
+        cyan: "#82d4da",
+        white: "#dcdfe5",
+        brightBlack: "#9098a6",
+        brightRed: "#ffa9a3",
+        brightGreen: "#aff0bb",
+        brightYellow: "#ffe1a2",
+        brightBlue: "#accbff",
+        brightMagenta: "#e6c0ff",
+        brightCyan: "#a7f3f6",
+      };
+    };
+    const term = new Terminal({
+      fontFamily: '"Cascadia Mono", Consolas, Menlo, monospace',
+      fontSize: defaultFontSize,
+      lineHeight: 1.05,
+      cursorStyle: "block",
+      cursorInactiveStyle: "outline",
+      cursorBlink: false,
+      theme: currentTheme(),
+      scrollback: 1000,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(node);
+    const applyPalette = () => {
+      term.options.theme = currentTheme();
+    };
+    window.addEventListener("canopy-palette", applyPalette);
+    if (readSelection) readSelection.current = () => term.getSelection();
+    // Only the focused pane mounts Quit. Read its current ref so focus
+    // changes and footer moves never restart the renderer or its pump.
+    const focusQuit = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
+      const button = quit.current;
+      if (!button) return;
+      if (event.target === button && event.key === "Escape") term.focus();
+      // Keep Tab available to shells and full-screen applications.
+      if (
+        !event.ctrlKey ||
+        !event.shiftKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.key.toLowerCase() !== "q"
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      button.focus();
+    };
+    document.addEventListener("keydown", focusQuit, true);
+    let active = true,
+      ready = false;
+    if (focusTerminal)
+      focusTerminal.current = () => {
+        if (quit.current && !node.inert) term.focus();
+      };
+    const fail = () => {
+      if (!active) return;
+      active = false;
+      term.options.disableStdin = true;
+      term.write("\x1b[?25l");
+      setStatus("Connection lost");
+    };
+
+    const input = inputWake();
+    const unwatch = watchInput(client, input.wake);
+    let pasteBuffer: string[] | undefined;
+    const enqueue = (pending: string | Promise<string>) => {
+      if (!active || !ready || node.inert) return;
+      void sendInput(client, pending).catch(fail);
+    };
+    term.onData((data) => {
+      if (pasteBuffer) pasteBuffer.push(data);
+      else enqueue(data);
+    });
+    let resizes = Promise.resolve();
+    const measure = document.createElement("canvas").getContext("2d");
+    const resize = () => {
+      const d = fit.proposeDimensions();
+      if (!active || !ready || !d) return;
+      // FitAddon divides a rounded canvas by the previous grid size. Near
+      // a cell boundary the same pane could gain a column after zoom.
+      // Use the DOM renderer's unrounded glyph metrics and 14px scrollbar.
+      if (measure) {
+        measure.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
+        const metrics = measure.measureText("W");
+        const height =
+          metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+        const row = Math.floor(
+          Math.ceil(height * devicePixelRatio) * (term.options.lineHeight ?? 1),
+        );
+        if (metrics.width > 0 && row > 0) {
+          d.cols = Math.floor((node.clientWidth - 14) / metrics.width);
+          d.rows = Math.floor((node.clientHeight * devicePixelRatio) / row);
+        }
+      }
+      const rows = Math.min(200, Math.max(2, d.rows)),
+        cols = Math.min(500, Math.max(2, d.cols));
+      if (rows === term.rows && cols === term.cols) return;
+      term.resize(cols, rows);
+      resizes = resizes
+        .then(async () => {
+          if (active) await client({ kind: "resize", rows, cols });
+        })
+        .catch(fail);
+    };
+    let focusGeneration = 0;
+    const invalidatePaste = () => {
+      focusGeneration++;
+    };
+    term.textarea?.addEventListener("blur", invalidatePaste);
+    let noticeTimer: number | undefined;
+    const clipboard = async (action: "copy" | "paste") => {
+      try {
+        if (action === "copy") {
+          const text = term.getSelection();
+          if (text) await navigator.clipboard.writeText(text);
+        } else if (active && ready) {
+          const generation = focusGeneration;
+          const text = await navigator.clipboard.readText();
+          if (
+            active &&
+            ready &&
+            text &&
+            generation === focusGeneration &&
+            term.textarea === document.activeElement
+          ) {
+            // xterm emits normalized, optionally bracketed paste via onData.
+            pasteBuffer = [];
+            try {
+              term.paste(text);
+              return pasteBuffer.join("");
+            } finally {
+              pasteBuffer = undefined;
+            }
+          }
+        }
+      } catch {
+        if (!active) return "";
+        setNotice(action === "copy" ? "Copy failed" : "Paste failed");
+        window.clearTimeout(noticeTimer);
+        noticeTimer = window.setTimeout(() => setNotice(""), 3000);
+      }
+      return "";
+    };
+    const field = find.current!;
+    const search = () => setResult(findTerminal(term, field.value, 0));
+    field.addEventListener("input", search);
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (
+        event.ctrlKey &&
+        event.shiftKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (quit.current && !node.inert) {
+          if (event.target === field) field.select();
+          else {
+            field.value = "";
+            setResult("");
+            setFinding(true);
+          }
+        }
+        return;
+      }
+      if (event.target === field) {
+        if (event.key === "Escape" || event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") {
+            setFinding(false);
+            term.focus();
+          } else
+            setResult(findTerminal(term, field.value, event.shiftKey ? -1 : 1));
+        }
+        return;
+      }
+      const action = shortcut(event, term.options.fontSize ?? defaultFontSize);
+      if (action === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof action === "number") {
+        term.options.fontSize = action;
+        resize();
+      } else if (!event.repeat) {
+        if (action === "paste") enqueue(clipboard(action));
+        else void clipboard(action);
+      }
+    };
+    node.addEventListener("keydown", onShortcut, true);
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    void pump(
+      client,
+      async (frame) => {
+        if (frame.reset) {
+          ready = false;
+          term.reset();
+          term.resize(frame.cols, frame.rows);
+        }
+        await new Promise<void>((done) =>
+          term.write(new Uint8Array(frame.bytes), done),
+        );
+        if (!ready && active) {
+          ready = true;
+          resize();
+          if (
+            quit.current &&
+            !node.inert &&
+            document.activeElement === document.body
+          )
+            term.focus();
+          setStatus("Live");
+        }
+      },
+      () => active,
+      sleep ?? input.sleep,
+    )
+      .then(() => {
+        if (active) {
+          active = false;
+          term.options.disableStdin = true;
+          term.reset();
+          term.write("\x1b[?25l");
+          setStatus("Session ended");
+        }
+      })
+      .catch(fail);
+    return () => {
+      active = false;
+      unwatch();
+      input.dispose();
+      if (readSelection) readSelection.current = null;
+      if (focusTerminal) focusTerminal.current = null;
+      observer.disconnect();
+      window.clearTimeout(noticeTimer);
+      node.removeEventListener("keydown", onShortcut, true);
+      field.removeEventListener("input", search);
+      document.removeEventListener("keydown", focusQuit, true);
+      term.textarea?.removeEventListener("blur", invalidatePaste);
+      window.removeEventListener("canopy-palette", applyPalette);
+      term.dispose();
+    };
+  }, [client, sleep, focusTerminal, readSelection]);
+  const footer = focused && (
+    <footer>
+      {controls}
+      <span role="status" data-state={status}>
+        {status}
+      </span>
+      {notice && <span role="alert">{notice}</span>}
+      <button
+        ref={quit}
+        aria-keyshortcuts="Control+Shift+Q"
+        title="Quit Canopy and end all sessions (Ctrl+Shift+Q to focus, Enter to quit)"
+        onClick={() =>
+          void client({ kind: "quit" }).catch(() => setNotice("Quit failed"))
+        }
+      >
+        Quit
+      </button>
+    </footer>
+  );
+  return (
+    <>
+      <main
+        className={status === "Session ended" ? "ended" : undefined}
+        inert={switching}
+        aria-label="Terminal"
+        aria-keyshortcuts="Control+Shift+F Control+Shift+C Control+Shift+V Control+= Control+- Control+0"
+        ref={host}
+      >
+        <div className="terminal-find" hidden={!finding}>
+          <input
+            ref={find}
+            aria-label="Find terminal"
+            placeholder="Find terminal"
+            title="Case-sensitive · Enter next · Shift+Enter previous · Esc close"
+            autoComplete="off"
+            spellCheck={false}
+            onBlur={() => setFinding(false)}
+          />
+          <span aria-live="polite">{result}</span>
+        </div>
+      </main>
+      {footer && (footerHost ? createPortal(footer, footerHost) : footer)}
+    </>
+  );
+}

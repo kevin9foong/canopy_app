@@ -1,0 +1,502 @@
+use crate::*;
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde_json::{from_str, to_string};
+use std::path::Path;
+
+pub struct Store {
+    pub(crate) db: Connection,
+}
+
+impl Store {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let mut db = Connection::open(path)?;
+        schema::migrate(&mut db)?;
+        Ok(Self { db })
+    }
+
+    pub(crate) fn write<T>(&mut self, action: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = action(&tx)?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    pub fn create(&mut self, task: Task) -> Result<Key> {
+        task.validate()?;
+        self.write(|db| {
+            let last: Option<i64> =
+                db.query_row("SELECT MAX(position) FROM tasks", [], |r| r.get(0))?;
+            let position = last.unwrap_or(-1).saturating_add(1);
+            db.execute(
+                "INSERT INTO tasks(revision, position) VALUES (1, ?)",
+                [position],
+            )?;
+            let key = Key {
+                task: db.last_insert_rowid(),
+                revision: 1,
+            };
+            insert_revision(db, key, &task)
+        })
+    }
+
+    pub fn edit(&mut self, expected: Key, task: Task) -> Result<Key> {
+        task.validate()?;
+        self.write(|db| {
+            let revision = expected
+                .revision
+                .checked_add(1)
+                .context("revision overflow")?;
+            let changed = db.execute(
+                "UPDATE tasks SET revision = ? WHERE id = ? AND revision = ?",
+                [revision, expected.task, expected.revision],
+            )?;
+            ensure!(changed == 1, "missing task or stale revision");
+            control::invalidate_reservations(db)?;
+            insert_revision(
+                db,
+                Key {
+                    revision,
+                    ..expected
+                },
+                &task,
+            )
+        })
+    }
+
+    pub fn move_card(&mut self, task: Id, position: i64) -> Result<()> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE tasks SET position = ? WHERE id = ?",
+                [position, task],
+            )?;
+            ensure!(changed == 1, "missing task");
+            Ok(())
+        })
+    }
+
+    pub fn board(&self) -> Result<Vec<Key>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT id, revision FROM tasks ORDER BY position, id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Key {
+                task: r.get(0)?,
+                revision: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn board_tasks(&self) -> Result<Vec<(Key, Task)>> {
+        // Keep missing revisions visible so a broken board fails as a whole.
+        let mut stmt = self.db.prepare(
+            "SELECT t.id, t.revision, r.body FROM tasks t
+             LEFT JOIN revisions r ON r.task = t.id AND r.revision = t.revision
+             ORDER BY t.position, t.id",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut tasks = Vec::new();
+        while let Some(row) = rows.next()? {
+            let key = Key {
+                task: row.get(0)?,
+                revision: row.get(1)?,
+            };
+            let body: String = row.get(2).context("Missing or invalid current revision")?;
+            let task: Task = from_str(&body)?;
+            task.validate()?;
+            tasks.push((key, task));
+        }
+        Ok(tasks)
+    }
+
+    pub fn task(&self, key: Key) -> Result<Task> {
+        let body: String = self.db.query_row(
+            "SELECT body FROM revisions WHERE task = ? AND revision = ?",
+            [key.task, key.revision],
+            |r| r.get(0),
+        )?;
+        Ok(from_str(&body)?)
+    }
+
+    pub fn start_selected(&mut self, selection: Selection) -> Result<Id> {
+        self.write(|db| start_selected(db, selection))
+    }
+
+    pub fn selection(&self, run: Id) -> Result<Selection> {
+        let body: String = self
+            .db
+            .query_row("SELECT body FROM runs WHERE id = ?", [run], |r| r.get(0))?;
+        Ok(from_str(&body)?)
+    }
+
+    /// Selection permission only. Eligibility and retry policy are separate checks.
+    pub fn authorized(&self, run: Id, key: Key) -> Result<bool> {
+        authorized(&self.db, run, key)
+    }
+
+    pub fn record_attempt(&mut self, attempt: Attempt) -> Result<Id> {
+        attempt.validate()?;
+        self.write(|db| {
+            if crate::limits::reached(db, attempt.run, attempt.started_ms)?.is_some() {
+                return Ok(None);
+            }
+            let state = schedule::snapshot(db, attempt.run, attempt.started_ms)?;
+            let mut next = graph::plan(&state, attempt.started_ms)?
+                .ready
+                .into_iter()
+                .next()
+                .context("No eligible task")?;
+            // Legacy storage callers may leave a fresh, isolated session implicit.
+            if attempt.session.is_none()
+                && state
+                    .tasks
+                    .get(&next.key.task)
+                    .is_some_and(|t| t.target == Target::New)
+            {
+                next.session = None;
+            }
+            ensure!(
+                next == attempt,
+                "Attempt differs from next authorized dispatch"
+            );
+            insert_attempt(db, &attempt).map(Some)
+        })?
+        .context("Run limit reached")
+    }
+
+    pub fn attempt(&self, id: Id) -> Result<Attempt> {
+        let body: String =
+            self.db
+                .query_row("SELECT body FROM attempts WHERE id = ?", [id], |r| r.get(0))?;
+        Ok(from_str(&body)?)
+    }
+
+    /// Resolve the immutable predecessor used when this intent was claimed.
+    pub fn predecessor(&self, id: Id, source: Id) -> Result<Id> {
+        let attempt = self.attempt(id)?;
+        ensure!(
+            self.task(attempt.key)?.prerequisites().contains(&source),
+            "Unrelated predecessor"
+        );
+        let selection = self.selection(attempt.run)?;
+        let parent = match selection.reuse.get(&source) {
+            Some(&pin) => pin,
+            None => self.db.query_row(
+                "SELECT id FROM attempts WHERE run=? AND task=? AND id<? ORDER BY id DESC LIMIT 1",
+                [attempt.run, source, id],
+                |r| r.get(0),
+            )?,
+        };
+        ensure!(parent < id, "Invalid predecessor order");
+        successful(&self.db, source, parent)?;
+        Ok(parent)
+    }
+
+    pub fn finish(&mut self, id: Id, outcome: Outcome) -> Result<()> {
+        outcome.validate()?;
+        self.write(|db| {
+            ensure!(db.prepare("SELECT 1 FROM dispatch WHERE attempt=? AND state='acknowledged' AND changed_ms<=?")?.exists([id,outcome.finished_ms])?,"Result requires prior acknowledgment");
+            let (body,revision):(String,String)=db.query_row(
+                "SELECT a.body,r.body FROM attempts a JOIN revisions r ON r.task=a.task AND r.revision=a.revision WHERE a.id=?",
+                [id], |row| Ok((row.get(0)?,row.get(1)?)))?;
+            let attempt:Attempt=from_str(&body)?;
+            let task:Task=from_str(&revision)?;
+            ensure!(outcome.finished_ms>=attempt.started_ms,"Completion before start");
+            if outcome.status==Status::Succeeded {
+                ensure!(task.checks.iter().all(|check|outcome.checks.get(check)==Some(&true)),"Missing success check");
+            }
+            db.execute(
+                "INSERT INTO results(attempt, body) VALUES (?, ?)",
+                params![id, to_string(&outcome)?],
+            )?;
+            if outcome.status==Status::Succeeded {control::invalidate_reservations(db)?;}
+            Ok(())
+        })
+    }
+
+    pub fn outcome(&self, id: Id) -> Result<Option<Outcome>> {
+        let body: Option<String> = self
+            .db
+            .query_row("SELECT body FROM results WHERE attempt = ?", [id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(body.as_deref().map(from_str).transpose()?)
+    }
+}
+
+fn successful(db: &Connection, source: Id, id: Id) -> Result<(Id, Outcome)> {
+    ensure!(!stale(db, id)?, "Stale predecessor result");
+    let (run, body): (Id, String) = db
+        .query_row(
+            "SELECT a.run,r.body FROM attempts a JOIN results r ON r.attempt=a.id
+         JOIN tasks t ON t.id=a.task AND t.revision=a.revision WHERE a.id=? AND a.task=?",
+            [id, source],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .context("Missing or stale prerequisite")?;
+    let result: Outcome = from_str(&body)?;
+    result.validate()?;
+    ensure!(
+        result.status == Status::Succeeded,
+        "Unsuccessful prerequisite"
+    );
+    Ok((run, result))
+}
+
+pub(crate) fn verify_inputs(db: &Connection, attempt: &Attempt) -> Result<()> {
+    let (selection,task):(String,String)=db.query_row(
+        "SELECT runs.body,r.body FROM runs JOIN revisions r ON r.task=? AND r.revision=? WHERE runs.id=?",
+        [attempt.key.task,attempt.key.revision,attempt.run],|row|Ok((row.get(0)?,row.get(1)?)))?;
+    let selection: Selection = from_str(&selection)?;
+    let task: Task = from_str(&task)?;
+    ensure!(
+        task.inputs.len() == attempt.resolved_inputs.len(),
+        "Mismatched input count"
+    );
+    for source in task.prerequisites() {
+        let id = match selection.reuse.get(&source) {
+            Some(&id) => id,
+            None => db
+                .query_row(
+                    "SELECT id FROM attempts WHERE run=? AND task=? ORDER BY id DESC LIMIT 1",
+                    [attempt.run, source],
+                    |row| row.get(0),
+                )
+                .context("Unmet prerequisite")?,
+        };
+        let (_, outcome) = successful(db, source, id)?;
+        ensure!(
+            outcome.finished_ms <= attempt.started_ms,
+            "Input not yet available"
+        );
+        for (name, input) in task
+            .inputs
+            .iter()
+            .filter(|(_, input)| input.source == source)
+        {
+            ensure!(
+                attempt.resolved_inputs.get(name) == Some(&id)
+                    && outcome.outputs.contains_key(&input.output),
+                "Missing or unpinned input"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn insert_revision(db: &Connection, key: Key, task: &Task) -> Result<Key> {
+    db.execute(
+        "INSERT INTO revisions(task, revision, body) VALUES (?, ?, ?)",
+        params![key.task, key.revision, to_string(task)?],
+    )?;
+    Ok(key)
+}
+
+pub(crate) fn authorized(db: &Connection, run: Id, key: Key) -> Result<bool> {
+    let body: Option<String> = db
+        .query_row(
+            "SELECT runs.body FROM runs JOIN tasks ON tasks.id = ? AND tasks.revision = ?
+         JOIN run_controls c ON c.run=runs.id AND c.state='active' WHERE runs.id = ?",
+            [key.task, key.revision, run],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(body) = body else { return Ok(false) };
+    let selection: Selection = from_str(&body)?;
+    selection.validate()?;
+    Ok(selection.ordered.contains(&key))
+}
+
+pub(crate) fn insert_attempt(db: &Connection, attempt: &Attempt) -> Result<Id> {
+    attempt.validate()?;
+    let Attempt { run, key, .. } = &attempt;
+    ensure!(authorized(db, *run, *key)?, "unauthorized task revision");
+    verify_inputs(db, attempt)?;
+    // plan() already checked capacity and bounded retry inside this write.
+    db.execute(
+        "INSERT INTO attempts(run,task,revision,body) VALUES(?,?,?,?)",
+        params![run, key.task, key.revision, to_string(attempt)?],
+    )?;
+    let id = db.last_insert_rowid();
+    db.execute(
+        "INSERT INTO dispatch(attempt,state,changed_ms) VALUES(?,'reserved',?)",
+        [id, attempt.started_ms],
+    )?;
+    Ok(id)
+}
+
+impl Store {
+    /// Keep a writer reservation until a terminal result is committed, even
+    /// through a restart or ambiguous transport failure.
+    pub fn reserve_workspace(&mut self, id: Id, resource: &str) -> Result<bool> {
+        ensure!(!resource.is_empty(), "Empty workspace identity");
+        self.write(|db|{
+            let active=db.prepare("SELECT 1 FROM dispatch WHERE attempt=? AND state='reserved'")?.exists([id])?;
+            if !active { return Ok(false); }
+            let mut query=db.prepare("SELECT w.attempt,w.resource FROM writers w LEFT JOIN results r ON r.attempt=w.attempt WHERE r.attempt IS NULL")?;
+            let mut rows=query.query([])?;
+            while let Some(row)=rows.next()? {
+                let other:String=row.get(1)?;
+                if row.get::<_,Id>(0)?==id {return Ok(resource==other);}
+                let a=std::path::Path::new(resource);
+                let b=std::path::Path::new(&other);
+                if a.starts_with(b) || b.starts_with(a) {return Ok(false);}
+            }
+            db.execute("INSERT INTO writers VALUES(?,?)",params![id,resource])?;
+            Ok(true)
+        })
+    }
+    pub fn is_stale(&self, id: Id) -> Result<bool> {
+        let tx = self.db.unchecked_transaction()?;
+        stale(&tx, id)
+    }
+}
+
+/// Reconstruct lineage from immutable snapshots. A later verified result or
+/// an edit makes downstream data stale without modifying an existing result.
+pub(crate) fn stale(db: &Connection, id: Id) -> Result<bool> {
+    let mut pending = vec![id];
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(current) = pending.pop() {
+        if !visited.insert(current) {
+            continue;
+        }
+        let (run, source, body, snapshot, head, revision): (Id, Id, String, String, i64, i64) = db
+            .query_row(
+                "SELECT a.run,a.task,v.body,r.body,t.revision,a.revision FROM attempts a
+            JOIN runs r ON r.id=a.run JOIN tasks t ON t.id=a.task
+            JOIN revisions v ON v.task=a.task AND v.revision=a.revision WHERE a.id=?",
+                [current],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )?;
+        if revision!=head || db.prepare_cached("SELECT 1 FROM attempts a JOIN results r ON a.id=r.attempt WHERE a.task=? AND a.id>? AND json_extract(r.body,'$.status')='Succeeded'")?.exists([source,current])? {return Ok(true);}
+        let task: Task = from_str(&body)?;
+        let selection: Selection = from_str(&snapshot)?;
+        for parent in task.prerequisites() {
+            let prior=match selection.reuse.get(&parent){
+               Some(&pin)=>pin,
+               None=>db.query_row("SELECT id FROM attempts WHERE run=? AND task=? AND id<? ORDER BY id DESC LIMIT 1",
+                [run,parent,current],|r|r.get(0))?,
+          };
+            ensure!(prior < current, "Invalid history");
+            pending.push(prior);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn start_selected(db: &Connection, selection: Selection) -> Result<Id> {
+    selection.validate()?;
+
+    let mut head = db.prepare(
+        "SELECT r.body FROM tasks t JOIN revisions r
+                 ON t.id = r.task AND t.revision = r.revision
+                 WHERE t.id = ? AND t.revision = ?",
+    )?;
+    graph::acyclic(&schedule::tasks_for(db, &selection)?)?;
+    let mut prerequisites = std::collections::BTreeSet::new();
+    for key in &selection.ordered {
+        let body: String = head
+            .query_row([key.task, key.revision], |r| r.get(0))
+            .context("missing task or stale selection")?;
+        let task = from_str::<Task>(&body)?;
+        task.validate()?;
+        prerequisites.extend(task.prerequisites());
+    }
+    for (&source, &id) in &selection.reuse {
+        ensure!(prerequisites.contains(&source), "Unrelated reuse pin");
+        successful(db, source, id)?;
+    }
+    db.execute(
+        "INSERT INTO runs(body) VALUES (?)",
+        [to_string(&selection)?],
+    )?;
+    let run = db.last_insert_rowid();
+    db.execute("INSERT INTO run_controls VALUES(?,'active',0)", [run])?;
+    Ok(run)
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::*;
+
+    #[test]
+    fn board_tasks_returns_current_revisions_in_position_then_id_order() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        assert!(store.board_tasks()?.is_empty());
+
+        let original = Task::new("Draft", "Write");
+        let review = Task::new("Review", "Check");
+        let setup = Task::new("Setup", "Prepare");
+        let old = store.create(original.clone())?;
+        let second = store.create(review.clone())?;
+        let third = store.create(setup.clone())?;
+        store.move_card(third.task, -1)?;
+        store.move_card(old.task, 1)?;
+        let revised = Task::new("Final", "Publish");
+        let current = store.edit(old, revised.clone())?;
+
+        assert_eq!(
+            store.board_tasks()?,
+            vec![(third, setup), (current, revised), (second, review)]
+        );
+        assert_eq!(store.task(old)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn board_tasks_rejects_corrupt_or_missing_current_revision() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        store.create(Task::new("Healthy", "Check"))?;
+        let original = Task::new("Draft", "Write");
+        let old = store.create(original.clone())?;
+        let current = store.edit(old, Task::new("Final", "Publish"))?;
+        let mut invalid = original.clone();
+        invalid.timeout_ms = 0;
+        // Point the test task at incomplete imports. Never mutate immutable history.
+        for (revision, body) in [
+            (3, Some(to_string(&invalid)?)),
+            (4, Some("{".into())),
+            (5, None),
+        ] {
+            if let Some(json) = body {
+                store.db.execute(
+                    "INSERT INTO revisions VALUES (?,?,?)",
+                    params![current.task, revision, json],
+                )?;
+            }
+            assert_eq!(
+                store.db.execute(
+                    "UPDATE tasks SET revision = ? WHERE id = ?",
+                    [revision, current.task]
+                )?,
+                1
+            );
+            if revision == 3 {
+                assert_eq!(
+                    store.task(Key {
+                        revision,
+                        ..current
+                    })?,
+                    invalid
+                );
+            }
+            assert!(store.board_tasks().is_err());
+        }
+        assert_eq!(store.task(old)?, original);
+        Ok(())
+    }
+}

@@ -1,0 +1,32 @@
+.splits {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+.split-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  /* Old pane boxes must not force temporary scrollbars during a refit. */
+  overflow: clip;
+}
+.split-pane,
+.split-divider {
+  position: absolute;
+  overflow: hidden;
+}
+.split-divider {
+  touch-action: none;
+  user-select: none;
+  background: var(--divider, #30353e);
+}
+.split-divider[aria-orientation="vertical"] {
+  cursor: col-resize;
+}
+.split-divider[aria-orientation="horizontal"] {
+  cursor: row-resize;
+}
+.split-divider:is(:hover, :focus-visible, :active) {
+  background: var(--accent);
+  outline: none;
+}

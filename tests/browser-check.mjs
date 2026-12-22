@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { chromium } from "playwright-core";
+import { build } from "vite";
+
+const evidence = process.env.CANOPY_EVIDENCE_DIR || "evidence";
+const origin = "http://127.0.0.1";
+
+async function launch() {
+  const failures = [];
+  for (const channel of ["chrome", "msedge"]) {
+    try {
+      const browser = await chromium.launch({ channel });
+      console.log(channel, browser.version());
+      return browser;
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  throw new AggregateError(failures, "Cannot launch local Chrome or Edge");
+}
+
+async function scenario(browser, files) {
+  const page = await browser.newPage({
+    viewport: { width: 1120, height: 720 },
+    serviceWorkers: "block",
+  });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // Only serve exact build outputs. No listener, dev server or network fallback.
+  await page.context().route("**/*", (route) => {
+    const url = route.request().url();
+    const path = files.get(url);
+    if (path) return route.fulfill({ path });
+    errors.push("Unexpected request " + url);
+    return route.abort();
+  });
+
+  const quit = page.getByRole("button", { name: "Quit" });
+  const rows = page.locator(".xterm-rows");
+  const status = (text) =>
+    page.getByRole("status").filter({ hasText: text }).waitFor();
+  const inspect = () => page.evaluate(() => window.canopyFixture.inspect());
+  const advance = (ms) =>
+    page.evaluate((ms) => window.canopyFixture.advance(ms), ms);
+  const acknowledged = (text) =>
+    page.waitForFunction(
+      (after) =>
+        window.canopyFixture
+          .inspect()
+          .requests.findLast((r) => r.kind === "read")?.after === after,
+      Buffer.byteLength(text),
+    );
+  const capture = (state) =>
+    page.screenshot({ path: join(evidence, `browser-${state}.png`) });
+  const live = async () => {
+    await page.goto(origin + "/index.html");
+    await status("Live");
+    await rows.filter({ hasText: "CANOPY>" }).waitFor();
+    await page.locator(".xterm textarea:focus").waitFor({ state: "attached" });
+    const { now, requests } = await inspect();
+    assert.equal(now, 0);
+    assert.deepEqual(requests[0], { kind: "read", after: null });
+  };
+  const stopped = async (label) => {
+    await advance(25);
+    await status(label);
+    await page.locator(".xterm-cursor").waitFor({ state: "hidden" });
+    const before = await inspect();
+    await page.keyboard.type("ignored");
+    await advance(100);
+    assert.deepEqual((await inspect()).requests, before.requests);
+  };
+
+  await live();
+  await page.keyboard.press("Control+Shift+q");
+  assert(await quit.evaluate((button) => button.matches(":focus")));
+  await page.locator(".xterm-screen").click();
+  await page.locator(".xterm textarea:focus").waitFor({ state: "attached" });
+  await page.keyboard.type("echo canopy");
+  await advance(25);
+  await rows.filter({ hasText: "CANOPY> echo canopy" }).waitFor();
+  await acknowledged("CANOPY> echo canopy");
+  const { requests } = await inspect();
+  assert.equal(
+    requests
+      .filter((r) => r.kind === "input")
+      .map((r) => r.data)
+      .join(""),
+    "echo canopy",
+  );
+
+  await page.evaluate(() =>
+    window.canopyFixture.output("\r\ncanopy\r\nCANOPY> ", 100),
+  );
+  const second = rows.locator(":scope > div").nth(1);
+  await advance(75);
+  assert.equal((await inspect()).now, 100);
+  assert.equal(
+    (await inspect()).sequence,
+    Buffer.byteLength("CANOPY> echo canopy"),
+  );
+  await acknowledged("CANOPY> echo canopy");
+  assert.equal((await second.textContent()).trim(), "");
+  await advance(25);
+  await second.filter({ hasText: "canopy" }).waitFor();
+  await acknowledged("CANOPY> echo canopy\r\ncanopy\r\nCANOPY> ");
+
+  const initial = requests.findLast((r) => r.kind === "resize");
+  assert(initial);
+  await page.setViewportSize({ width: 740, height: 440 });
+  await page.waitForFunction(({ cols, rows }) => {
+    const size = window.canopyFixture
+      .inspect()
+      .requests.findLast((r) => r.kind === "resize");
+    return (
+      size.cols < cols &&
+      size.rows < rows &&
+      document.querySelector(".xterm-rows").childElementCount === size.rows
+    );
+  }, initial);
+  await capture("live");
+  await page.evaluate(() => window.canopyFixture.end());
+  await stopped("Session ended");
+  await rows.filter({ hasText: "CANOPY>" }).waitFor({ state: "hidden" });
+  await capture("ended");
+  await quit.click();
+  assert.deepEqual(
+    (await inspect()).requests.filter((r) => r.kind === "quit"),
+    [{ kind: "quit" }],
+  );
+
+  await live();
+  await page.evaluate(() => window.canopyFixture.disconnect());
+  await stopped("Connection lost");
+  await rows.filter({ hasText: "CANOPY>" }).waitFor();
+  await capture("lost");
+  await quit.click();
+  await page.getByRole("alert").filter({ hasText: "Quit failed" }).waitFor();
+  assert.equal((await inspect()).requests.at(-1).kind, "quit");
+  await live();
+  const observation = await readFile("tests/mac-observation.js", "utf8");
+  await page.evaluate(() =>
+    window.canopyFixture.output(
+      "\r\nSTART-f00d\r\nprivate line\r\nPID=123 TOKEN=f00d SIZE=80x30\r\nDETACHED-1-3\r\nFRESH-1\r\nCNP>",
+    ),
+  );
+  await advance(25);
+  await rows.filter({ hasText: "CNP>" }).waitFor();
+  const snapshot = await page.evaluate(observation);
+  assert.equal(snapshot.status, "Live");
+  assert.equal(snapshot.focus, true);
+  assert.equal(snapshot.cursor, "CNP>");
+  assert.equal(snapshot.column, 4);
+  assert.deepEqual(snapshot.lines.filter(Boolean), [
+    "[other]",
+    "START-f00d",
+    "[other]",
+    "PID=123 TOKEN=f00d SIZE=80x30",
+    "DETACHED-1-3",
+    "FRESH-1",
+    "CNP>",
+  ]);
+  console.log("Mac observer projection passed in browser only");
+  await page.goto(origin + "/index.html#reopen");
+  await page.reload();
+  await rows.filter({ hasText: "second shell" }).waitFor();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  assert.equal(await button("Terminal 2").getAttribute("aria-current"), "true");
+  await button("New terminal").click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Could not open terminal" })
+    .waitFor();
+  await page.locator(".xterm textarea:focus").waitFor({ state: "attached" });
+  await button("Terminal 1").click();
+  await rows.filter({ hasText: "second shell" }).waitFor({ state: "hidden" });
+  await rows.filter({ hasText: "CANOPY>" }).waitFor();
+  assert.equal(await button("Terminal 1").getAttribute("aria-current"), "true");
+  console.log(
+    "Browser passed late shell creation, failed launch and switching",
+  );
+  await page.goto(origin + "/index.html#splits");
+  await page.reload();
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  await focused(1);
+  await button("Pane actions").click();
+  await page.getByRole("menuitem", { name: "Split right" }).click();
+  await focused(2);
+  await page.keyboard.press("Control+Shift+e");
+  await focused(3);
+  const divider = page.getByRole("separator").first();
+  await divider.focus();
+  const before = Number(await divider.getAttribute("aria-valuenow"));
+  await page.keyboard.press("ArrowRight");
+  assert.equal(
+    Number(await divider.getAttribute("aria-valuenow")),
+    before + 16,
+  );
+  await page.keyboard.press("Escape");
+  await focused(3);
+  await page.locator('[data-pane="1"] textarea').focus();
+  await focused(1);
+  await page.keyboard.type("first only");
+  await page
+    .locator('[data-pane="1"] .xterm-rows')
+    .filter({ hasText: "first only" })
+    .waitFor();
+  assert.equal(await rows.filter({ hasText: "first only" }).count(), 1);
+  await page.keyboard.press("Alt+ArrowRight");
+  await focused(2);
+  await page.keyboard.press("Control+Shift+t");
+  await focused(4);
+  await button("Terminal 1").click();
+  await focused(2);
+  assert.equal(await page.locator(".xterm").count(), 3);
+  await capture("splits");
+  console.log(
+    "Browser passed pane focus, key resizing, group restoration and isolation",
+  );
+  await page.goto(origin + "/index.html#overnight");
+  const { overnight } = await import("./overnight.mjs");
+  await overnight(page, capture);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Browser passed focus, echo, virtual delay, resize, end, disconnect and Quit",
+  );
+}
+
+await mkdir(evidence, { recursive: true });
+const outDir = await mkdtemp(join(tmpdir(), "canopy-browser-"));
+try {
+  await build({
+    root: "tests/browser",
+    mode: "canopy-fixture",
+    configFile: false,
+    publicDir: false,
+    logLevel: "error",
+    build: { outDir, emptyOutDir: false },
+  });
+  const files = new Map();
+  for (const name of await readdir(outDir, { recursive: true })) {
+    if (/\.(html|css|js)$/.test(name))
+      files.set(origin + "/" + name.split(sep).join("/"), join(outDir, name));
+  }
+  const browser = await launch();
+  try {
+    await scenario(browser, files);
+  } finally {
+    await browser.close();
+  }
+} finally {
+  await rm(outDir, { recursive: true });
+}

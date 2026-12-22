@@ -1,0 +1,106 @@
+:root {
+  color-scheme: dark;
+  --graphite: #16181d;
+  --accent: #a6d4ff;
+  --gutter: 16px;
+}
+body {
+  margin: 0;
+  background: var(--graphite);
+  color: #c2cad6;
+  font:
+    13px system-ui,
+    sans-serif;
+}
+#root {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+main {
+  margin: 12px 4px 6px var(--gutter);
+  overflow: hidden;
+  background: var(--graphite);
+  color: #e5e9f0;
+  position: relative;
+}
+.terminal-find:not([hidden]) {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 14px);
+  box-sizing: border-box;
+  padding: 6px 10px;
+  background: #222732;
+  border: 1px solid #525a68;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.terminal-find input {
+  min-width: 0;
+  padding: 4px 6px;
+  font: inherit;
+  background: var(--graphite);
+  color: inherit;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+}
+main.ended::after {
+  content: "Session ended";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  pointer-events: none;
+  color: #aab3c2;
+  text-align: center;
+}
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 4px var(--gutter);
+  background: #1c1f25;
+  border-top: 1px solid #30353e;
+}
+footer [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+footer [role="status"]::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+footer [data-state="Live"]::before {
+  background: #83d4ac;
+}
+footer [data-state="Connection lost"],
+footer [data-state="Session ended"] {
+  color: #efcb82;
+}
+footer button {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid #525a68;
+  border-radius: 4px;
+  min-height: 24px;
+  padding: 0 12px;
+}
+footer button:hover {
+  color: white;
+  background: #343b46;
+}
+footer button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

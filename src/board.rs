@@ -1,0 +1,278 @@
+use anyhow::{ensure, Result};
+use canopy_scheduler::{Input, Key, Store, Target, Task};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct InputV1 {
+    pub name: String,
+    pub source: u32,
+    pub output: String,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DraftV1 {
+    pub title: String,
+    pub instruction: String,
+    pub project: String,
+    pub cwd: String,
+    pub provider: String,
+    pub mode: String,
+    pub session: String,
+    pub dependencies: Vec<u32>,
+    pub inputs: Vec<InputV1>,
+    pub workspace: Option<u32>,
+    pub checks: Vec<String>,
+    pub retries: u8,
+    pub timeout_seconds: u32,
+}
+
+#[derive(Serialize, TS, Debug)]
+pub struct CardV1 {
+    pub id: u32,
+    pub revision: u32,
+    pub draft: DraftV1,
+    pub state: String,
+    pub reason: String,
+}
+
+#[derive(Deserialize, TS, Debug)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum BoardActionV1 {
+    List,
+    Save {
+        id: Option<u32>,
+        revision: Option<u32>,
+        draft: Box<DraftV1>,
+    },
+}
+
+impl TryFrom<DraftV1> for Task {
+    type Error = anyhow::Error;
+    fn try_from(d: DraftV1) -> Result<Self> {
+        ensure!(
+            matches!(d.provider.as_str(), "shell" | "codex" | "claude"),
+            "Unsupported provider"
+        );
+        ensure!(
+            d.instruction.len() <= 1024 * 1024
+                && d.title.len() <= 1024
+                && !d.instruction.contains('\0'),
+            "Invalid draft size or content"
+        );
+        let target = match d.mode.as_str() {
+            "new" if d.session.is_empty() => Target::New,
+            "existing" => Target::Existing(d.session),
+            "resume" => Target::Resume(d.session),
+            "continue" => Target::Continue(d.session.parse::<u32>()?.into()),
+            _ => anyhow::bail!("Invalid session policy"),
+        };
+        let mut inputs = BTreeMap::new();
+        for input in d.inputs {
+            ensure!(
+                inputs
+                    .insert(
+                        input.name,
+                        Input {
+                            source: input.source.into(),
+                            output: input.output
+                        }
+                    )
+                    .is_none(),
+                "Duplicate input name"
+            );
+        }
+        let task = Task {
+            title: d.title,
+            instruction: d.instruction,
+            project: d.project,
+            cwd: d.cwd,
+            provider: d.provider,
+            target,
+            dependencies: d.dependencies.into_iter().map(i64::from).collect(),
+            inputs,
+            workspace: d.workspace.map(i64::from),
+            checks: d.checks,
+            retries: d.retries,
+            timeout_ms: u64::from(d.timeout_seconds) * 1000,
+        };
+        task.validate()?;
+        Ok(task)
+    }
+}
+
+impl TryFrom<Task> for DraftV1 {
+    type Error = anyhow::Error;
+    fn try_from(t: Task) -> Result<Self> {
+        let (mode, session) = match t.target {
+            Target::New => ("new", String::new()),
+            Target::Existing(s) => ("existing", s),
+            Target::Resume(s) => ("resume", s),
+            Target::Continue(id) => ("continue", id.to_string()),
+        };
+        let inputs = t
+            .inputs
+            .into_iter()
+            .map(|(name, i)| {
+                Ok(InputV1 {
+                    name,
+                    source: i.source.try_into()?,
+                    output: i.output,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            title: t.title,
+            instruction: t.instruction,
+            project: t.project,
+            cwd: t.cwd,
+            provider: t.provider,
+            mode: mode.into(),
+            session,
+            dependencies: t
+                .dependencies
+                .into_iter()
+                .map(u32::try_from)
+                .collect::<Result<_, _>>()?,
+            inputs,
+            workspace: t.workspace.map(u32::try_from).transpose()?,
+            checks: t.checks,
+            retries: t.retries,
+            timeout_seconds: t.timeout_ms.div_ceil(1000).try_into()?,
+        })
+    }
+}
+
+pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
+    if let BoardActionV1::Save {
+        id,
+        revision,
+        draft,
+    } = action
+    {
+        let task = Task::try_from(*draft)?;
+        let prerequisites = task.prerequisites();
+        if !prerequisites.is_empty() {
+            let existing = store.board()?;
+            for &source in &prerequisites {
+                ensure!(
+                    existing.iter().any(|key| key.task == source),
+                    "Missing prerequisite #{source}"
+                );
+            }
+        }
+        match (id, revision) {
+            (None, None) => {
+                store.create(task)?;
+            }
+            (Some(task_id), Some(rev)) => {
+                ensure!(
+                    !prerequisites.contains(&i64::from(task_id)),
+                    "A task cannot depend on itself"
+                );
+                let key = Key {
+                    task: task_id.into(),
+                    revision: rev.into(),
+                };
+                if let Err(err) = store.edit(key, task) {
+                    if !store.board()?.contains(&key) {
+                        anyhow::bail!("Draft changed in another window. Cancel and reopen the board to reload.");
+                    }
+                    return Err(err.context("Could not update draft"));
+                }
+            }
+            _ => anyhow::bail!("Missing task or revision"),
+        }
+    }
+    store
+        .board_tasks()?
+        .into_iter()
+        .map(|(key, task)| card_from_task(key, task))
+        .collect()
+}
+
+pub fn card(store: &Store, key: Key) -> Result<CardV1> {
+    card_from_task(key, store.task(key)?)
+}
+
+fn card_from_task(key: Key, task: Task) -> Result<CardV1> {
+    let deps = task.prerequisites();
+    let (state, reason) = if deps.is_empty() {
+        ("draft", String::new())
+    } else {
+        (
+            "blocked",
+            format!(
+                "Needs {}",
+                deps.iter()
+                    .map(|n| format!("#{n}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )
+    };
+    Ok(CardV1 {
+        id: key.task.try_into()?,
+        revision: key.revision.try_into()?,
+        draft: task.try_into()?,
+        state: state.into(),
+        reason,
+    })
+}
+#[test]
+fn board_bindings_match() {
+    let mut source = "// Generated from src/board.rs\n".to_string();
+    for decl in [
+        InputV1::decl(),
+        DraftV1::decl(),
+        CardV1::decl(),
+        BoardActionV1::decl(),
+    ] {
+        source.push_str(&format!("export {decl}\n"));
+    }
+    if std::env::var_os("UPDATE_BINDINGS").is_some() {
+        std::fs::write("src/board-api.ts", &source).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string("src/board-api.ts")
+            .unwrap()
+            .replace("\r\n", "\n"),
+        source
+    );
+}
+
+#[test]
+fn only_save_drafts_and_reject_stale_editor() -> Result<()> {
+    let mut db = Store::open(":memory:")?;
+    let draft = DraftV1::try_from(Task::new("First", "  /goal\r\n$skill 雪\n"))?;
+    let save = |id, revision| BoardActionV1::Save {
+        id,
+        revision,
+        draft: Box::new(draft.clone()),
+    };
+    let mut invalid = draft.clone();
+    invalid.mode = "continue".into();
+    invalid.session = "1".into();
+    assert!(apply(
+        &mut db,
+        BoardActionV1::Save {
+            id: None,
+            revision: None,
+            draft: Box::new(invalid)
+        }
+    )
+    .is_err());
+    let cards = apply(&mut db, save(None, None))?;
+    assert_eq!(cards[0].draft.instruction, draft.instruction);
+    apply(&mut db, save(Some(1), Some(1)))?;
+    assert!(apply(&mut db, save(Some(1), Some(1))).is_err());
+    assert!(db.selection(1).is_err());
+    assert!(db.pending()?.is_empty());
+    for kind in ["start", "claim", "send", "quit"] {
+        assert!(serde_json::from_value::<BoardActionV1>(serde_json::json!({"kind":kind})).is_err());
+    }
+    Ok(())
+}

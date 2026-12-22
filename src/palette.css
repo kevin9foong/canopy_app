@@ -1,0 +1,183 @@
+.shortcut-help .palette-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  cursor: pointer;
+}
+.palette-choice input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.palette-choice input:focus-visible {
+  outline-offset: 2px;
+}
+
+:root[data-palette="light"] {
+  color-scheme: light;
+  --graphite: #fafbfd;
+  --accent: #15558f;
+  --ink: #202938;
+  --panel: #eef2f7;
+  --hover: #dae8f8;
+  --control: #788598;
+  --warning: #784700;
+  --danger: #9f2434;
+  --success: #10603c;
+
+  .workspace,
+  .task-board {
+    --divider: #b8c3d1;
+    --edge: #c3ceda;
+    --muted: #49596f;
+  }
+  body,
+  main,
+  .workspace nav .open-folder,
+  .task-board,
+  .board-card strong,
+  .task-evidence :is(.evidence-bar h2, h3) {
+    color: var(--ink);
+  }
+  .workspace nav,
+  footer,
+  .board-tools {
+    background: var(--panel);
+    border-color: var(--divider);
+  }
+  .workspace footer [role="status"],
+  .pane-menu hr,
+  .shortcut-help header {
+    border-color: var(--divider);
+  }
+  .workspace nav button[aria-current],
+  .workspace nav button:hover,
+  .workspace footer button:hover,
+  .empty-window button:hover,
+  .pane-confirm button:hover,
+  .shortcut-help button:hover,
+  .task-editor .te-links label:hover,
+  .pane-menu button:is(:hover, :focus):enabled {
+    background: var(--hover);
+  }
+  footer button:hover,
+  .pane-menu button:is(:hover, :focus):enabled {
+    color: var(--ink);
+  }
+  .pane-menu button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .workspace nav h2,
+  .empty-project,
+  .project-dialog small,
+  .pane-menu kbd,
+  main.ended::after {
+    color: var(--muted);
+  }
+  .workspace nav span,
+  footer [data-state="Connection lost"],
+  footer [data-state="Session ended"],
+  .task-queue :is(.queue-excluded, .queue-warning, .queue-changed) {
+    color: var(--warning);
+  }
+  .workspace footer button.new-output,
+  .workspace nav .new-output {
+    color: var(--success);
+  }
+  footer [data-state="Live"]::before {
+    background: var(--success);
+  }
+  :is(.workspace, .task-board) [role="alert"],
+  .pane-confirm:not(.project-dialog) button:last-child,
+  .pane-menu hr + button:last-child {
+    color: var(--danger);
+  }
+
+  .pane-menu,
+  .pane-confirm,
+  .shortcut-help,
+  .terminal-find:not([hidden]),
+  dialog.task-editor,
+  dialog.task-queue,
+  .task-evidence {
+    color-scheme: light;
+    background: #fff;
+    color: var(--ink);
+    border-color: var(--edge);
+  }
+  dialog.task-editor {
+    --te-line: var(--edge);
+    --te-muted: var(--muted);
+  }
+  .task-queue code {
+    background: var(--panel);
+  }
+  .task-queue li,
+  .task-evidence article,
+  .task-choice {
+    background: #fff;
+  }
+  .board-lanes [data-state="blocked"] {
+    --marker: var(--warning);
+  }
+  .board-lanes [data-state="done"] {
+    --marker: var(--success);
+  }
+  .board-reason {
+    color: var(--marker, var(--ink));
+  }
+  .task-choice input,
+  .night-limits input[type="checkbox"] {
+    accent-color: var(--accent);
+  }
+  .task-board
+    :is(.board-tools, .board-message, .board-lanes)
+    :is(input, select, button),
+  .task-editor :is(input, textarea, select, button),
+  .task-queue :is(button, select),
+  .task-evidence button,
+  .night-limits input,
+  .shortcut-help button,
+  .empty-window button,
+  .pane-confirm button,
+  .project-dialog :is(input, textarea) {
+    color: var(--ink);
+    background: var(--graphite);
+    border-color: var(--control);
+  }
+  footer button {
+    border-color: var(--control);
+  }
+  :is(input, textarea)::placeholder {
+    color: #536378;
+    opacity: 1;
+  }
+  .task-board .board-lanes button.board-card {
+    color: var(--muted);
+    background: #fff;
+    border-color: var(--edge);
+  }
+  .task-board .board-tools button.board-new,
+  .task-editor button[type="submit"],
+  .task-queue .queue-start,
+  .project-dialog button:last-child {
+    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .board-tools kbd {
+    border-color: currentColor;
+  }
+  .task-board
+    :is(.board-tools, .board-message, .board-lanes)
+    button:enabled:hover,
+  .task-editor button:enabled:hover,
+  .task-queue button:enabled:hover,
+  .task-evidence button:enabled:hover {
+    filter: brightness(0.95);
+    border-color: var(--accent);
+  }
+}

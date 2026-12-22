@@ -1,0 +1,1057 @@
+use crate::{
+    catalog::SessionInfoV1,
+    launch::Launch,
+    layout::{ActionV1, Tree, WindowStateV1},
+    projects::{self, BindingV1, ProjectActionV1, ProjectV1, ProjectsV1},
+    session::{ReplyV1, RequestV1, Session},
+    storage::{Saved, SavedWindow},
+};
+use anyhow::{ensure, Context, Result};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, RwLock},
+};
+
+const MAX_SESSIONS: usize = 32;
+const MAX_WINDOWS: usize = 32;
+
+impl Tree {
+    fn visit_ids(&self, visit: &mut impl FnMut(u32)) {
+        match self {
+            Self::Leaf(id) => visit(*id),
+            Self::Branch { first, second, .. } => {
+                first.visit_ids(visit);
+                second.visit_ids(visit);
+            }
+        }
+    }
+
+    fn contains(&self, id: u32) -> bool {
+        match self {
+            Self::Leaf(i) => *i == id,
+            Self::Branch { first, second, .. } => first.contains(id) || second.contains(id),
+        }
+    }
+
+    fn leftmost(&self) -> u32 {
+        match self {
+            Self::Leaf(i) => *i,
+            Self::Branch { first, .. } => first.leftmost(),
+        }
+    }
+
+    fn split(&mut self, target: u32, id: u32, axis: &str) {
+        match self {
+            Self::Leaf(_) => {
+                *self = Self::Branch {
+                    axis: axis.into(),
+                    ratio: 0.5,
+                    first: Box::new(Self::Leaf(target)),
+                    second: Box::new(Self::Leaf(id)),
+                }
+            }
+            Self::Branch { first, second, .. } => if first.contains(target) {
+                first
+            } else {
+                second
+            }
+            .split(target, id, axis),
+        }
+    }
+
+    // Collapse only the immediate parent. Ancestors retain their geometry.
+    fn remove(&mut self, id: u32) -> bool {
+        match self {
+            Self::Leaf(i) => *i == id,
+            Self::Branch { first, second, .. } => {
+                if first.remove(id) {
+                    *self = (**second).clone()
+                } else if second.remove(id) {
+                    *self = (**first).clone()
+                }
+                false
+            }
+        }
+    }
+
+    fn accepts(&self, proposed: &Self) -> bool {
+        match (self, proposed) {
+            (
+                Self::Branch {
+                    axis,
+                    first,
+                    second,
+                    ..
+                },
+                Self::Branch {
+                    axis: a,
+                    ratio,
+                    first: f,
+                    second: s,
+                },
+            ) => axis == a && *ratio > 0. && *ratio < 1. && first.accepts(f) && second.accepts(s),
+            _ => self == proposed,
+        }
+    }
+}
+
+#[derive(Default, Clone)]
+struct Window {
+    active: u32,
+    focus_after_move: Option<u32>,
+    groups: Vec<Tree>,
+}
+
+impl Window {
+    fn owns(&self, id: u32) -> bool {
+        self.groups.iter().any(|g| g.contains(id))
+    }
+
+    fn check(&self, id: u32) -> Result<()> {
+        ensure!(self.owns(id), "unknown session {id} in this window");
+        Ok(())
+    }
+
+    fn add(&mut self, id: u32, target: Option<u32>, axis: &str) {
+        if let Some(t) = target {
+            self.groups
+                .iter_mut()
+                .find(|g| g.contains(t))
+                .unwrap()
+                .split(t, id, axis);
+        } else {
+            self.groups.push(Tree::Leaf(id));
+        }
+        self.active = id;
+    }
+
+    fn remove(&mut self, id: u32) {
+        let index = self.groups.iter().position(|g| g.contains(id)).unwrap();
+        if self.groups[index].remove(id) {
+            self.groups.remove(index);
+        }
+        if self.active == id {
+            self.active = self
+                .groups
+                .get(index)
+                .or_else(|| self.groups.last())
+                .map_or(0, Tree::leftmost);
+        }
+    }
+}
+
+struct Entry {
+    // Only panes created in this process have a PTY.
+    session: Option<Session>,
+    repository: Option<(u32, u32)>,
+    access: RwLock<()>,
+}
+
+impl Entry {
+    fn shutdown(&self) {
+        if let Some(session) = &self.session {
+            session.shutdown();
+        }
+    }
+}
+
+#[derive(Clone)]
+struct State {
+    projects: Vec<ProjectV1>,
+    windows: BTreeMap<u32, Window>,
+    last_window: u32,
+    sessions: BTreeMap<u32, Arc<Entry>>,
+    last_id: u32,
+}
+
+impl State {
+    fn bindings(&self, include: impl Fn(u32) -> bool) -> Vec<BindingV1> {
+        self.sessions
+            .iter()
+            .filter(|(id, _)| include(**id))
+            .filter_map(|(&id, entry)| {
+                let (project, folder) = entry.repository?;
+                Some(BindingV1 {
+                    id,
+                    project,
+                    folder,
+                })
+            })
+            .collect()
+    }
+
+    fn window(&self, id: u32) -> Result<&Window> {
+        self.windows.get(&id).context("unknown window")
+    }
+
+    fn insert(
+        &mut self,
+        window: u32,
+        target: Option<u32>,
+        axis: &str,
+        session: Session,
+        repository: Option<(u32, u32)>,
+    ) -> Result<()> {
+        self.window(window)?;
+        if let Some(t) = target {
+            self.window(window)?.check(t)?;
+        }
+        let id = self
+            .last_id
+            .checked_add(1)
+            .context("session IDs exhausted")?;
+        self.last_id = id;
+        self.sessions.insert(
+            id,
+            Arc::new(Entry {
+                session: Some(session),
+                repository,
+                access: RwLock::new(()),
+            }),
+        );
+        self.windows.get_mut(&window).unwrap().add(id, target, axis);
+        Ok(())
+    }
+
+    fn transfer(&mut self, source: u32, id: u32, dest: u32, target: Option<u32>) -> Result<()> {
+        self.window(source)?.check(id)?;
+        // Never wait on PTY writes under the registry lock. A blocked
+        // session must remain closable even while a move is attempted.
+        let _exclusive = self.sessions[&id]
+            .access
+            .try_write()
+            .map_err(|_| anyhow::anyhow!("session busy, retry move"))?;
+        let destination = if dest == 0 {
+            ensure!(target.is_none(), "fresh window cannot have a target");
+            ensure!(self.windows.len() < MAX_WINDOWS, "window limit reached");
+            let next = self
+                .last_window
+                .checked_add(1)
+                .context("window IDs exhausted")?;
+            self.last_window = next;
+            self.windows.insert(next, Window::default());
+            next
+        } else {
+            let window = self.window(dest)?;
+            if let Some(t) = target {
+                ensure!(t != id, "cannot split beside self");
+                window.check(t)?;
+                ensure!(
+                    self.sessions[&id].repository == self.sessions[&t].repository,
+                    "different repository assignments"
+                );
+            }
+            dest
+        };
+        self.windows.get_mut(&source).unwrap().remove(id);
+        self.windows
+            .get_mut(&destination)
+            .unwrap()
+            .add(id, target, "x");
+        if source != destination {
+            self.windows.get_mut(&destination).unwrap().focus_after_move = Some(id);
+        }
+        Ok(())
+    }
+
+    // Read grid locks only after releasing the registry lock.
+    fn snapshot(mut self, window: u32) -> Result<WindowStateV1> {
+        let windows = self.windows.keys().copied().collect();
+        let local = self.windows.remove(&window).context("unknown window")?;
+        let sessions = self
+            .sessions
+            .into_iter()
+            .filter(|(id, _)| local.owns(*id))
+            .map(|(id, entry)| SessionInfoV1 {
+                id,
+                ended: entry.session.as_ref().is_none_or(Session::ended),
+                unread: entry
+                    .session
+                    .as_ref()
+                    .is_some_and(Session::has_unread)
+                    .then_some(true),
+            })
+            .collect();
+        Ok(WindowStateV1 {
+            window,
+            active: local.active,
+            sessions,
+            groups: local.groups,
+            windows,
+        })
+    }
+}
+
+pub struct Registry {
+    state: Mutex<State>,
+    launch: Mutex<Option<Launch>>,
+}
+
+impl Registry {
+    pub fn restore(saved: &Saved) -> Result<Self> {
+        Ok(Self::restore_with_launch(saved, Launch::from_env()?))
+    }
+
+    // Storage has already checked tree membership, IDs and bindings.
+    fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
+        let mut windows = BTreeMap::new();
+        let mut sessions = BTreeMap::new();
+        for window in &saved.windows {
+            if window.id != 1 && window.groups.is_empty() {
+                continue;
+            }
+            windows.insert(
+                window.id,
+                Window {
+                    active: window.active,
+                    groups: window.groups.clone(),
+                    focus_after_move: None,
+                },
+            );
+            for group in &window.groups {
+                group.visit_ids(&mut |id| {
+                    let repository = saved
+                        .bindings
+                        .iter()
+                        .find(|b| b.id == id)
+                        .map(|b| (b.project, b.folder));
+                    sessions.insert(
+                        id,
+                        Arc::new(Entry {
+                            session: None,
+                            repository,
+                            access: RwLock::new(()),
+                        }),
+                    );
+                });
+            }
+        }
+        Self {
+            state: Mutex::new(State {
+                projects: saved.projects.clone(),
+                last_window: windows.keys().next_back().copied().unwrap_or(1),
+                last_id: sessions.keys().next_back().copied().unwrap_or(0),
+                windows,
+                sessions,
+            }),
+            launch: Mutex::new(Some(launch)),
+        }
+    }
+
+    pub fn saved(&self) -> Saved {
+        let state = self.state.lock().unwrap();
+        Saved {
+            version: 1,
+            focused: 1,
+            projects: state.projects.clone(),
+            bindings: state.bindings(|_| true),
+            windows: state
+                .windows
+                .iter()
+                .filter(|(id, w)| **id == 1 || !w.groups.is_empty())
+                .map(|(&id, w)| SavedWindow {
+                    id,
+                    active: w.active,
+                    groups: w.groups.clone(),
+                    bounds: None,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn reorder(&self, window: u32, id: u32, step: i32) -> Result<WindowStateV1> {
+        ensure!(matches!(step, -1 | 1), "invalid reorder direction");
+        let mut state = self.state.lock().unwrap();
+        let groups = &state.window(window)?.groups;
+        let index = groups
+            .iter()
+            .position(|g| g.contains(id))
+            .context("unknown pane")?;
+        let project = |pane: u32| state.sessions[&pane].repository.map(|(p, _)| p);
+        let sibling = |&i: &usize| project(groups[i].leftmost()) == project(id);
+        let other = if step < 0 {
+            (0..index).rfind(sibling)
+        } else {
+            (index + 1..groups.len()).find(sibling)
+        }
+        .context("no adjacent group")?;
+        state
+            .windows
+            .get_mut(&window)
+            .unwrap()
+            .groups
+            .swap(index, other);
+        let snapshot = state.clone();
+        drop(state);
+        snapshot.snapshot(window)
+    }
+
+    pub fn start() -> Result<Self> {
+        Self::open(Launch::from_env()?)
+    }
+
+    fn open(launch: Launch) -> Result<Self> {
+        let mut state = State {
+            projects: vec![],
+            windows: BTreeMap::from([(1, Window::default())]),
+            last_window: 1,
+            sessions: BTreeMap::new(),
+            last_id: 0,
+        };
+        state.insert(1, None, "x", Session::start(&launch)?, None)?;
+        Ok(Self {
+            state: Mutex::new(state),
+            launch: Mutex::new(Some(launch)),
+        })
+    }
+
+    pub fn route(&self, window: u32, id: u32, request: RequestV1) -> Result<ReplyV1> {
+        let state = self.state.lock().unwrap();
+        state.window(window)?.check(id)?;
+        let entry = state.sessions[&id].clone();
+        let _access = entry.access.read().unwrap();
+        drop(state);
+        match (&entry.session, request) {
+            (Some(session), request) => session.handle(request),
+            (None, RequestV1::Read { .. }) => Ok(ReplyV1::Ended),
+            (None, _) => anyhow::bail!("session ended"),
+        }
+    }
+
+    pub(crate) fn output_watch(
+        &self,
+        window: u32,
+        id: u32,
+    ) -> Result<Option<Arc<crate::session::OutputWatch>>> {
+        Ok({
+            let state = self.state.lock().unwrap();
+            state.window(window)?.check(id)?;
+            let entry = &state.sessions[&id];
+            let _access = entry.access.read().unwrap();
+            entry.session.as_ref().map(Session::output_watch)
+        })
+    }
+
+    pub fn windows(&self) -> Vec<u32> {
+        self.state.lock().unwrap().windows.keys().copied().collect()
+    }
+
+    pub fn destroyed(&self, id: u32) {
+        let mut state = self.state.lock().unwrap();
+        if id != 1 && state.windows.get(&id).is_some_and(|w| w.groups.is_empty()) {
+            state.windows.remove(&id);
+        }
+    }
+
+    pub fn accept_focus(&self, window: u32, id: u32) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let Some(local) = state.windows.get_mut(&window) else {
+            return false;
+        };
+        if local.active == id && local.focus_after_move == Some(id) {
+            local.focus_after_move = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn list(&self, window: u32) -> Result<WindowStateV1> {
+        let state = self.state.lock().unwrap().clone();
+        state.snapshot(window)
+    }
+
+    pub fn apply(&self, window: u32, action: ActionV1) -> Result<WindowStateV1> {
+        self.apply_scoped(window, action, None)
+    }
+
+    pub fn projects(&self, window: u32) -> Result<ProjectsV1> {
+        let state = self.state.lock().unwrap();
+        let local = state.window(window)?;
+        let bindings = state.bindings(|id| local.owns(id));
+        Ok(ProjectsV1 {
+            projects: state.projects.clone(),
+            bindings,
+        })
+    }
+
+    pub fn project(&self, window: u32, action: ProjectActionV1) -> Result<WindowStateV1> {
+        match action {
+            ProjectActionV1::Add { name, folders } => {
+                // Resolve paths off the registry lock. Assign an ID only after
+                // validating the complete request and rechecking uniqueness.
+                let mut project = projects::validate(1, name, folders)?;
+                let mut state = self.state.lock().unwrap();
+                state.window(window)?;
+                ensure!(state.projects.len() < 64, "project limit reached");
+                let key = project.name.to_lowercase();
+                ensure!(
+                    !state.projects.iter().any(|p| p.name.to_lowercase() == key),
+                    "project name already exists"
+                );
+                project.id = state.projects.len() as u32 + 1;
+                state.projects.push(project);
+                drop(state);
+                self.list(window)
+            }
+            ProjectActionV1::Open { project, folder } => self.apply_scoped(
+                window,
+                ActionV1::Create {
+                    target: None,
+                    axis: None,
+                },
+                Some((project, folder)),
+            ),
+        }
+    }
+
+    fn apply_scoped(
+        &self,
+        window: u32,
+        action: ActionV1,
+        requested: Option<(u32, u32)>,
+    ) -> Result<WindowStateV1> {
+        let mut state = self.state.lock().unwrap();
+        let local = state.window(window)?;
+        let mut removed = None;
+        match action {
+            ActionV1::Create { target, axis } => {
+                ensure!(
+                    matches!(
+                        (target, axis.as_deref()),
+                        (None, None) | (Some(_), Some("x" | "y"))
+                    ),
+                    "invalid split"
+                );
+                if let Some(t) = target {
+                    local.check(t)?;
+                }
+                ensure!(
+                    state.sessions.len() < MAX_SESSIONS,
+                    "session limit reached ({MAX_SESSIONS})"
+                );
+                // Creation is serialized, but routing continues during the
+                // handshake. Revalidate the target before committing.
+                let launch = self
+                    .launch
+                    .try_lock()
+                    .map_err(|_| anyhow::anyhow!("session launch busy"))?;
+                let settings = launch.as_ref().context("runtime shutting down")?;
+                let repository = target
+                    .and_then(|id| state.sessions[&id].repository)
+                    .or(requested);
+                let project = repository
+                    .map(|(id, folder)| {
+                        state
+                            .projects
+                            .iter()
+                            .find(|p| p.id == id)
+                            .cloned()
+                            .map(|p| (p, folder))
+                            .context("unknown project")
+                    })
+                    .transpose()?;
+                drop(state);
+                let session = match project {
+                    Some((p, folder)) => Session::start(&Launch {
+                        shell: settings.shell.clone(),
+                        cwd: p.cwd(folder)?,
+                    })?,
+                    None => Session::start(settings)?,
+                };
+                state = self.state.lock().unwrap();
+                state.insert(
+                    window,
+                    target,
+                    axis.as_deref().unwrap_or("x"),
+                    session,
+                    repository,
+                )?;
+            }
+            ActionV1::Select { id } => {
+                local.check(id)?;
+                state.windows.get_mut(&window).unwrap().active = id;
+            }
+            ActionV1::Move {
+                id,
+                window: dest,
+                target,
+            } => state.transfer(window, id, dest, target)?,
+            ActionV1::Close { id } => {
+                local.check(id)?;
+                state.windows.get_mut(&window).unwrap().remove(id);
+                removed = state.sessions.remove(&id);
+            }
+            ActionV1::Resize { tree } => {
+                let current = state
+                    .windows
+                    .get_mut(&window)
+                    .unwrap()
+                    .groups
+                    .iter_mut()
+                    .find(|g| g.accepts(&tree))
+                    .context("invalid split layout")?;
+                *current = tree;
+            }
+        }
+        let snapshot = state.clone();
+        drop(state);
+        if let Some(entry) = removed {
+            entry.shutdown();
+        }
+        snapshot.snapshot(window)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn shutdown(&self) {
+        self.launch.lock().unwrap().take();
+        let sessions = self.state.lock().unwrap().sessions.clone();
+        for entry in sessions.values() {
+            entry.shutdown();
+        }
+    }
+}
+
+#[cfg(test)]
+fn restored_workspace() -> Registry {
+    let saved = Saved {
+        version: 1,
+        focused: 7,
+        windows: vec![
+            SavedWindow {
+                id: 1,
+                active: 12,
+                groups: vec![
+                    Tree::Leaf(4),
+                    Tree::Leaf(2),
+                    Tree::Branch {
+                        axis: "y".into(),
+                        ratio: 0.37,
+                        first: Box::new(Tree::Leaf(6)),
+                        second: Box::new(Tree::Leaf(12)),
+                    },
+                    Tree::Leaf(9),
+                ],
+                bounds: None,
+            },
+            SavedWindow {
+                id: 7,
+                active: 8,
+                groups: vec![Tree::Leaf(8)],
+                bounds: None,
+            },
+        ],
+        projects: vec![ProjectV1 {
+            id: 1,
+            name: "Demo".into(),
+            folders: vec!["missing-a".into(), "missing-b".into()],
+        }],
+        bindings: [4, 6, 12, 8]
+            .into_iter()
+            .map(|id| BindingV1 {
+                id,
+                project: 1,
+                folder: u32::from(id == 4),
+            })
+            .collect(),
+    };
+    Registry::restore_with_launch(
+        &saved,
+        Launch {
+            shell: Default::default(),
+            cwd: Default::default(),
+        },
+    )
+}
+
+#[test]
+fn retiring_secondary_window_on_restart() -> Result<()> {
+    let registry = restored_workspace();
+    registry.apply(7, ActionV1::Close { id: 8 })?;
+    assert_eq!(registry.saved().windows.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn restore_preserves_ended_panes_and_window_ownership() -> Result<()> {
+    let registry = restored_workspace();
+    assert!(registry.output_watch(1, 12)?.is_none());
+    assert!(registry.output_watch(7, 12).is_err());
+    assert!(registry.output_watch(1, 99).is_err());
+    for (window, active, count) in [(1, 12, 5), (7, 8, 1)] {
+        let local = registry.list(window)?;
+        assert_eq!(local.active, active);
+        assert_eq!(local.sessions.len(), count);
+        for session in local.sessions {
+            assert!(session.ended);
+            assert!(matches!(
+                registry.route(window, session.id, RequestV1::Read { after: None })?,
+                ReplyV1::Ended
+            ));
+        }
+    }
+    for request in [
+        RequestV1::Input {
+            data: "echo".into(),
+        },
+        RequestV1::Resize { rows: 24, cols: 80 },
+    ] {
+        assert!(registry.route(1, 12, request).is_err());
+    }
+    assert!(registry
+        .route(7, 12, RequestV1::Read { after: None })
+        .is_err());
+    assert_eq!(registry.state.lock().unwrap().last_id, 12);
+    registry.apply(
+        1,
+        ActionV1::Move {
+            id: 12,
+            window: 0,
+            target: None,
+        },
+    )?;
+    assert_eq!(registry.windows(), [1, 7, 8]);
+    assert!(registry.output_watch(1, 12).is_err());
+    assert!(registry.output_watch(8, 12)?.is_none());
+    assert_eq!(registry.projects(8)?.bindings[0].id, 12);
+    assert!(registry
+        .apply(8, ActionV1::Close { id: 12 })?
+        .sessions
+        .is_empty());
+    assert_eq!(registry.saved().bindings.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn reorder_swaps_whole_groups_within_sidebar_section() -> Result<()> {
+    let registry = restored_workspace();
+    let mut expected = registry.list(1)?.groups;
+    for (id, step) in [(4, -1), (12, 1), (2, -1), (8, 1), (4, 0), (4, 2)] {
+        assert!(registry.reorder(1, id, step).is_err());
+    }
+    expected.swap(0, 2);
+    assert_eq!(registry.reorder(1, 12, -1)?.groups, expected);
+    expected.swap(1, 3);
+    assert_eq!(registry.reorder(1, 2, 1)?.groups, expected);
+    let saved = registry.saved();
+    assert_eq!(saved.windows[0].groups, expected);
+    assert_eq!(saved.windows[0].active, 12);
+    assert_eq!(saved.windows[1].groups, [Tree::Leaf(8)]);
+    assert_eq!(saved.projects[0].name, "Demo");
+    assert_eq!(
+        saved
+            .bindings
+            .iter()
+            .map(|b| (b.id, b.project, b.folder))
+            .collect::<Vec<_>>(),
+        [(4, 1, 1), (6, 1, 0), (8, 1, 0), (12, 1, 0)]
+    );
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn independent_terminals() -> Result<()> {
+    let registry = Registry::open(Launch {
+        shell: std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\cmd.exe"),
+        cwd: std::env::temp_dir(),
+    })?;
+    assert_eq!(registry.list(1)?.sessions.len(), 1);
+    assert_eq!(registry.list(1)?.active, 1);
+    let second = registry.apply(
+        1,
+        ActionV1::Create {
+            target: None,
+            axis: None,
+        },
+    )?;
+    assert_eq!(second.active, 2);
+    assert_eq!(second.sessions.len(), 2);
+    assert_eq!((second.sessions[0].id, second.sessions[1].id), (1, 2));
+    for id in [0, 3, u32::MAX] {
+        assert!(registry.apply(1, ActionV1::Select { id }).is_err());
+        assert!(registry
+            .route(1, id, RequestV1::Read { after: None })
+            .is_err());
+    }
+    assert!(registry.route(1, 2, RequestV1::Quit).is_err());
+    assert_eq!(registry.list(1)?.active, 2);
+    registry.apply(1, ActionV1::Select { id: 1 })?;
+    registry.route(1, 2, RequestV1::Resize { rows: 20, cols: 70 })?;
+    for (id, expected) in [(1, (30, 100)), (2, (20, 70))] {
+        let ReplyV1::Frame { rows, cols, .. } =
+            registry.route(1, id, RequestV1::Read { after: None })?
+        else {
+            panic!("expected a live shell");
+        };
+        assert_eq!((rows, cols), expected);
+    }
+    // A failed spawn must never replace an existing shell or change focus.
+    registry.launch.lock().unwrap().as_mut().unwrap().shell = std::env::temp_dir();
+    assert!(registry
+        .apply(
+            1,
+            ActionV1::Create {
+                target: None,
+                axis: None
+            }
+        )
+        .is_err());
+    let last = registry.list(1)?;
+    assert_eq!(last.active, 1);
+    assert_eq!(last.sessions.len(), 2);
+    assert!(last.sessions.iter().all(|s| !s.ended));
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn transfer_revokes_access_and_close_terminates_only_its_job() -> Result<()> {
+    use ActionV1::*;
+    let registry = Registry::open(Launch {
+        shell: std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\cmd.exe"),
+        cwd: std::env::temp_dir(),
+    })?;
+    let split = registry.apply(
+        1,
+        Create {
+            target: Some(1),
+            axis: Some("y".into()),
+        },
+    )?;
+    let mut tree = split.groups[0].clone();
+    let Tree::Branch { ratio, .. } = &mut tree else {
+        panic!()
+    };
+    *ratio = 0.37;
+    registry.apply(1, Resize { tree: tree.clone() })?;
+    for bad in [
+        Tree::Leaf(2),
+        Tree::Branch {
+            axis: "y".into(),
+            ratio: 1.,
+            first: Box::new(Tree::Leaf(1)),
+            second: Box::new(Tree::Leaf(2)),
+        },
+    ] {
+        assert!(registry.apply(1, Resize { tree: bad }).is_err());
+    }
+    assert_eq!(registry.list(1)?.groups, vec![tree]);
+    let detach = || Move {
+        id: 2,
+        window: 0,
+        target: None,
+    };
+    // A detached waiter must not keep a read lock or consume pending bytes.
+    let watch = registry.output_watch(1, 2)?.unwrap();
+    let ReplyV1::Frame { seq, .. } = registry.route(1, 2, RequestV1::Read { after: None })? else {
+        panic!("missing shell")
+    };
+    let (ready, registered) = std::sync::mpsc::channel();
+    let source = std::thread::scope(|scope| -> Result<_> {
+        let pending = scope.spawn(|| {
+            watch.wait_for(seq, std::time::Duration::from_secs(5), || {
+                ready.send(()).unwrap()
+            })
+        });
+        registered.recv()?;
+        let source = registry.apply(1, detach())?;
+        assert!(registry.output_watch(1, 2).is_err());
+        registry.route(
+            2,
+            2,
+            RequestV1::Input {
+                data: "echo CANOPY_TRANSFER\r".into(),
+            },
+        )?;
+        assert!(!pending.join().unwrap().unwrap().timed_out());
+        let ReplyV1::Frame { bytes, .. } =
+            registry.route(2, 2, RequestV1::Read { after: Some(seq) })?
+        else {
+            panic!("lost shell")
+        };
+        assert!(!bytes.is_empty());
+        Ok(source)
+    })?;
+    assert_eq!(source.groups, vec![Tree::Leaf(1)]);
+    assert_eq!(source.active, 1);
+    assert_eq!(source.windows, vec![1, 2]);
+    assert_eq!(registry.list(2)?.active, 2);
+    registry.destroyed(2);
+    assert!(!registry.accept_focus(2, 1));
+    assert!(registry.accept_focus(2, 2));
+    assert!(!registry.accept_focus(2, 2));
+    for request in [
+        RequestV1::Read { after: None },
+        RequestV1::Input {
+            data: "exit\r".into(),
+        },
+        RequestV1::Resize { rows: 10, cols: 40 },
+    ] {
+        assert!(registry.route(1, 2, request).is_err());
+    }
+    for action in [
+        Select { id: 2 },
+        Close { id: 2 },
+        detach(),
+        Move {
+            id: 1,
+            window: 2,
+            target: Some(1),
+        },
+        Move {
+            id: 1,
+            window: 3,
+            target: None,
+        },
+        Create {
+            target: Some(2),
+            axis: Some("x".into()),
+        },
+    ] {
+        assert!(registry.apply(1, action).is_err());
+    }
+    assert_eq!(registry.windows(), vec![1, 2]);
+    assert_eq!(
+        registry
+            .apply(
+                2,
+                Move {
+                    id: 2,
+                    window: 1,
+                    target: Some(1)
+                }
+            )?
+            .active,
+        0
+    );
+    assert_eq!(registry.list(1)?.active, 2);
+    assert_eq!(
+        registry
+            .apply(
+                1,
+                Move {
+                    id: 2,
+                    window: 1,
+                    target: None
+                }
+            )?
+            .groups,
+        vec![Tree::Leaf(1), Tree::Leaf(2)]
+    );
+    let held = registry.state.lock().unwrap().sessions[&2].clone();
+    let _in_flight = held.access.read().unwrap();
+    assert!(registry.apply(1, detach()).is_err());
+    assert_eq!(registry.windows(), vec![1, 2]);
+    registry.destroyed(2);
+    assert_eq!(registry.windows(), vec![1]);
+    assert!(registry.list(2).is_err());
+    registry.apply(1, Close { id: 2 })?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !held.session.as_ref().unwrap().ended() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "closed shell survived"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!registry.list(1)?.sessions[0].ended);
+    assert_eq!(
+        registry
+            .apply(
+                1,
+                Create {
+                    target: None,
+                    axis: None
+                }
+            )?
+            .active,
+        3
+    );
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn project_assignments_follow_splits_and_transfers() -> Result<()> {
+    use ActionV1::{Create, Move};
+    use ProjectActionV1::{Add, Open};
+    let registry = Registry::open(Launch {
+        shell: std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\cmd.exe"),
+        cwd: std::env::temp_dir(),
+    })?;
+    let add = |name: &str| Add {
+        name: name.into(),
+        folders: vec![std::env::temp_dir().display().to_string()],
+    };
+    assert_eq!(registry.project(1, add("Demo"))?.sessions.len(), 1);
+    assert!(registry.project(1, add(" demo ")).is_err());
+    assert!(registry
+        .project(
+            1,
+            Open {
+                project: 1,
+                folder: 1
+            }
+        )
+        .is_err());
+    assert!(registry
+        .project(
+            1,
+            Open {
+                project: 0,
+                folder: 0
+            }
+        )
+        .is_err());
+    assert_eq!(
+        registry
+            .project(
+                1,
+                Open {
+                    project: 1,
+                    folder: 0
+                }
+            )?
+            .active,
+        2
+    );
+    registry.apply(
+        1,
+        Create {
+            target: Some(2),
+            axis: Some("y".into()),
+        },
+    )?;
+    let projects = registry.projects(1)?;
+    assert_eq!(projects.bindings.len(), 2);
+    assert!(projects
+        .bindings
+        .iter()
+        .all(|b| b.id != 1 && b.project == 1 && b.folder == 0));
+    assert!(registry
+        .apply(
+            1,
+            Move {
+                id: 3,
+                window: 1,
+                target: Some(1)
+            }
+        )
+        .is_err());
+    registry.apply(
+        1,
+        Move {
+            id: 3,
+            window: 0,
+            target: None,
+        },
+    )?;
+    assert_eq!(registry.projects(2)?.bindings[0].id, 3);
+    assert_eq!(registry.projects(1)?.bindings.len(), 1);
+    registry.apply(2, ActionV1::Close { id: 3 })?;
+    assert!(registry.projects(2)?.bindings.is_empty());
+    Ok(())
+}

@@ -1,0 +1,131 @@
+use super::Session;
+use portable_pty::{Child, MasterPty};
+use std::{sync::Mutex, thread, time::Duration};
+
+type Shell = Box<dyn Child + Send + Sync>;
+
+// The monitor and Quit must never race waitpid against a signal. Only the
+// holder of this lock may reap the shell, and reaping consumes the handle.
+pub(super) struct Job(Mutex<Option<Shell>>);
+
+impl Job {
+    pub(super) fn new(child: Shell) -> Self {
+        Self(Mutex::new(Some(child)))
+    }
+
+    fn running(slot: &mut Option<Shell>) -> bool {
+        let Some(child) = slot.as_mut() else {
+            return false;
+        };
+        loop {
+            match child.try_wait() {
+                Ok(None) => return true,
+                Ok(Some(_)) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    eprintln!("Shell wait failed: {e}");
+                    break;
+                }
+            }
+        }
+        *slot = None;
+        false
+    }
+
+    pub(super) fn wait(&self) {
+        while Self::running(&mut self.0.lock().unwrap()) {
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn stop(&self, master: &dyn MasterPty) {
+        let mut slot = self.0.lock().unwrap();
+        // A foreground job can outlive a shell already reaped by the monitor.
+        if let Some(fd) = master.as_raw_fd() {
+            // Darwin sys/ttycom.h defines TIOCSIG as _IO('t', 95). XNU
+            // tty_dev.c signals the current foreground group under the tty
+            // lock, avoiding a stale tcgetpgrp/killpg pair during job changes.
+            const TIOCSIG: libc::c_ulong = 0x2000_745f;
+            // SAFETY: master keeps this fd live. _IO takes a scalar argument.
+            if unsafe { libc::ioctl(fd, TIOCSIG, libc::SIGKILL as libc::c_ulong) } < 0 {
+                eprintln!("PTY signal failed: {}", std::io::Error::last_os_error());
+            }
+        }
+        if !Self::running(&mut slot) {
+            return;
+        }
+        let mut child = slot.take().unwrap();
+        if let Some(pid) = child.process_id().filter(|&pid| pid > 1) {
+            // SAFETY: portable-pty calls setsid before exec. The shell's
+            // group ID stays reserved until we reap this direct child.
+            if unsafe { libc::killpg(pid as libc::pid_t, libc::SIGKILL) } < 0 {
+                eprintln!(
+                    "Shell group signal failed: {}",
+                    std::io::Error::last_os_error()
+                );
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Session {
+    pub fn shutdown(&self) {
+        self.job.stop(&**self.master.lock().unwrap());
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[test]
+fn quit_reaps_shell_and_stops_separate_foreground_job() {
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    use std::time::Instant;
+
+    let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+    let mut command = CommandBuilder::new("/bin/zsh");
+    let home = std::env::temp_dir().join(format!("canopy-pty-{}", std::process::id()));
+    std::fs::create_dir(&home).unwrap();
+    command.env_clear();
+    command.env("HOME", &home);
+    command.cwd(&home);
+    command.args(["-f", "-i", "-c", "/bin/sleep 15; :"]);
+    let shell = pair.slave.spawn_command(command).unwrap();
+    drop(pair.slave);
+    let pid = shell.process_id().unwrap() as libc::pid_t;
+    let job = Job::new(shell);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let foreground = loop {
+        if let Some(group) = pair
+            .master
+            .process_group_leader()
+            .filter(|&g| g > 1 && g != pid)
+        {
+            break Some(group);
+        }
+        if Instant::now() >= deadline {
+            break None;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    job.stop(&*pair.master);
+    job.stop(&*pair.master);
+    std::fs::remove_dir(&home).unwrap();
+    for group in [pid, foreground.expect("missing foreground helper")] {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        // SAFETY: signal zero probes existence without delivering a signal.
+        while unsafe { libc::killpg(group, 0) } == 0 {
+            assert!(Instant::now() < deadline, "group {group} survived Quit");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+    }
+}

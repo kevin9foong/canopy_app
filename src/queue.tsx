@@ -1,0 +1,388 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import type { CardV1, DraftV1 } from "./board-api";
+import "./queue.css";
+
+import type { LimitsV1 } from "./queue-api";
+type Props = {
+  fixture: boolean;
+  port?: number | null;
+  cards: CardV1[];
+  ordered: CardV1[];
+  replace: (next: CardV1[]) => Promise<void>;
+  start: (concurrency: number, limits: LimitsV1) => Promise<void>;
+  close: () => void;
+};
+
+function unsupported(d: DraftV1, port?: number | null) {
+  if (port && d.provider === "codex") {
+    if (
+      d.mode !== "new" ||
+      d.instruction.trimStart().startsWith("/") ||
+      d.checks.length ||
+      d.workspace !== null ||
+      d.retries
+    )
+      return "Managed Codex needs a new prompt without goals, checks, workspace bindings or retries.";
+    return;
+  }
+  if (d.provider !== "shell") return "Agent execution is unavailable.";
+  if (d.mode !== "new") return "Shell commands require a new session.";
+  if (d.inputs.length) return "Shell commands cannot receive named inputs.";
+  if (d.checks.some((check) => !/^stdout contains:.+/.test(check)))
+    return "Shell checks must use “stdout contains:” followed by text.";
+}
+
+function Changes({ card, current }: { card: CardV1; current?: CardV1 }) {
+  if (!current)
+    return (
+      <div className="queue-changed">
+        Task unavailable. Remove it before starting.
+      </div>
+    );
+  const fields = Object.keys(card.draft) as (keyof DraftV1)[];
+  return (
+    <div className="queue-changed">
+      <strong>
+        Changed since inclusion · r{card.revision} → r{current.revision}
+      </strong>
+      {fields.map((field) => {
+        const before = JSON.stringify(card.draft[field]);
+        const after = JSON.stringify(current.draft[field]);
+        return (
+          before !== after && (
+            <div key={field}>
+              {field} <code>{before}</code> → <code>{after}</code>
+            </div>
+          )
+        );
+      })}
+      Remove this revision and add the current task to the queue again.
+    </div>
+  );
+}
+
+export function Queue({
+  port,
+  fixture,
+  cards,
+  ordered,
+  replace,
+  start,
+  close,
+}: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [awake, setAwake] = useState(false);
+  const cutoff = useRef<HTMLInputElement>(null);
+  const [deadline, setDeadline] = useState("");
+  const [max, setMax] = useState("100");
+  const [limit, setLimit] = useState(1);
+  const [target, setTarget] = useState<number>();
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const selected = new Map(ordered.map((c) => [c.id, c]));
+  const rows = ordered.map((card) => {
+    const current = byId.get(card.id);
+    const d = card.draft;
+    const deps = new Set([...d.dependencies, ...d.inputs.map((i) => i.source)]);
+    if (d.workspace !== null) deps.add(d.workspace);
+    if (d.mode === "continue") deps.add(Number(d.session));
+    return {
+      card,
+      current,
+      stale: current?.revision !== card.revision,
+      issue:
+        fixture && d.provider !== "shell" ? undefined : unsupported(d, port),
+      deps: [...deps],
+    };
+  });
+  const tooMany =
+    !!port &&
+    !fixture &&
+    ordered.filter((c) => c.draft.provider === "codex").length > 8;
+  const blocked = tooMany || rows.some((row) => row.stale || row.issue);
+  const waiting = rows.some((row) => row.deps.some((id) => !selected.has(id)));
+
+  async function submit(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function move(from: number, to?: number) {
+    if (to === undefined || from === to || to < 0 || to >= ordered.length)
+      return;
+    const next = ordered.slice();
+    next.splice(to, 0, ...next.splice(from, 1));
+    void submit(() => replace(next));
+  }
+  function destination(e: React.PointerEvent) {
+    const row = document
+      .elementFromPoint(e.clientX, e.clientY)
+      ?.closest<HTMLElement>("[data-queued]");
+    if (row && dialog.current?.contains(row))
+      return Number(row.dataset.position);
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="task-queue"
+      aria-label="Queue preview"
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <div className="queue-bar">
+        <h2>Queue preview</h2>
+        <button disabled={busy} onClick={close}>
+          Close preview
+        </button>
+      </div>
+      <ol aria-label="Selected tasks">
+        {rows.map(({ card, current, stale, issue, deps }, index) => {
+          const { id, revision, draft: d } = card;
+          return (
+            <li
+              key={id}
+              data-queued={id}
+              data-position={index}
+              className={target === index ? "queue-target" : undefined}
+            >
+              <div className="queue-row">
+                <span
+                  className="queue-grip"
+                  title="Drag to reorder"
+                  onPointerDown={(e) => {
+                    if (!busy && e.isPrimary && e.button === 0)
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                  }}
+                  onPointerMove={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId))
+                      setTarget(destination(e));
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId))
+                      move(index, destination(e));
+                  }}
+                  onLostPointerCapture={() => setTarget(undefined)}
+                >
+                  ⠿ {index + 1}
+                </span>
+                <h3>
+                  #{id} <bdi>{d.title}</bdi> <small>r{revision}</small>
+                </h3>
+                <button
+                  disabled={busy || !index}
+                  aria-label={"Move #" + id + " up"}
+                  onClick={() => move(index, index - 1)}
+                >
+                  Up
+                </button>
+                <button
+                  disabled={busy || index === ordered.length - 1}
+                  aria-label={"Move #" + id + " down"}
+                  onClick={() => move(index, index + 1)}
+                >
+                  Down
+                </button>
+                <button
+                  disabled={busy}
+                  aria-label={"Remove #" + id}
+                  onClick={() =>
+                    submit(() => replace(ordered.filter((c) => c.id !== id)))
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+              {stale && <Changes card={card} current={current} />}
+              <div>
+                <bdi>{d.project || "No project"}</bdi> · {d.provider} · {d.mode}{" "}
+                <bdi>{d.session}</bdi>
+              </div>
+              {port && !fixture && d.provider === "codex" && (
+                <div className="queue-warning">
+                  Managed Codex · temporary read-only thread · prompts and named
+                  inputs go to 127.0.0.1:{port}. In-sandbox reads may run.
+                  Approval requests can only be declined.
+                </div>
+              )}
+              <div className="queue-cwd">{d.cwd}</div>
+              <pre aria-label="Instruction">{d.instruction}</pre>
+              <div>
+                Timeout {d.timeoutSeconds}s · Retries {d.retries} · Checks{" "}
+                {d.checks.length
+                  ? d.checks.map((check, i) => <code key={i}>{check}</code>)
+                  : "none"}
+              </div>
+              {d.workspace !== null && <div>Workspace from #{d.workspace}</div>}
+              {d.inputs.map((i) => (
+                <div key={i.name}>
+                  Input <code>{i.name}</code> ← #{i.source}.
+                  <code>{i.output}</code>
+                </div>
+              ))}
+              {deps.map((source) => {
+                const included = selected.get(source);
+                const other = included ?? byId.get(source);
+                return (
+                  <div
+                    key={source}
+                    className={
+                      included ? "queue-row" : "queue-row queue-excluded"
+                    }
+                  >
+                    <span>
+                      {included
+                        ? "Requires"
+                        : "Blocked · Excluded prerequisite"}{" "}
+                      #{source}{" "}
+                      {other && (
+                        <bdi>
+                          {other.draft.project} · {other.draft.title} r
+                          {other.revision}
+                        </bdi>
+                      )}
+                    </span>
+                    {!included && other && !stale && (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          submit(() => replace([...ordered, other]))
+                        }
+                      >
+                        Include #{source}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              {issue && <div className="queue-warning">{issue}</div>}
+            </li>
+          );
+        })}
+      </ol>
+      {!rows.length && (
+        <p>Select tasks on the board and choose Add to queue.</p>
+      )}
+      <div className="night-limits">
+        <label>
+          Attempt limit
+          <input
+            type="number"
+            disabled={busy}
+            min={1}
+            max={10000}
+            value={max}
+            onChange={(e) => setMax(e.target.value)}
+          />
+        </label>
+        <label>
+          Stop launching at
+          <input
+            ref={cutoff}
+            type="datetime-local"
+            step="1"
+            disabled={busy}
+            value={deadline}
+            onChange={(e) => setDeadline(e.target.value)}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={awake}
+            onChange={(e) => setAwake(e.target.checked)}
+          />
+          Prevent system sleep
+        </label>
+        <small>
+          Local time · Limits include retries. Running commands can finish. The
+          display may sleep.
+        </small>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="queue-bar">
+        <div className="queue-note">
+          {fixture && <strong>Offline provider simulation. </strong>}Shell
+          commands run locally. Order breaks ties among ready tasks.
+          {blocked ? (
+            <div className="queue-warning">
+              {tooMany
+                ? "Select at most eight managed Codex tasks."
+                : "Resolve changed or unsupported tasks before starting."}
+            </div>
+          ) : (
+            waiting && (
+              <div className="queue-warning">
+                Tasks with excluded prerequisites stay blocked.
+              </div>
+            )
+          )}
+        </div>
+        <label>
+          Concurrency{" "}
+          <select
+            value={limit}
+            disabled={busy}
+            onChange={(e) => setLimit(Number(e.target.value))}
+          >
+            {[1, 2, 3, 4].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="queue-start"
+          type="button"
+          disabled={busy || blocked || !rows.length}
+          onClick={() =>
+            submit(async () => {
+              const input = cutoff.current!;
+              if (!input.validity.valid || input.value !== deadline)
+                throw Error("Complete the stop time or clear it.");
+              const stamp = deadline ? new Date(deadline).getTime() : null;
+              if (stamp !== null && Number.isFinite(stamp)) {
+                const local = new Date(
+                  stamp - new Date(stamp).getTimezoneOffset() * 60000,
+                );
+                if (!local.toISOString().startsWith(deadline))
+                  throw Error("This local time does not exist.");
+              }
+              if (
+                stamp !== null &&
+                (!Number.isFinite(stamp) || stamp <= Date.now())
+              )
+                throw Error("Choose a future local time.");
+              if (!Number.isInteger(+max) || +max < 1 || +max > 10000)
+                throw Error("Enter an attempt limit between 1 and 10000.");
+              await start(limit, {
+                deadline: stamp?.toString() ?? null,
+                maxAttempts: +max,
+                awake,
+              });
+            })
+          }
+        >
+          Start selected ({rows.length})
+        </button>
+      </div>
+    </dialog>
+  );
+}

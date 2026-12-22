@@ -1,0 +1,177 @@
+dialog.task-editor {
+  --te-line: #404752;
+  --te-muted: #b4becc;
+  --te-gap: 12px;
+  color-scheme: dark;
+  width: min(720px, 96vw);
+  max-width: 96vw;
+  max-height: 96dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--te-line);
+  border-radius: 10px;
+  background: #20232a;
+  color: #ebeff6;
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  box-shadow: 0 18px 60px #0007;
+}
+.task-editor::backdrop {
+  background: #080b11ac;
+}
+.task-editor form {
+  display: flex;
+  flex-direction: column;
+  max-height: 96dvh;
+}
+.task-editor .te-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.task-editor fieldset {
+  min-width: 0;
+  padding: var(--te-gap) 18px 18px;
+  margin: 0;
+  border: 0;
+  border-block: 1px solid var(--te-line);
+}
+.task-editor .te-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--te-gap);
+}
+.task-editor .te-bar,
+.task-editor .te-between,
+.task-editor .te-row {
+  display: flex;
+  align-items: center;
+  gap: var(--te-gap);
+  justify-content: space-between;
+}
+.task-editor .te-row {
+  flex-wrap: wrap;
+  align-items: end;
+}
+.task-editor .te-row label {
+  flex: 1 1 155px;
+}
+.task-editor .te-bar {
+  padding: var(--te-gap) 18px;
+  flex-wrap: wrap;
+}
+.task-editor .te-bar span:first-child {
+  margin-right: auto;
+}
+.task-editor h2,
+.task-editor h3 {
+  font-size: 16px;
+  margin: 0;
+  font-weight: 600;
+}
+.task-editor h3 {
+  font-size: 13px;
+}
+.task-editor label,
+.task-editor span {
+  color: var(--te-muted);
+  font-size: 12px;
+}
+.task-editor label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.task-editor :is(input, textarea, select, button) {
+  box-sizing: border-box;
+  font:
+    13px/1.35 system-ui,
+    sans-serif;
+  color: #ebeff6;
+  background: var(--graphite, #16181d);
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #505966;
+  border-radius: 5px;
+  padding: 6px 8px;
+  min-height: 32px;
+  accent-color: var(--accent);
+}
+.task-editor textarea {
+  resize: vertical;
+  font-family: Consolas, monospace;
+}
+.task-editor button {
+  cursor: pointer;
+  width: auto;
+  padding-inline: 12px;
+  background: #303641;
+}
+.task-editor button[type="submit"] {
+  background: var(--accent, #a6d4ff);
+  font-weight: 600;
+  color: var(--graphite, #16181d);
+}
+.task-editor button:enabled:hover {
+  filter: brightness(1.18);
+}
+.task-editor :disabled:is(input, button) {
+  opacity: 0.55;
+  cursor: default;
+}
+.task-editor :is(input, textarea, select, button):focus-visible {
+  outline: 2px solid var(--accent, #a6d4ff);
+  outline-offset: 2px;
+}
+.task-editor .te-links {
+  max-height: 110px;
+  overflow: auto;
+}
+.task-editor .te-links label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.task-editor .te-links label:hover {
+  background: #303641;
+}
+.task-editor input[type="checkbox"] {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+}
+.task-editor [role="alert"] {
+  color: #ffb5a8;
+  overflow: auto;
+  max-height: 16dvh;
+  padding: 6px 18px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px), (max-height: 480px) {
+  dialog.task-editor {
+    --te-gap: 8px;
+  }
+  .task-editor .te-bar {
+    padding: 6px 10px;
+  }
+  .task-editor .te-bar span:first-child {
+    flex: 1 1 76px;
+  }
+}
+.task-editor .te-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--te-gap);
+}
+.task-editor .te-selection span {
+  flex: 1 1 220px;
+}
+.task-editor [role="status"] {
+  overflow-wrap: anywhere;
+}

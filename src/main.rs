@@ -1,0 +1,544 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+mod board;
+mod catalog;
+#[cfg(windows)]
+mod codex_process;
+#[cfg(windows)]
+mod codex_rpc;
+#[cfg(debug_assertions)]
+mod fixture;
+mod launch;
+mod layout;
+mod managed;
+mod power;
+mod progress;
+mod projects;
+mod queue;
+mod recovery;
+mod run_control;
+mod storage;
+use layout::{ActionV1, WindowStateV1};
+use projects::{ProjectActionV1, ProjectsV1};
+use recovery::Recovery;
+mod registry;
+mod session;
+use catalog::CatalogV1;
+use registry::Registry;
+use session::{ReplyV1, RequestV1};
+use std::{fs, path::PathBuf, thread, time::Duration};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+
+#[cfg(debug_assertions)]
+fn notify(name: &str) {
+    if let Some(dir) = std::env::var_os("CANOPY_TEST") {
+        let _ = fs::write(PathBuf::from(dir).join(name), []);
+    }
+}
+
+fn authorize(window: &tauri::WebviewWindow) -> Result<u32, String> {
+    window_id(window.label())
+}
+
+fn window_id(label: &str) -> Result<u32, String> {
+    if label == "main" {
+        return Ok(1);
+    }
+    label
+        .strip_prefix("pane-")
+        .and_then(|id| id.parse::<u32>().ok())
+        .filter(|id| *id >= 2 && label == format!("pane-{id}"))
+        .ok_or_else(|| "unknown window".to_owned())
+}
+
+#[tauri::command]
+async fn run_control_action(
+    window: tauri::WebviewWindow,
+    action: run_control::ControlActionV1,
+) -> Result<run_control::ControlV1, String> {
+    let owner = authorize(&window)?;
+    let path = window.state::<PathBuf>().join("tasks.sqlite");
+    tauri::async_runtime::spawn_blocking(move || {
+        window.state::<queue::Runner>().control(path, action, owner)
+    })
+    .await
+    .map_err(|_| "Controls unavailable".to_owned())?
+    .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn progress_action(
+    window: tauri::WebviewWindow,
+    action: progress::ProgressActionV1,
+) -> Result<progress::ProgressV1, String> {
+    authorize(&window)?;
+    let path = window.state::<PathBuf>().join("tasks.sqlite");
+    tauri::async_runtime::spawn_blocking(move || {
+        window.state::<queue::Runner>().progress(path, action)
+    })
+    .await
+    .map_err(|_| "Progress unavailable".to_owned())?
+    .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn queue_action(
+    window: tauri::WebviewWindow,
+    action: queue::QueueActionV1,
+    limits: Option<queue::LimitsV1>,
+) -> Result<queue::QueueV1, String> {
+    authorize(&window)?;
+    let path = window.state::<PathBuf>().join("tasks.sqlite");
+    tauri::async_runtime::spawn_blocking(move || {
+        window
+            .state::<queue::Runner>()
+            .request(path, action, limits)
+    })
+    .await
+    .map_err(|_| "Queue unavailable".to_owned())?
+    .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn board_action(
+    window: tauri::WebviewWindow,
+    action: board::BoardActionV1,
+) -> Result<Vec<board::CardV1>, String> {
+    authorize(&window)?;
+    let path = window.state::<PathBuf>().join("tasks.sqlite");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut store = window
+            .state::<queue::Runner>()
+            .open(&path)
+            .map_err(|_| "Cannot open task database".to_owned())?;
+        board::apply(&mut store, action).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "Board unavailable".to_owned())?
+}
+
+#[tauri::command]
+async fn project_list(window: tauri::WebviewWindow) -> Result<ProjectsV1, String> {
+    let owner = authorize(&window)?;
+    window
+        .state::<Registry>()
+        .projects(owner)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn project_action(
+    window: tauri::WebviewWindow,
+    action: ProjectActionV1,
+) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = window.state::<Registry>().project(owner, action);
+        window.state::<Recovery>().changed();
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn quit_unsaved(window: tauri::WebviewWindow) -> Result<(), String> {
+    authorize(&window)?;
+    if !window.state::<Recovery>().failed() {
+        return Err("No failed save".into());
+    }
+    window.app_handle().exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn recovery_notice(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    authorize(&window)?;
+    Ok(window.state::<Recovery>().notice())
+}
+
+#[tauri::command]
+async fn reorder_group(
+    window: tauri::WebviewWindow,
+    id: u32,
+    step: i32,
+) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    let state = window
+        .state::<Registry>()
+        .reorder(owner, id, step)
+        .map_err(|e| e.to_string())?;
+    window.state::<Recovery>().changed();
+    Ok(state)
+}
+
+#[tauri::command]
+async fn window_state(window: tauri::WebviewWindow) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    window
+        .state::<Registry>()
+        .list(owner)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pane_action(
+    window: tauri::WebviewWindow,
+    action: ActionV1,
+) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = window.state::<Registry>();
+        let target = match &action {
+            ActionV1::Move { window, .. } if *window != owner => Some(*window),
+            _ => None,
+        };
+        let snapshot = registry.apply(owner, action).map_err(|e| e.to_string())?;
+        window.state::<Recovery>().changed();
+        if let Some(target) = target {
+            // New window IDs are monotonically allocated by the registry.
+            let id = if target == 0 {
+                *snapshot.windows.iter().max().ok_or("missing new window")?
+            } else {
+                target
+            };
+            if let Err(e) = show_window(window.app_handle(), id, false) {
+                // The shell remains owned and can be recovered on relaunch.
+                eprintln!("Window {id} did not open: {e}");
+                return Err("window unavailable".to_string());
+            }
+        }
+        Ok(snapshot)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn pane_ready(window: tauri::WebviewWindow, id: u32) -> Result<(), String> {
+    let owner = authorize(&window)?;
+    if window.state::<Registry>().accept_focus(owner, id) {
+        window.set_focus().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_sessions(window: tauri::WebviewWindow) -> Result<CatalogV1, String> {
+    window_state(window).await.map(Into::into)
+}
+
+#[tauri::command]
+async fn select_session(window: tauri::WebviewWindow, id: u32) -> Result<CatalogV1, String> {
+    pane_action(window, ActionV1::Select { id })
+        .await
+        .map(Into::into)
+}
+
+#[tauri::command]
+async fn create_session(window: tauri::WebviewWindow) -> Result<CatalogV1, String> {
+    pane_action(
+        window,
+        ActionV1::Create {
+            target: None,
+            axis: None,
+        },
+    )
+    .await
+    .map(Into::into)
+}
+#[tauri::command]
+fn wait_output(
+    window: tauri::WebviewWindow,
+    id: u32,
+    after: u32,
+    wake: tauri::ipc::Channel<bool>,
+) -> Result<(), String> {
+    let owner = authorize(&window)?;
+    let watch = window
+        .state::<Registry>()
+        .output_watch(owner, id)
+        .map_err(|e| e.to_string())?;
+    // Finish the WebView request now. A destroyed view needs no delayed reply.
+    tauri::async_runtime::spawn_blocking(move || {
+        let ready = watch.is_none_or(|watch| watch.wait(after));
+        let _ = wake.send(ready);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn session_terminal(
+    window: tauri::WebviewWindow,
+    id: u32,
+    request: RequestV1,
+) -> Result<ReplyV1, String> {
+    let owner = authorize(&window)?;
+    let read = matches!(request, RequestV1::Read { .. });
+    let route = move || window.state::<Registry>().route(owner, id, request);
+    let reply = if read {
+        route()
+    } else {
+        tauri::async_runtime::spawn_blocking(route)
+            .await
+            .map_err(|e| e.to_string())?
+    };
+    reply.map_err(|e| e.to_string())
+}
+
+// The original command stays pinned to the first shell, even after a switch.
+#[tauri::command]
+async fn terminal(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    request: RequestV1,
+) -> Result<ReplyV1, String> {
+    if matches!(request, RequestV1::Quit) {
+        authorize(&window)?;
+        if !app
+            .state::<Recovery>()
+            .flush(&app.state::<Registry>(), true)
+        {
+            return Err("Workspace save failed".into());
+        }
+        app.exit(0);
+        return Ok(ReplyV1::Ok);
+    }
+    session_terminal(window, 1, request).await
+}
+
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn observe_fixture(app: tauri::AppHandle) {
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_millis(100));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ =
+                window.eval_with_callback(include_str!("../tests/mac-observation.js"), |json| {
+                    if json.starts_with('{') {
+                        println!("CANOPY_OBSERVATION {json}");
+                    }
+                });
+        }
+    });
+}
+
+fn show(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let mut ids = app.state::<Registry>().windows();
+    let selected = app.state::<Recovery>().focused();
+    ids.sort_by_key(|id| *id == selected);
+    for id in ids {
+        if id == 1
+            || app
+                .state::<Registry>()
+                .list(id)
+                .is_ok_and(|s| !s.sessions.is_empty())
+        {
+            show_window(app, id, true)?;
+        }
+    }
+    Ok(())
+}
+
+fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()> {
+    let (label, title) = if id == 1 {
+        ("main".to_owned(), "Canopy".to_owned())
+    } else {
+        (format!("pane-{id}"), format!("Canopy {id}"))
+    };
+    if let Some(window) = app.get_webview_window(&label) {
+        window.unminimize()?;
+        return if focus { window.set_focus() } else { Ok(()) };
+    }
+    let recovery = app.state::<Recovery>();
+    let placement = recovery.placement(app, id);
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+        .visible(placement.is_none())
+        .focused(focus)
+        .title(title)
+        .inner_size(900., 800.)
+        .min_inner_size(450., 320.)
+        .on_navigation(|url| {
+            matches!(url.host_str(), Some("tauri.localhost") | Some("localhost"))
+                && matches!(url.scheme(), "http" | "tauri")
+        });
+    #[cfg(windows)]
+    let builder = builder.data_directory(app.state::<PathBuf>().join("webview"));
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let builder = builder.incognito(std::env::var_os("CANOPY_TEST").is_some());
+    let window = builder.build()?;
+    if let Some(bounds) = placement {
+        if let Err(e) = Recovery::place(&window, bounds) {
+            eprintln!("Could not restore window bounds: {e}");
+        }
+        window.show()?;
+        if focus {
+            window.set_focus()?;
+        }
+    }
+    recovery.remember(id, &window, focus);
+    Ok(())
+}
+
+fn main() -> anyhow::Result<()> {
+    run().inspect_err(|error| {
+        let message = format!("{error:#}");
+        #[cfg(debug_assertions)]
+        if let Some(dir) = std::env::var_os("CANOPY_TEST") {
+            let _ = fs::write(PathBuf::from(dir).join("startup-error.txt"), message);
+            return;
+        }
+        report_error(&message);
+    })
+}
+
+#[cfg(not(windows))]
+fn report_error(message: &str) {
+    eprintln!("Canopy could not start: {message}");
+}
+
+#[cfg(windows)]
+fn report_error(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+    let text: Vec<_> = message.encode_utf16().chain([0]).collect();
+    // Both strings remain valid and NUL-terminated throughout the modal call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            windows_sys::core::w!("Canopy could not start"),
+            MB_ICONERROR,
+        );
+    }
+}
+
+fn run() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    let profile = PathBuf::from(
+        std::env::var_os("LOCALAPPDATA")
+            .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA unavailable"))?,
+    )
+    .join("Canopy");
+    #[cfg(target_os = "macos")]
+    let profile = std::env::home_dir()
+        .ok_or_else(|| anyhow::anyhow!("Home unavailable"))?
+        .join("Library/Application Support/Canopy");
+    #[cfg(debug_assertions)]
+    let profile = std::env::var_os("CANOPY_TEST")
+        .map(PathBuf::from)
+        .unwrap_or(profile);
+    fs::create_dir_all(&profile)?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(profile.join("owner"))?;
+    let wake = profile.join("open");
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => {
+            fs::write(wake, [])?;
+            return Ok(());
+        }
+        Err(e) => return Err(e.into()),
+    }
+    let (recovery, registry) = Recovery::load(&profile)?;
+    tauri::Builder::default()
+        .manage(queue::Runner::default())
+        .manage(profile)
+        .manage(lock)
+        .manage(registry)
+        .manage(recovery)
+        .invoke_handler(tauri::generate_handler![
+            terminal,
+            session_terminal,
+            wait_output,
+            window_state,
+            pane_ready,
+            pane_action,
+            project_list,
+            project_action,
+            board_action,
+            queue_action,
+            managed::managed_action,
+            progress_action,
+            run_control_action,
+            recovery_notice,
+            quit_unsaved,
+            reorder_group,
+            list_sessions,
+            select_session,
+            create_session
+        ])
+        .setup(move |app| {
+            show(app.handle())?;
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            if std::env::var_os("CANOPY_TEST").is_some()
+                && std::env::var_os("CANOPY_OBSERVE").as_deref() == Some(std::ffi::OsStr::new("1"))
+            {
+                observe_fixture(app.handle().clone());
+            }
+            let handle = app.handle().clone();
+            thread::spawn(move || loop {
+                thread::sleep(Duration::from_millis(100));
+                handle
+                    .state::<Recovery>()
+                    .flush(&handle.state::<Registry>(), false);
+                if fs::remove_file(&wake).is_ok() {
+                    if let Err(e) = show(&handle) {
+                        eprintln!("reopen failed: {e}")
+                    }
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())?
+        .run(|_app, event| match event {
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => {
+                if let Err(error) = show(_app) {
+                    eprintln!("reopen failed: {error}");
+                }
+            }
+            RunEvent::Exit => {
+                _app.state::<queue::Runner>().shutdown();
+                #[cfg(target_os = "macos")]
+                _app.state::<Registry>().shutdown();
+            }
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } => {
+                if let Ok(id) = window_id(&label) {
+                    _app.state::<queue::Runner>()
+                        .owners
+                        .lock()
+                        .unwrap()
+                        .retain(|_, owner| *owner != id);
+                    _app.state::<Registry>().destroyed(id);
+                    _app.state::<Recovery>().changed();
+                    #[cfg(debug_assertions)]
+                    notify("destroyed");
+                }
+            }
+            RunEvent::WindowEvent { label, event, .. }
+                if matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::Moved(_)
+                        | tauri::WindowEvent::Focused(true)
+                ) =>
+            {
+                if let (Ok(id), Some(window)) = (window_id(&label), _app.get_webview_window(&label))
+                {
+                    _app.state::<Recovery>().remember(
+                        id,
+                        &window,
+                        matches!(event, tauri::WindowEvent::Focused(true)),
+                    );
+                }
+            }
+            _ => {}
+        });
+    Ok(())
+}

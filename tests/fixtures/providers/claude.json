@@ -1,0 +1,118 @@
+[
+  {
+    "name": "synthetic prompt success",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic wrong session",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"other","subtype":"success","is_error":false,"result":"Summary ready."}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic stale attempt",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"old","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic assistant claim only",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"assistant","session_id":"s","message":{"role":"assistant","content":[{"type":"text","text":"Goal complete."}]}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic delayed result",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"assistant","session_id":"s","message":{"role":"assistant","content":[{"type":"text","text":"Goal complete."}]}}},
+      {"attempt":"old","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}},
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic duplicate result",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}},
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic missing text",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic blank text",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":" "}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic error flag",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":true,"result":"Summary ready."}}
+    ],
+    "expected": "failed"
+  },
+  {
+    "name": "synthetic missing error flag",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","result":"Summary ready."}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic turn limit",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"error_max_turns","is_error":false,"errors":["Synthetic limit"]}}
+    ],
+    "expected": "failed"
+  },
+  {
+    "name": "synthetic execution failure",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"error_during_execution","is_error":true,"errors":["Synthetic failure"]}}
+    ],
+    "expected": "failed"
+  },
+  {
+    "name": "synthetic unverified goal",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t","objective":"Write a summary"},
+    "events": [
+      {"attempt":"a","message":{"type":"assistant","session_id":"s","message":{"role":"assistant","content":[{"type":"text","text":"Goal complete."}]}}},
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Summary ready."}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic goal claim in text",
+    "binding": {"provider":"claude","session":"s","attempt":"a","turn":"t","objective":"Write a summary"},
+    "events": [
+      {"attempt":"a","message":{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Goal complete."}}
+    ],
+    "expected": "review"
+  }
+]

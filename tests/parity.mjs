@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { existsSync, writeFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// desktop.mjs owns the disposable cmd profile, WebView, timeout and teardown.
+export async function parity({
+  page,
+  grid,
+  prompt,
+  send,
+  until,
+  capture,
+  dir,
+  evidence,
+}) {
+  const git = "C:/Program Files/Git/usr/bin";
+  const report = {
+    search: "unrun",
+    samples: "unrun",
+    vim: "unrun",
+    less: "unrun",
+  };
+  const write = (file, data) => writeFileSync(join(dir, file), data);
+  const line = (value) =>
+    until(value, async () => (await grid()).lines.includes(value));
+  const press = (key) => page.keyboard.press(key);
+  try {
+    await prompt();
+    const color = "True color";
+    const box = "┌───────────────┐";
+    const samples = [
+      "CanopyNeedle one",
+      box,
+      "│ -> != => ===  │",
+      "└───────────────┘",
+      "Unicode  café  東京  λ",
+      "Emoji  😀  🌲  🧑‍💻",
+      "Combining e\u0301  n\u0303",
+      "\x1b[38;2;53;205;165mTrue color\x1b[0m",
+      "CanopyNeedle two",
+    ];
+    write(
+      "sample.cjs",
+      "console.log(" + JSON.stringify(samples.join("\n")) + ");",
+    );
+    await send("node sample.cjs");
+    await line("CanopyNeedle two");
+    const before = await prompt();
+    for (const value of [box, samples[4], color])
+      assert(before.lines.includes(value));
+
+    const palette = await page
+      .locator(".xterm-rows")
+      .evaluate((rows) =>
+        Array.from(
+          rows.querySelectorAll("span"),
+          (span) => getComputedStyle(span).color,
+        ),
+      );
+    assert(palette.includes("rgb(53, 205, 165)"), "true color foreground");
+    await capture("parity-fonts");
+    report.samples =
+      "RGB, box and CJK checked. Emoji and ligatures require visual review";
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (value) => {
+            window.copied = value;
+          },
+          readText: () =>
+            new Promise((resolve) => {
+              window.releasePaste = () => resolve("DELAYED");
+            }),
+        },
+      });
+      for (const type of ["copy", "paste"])
+        window.addEventListener(type, (e) => e.preventDefault(), true);
+    });
+    await press("Control+Shift+v");
+    await press("Control+Shift+f");
+    const input = page.getByRole("textbox", {
+      name: "Find terminal",
+      exact: true,
+    });
+    await input.waitFor();
+    assert(await input.evaluate((el) => el === document.activeElement));
+    const count = (expected) =>
+      until(
+        expected,
+        async () =>
+          (await page
+            .locator(".terminal-find [aria-live=polite]")
+            .innerText()) === expected,
+      );
+    await page.keyboard.type("CanopyNeedle");
+    await count("1 of 2");
+    await press("Enter");
+    await count("2 of 2");
+    await capture("parity-search");
+    await press("Enter");
+    await count("1 of 2");
+    await press("Shift+Enter");
+    await count("2 of 2");
+    await page.keyboard.type("absent");
+    await count("No matches");
+    await press("Escape");
+    await input.waitFor({ state: "hidden" });
+    await page.evaluate(() => window.releasePaste());
+    assert.deepEqual((await prompt()).lines, before.lines);
+    await send("echo RESUMED");
+    await line("RESUMED");
+    const resumed = await prompt();
+    assert(resumed.lines.includes("CNP>echo RESUMED"));
+    assert(!resumed.lines.some((row) => row.includes("absent")));
+    const query = "東京" + "WideWrap".repeat(20);
+    write(
+      "scroll.cjs",
+      "console.log(" +
+        JSON.stringify(
+          query + "\n" + "more lines\n".repeat(100) + "At bottom",
+        ) +
+        ");",
+    );
+    await send("node scroll.cjs");
+    await line("At bottom");
+    await prompt();
+    assert(!(await grid()).lines.some((l) => l.includes("WideWrap")));
+    await press("Control+Shift+f");
+    await input.fill(query);
+    await count("1 of 1");
+    await until("scrolled to wrap", async () =>
+      (await grid()).lines.some((l) => l.includes("WideWrap")),
+    );
+    await press("Escape");
+    await press("Control+Shift+c");
+    await until("copied wrapped selection", () =>
+      page.evaluate((text) => window.copied === text, query),
+    );
+    await send("echo FROMWRAP");
+    await line("FROMWRAP");
+    await prompt();
+    report.search = "passed";
+    write(
+      "input.cjs",
+      [
+        'const { stdin, stdout }=process; stdin.setRawMode(true); stdin.setEncoding("utf8"); let seen="";',
+        'stdin.on("data", chunk=>{ seen+=chunk; if(!seen.endsWith("\\r"))return;',
+        'stdin.setRawMode(false);stdin.pause();stdout.write("\\x1b[?2004l");',
+        'console.log("Bytes "+Buffer.from(seen).toString("hex")); });',
+        'stdout.write("\\x1b[?2004h");console.log("Composition ready");',
+      ].join("\n"),
+    );
+    await send("node input.cjs");
+    await line("Composition ready");
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send("Input.imeSetComposition", {
+        text: "か",
+        selectionStart: 1,
+        selectionEnd: 1,
+      });
+      await cdp.send("Input.imeSetComposition", {
+        text: "",
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      await cdp.send("Input.imeSetComposition", {
+        text: "とう",
+        selectionStart: 2,
+        selectionEnd: 2,
+      });
+      await cdp.send("Input.insertText", { text: "東京" });
+      await page.waitForFunction(
+        () => !document.querySelector(".composition-view.active"),
+      );
+    } finally {
+      await cdp.detach();
+    }
+    await page.evaluate(() => {
+      navigator.clipboard.readText = async () => "A\nB";
+    });
+    await press("Control+Shift+v");
+    await press("Enter");
+    const echo = (await prompt()).lines.find((s) => s.startsWith("Bytes "));
+    const observed = Buffer.from(echo.slice(6), "hex").toString("utf8");
+    assert(observed.startsWith("東京"), "exact IME commit");
+    report.ime = "WebView2 CDP composition cancelled then committed";
+    assert.equal(
+      observed,
+      "東京\x1b[200~A\rB\x1b[201~\r",
+      "unexpected paste bytes",
+    );
+    report.bracketed = "framed";
+    write(
+      "mouse.cjs",
+      [
+        'const {stdin,stdout}=process;stdin.setRawMode(true);let data="";',
+        'stdin.on("data",chunk=>{data+=chunk; if(!data.includes("\\r"))return;',
+        'stdin.setRawMode(false);stdin.pause();stdout.write("\\x1b[?1000l\\x1b[?1006l");',
+        'console.log("Mouse "+Buffer.from(data).toString("hex"));});',
+        'stdout.write("\\x1b[?1006h\\x1b[?1000h");console.log("Click now");',
+      ].join("\n"),
+    );
+    await send("node mouse.cjs");
+    await line("Click now");
+    await page.locator(".xterm-screen").click();
+    await press("Enter");
+    const mouse = (await prompt()).lines.find((s) => s.startsWith("Mouse "));
+    const bytes = Buffer.from(mouse.slice(6), "hex").toString();
+    assert.match(bytes, /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m\r$/);
+    report.mouse = "SGR press and release";
+    write(
+      "image.cjs",
+      'process.stdout.write("\\x1b_Ga=T,f=24,s=1,v=1,c=4,r=2;/wAA\\x1b\\\\");console.log("Image end")',
+    );
+    await send("node image.cjs");
+    await prompt();
+    await capture("parity-graphics");
+    report.graphics = "Kitty RGB probe, inspect image and fallback";
+
+    write(
+      "rows.txt",
+      Array.from({ length: 200 }, (_, i) => "Canopy row " + (i + 1)).join(
+        "\n",
+      ) + "\n",
+    );
+    for (const name of ["vim", "less"]) {
+      const exe = git + "/" + name + ".exe";
+      if (!existsSync(exe)) {
+        report[name] = "unavailable: " + exe;
+        console.warn("SKIP", report[name]);
+        continue;
+      }
+      const args = name === "vim" ? "-Nu NONE -i NONE -n" : "-N -~";
+      write(
+        name + "-probe.cmd",
+        [
+          "@echo off",
+          "setlocal",
+          "set TERM=xterm-256color",
+          "set LESSHISTFILE=-",
+          '"' + exe + '" ' + args + " rows.txt",
+          "if errorlevel 1 exit /b 1",
+          "echo " + name + " complete",
+          "",
+        ].join("\r\n"),
+      );
+      await send(name + "-probe.cmd");
+      const row = (n) =>
+        until(name + " row " + n, async () =>
+          (await grid()).lines.some((s) =>
+            s.trimEnd().endsWith("Canopy row " + n),
+          ),
+        );
+      await row(1);
+      await press("Shift+G");
+      await row(200);
+      if (name === "vim") {
+        await page.keyboard.type("iEDIT");
+        await until("Vim insert", async () =>
+          (await grid()).lines.some((s) => s.includes("EDITCanopy row 200")),
+        );
+        await press("Escape");
+        await capture("parity-vim");
+        await send(":q!");
+      } else {
+        await capture("parity-less");
+        await press("q");
+      }
+      await line(name + " complete");
+      await prompt();
+      assert(!readFileSync(join(dir, "rows.txt"), "utf8").includes("EDIT"));
+      report[name] = "passed";
+    }
+  } finally {
+    writeFileSync(
+      join(evidence, "parity.json"),
+      JSON.stringify(report, null, 2) + "\n",
+    );
+    console.log(report);
+  }
+}

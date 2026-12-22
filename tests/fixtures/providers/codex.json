@@ -1,0 +1,343 @@
+[
+  {
+    "name": "synthetic prompt success",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic final without turn",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic turn without final",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic late final",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic exact duplicates",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic command approval",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/commandExecution/requestApproval","id":11,"params":{"threadId":"s","turnId":"t","itemId":"cmd","startedAtMs":500}}}
+    ],
+    "expected": "approval"
+  },
+  {
+    "name": "synthetic cancellation",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"interrupted","error":null}}}}
+    ],
+    "expected": "interrupted"
+  },
+  {
+    "name": "synthetic failure",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"failed","error":{"message":"Synthetic failure"}}}}}
+    ],
+    "expected": "failed"
+  },
+  {
+    "name": "synthetic completed with error",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":{"message":"Synthetic failure"}}}}}
+    ],
+    "expected": "failed"
+  },
+  {
+    "name": "synthetic missing error field",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed"}}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic previous attempt",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"old","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"old","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic wrong item thread",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"other","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic wrong item turn",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"other","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic wrong terminal thread",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"other","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic wrong terminal turn",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"other","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic empty text",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"  "}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic commentary only",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"commentary","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic partial answer only",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"partial_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic unknown phase",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":null,"text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic conflicting finals",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t"},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"j","phase":"final_answer","text":"Changed."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic goal active",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"active","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic goal paused",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"paused","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "paused"
+  },
+  {
+    "name": "synthetic goal blocked",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"blocked","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "blocked"
+  },
+  {
+    "name": "synthetic goal usageLimited",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"usageLimited","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "blocked"
+  },
+  {
+    "name": "synthetic goal budgetLimited",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"budgetLimited","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "blocked"
+  },
+  {
+    "name": "synthetic goal complete",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic goal no read",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic goal early read",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}},
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic goal wrong RPC id",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":41,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic goal stale attempt",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"old","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic goal wrong objective",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Different goal","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic goal wrong thread",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"other","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic goal cleared",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":null}}}
+    ],
+    "expected": "review"
+  },
+  {
+    "name": "synthetic goal update without read",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"method":"thread/goal/updated","params":{"threadId":"s","goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "pending"
+  },
+  {
+    "name": "synthetic goal late read",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":41,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"active","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "synthetic goal duplicate read",
+    "binding": {"provider":"codex","session":"s","attempt":"a","turn":"t","objective":"Write a summary","goalRequest":42},
+    "events": [
+      {"attempt":"a","message":{"method":"item/completed","params":{"threadId":"s","turnId":"t","completedAtMs":1000,"item":{"type":"agentMessage","id":"i","phase":"final_answer","text":"Summary ready."}}}},
+      {"attempt":"a","message":{"method":"turn/completed","params":{"threadId":"s","turn":{"id":"t","items":[],"itemsView":"notLoaded","status":"completed","error":null}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}},
+      {"attempt":"a","message":{"id":42,"result":{"goal":{"threadId":"s","objective":"Write a summary","status":"complete","createdAt":1,"updatedAt":2,"timeUsedSeconds":1,"tokensUsed":4}}}}
+    ],
+    "expected": "succeeded"
+  }
+]

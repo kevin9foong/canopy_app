@@ -1,0 +1,217 @@
+[
+  {
+    "name": "observed success",
+    "binding": {
+      "provider": "codex",
+      "session": "s",
+      "turn": "t",
+      "attempt": "a"
+    },
+    "events": [
+      {
+        "attempt": "a",
+        "message": {
+          "method": "item/completed",
+          "params": {
+            "threadId": "s",
+            "turnId": "t",
+            "item": {
+              "id": "i",
+              "type": "agentMessage",
+              "phase": "final_answer",
+              "text": "CANOPY_ACK"
+            }
+          }
+        }
+      },
+      {
+        "attempt": "a",
+        "message": {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "s",
+            "turn": {
+              "id": "t",
+              "status": "completed",
+              "error": null
+            }
+          }
+        }
+      }
+    ],
+    "expected": "succeeded"
+  },
+  {
+    "name": "observed paused read after prompt",
+    "binding": {
+      "provider": "codex",
+      "session": "s",
+      "turn": "t",
+      "attempt": "a",
+      "objective": "Verify fixture only",
+      "goalRequest": 42
+    },
+    "events": [
+      {
+        "attempt": "a",
+        "message": {
+          "method": "item/completed",
+          "params": {
+            "threadId": "s",
+            "turnId": "t",
+            "item": {
+              "id": "i",
+              "type": "agentMessage",
+              "phase": "final_answer",
+              "text": "CANOPY_ACK"
+            }
+          }
+        }
+      },
+      {
+        "attempt": "a",
+        "message": {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "s",
+            "turn": {
+              "id": "t",
+              "status": "completed",
+              "error": null
+            }
+          }
+        }
+      },
+      {
+        "attempt": "a",
+        "message": {
+          "id": 42,
+          "result": {
+            "goal": {
+              "threadId": "s",
+              "objective": "Verify fixture only",
+              "status": "paused"
+            }
+          }
+        }
+      }
+    ],
+    "expected": "paused"
+  },
+  {
+    "name": "observed hold",
+    "binding": {
+      "provider": "codex",
+      "session": "s",
+      "turn": "t",
+      "attempt": "a"
+    },
+    "events": [
+      {
+        "attempt": "a",
+        "message": {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "s",
+            "turn": {
+              "id": "t",
+              "status": "interrupted",
+              "error": null
+            }
+          }
+        }
+      }
+    ],
+    "expected": "interrupted"
+  },
+  {
+    "name": "observed failure",
+    "binding": {
+      "provider": "codex",
+      "session": "s",
+      "turn": "t",
+      "attempt": "a"
+    },
+    "events": [
+      {
+        "attempt": "a",
+        "message": {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "s",
+            "turn": {
+              "id": "t",
+              "status": "failed",
+              "error": {
+                "message": "fixture failure"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expected": "failed"
+  },
+  {
+    "name": "observed approval request",
+    "binding": {
+      "provider": "codex",
+      "session": "s",
+      "turn": "t",
+      "attempt": "a"
+    },
+    "events": [
+      {
+        "attempt": "a",
+        "message": {
+          "id": 1,
+          "method": "item/commandExecution/requestApproval",
+          "params": {
+            "threadId": "s",
+            "turnId": "t",
+            "itemId": "command"
+          }
+        }
+      }
+    ],
+    "expected": "approval"
+  },
+  {
+    "name": "observed approval",
+    "binding": {
+      "provider": "codex",
+      "session": "s",
+      "turn": "t",
+      "attempt": "a"
+    },
+    "events": [
+      {
+        "attempt": "a",
+        "message": {
+          "id": 1,
+          "method": "item/commandExecution/requestApproval",
+          "params": {
+            "threadId": "s",
+            "turnId": "t",
+            "itemId": "command"
+          }
+        }
+      },
+      {
+        "attempt": "a",
+        "message": {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "s",
+            "turn": {
+              "id": "t",
+              "status": "interrupted",
+              "error": null
+            }
+          }
+        }
+      }
+    ],
+    "expected": "interrupted"
+  }
+]

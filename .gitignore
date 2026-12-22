@@ -1,0 +1,15 @@
+.tools/
+node_modules/
+dist/
+target/
+gen/
+/evidence/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.log
+*.exe
+*.msi
+*.dmg
+*.app/

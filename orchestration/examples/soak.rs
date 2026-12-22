@@ -12,6 +12,10 @@ use std::{
 };
 use uuid::Uuid;
 
+#[cfg(windows)]
+#[path = "soak/resource.rs"]
+mod resource;
+
 const PERIOD: Duration = Duration::from_secs(60);
 const REQUIRED: Duration = Duration::from_secs(12 * 3600);
 
@@ -259,6 +263,28 @@ fn main() -> Result<()> {
     let mut totals = Totals::default();
     let wall = SystemTime::now();
     let start = Instant::now();
+    // Rehearsal exercises the same Windows counters once. During a full run
+    // sample independently of the dispatcher and stop before the result row.
+    #[cfg(windows)]
+    let (stop, sampler) = {
+        let (stop, done) = std::sync::mpsc::channel::<()>();
+        let handle = std::thread::spawn(move || -> Result<()> {
+            loop {
+                let mut row = resource::sample();
+                row["utcMs"] = json!(now()?);
+                emit(row)?;
+                if !overnight
+                    || !matches!(
+                        done.recv_timeout(Duration::from_secs(55)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    )
+                {
+                    return Ok(());
+                }
+            }
+        });
+        (stop, handle)
+    };
     let result = (|| -> Result<()> {
         let mut last = (Duration::ZERO, Duration::ZERO);
         loop {
@@ -290,6 +316,15 @@ fn main() -> Result<()> {
         ensure!(totals.dispatches == totals.cycles * 3 && totals.successes == totals.dispatches);
         Ok(())
     })();
+    #[cfg(windows)]
+    let result = {
+        drop(stop);
+        result.and(
+            sampler
+                .join()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("sampler thread failed"))),
+        )
+    };
     let result = result.and(fs::remove_dir_all(root).context("clean temporary profile"));
     let mut line = serde_json::to_value(&totals)?;
     line["kind"] = json!("result");

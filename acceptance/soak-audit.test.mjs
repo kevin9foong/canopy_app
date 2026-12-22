@@ -63,6 +63,7 @@ function fixture(t, change = () => {}) {
     count: resources.length,
     peakBytes: 8000000,
     failures: 0,
+    sampleErrors: [],
   };
   cycles.push({ ...summary.result });
   change({ config, cycles, resources, summary });
@@ -97,6 +98,18 @@ for (const [reason, change] of Object.entries({
     summary.count--;
   },
   "incorrect peak memory": ({ resources }) => resources[123].bytes++,
+  "concealed sampling error": ({ summary }) =>
+    summary.sampleErrors.push({ stage: "cpu", code: 5, utc: utc(10) }),
+  "changed sample parser": ({ config }) => {
+    config.source["tools/resource-samples.mjs"] = "0".repeat(64);
+  },
+  "missing resource coverage beyond twelve hours": ({ cycles, summary }) => {
+    for (const row of [...cycles, summary.result]) {
+      row.elapsedMs = row.wallMs = row.cycles * 61000;
+      row.maxGapMs = 61000;
+    }
+    summary.finished = utc(720 * 61000 + 1000);
+  },
   "failed sampling": ({ summary }) => summary.failures++,
   "failed runner": ({ summary }) => (summary.status = "failed"),
   "failed engine": ({ cycles, summary }) => {

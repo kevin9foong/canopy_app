@@ -1,3 +1,4 @@
+import { createSamples } from "./resource-samples.mjs";
 import { configure } from "./toolchain.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -28,7 +29,12 @@ const windows = process.platform === "win32";
 const hash = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
 function identity() {
-  const files = ["Cargo.toml", "Cargo.lock", "tools/soak.mjs"];
+  const files = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "tools/soak.mjs",
+    "tools/resource-samples.mjs",
+  ];
   for (const dir of ["scheduler", "orchestration"])
     for (const entry of readdirSync(dir, { recursive: true })) {
       const path = join(dir, entry);
@@ -83,59 +89,55 @@ save("config.json", {
   binary: hash(file(exe)),
   source,
 });
-let count = 0,
-  peakBytes = 0,
-  failures = 0,
-  cycles = 0,
+const samples = createSamples(append);
+let cycles = 0,
   result;
-function sample() {
+function sampleUnix() {
   try {
     const id = String(child.pid);
     assert(/^\d+$/.test(id));
-    const options = { encoding: "utf8", windowsHide: true, timeout: 10000 };
-    const raw = windows
-      ? execFileSync(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$p=Get-Process -Id " +
-              id +
-              " -ErrorAction Stop; Write-Output $p.WorkingSet64; Write-Output $p.TotalProcessorTime.Ticks",
-          ],
-          options,
-        )
-      : execFileSync("ps", ["-o", "rss=,time=", "-p", id], options);
-    const [rss, time] = raw.trim().split(/\s+/);
-    const bytes = Number(rss) * (windows ? 1 : 1024);
-    const cpuSeconds = windows
-      ? Number(time) / 1e7
-      : time.split(":").reduce((v, n) => v * 60 + Number(n), 0);
-    assert(bytes > 0 && Number.isFinite(cpuSeconds));
-    append("resources.jsonl", {
-      utc: new Date().toISOString(),
-      bytes,
-      cpuSeconds,
+    const raw = execFileSync("ps", ["-o", "rss=,time=", "-p", id], {
+      encoding: "utf8",
+      timeout: 10000,
     });
-    count++;
-    peakBytes = Math.max(peakBytes, bytes);
+    const [rss, time] = raw.trim().split(/\s+/);
+    const seconds = time.split(":").reduce((v, n) => v * 60 + Number(n), 0);
+    samples.record({
+      kind: "resource",
+      bytes: Number(rss) * 1024,
+      cpuTicks: Math.round(seconds * 1e7),
+    });
   } catch {
-    failures++;
+    samples.record(null);
   }
 }
-const samplingStart = performance.now();
-const timer = overnight
-  ? setInterval(() => {
-      if (performance.now() - samplingStart < 43195000) sample();
-    }, 55000)
-  : null;
-if (overnight) sample();
+const timer = overnight && !windows ? setInterval(sampleUnix, 55000) : null;
+if (timer) sampleUnix();
 try {
   for await (const line of createInterface({ input: child.stdout })) {
-    const row = JSON.parse(line);
-    append("cycles.jsonl", row);
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      throw Error("Invalid engine JSON");
+    }
+    assert(row && typeof row === "object", "Invalid engine event");
     assert(!result);
+    if (windows && (row.kind === "resource" || row.kind === "resourceError")) {
+      assert(
+        Number.isSafeInteger(row.utcMs) &&
+          row.utcMs > 0 &&
+          row.utcMs <= 8640000000000000,
+        "Invalid sample timestamp",
+      );
+      samples.record(row);
+      continue;
+    }
+    assert(
+      row.kind === "cycle" || row.kind === "result",
+      "Unknown engine event",
+    );
+    append("cycles.jsonl", row);
     if (row.kind === "cycle") assert.equal(row.cycle, ++cycles);
     else {
       assert.equal(row.kind, "result");
@@ -165,28 +167,37 @@ try {
       result.throttles,
   );
   assert(result.maxGapMs <= 120000);
+  const finished = new Date().toISOString();
+  const stats = samples.summary();
+  assert.equal(stats.failures, 0, "Resource sampling failed");
   if (overnight)
     assert(
       cycles >= 720 &&
         result.elapsedMs >= 43200000 &&
         result.wallMs >= 43200000 &&
-        count >= 720 &&
-        failures === 0,
+        stats.count >= 720 &&
+        samples.covers(started, finished),
     );
-  else assert.equal(cycles, 3);
+  else {
+    assert.equal(cycles, 3);
+    if (windows) assert.equal(stats.count, 1);
+  }
   const summary = {
     result,
-    finished: new Date().toISOString(),
-    count,
-    peakBytes,
-    failures,
+    finished,
+    ...stats,
     status: overnight ? "passed" : "rehearsal",
   };
   save("result.json", summary);
   console.log(summary);
 } catch (error) {
   if (child.exitCode === null) child.kill();
-  save("result.json", { result, count, peakBytes, failures, status: "failed" });
+  save("result.json", {
+    result,
+    finished: new Date().toISOString(),
+    ...samples.summary(),
+    status: "failed",
+  });
   throw error;
 } finally {
   clearInterval(timer);

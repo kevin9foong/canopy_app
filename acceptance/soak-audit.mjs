@@ -12,7 +12,7 @@ const manifests = ["Cargo.toml", "Cargo.lock"];
 const version = /(name = "canopy"\r?\nversion = ")([^"]+)"/;
 
 export function sourceHashes() {
-  const files = [...manifests, "tools/soak.mjs"];
+  const files = [...manifests, "tools/soak.mjs", "tools/resource-samples.mjs"];
   for (const dir of ["scheduler", "orchestration"]) {
     for (const entry of readdirSync(join(root, dir), { recursive: true })) {
       const path = join(dir, entry);
@@ -131,6 +131,7 @@ export function audit(dir) {
   const { result, finished, count, peakBytes } = summary;
   assert.equal(summary.status, "passed");
   assert.equal(summary.failures, 0);
+  assert.deepEqual(summary.sampleErrors, []);
   const rows = lines("cycles.jsonl");
   assert.deepEqual(rows.pop(), result, "final result mismatch");
   checkCycles(rows, result);
@@ -157,8 +158,7 @@ export function audit(dir) {
     peak = Math.max(peak, sample.bytes);
   }
   assert.equal(peak, peakBytes);
-  // The timer stops just before hour twelve, independent of cycle overrun.
-  maxSampleGapMs = Math.max(maxSampleGapMs, start + requiredMs - previous);
+  maxSampleGapMs = Math.max(maxSampleGapMs, end - previous);
   assert(maxSampleGapMs <= limit, "resource sampling gap");
   return {
     result,

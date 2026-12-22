@@ -97,7 +97,7 @@ impl Recovery {
         // Call native APIs outside all locks. Minimized windows may report
         // unusable off-screen coordinates and zero-sized content.
         let rect = if !w.is_minimized().unwrap_or(true) && !w.is_maximized().unwrap_or(true) {
-            w.outer_position().ok().zip(w.inner_size().ok())
+            window_bounds(w)
         } else {
             None
         };
@@ -105,37 +105,29 @@ impl Recovery {
         if focused {
             desk.focused = id;
         }
-        if let Some((pos, size)) = rect {
-            if size.width > 0 && size.height > 0 && pos.x > -32000 && pos.y > -32000 {
-                desk.bounds.insert(
-                    id,
-                    Bounds {
-                        x: pos.x,
-                        y: pos.y,
-                        width: size.width,
-                        height: size.height,
-                    },
-                );
-            }
+        if let Some(bounds) = rect {
+            desk.bounds.insert(id, bounds);
         }
         self.changed();
     }
 
     pub fn placement(&self, app: &AppHandle, id: u32) -> Option<Bounds> {
         let previous = *self.desktop.lock().unwrap().bounds.get(&id)?;
-        let work = |m: &tauri::Monitor| {
-            let rect = m.work_area();
-            Bounds {
-                x: rect.position.x,
-                y: rect.position.y,
-                width: rect.size.width,
-                height: rect.size.height,
-            }
-        };
-        let primary = work(&app.primary_monitor().ok()??);
-        let areas: Vec<_> = app.available_monitors().ok()?.iter().map(work).collect();
+        let primary = work_area(&app.primary_monitor().ok()??);
+        let areas: Vec<_> = app
+            .available_monitors()
+            .ok()?
+            .iter()
+            .map(work_area)
+            .collect();
         Some(fit(previous, &areas, primary))
     }
+
+    pub fn initial_placement(w: &WebviewWindow) -> Option<Bounds> {
+        let monitor = w.current_monitor().ok()??;
+        initial_fit(window_bounds(w)?, work_area(&monitor))
+    }
+
     pub fn place(w: &WebviewWindow, b: Bounds) -> tauri::Result<()> {
         w.set_position(PhysicalPosition::new(b.x, b.y))?;
         w.set_size(PhysicalSize::new(b.width, b.height))?;
@@ -206,6 +198,38 @@ impl Recovery {
         !failed
     }
 }
+
+fn window_bounds(w: &WebviewWindow) -> Option<Bounds> {
+    let pos = w.outer_position().ok()?;
+    let size = w.inner_size().ok()?;
+    (size.width > 0 && size.height > 0 && pos.x > -32000 && pos.y > -32000).then_some(Bounds {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+    })
+}
+
+fn work_area(monitor: &tauri::Monitor) -> Bounds {
+    let rect = monitor.work_area();
+    Bounds {
+        x: rect.position.x,
+        y: rect.position.y,
+        width: rect.size.width,
+        height: rect.size.height,
+    }
+}
+
+// Apply the same physical limits before the first terminal grid is measured
+// so reopening on a small display doesn't shrink the grid.
+fn initial_fit(initial: Bounds, area: Bounds) -> Option<Bounds> {
+    let fitted = fit(initial, &[area], area);
+    let geometry = |b: Bounds| (b.x, b.y, b.width, b.height);
+    (geometry(fitted) != geometry(initial)).then_some(fitted)
+}
+
+#[cfg(test)]
+mod initial_tests;
 
 fn fit(b: Bounds, areas: &[Bounds], primary: Bounds) -> Bounds {
     let area = areas

@@ -348,8 +348,11 @@ fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()
     }
     let recovery = app.state::<Recovery>();
     let placement = recovery.placement(app, id);
+    // A tear-off must not activate until pane_ready accepts the transfer.
+    // Native show() can activate even a window built with focused(false).
+    let show_on_build = placement.is_none() && !focus;
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
-        .visible(placement.is_none())
+        .visible(show_on_build)
         .focused(focus)
         .title(title)
         .inner_size(900., 800.)
@@ -363,14 +366,16 @@ fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()
     #[cfg(all(target_os = "macos", debug_assertions))]
     let builder = builder.incognito(std::env::var_os("CANOPY_TEST").is_some());
     let window = builder.build()?;
-    if let Some(bounds) = placement {
+    if let Some(bounds) = placement.or_else(|| Recovery::initial_placement(&window)) {
         if let Err(e) = Recovery::place(&window, bounds) {
-            eprintln!("Could not restore window bounds: {e}");
+            eprintln!("Could not place window: {e}");
         }
+    }
+    if !show_on_build {
         window.show()?;
-        if focus {
-            window.set_focus()?;
-        }
+    }
+    if focus {
+        window.set_focus()?;
     }
     recovery.remember(id, &window, focus);
     Ok(())

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
-import { waitForRelease } from "./startup.mjs";
+import { waitForWebView } from "./startup.mjs";
 
 const owner = join("private-profile", "Canopy", "owner");
 const workspace = join("private-profile", "Canopy", "workspace.json");
 const webview = join("private-profile", "webview");
 const url = "http://127.0.0.1:45678";
-const unrelated = { url: "https://private-target.invalid/page" };
+const unrelated = { type: "page", url: "https://private-target.invalid/page" };
 
 function fixture() {
   let elapsed = 0;
@@ -16,7 +16,7 @@ function fixture() {
   const options = {
     owner,
     webview,
-    url,
+    port: 45678,
     pid: 42,
     alive: () => true,
     exists: (path) => files.has(path),
@@ -45,10 +45,11 @@ test("poll CDP only after ownership and wait for the app target", async () => {
     requests.push([address, elapsed()]);
     if (requests.length === 1) throw Error("not listening yet");
     const targets = [unrelated];
-    if (requests.length === 3) targets.push({ url: "http://tauri.localhost/" });
+    if (requests.length === 3)
+      targets.push({ type: "page", url: "http://tauri.localhost/" });
     return Response.json(targets);
   };
-  await waitForRelease(options);
+  await waitForWebView(options);
   assert.equal(requests.length, 3);
   for (const [address, time] of requests) {
     assert.equal(address, url + "/json/list");
@@ -60,7 +61,7 @@ test("detect process exit while retrying CDP", async () => {
   const { options, files, requests, elapsed } = fixture();
   files.add(owner);
   options.alive = () => !requests.length;
-  await assert.rejects(waitForRelease(options), /exited/);
+  await assert.rejects(waitForWebView(options), /exited/);
   assert.equal(requests.length, 1);
   assert(elapsed() < 20000);
 });
@@ -76,10 +77,10 @@ test("a late app target cannot extend the startup deadline", async () => {
     requests.push(address);
     if (elapsed() < 19900) refused();
     await options.pause(100);
-    return Response.json([{ url: "http://tauri.localhost/" }]);
+    return Response.json([{ type: "page", url: "http://tauri.localhost/" }]);
   };
   await assert.rejects(
-    waitForRelease(options),
+    waitForWebView(options),
     /"cdp":"timeout","httpSeen":true/,
   );
   assert.equal(elapsed(), 20000);
@@ -88,7 +89,7 @@ test("a late app target cannot extend the startup deadline", async () => {
 
 for (const [cdp, present, httpSeen, request] of [
   ["untried", [], false],
-  ["unreachable", [owner, webview], false],
+  ["transport-error", [owner, webview], false],
   ["refused", [owner, workspace, webview], false, refused],
   [
     "timeout",
@@ -102,11 +103,14 @@ for (const [cdp, present, httpSeen, request] of [
     "http-error",
     [owner],
     true,
-    () => Response.json([{ url: "http://tauri.localhost/" }], { status: 503 }),
+    () =>
+      Response.json([{ type: "page", url: "http://tauri.localhost/" }], {
+        status: 503,
+      }),
   ],
   ["invalid-json", [owner], true, () => new Response("private-invalid")],
-  ["invalid-list", [owner], true, () => Response.json([{ url: 42 }])],
-  ["no-app", [owner, workspace], true, () => Response.json([unrelated])],
+  ["invalid-response", [owner], true, () => Response.json([{ url: 42 }])],
+  ["other-target", [owner, workspace], true, () => Response.json([unrelated])],
   [
     "refused",
     [owner],
@@ -120,7 +124,7 @@ for (const [cdp, present, httpSeen, request] of [
     if (request) {
       options.request = async (address) => request(requests.push(address));
     }
-    await assert.rejects(waitForRelease(options), ({ message }) => {
+    await assert.rejects(waitForWebView(options), ({ message }) => {
       assert.match(message, /^Release WebView2 unavailable /);
       assert.doesNotMatch(message, /private-|127\.0\.0\.1|https?:/);
       assert.deepEqual(JSON.parse(message.slice(message.indexOf("{"))), {
@@ -137,3 +141,48 @@ for (const [cdp, present, httpSeen, request] of [
     assert.equal(requests.length, cdp === "untried" ? 0 : 200);
   });
 }
+
+test("unrelated pages and workers cannot satisfy startup", async () => {
+  const { options, files, requests } = fixture();
+  files.add(owner);
+  options.request = async (address) => {
+    requests.push(address);
+    if (requests.length === 1)
+      return Response.json([
+        { type: "page", url: "https://example.invalid/tauri.localhost" },
+      ]);
+    if (requests.length === 2)
+      return Response.json([
+        { type: "worker", url: "http://tauri.localhost/" },
+      ]);
+    return Response.json([{ type: "page", url: "http://tauri.localhost/" }]);
+  };
+  await waitForWebView(options);
+  assert.equal(requests.length, 3);
+});
+
+test("concurrent reopen records initial responses and disk markers without paths", async () => {
+  const { options, files, requests, elapsed } = fixture();
+  files.add(owner);
+  files.add(join("private-profile", "Canopy", "destroyed"));
+  options.profile = "right";
+  options.reopen = true;
+  options.request = async (address) => {
+    requests.push(address);
+    return requests.length === 1 ? Response.json([]) : refused();
+  };
+  await assert.rejects(waitForWebView(options), ({ message }) => {
+    assert.match(message, /^Concurrent WebView2 unavailable /);
+    assert.doesNotMatch(message, /private-|127\.0|https?:/);
+    const info = JSON.parse(message.slice(message.indexOf("{")));
+    assert.deepEqual(info.counts, { "no-target": 1, refused: 199 });
+    assert.equal(info.profile, "right");
+    assert.equal(info.reopen, true);
+    assert.equal(info.destroyed, true);
+    assert.equal(info.startupError, false);
+    assert.equal(info.open, false);
+    assert.equal(info.httpSeen, true);
+    return true;
+  });
+  assert.equal(elapsed(), 20000);
+});

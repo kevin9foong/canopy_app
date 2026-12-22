@@ -1,3 +1,4 @@
+import { probeWebView } from "./webview-probe.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -28,10 +29,12 @@ function inspectWindow(pid) {
   );
 }
 
-export async function waitForRelease({
+export async function waitForWebView({
   owner,
   webview,
-  url,
+  port,
+  profile,
+  reopen = false,
   pid,
   alive,
   exists = existsSync,
@@ -43,56 +46,53 @@ export async function waitForRelease({
   const deadline = now() + 20000;
   let cdp = "untried";
   let httpSeen = false;
+  const counts = {};
+  function fail(reason) {
+    const dir = dirname(owner);
+    const stages = {
+      owner: exists(owner),
+      webview: exists(webview),
+      workspace: exists(join(dir, "workspace.json")),
+      cdp,
+      httpSeen,
+      window: inspect(pid),
+      ...(profile && {
+        profile: profile === "left" ? "left" : "right",
+        reopen,
+        counts,
+        startupError: exists(join(dir, "startup-error.txt")),
+        open: exists(join(dir, "open")),
+        destroyed: exists(join(dir, "destroyed")),
+      }),
+    };
+    assert.fail(
+      (profile ? "Concurrent" : "Release") +
+        " WebView2 " +
+        reason +
+        " " +
+        JSON.stringify(stages),
+    );
+  }
   while (true) {
-    assert(alive(), "Release app exited during startup");
-    if (now() >= deadline) {
-      const stages = {
-        owner: exists(owner),
-        webview: exists(webview),
-        workspace: exists(join(dirname(owner), "workspace.json")),
-        cdp,
-        httpSeen,
-        window: inspect(pid),
-      };
-      assert.fail("Release WebView2 unavailable " + JSON.stringify(stages));
-    }
+    if (!alive()) fail("exited during startup");
+    if (now() >= deadline) fail("unavailable");
     if (exists(owner)) {
-      const signal = AbortSignal.timeout(
-        Math.max(0, Math.min(1200, deadline - now())),
+      const budget = Math.max(
+        0,
+        Math.min(profile ? 1500 : 1200, deadline - now()),
       );
-      try {
-        const response = await request(url + "/json/list", { signal });
-        httpSeen = true;
-        if (!response.ok) {
-          cdp = "http-error";
-          await response.body?.cancel();
-        } else {
-          const list = await response.json();
-          if (
-            !Array.isArray(list) ||
-            !list.every((target) => typeof target?.url === "string")
-          )
-            cdp = "invalid-list";
-          else if (
-            now() < deadline &&
-            list.some((target) => target.url.includes("tauri.localhost"))
-          )
-            return;
-          else cdp = now() >= deadline ? "timeout" : "no-app";
-        }
-      } catch (error) {
-        const code = error?.cause?.code ?? error?.code;
-        if (
-          signal.aborted ||
-          error?.name === "TimeoutError" ||
-          code === "ETIMEDOUT" ||
-          code === "UND_ERR_CONNECT_TIMEOUT"
-        )
-          cdp = "timeout";
-        else if (code === "ECONNREFUSED") cdp = "refused";
-        else if (error instanceof SyntaxError) cdp = "invalid-json";
-        else cdp = "unreachable";
-      }
+      const state = await probeWebView(
+        port,
+        async (...args) => {
+          const response = await request(...args);
+          httpSeen = true;
+          return response;
+        },
+        budget,
+      );
+      counts[state] = (counts[state] ?? 0) + 1;
+      if (state === "ready" && now() < deadline) return;
+      cdp = state === "ready" ? "timeout" : state;
     }
     const remaining = deadline - now();
     if (remaining > 0) await pause(Math.min(100, remaining));

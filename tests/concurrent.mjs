@@ -1,3 +1,5 @@
+import { waitForWebView } from "./startup.mjs";
+import { isCanopyPage } from "./webview-probe.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -29,21 +31,32 @@ function alive(pid) {
 
 async function connect(profile) {
   const url = "http://127.0.0.1:" + profile.port;
-  await until(profile.label + " WebView2", async () => {
-    assert(alive(profile.app.pid), "runtime exited before connection");
-    return fetch(url + "/json/list", { signal: AbortSignal.timeout(1500) })
-      .then((response) => response.json())
-      .then((targets) => targets.some((t) => t.url.includes("tauri.localhost")))
-      .catch(() => false);
+  await waitForWebView({
+    owner: join(profile.dir, "owner"),
+    webview: profile.env.WEBVIEW2_USER_DATA_FOLDER,
+    profile: profile.label,
+    reopen: profile.browsers.length > 0,
+    port: profile.port,
+    pid: profile.app.pid,
+    alive: () =>
+      profile.app.exitCode === null &&
+      profile.app.signalCode === null &&
+      alive(profile.app.pid),
   });
   await delay(650);
-  const browser = await chromium.connectOverCDP(url, { timeout: 8000 });
+  const stage =
+    profile.label + (profile.browsers.length ? " reopen" : " initial");
+  const browser = await chromium
+    .connectOverCDP(url, { timeout: 8000 })
+    .catch(() => {
+      throw new Error(stage + " WebView2 ready but CDP attachment failed");
+    });
   profile.browsers.push(browser);
-  profile.page = await until(profile.label + " page", () =>
+  profile.page = await until(stage + " page", () =>
     browser
       .contexts()
       .flatMap((context) => context.pages())
-      .find((page) => page.url().includes("tauri.localhost")),
+      .find((page) => isCanopyPage(page.url())),
   );
   profile.page.setDefaultTimeout(8000);
 }
@@ -117,6 +130,7 @@ async function quit(profile) {
 export async function concurrent(root, exe) {
   const profiles = [];
   const children = [];
+  let failure;
   async function launch(profile) {
     const child = spawn(exe, ["--shell", "cmd.exe", "--cwd", profile.cwd], {
       cwd: dirname(exe),
@@ -188,11 +202,21 @@ export async function concurrent(root, exe) {
       shutdown: true,
       cleaned: true,
     }));
+  } catch (error) {
+    failure = error;
+    throw error;
   } finally {
     // Only use spawned handles for termination. Shell lifetime belongs to the job.
-    for (const child of children)
-      if (child.pid && child.exitCode === null && child.signalCode === null)
-        child.kill();
+    const errors = [];
+    for (const child of children) {
+      if (child.pid && child.exitCode === null && child.signalCode === null) {
+        try {
+          child.kill();
+        } catch {
+          errors.push(new Error("Could not stop a spawned runtime"));
+        }
+      }
+    }
     const cleanup = await Promise.allSettled(
       profiles.map(async (profile) => {
         try {
@@ -204,6 +228,15 @@ export async function concurrent(root, exe) {
       }),
     );
     for (const result of cleanup)
-      if (result.status === "rejected") throw result.reason;
+      if (result.status === "rejected")
+        errors.push(new Error("Could not dispose of a disposable profile"));
+    if (errors.length) {
+      if (failure) errors.unshift(failure);
+      throw new AggregateError(
+        errors,
+        (failure ? failure.message + " · " : "") +
+          "Concurrent profile cleanup failed",
+      );
+    }
   }
 }

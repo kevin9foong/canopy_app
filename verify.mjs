@@ -37,6 +37,7 @@ node(
   "tests/timing.node.mjs",
   "tests/trace.node.mjs",
   "tests/startup.node.mjs",
+  "tests/webview-probe.node.mjs",
   "tests/powershell.node.mjs",
 );
 node("tests/ipc-check.mjs");

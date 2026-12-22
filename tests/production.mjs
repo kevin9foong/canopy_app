@@ -7,7 +7,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { waitForRelease } from "./startup.mjs";
+import { isCanopyPage } from "./webview-probe.mjs";
+import { waitForWebView } from "./startup.mjs";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
 import { configure } from "../tools/toolchain.mjs";
@@ -117,10 +118,10 @@ async function verifyManagedDisabled(page) {
 
 async function verify() {
   const url = "http://127.0.0.1:" + port;
-  await waitForRelease({
+  await waitForWebView({
     owner,
     webview: env.WEBVIEW2_USER_DATA_FOLDER,
-    url,
+    port,
     pid: proc.pid,
     alive: () => proc.exitCode === null && proc.signalCode === null,
   });
@@ -130,7 +131,7 @@ async function verify() {
   const page = browser
     .contexts()
     .flatMap((c) => c.pages())
-    .find((p) => p.url().includes("tauri.localhost"));
+    .find((p) => isCanopyPage(p.url()));
   assert(page);
   page.setDefaultTimeout(10000);
   await page.bringToFront();

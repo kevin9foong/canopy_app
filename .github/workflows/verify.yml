@@ -18,6 +18,9 @@ jobs:
         run: node tests/ipc-check.mjs
       - name: Check release startup failures with simulated time
         run: node --test tests/startup.node.mjs
+      - name: Check restart geometry on simulated desktops
+        shell: pwsh
+        run: ./tests/restart-bounds.ps1
       - run: rustup component add rustfmt clippy
       - run: cargo fetch --locked
       - name: Check Windows desktop prerequisites

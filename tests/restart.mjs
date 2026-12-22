@@ -262,7 +262,7 @@ public class CheckWindow {
     await sidebar([2, 1]);
     execFileSync(
       "pwsh.exe",
-      ["-NoProfile", "-File", "tests/window.ps1", app.pid, "resize"],
+      ["-NoProfile", "-File", "tests/window.ps1", app.pid, "restart"],
       {
         windowsHide: true,
         timeout: 12000,

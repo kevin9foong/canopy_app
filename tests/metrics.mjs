@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 // not compositor presentation. Keep gaps across every phase transition.
 function instrument({ noisyIds, markers }) {
   const frames = { frameMs: [], noisyFrameMs: [], boardFrameMs: [] };
+  const trace = window.canopyTiming;
+  const timing = [];
   let phase = "noisyFrameMs";
   let previous;
   let handle;
@@ -56,6 +58,7 @@ function instrument({ noisyIds, markers }) {
     );
   }
   window.bench92 = {
+    timing,
     focused,
     ready,
     counters() {
@@ -74,9 +77,11 @@ function instrument({ noisyIds, markers }) {
     stop() {
       cancelAnimationFrame(handle);
       document.removeEventListener("visibilitychange", visibility);
-      delete window.bench92;
+      trace?.dispose();
+      // Keep completed samples available to the failure reporter.
       if (hidden) throw Error("WebView hidden during benchmark");
-      return frames;
+      delete window.bench92;
+      return trace ? { ...frames, timing } : frames;
     },
     // Arm before Playwright presses the key. Start on the actual event,
     // excluding both debugger transport and the Control modifier.
@@ -88,12 +93,20 @@ function instrument({ noisyIds, markers }) {
           window.removeEventListener("keydown", start, true);
           observer?.disconnect();
           cancelAnimationFrame(raf);
+          if (trace)
+            timing.push({
+              id,
+              kind: count ? "key" : "switch",
+              ms,
+              ...trace.finish(),
+            });
           resolve(ms);
         }
         function start(event) {
           if (!event.isTrusted || event.key !== (count ? "x" : "PageDown"))
             return;
           const begin = performance.now();
+          trace?.begin(id, begin, count);
           if (count) {
             const grid = rows(id);
             observer = new MutationObserver(() => {

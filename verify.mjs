@@ -31,7 +31,13 @@ if (!existsSync("node_modules/vite")) {
 }
 run("cargo", "fmt", "--all", "--", "--check");
 node("tests/quality.mjs");
-node("--test", "tests/seed-cards.node.mjs");
+node(
+  "--test",
+  "tests/seed-cards.node.mjs",
+  "tests/timing.node.mjs",
+  "tests/trace.node.mjs",
+  "tests/startup.node.mjs",
+);
 node("tests/ipc-check.mjs");
 node("tests/scheduler-boundary.mjs");
 node("node_modules/typescript/bin/tsc", "--noEmit");

@@ -2,6 +2,7 @@ import { createProfile } from "../tools/profile.mjs";
 import { configure } from "../tools/toolchain.mjs";
 import { workload } from "./workload.mjs";
 import { metrics } from "./metrics.mjs";
+import { assertTiming, installTiming } from "./timing.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
@@ -31,6 +32,7 @@ const sources = Object.fromEntries(
     "tests/performance.mjs",
     "tests/dense.mjs",
     "tests/metrics.mjs",
+    "tests/timing.mjs",
     "tests/workload.mjs",
     "tests/seed-cards.mjs",
     "tools/profile.mjs",
@@ -43,7 +45,9 @@ const sources = Object.fromEntries(
 const report = {
   version: 1,
   sources,
-  command: "node dev.mjs benchmark load",
+  command: process.argv.includes("--timing")
+    ? "node tests/performance.mjs --timing"
+    : "node dev.mjs benchmark load",
   keyBoundary: "trusted keydown dispatch to DOM echo mutation",
   frameBoundary: "requestAnimationFrame timestamp differences",
   binary,
@@ -170,7 +174,20 @@ try {
   report.workload = info;
   console.log("Workload ready");
   const c = sample("load-start");
-  report.raw = await metrics({ page, cwd, until, info });
+  if (process.argv.includes("--timing")) {
+    report.diagnostic = true;
+    report.status = "incomplete";
+    await page.evaluate(installTiming);
+  }
+  try {
+    report.raw = await metrics({ page, cwd, until, info });
+  } catch (error) {
+    if (report.diagnostic)
+      report.partialTiming = await page
+        .evaluate(() => window.bench92?.timing)
+        .catch(() => undefined);
+    throw error;
+  }
   const d = sample("load-end");
   report.growthPrivateBytes = d.privateBytes - c.privateBytes;
   report.p95 = Object.fromEntries(
@@ -208,10 +225,12 @@ try {
   await page.getByRole("button", { name: "Quit", exact: true }).click();
   await untilExit();
   report.cleanExit = true;
-  report.status = Object.values(report.meets).every(Boolean)
+  const status = Object.values(report.meets).every(Boolean)
     ? "within-targets"
     : "outside-targets";
-  if (report.status === "outside-targets") process.exitCode = 2;
+  if (status === "outside-targets") process.exitCode = 2;
+  if (report.diagnostic) assertTiming(report.raw, report.workload);
+  report.status = report.diagnostic ? "diagnostic" : status;
 } finally {
   save();
   if (proc.pid && proc.exitCode === null && proc.signalCode === null)

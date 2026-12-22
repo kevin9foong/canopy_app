@@ -13,7 +13,7 @@ const root = createRoot(document.getElementById("root")!);
 if (location.hash === "#overnight") {
   root.render(<Workspace manager={overnight(client)} />);
 } else if (location.hash === "#splits") {
-  const fixtures = [createFixture()];
+  const fixtures = [{ client }];
   let active = 1;
   const manager: SessionManager = {
     async list() {

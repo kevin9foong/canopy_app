@@ -43,10 +43,14 @@ const shortcuts: Record<string, [string, string | { action: Action }][]> = {
 
 export function ShortcutHelp({
   keys,
+  screenReader,
+  onScreenReader,
   onChange,
   onClose,
 }: {
   keys: Keymap;
+  screenReader: boolean;
+  onScreenReader: (enabled: boolean) => void;
   onChange: (next: Keymap) => void;
   onClose: () => void;
 }) {
@@ -88,6 +92,14 @@ export function ShortcutHelp({
               onChange={(event) => setLightPalette(event.currentTarget.checked)}
             />
             Light palette
+          </label>
+          <label className="palette-choice">
+            <input
+              type="checkbox"
+              checked={screenReader}
+              onChange={(event) => onScreenReader(event.currentTarget.checked)}
+            />
+            Screen reader mode
           </label>
           <button type="button" onClick={() => apply(defaults)}>
             Reset shortcuts

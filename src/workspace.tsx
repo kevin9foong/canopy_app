@@ -47,6 +47,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     initialText?: string;
     hidden?: boolean;
   }>();
+  const [screenReader, setScreenReader] = useState(false);
   const [help, setHelp] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -525,6 +526,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {help && (
         <ShortcutHelp
           keys={keys}
+          screenReader={screenReader}
+          onScreenReader={setScreenReader}
           onChange={setKeys}
           onClose={() => setHelp(false)}
         />
@@ -672,6 +675,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 <App
                   client={view(id).client}
                   focused={id === active}
+                  screenReader={
+                    screenReader &&
+                    !menu &&
+                    !help &&
+                    !creating &&
+                    (!board || !!board.hidden)
+                  }
                   footerHost={footer}
                   switching={switching}
                   readSelection={view(id).selection}

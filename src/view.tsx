@@ -28,6 +28,7 @@ export function App({
   focusTerminal,
   readSelection,
   focused = true,
+  screenReader = false,
   footerHost,
 }: {
   client: Client;
@@ -37,8 +38,10 @@ export function App({
   readSelection?: RefObject<(() => string) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
   focused?: boolean;
+  screenReader?: boolean;
   footerHost?: HTMLElement;
 }) {
+  const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
   const find = useRef<HTMLInputElement>(null);
@@ -120,6 +123,15 @@ export function App({
     document.addEventListener("keydown", focusQuit, true);
     let active = true,
       ready = false;
+    let requested = false;
+    const syncReader = (enabled = requested) => {
+      requested = enabled;
+      const expose = active && ready && requested;
+      if (term.options.screenReaderMode !== expose) {
+        term.options.screenReaderMode = expose;
+      }
+    };
+    applyReader.current = syncReader;
     if (focusTerminal)
       focusTerminal.current = () => {
         if (quit.current && !node.inert) term.focus();
@@ -288,7 +300,10 @@ export function App({
       client,
       async (frame) => {
         if (frame.reset) {
+          // The snapshot may paint history and a hidden primary buffer.
+          // Build the readable rows only after the final screen is drawn.
           ready = false;
+          syncReader();
           prompts.clear();
           resetTerminal(term);
           term.resize(frame.cols, frame.rows);
@@ -299,6 +314,7 @@ export function App({
         if (!ready && active) {
           ready = true;
           resize();
+          syncReader();
           if (
             quit.current &&
             !node.inert &&
@@ -341,9 +357,17 @@ export function App({
       term.textarea?.removeEventListener("blur", invalidatePaste);
       window.removeEventListener("canopy-palette", applyPalette);
       prompts.dispose();
+      applyReader.current = null;
       term.dispose();
     };
   }, [client, sleep, focusTerminal, readSelection]);
+  // Change only the accessibility tree. Restarting the pump would lose
+  // selection and reset the scroll position on every pane switch.
+  useLayoutEffect(() => {
+    applyReader.current?.(
+      screenReader && focused && !switching && !finding && status === "Live",
+    );
+  });
   const footer = focused && (
     <footer>
       {controls}

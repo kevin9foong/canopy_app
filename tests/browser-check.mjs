@@ -254,6 +254,9 @@ async function scenario(browser, files) {
   );
   await page.goto(origin + "/index.html#splits");
   await page.reload();
+  const { reader } = await import("./reader.mjs");
+  await reader(page);
+  await page.reload();
   const focused = (id) =>
     page
       .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)

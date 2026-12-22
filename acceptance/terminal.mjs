@@ -26,7 +26,7 @@ async function until(label, check) {
 }
 
 // The installer harness supplies a fresh profile with node.exe and p.cjs.
-export async function terminal({ exe, cwd, env, port, output }) {
+export async function terminal({ exe, cwd, env, port, output, input = false }) {
   assert.equal(process.platform, "win32");
   assert.equal(env.PROMPT, "CNP$G");
   const args = ["--shell", "cmd.exe", "--cwd", cwd];
@@ -131,6 +131,17 @@ export async function terminal({ exe, cwd, env, port, output }) {
   try {
     await connect();
     const shellPid = await probe(1);
+    let checks;
+    if (input) {
+      const { verifyFind } = await import("./find.mjs");
+      const { verifyPaste } = await import("./paste.mjs");
+      const context = { page, send, capture };
+      checks = {
+        find: await verifyFind(context),
+        paste: await verifyPaste(context),
+      };
+      await probe(1);
+    }
     await page.keyboard.press("Control+Shift+d");
     const killedPid = await probe(2);
     assert.notEqual(shellPid, killedPid);
@@ -175,6 +186,7 @@ export async function terminal({ exe, cwd, env, port, output }) {
     );
     assert.equal(app.exitCode, 0);
     return {
+      ...(checks && { checks }),
       runtimePid: app.pid,
       shellPid,
       killedPid,

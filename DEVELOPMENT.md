@@ -117,3 +117,9 @@ Use `node dev.mjs scenario recover` for isolated Windows window close, pause, ca
 Use `node dev.mjs benchmark load` on the release build, keeping other desktop workloads stopped. The workload includes 20 shells, four noisy panes and 1,000 cards. Run `cargo test --offline --locked --test virtual_night --test night_cutoff` for a simulated twelve hours and deadline regressions. Run `node node_modules/vitest/vitest.mjs run acceptance/soak-audit.test.mjs` for synthetic evidence checks. Both run in the normal gate. Use these tests for development without waiting on elapsed runs. The original engine run remains historical evidence only.
 
 Run `node tools/package.mjs` on Windows. Only the release workspace has the private evidence archive used by `tools/ledger.mjs` and the original `acceptance/installed.mjs` scenario. For current packages use `acceptance/candidate.mjs`. Run `node tests/quality.mjs` to validate documentation links and source quality.
+
+### Installed Windows search and paste
+
+Run `node acceptance/candidate.mjs SETUP NEW_OUTPUT SHA256 input` on an interactive Windows desktop. Replace SETUP with the local setup path, NEW_OUTPUT with an unused directory and SHA256 with the trusted setup digest. Keep the original package.json and source.sha256 beside the setup. The test verifies the package and installed payload, exercises search, cancels pending reads from a synthetic clipboard, checks fresh input, then runs the split, reconnect and killed-shell controls before uninstalling.
+
+For a supplemental input check against an earlier build, run the same command from the exact build source snapshot using an absolute path to the newer candidate.mjs. Every original file must match the build manifest byte for byte, including line endings. The installed.json report records the build identity and the actual test files separately. This scenario does not exercise system clipboard permissions.

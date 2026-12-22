@@ -21,8 +21,8 @@ assert.equal(process.arch, "x64");
 const [installer, destination, expected, scenario] = process.argv.slice(2);
 assert(
   process.argv.length === 6 &&
-    ["terminal", "tui", "cwd", "managed"].includes(scenario),
-  "Expected candidate setup, fresh output path, setup SHA256 and terminal|tui|cwd|managed",
+    ["terminal", "tui", "cwd", "managed", "input"].includes(scenario),
+  "Expected candidate setup, fresh output path, setup SHA256 and terminal|tui|cwd|managed|input",
 );
 assert.match(expected, /^[0-9a-f]{64}$/i);
 const setup = resolve(installer);
@@ -54,8 +54,18 @@ for (const line of readFileSync(source, "utf8").trimEnd().split(/\r?\n/)) {
   );
   assert.equal(sha256(file), hash, file);
 }
+// Input probes may run as supplementary evidence against a frozen build.
+// Verify every build source above, and record the actual harness separately.
+const input = scenario === "input";
+const driver = input ? "terminal" : scenario;
 const terminal =
-  scenario === "cwd" ? checkCwd : (await import(`./${scenario}.mjs`)).terminal;
+  driver === "cwd" ? checkCwd : (await import(`./${driver}.mjs`)).terminal;
+const harnessHash = (path) => sha256(new URL(path, import.meta.url));
+if (!input)
+  assert.equal(
+    harnessHash("./candidate.mjs"),
+    sha256("acceptance/candidate.mjs"),
+  );
 function gone(pid) {
   assert(Number.isSafeInteger(pid) && pid > 0);
   try {
@@ -91,13 +101,17 @@ const report = {
   source: manifest.source,
   setupSha256: manifest.sha256,
   harness: {
-    installed: sha256("acceptance/candidate.mjs"),
-    [scenario]: sha256(
-      scenario === "cwd"
-        ? "acceptance/candidate.mjs"
-        : `acceptance/${scenario}.mjs`,
+    installed: harnessHash("./candidate.mjs"),
+    [driver]: harnessHash(
+      driver === "cwd" ? "./candidate.mjs" : `./${driver}.mjs`,
     ),
-    profile: sha256("tools/profile.mjs"),
+    profile: harnessHash("../tools/profile.mjs"),
+    ...(input && {
+      find: harnessHash("./find.mjs"),
+      paste: harnessHash("./paste.mjs"),
+      probe: sha256("tests/probe.cjs"),
+      window: sha256("tests/window.ps1"),
+    }),
   },
 };
 const profile = await createProfile(dirname(output), basename(output));
@@ -137,7 +151,7 @@ try {
       "WebView2Loader.dll": sha256(join(programs, "WebView2Loader.dll")),
     };
     assert.deepEqual(report.payload, manifest.payload);
-    report.terminal = await terminal({ exe, cwd, env, port, output });
+    report.terminal = await terminal({ exe, cwd, env, port, output, input });
     const { runtimePid, shellPid } = report.terminal;
     const deadline = Date.now() + 15000;
     while (!gone(runtimePid) || !gone(shellPid) || !(await portClosed(port))) {

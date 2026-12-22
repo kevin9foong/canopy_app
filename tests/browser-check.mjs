@@ -134,6 +134,75 @@ async function scenario(browser, files) {
   );
 
   await live();
+  const lines = rows.locator(":scope > div");
+  const noise = Array.from({ length: (await lines.count()) + 5 }, (_, i) =>
+    i % 5 === 4 ? "CANOPY> fake prompt" : "build step " + (i + 1),
+  ).join("\r\n");
+  const replay = [
+    "",
+    "\x1b]133;A\x07CANOPY> first build",
+    noise,
+    "\x1b]133;A\x1b\\CANOPY> second build",
+    noise,
+    "End of output",
+  ].join("\r\n");
+  await page.evaluate((data) => window.canopyFixture.output(data), replay);
+  await advance(25);
+  const bottom = lines.last().filter({ hasText: "End of output" });
+  await bottom.waitFor();
+  const jump = async (direction, build) => {
+    await page.keyboard.press("Control+Shift+Arrow" + direction);
+    await lines
+      .first()
+      .filter({ hasText: "CANOPY> " + build })
+      .waitFor();
+  };
+  await jump("Up", "second build");
+  await jump("Up", "first build");
+  await jump("Down", "second build");
+  await capture("prompt");
+  await page.keyboard.press("Control+Shift+ArrowDown");
+  await bottom.waitFor();
+  await advance(25);
+  assert.deepEqual(
+    (await inspect()).requests.filter((r) => r.kind === "input"),
+    [],
+  );
+
+  const passUp = async (screen, count) => {
+    await screen.waitFor();
+    await page.keyboard.press("Control+Shift+ArrowUp");
+    await advance(25);
+    assert.deepEqual(
+      (await inspect()).requests.filter((r) => r.kind === "input"),
+      Array.from({ length: count }, () => ({
+        kind: "input",
+        data: "\x1b[1;6A",
+      })),
+    );
+    await screen.waitFor();
+  };
+  await page.evaluate(() =>
+    window.canopyFixture.output("\x1b[?1049h\x1b[HAlternate screen"),
+  );
+  await advance(25);
+  await passUp(lines.first().filter({ hasText: "Alternate screen" }), 1);
+  await page.evaluate(() => window.canopyFixture.output("\x1b[?1049l"));
+  await advance(25);
+  await bottom.waitFor();
+  await jump("Up", "second build");
+  await page.keyboard.press("Control+Shift+ArrowDown");
+  await bottom.waitFor();
+
+  // RIS arrives inside a delta. Scroll past both old marker positions.
+  await page.evaluate(
+    (data) => window.canopyFixture.output(data),
+    "\x1bc" + noise + "\r\n" + noise + "\r\nAfter reset",
+  );
+  await advance(25);
+  await passUp(lines.last().filter({ hasText: "After reset" }), 2);
+
+  await live();
   await page.evaluate(() => window.canopyFixture.disconnect());
   await stopped("Connection lost");
   await rows.filter({ hasText: "CANOPY>" }).waitFor();
@@ -229,7 +298,7 @@ async function scenario(browser, files) {
   await overnight(page, capture);
   assert.deepEqual(errors, []);
   console.log(
-    "Browser passed focus, echo, virtual delay, resize, end, disconnect and Quit",
+    "Browser passed focus, echo, virtual delay, resize, end, prompt navigation, disconnect and Quit",
   );
 }
 

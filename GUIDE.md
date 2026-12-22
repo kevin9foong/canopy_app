@@ -39,6 +39,8 @@ In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/
 
 Use Ctrl+Shift+F for a case-sensitive literal search in the current terminal. Enter advances, Shift+Enter goes back and Esc closes search. Only the current match is selected. Up to 1,000 scrollback lines are available while the view stays mounted. Reopening a view can lose that history.
 
+If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+Down to jump to the previous or next prompt. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy leaves your shell profile unchanged.
+
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
 
 ## Try a selected run

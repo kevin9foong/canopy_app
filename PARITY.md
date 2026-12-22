@@ -10,10 +10,10 @@ The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/releas
 | Selection, copy and paste | Partial | Unrun | Mouse and delayed multiline in-memory clipboard in [interactions](tests/interactions.mjs). System clipboard permissions untested |
 | Bracketed paste | Partial | Unrun | [VT replay](tests/fixtures/) and [raw bytes](tests/parity.mjs) distinguish mode and transport |
 | Resizing and keyboard | Partial | Unrun | Native resize, zoom, cursor and focus in 1B.3. Five [workspace shortcuts](src/shortcuts.tsx) accept distinct Ctrl+Shift letters and reset across Windows views. Other modifiers and terminal bindings remain fixed |
-| Quick terminal and shell integration | Gap | Unrun | No global dropdown, prompt marks or jump between shell commands. Cwd supplied at launch |
+| Quick terminal and shell integration | Partial | Unrun | Ctrl+Shift+Up or Down jumps between OSC 133 A prompt marks in the mounted normal buffer. No global dropdown, shell injection or command history. Cwd supplied at launch |
 | Shells and native agent TUIs | Partial | Unrun | PowerShell 7 and cmd. Codex composer exercised offline. Claude absent. WSL unrun |
 | Alternate screen, editors and pagers | Partial | Unrun | Synthetic editor reattached, [Vim and less probes](tests/parity.mjs) separate. Other DEC modes unverified |
-| Mouse reporting | Partial | Unrun | SGR mouse press and release verified at identical coordinates. Motion and modifier reporting unrun |
+| Mouse reporting | Partial | Unrun | SGR click and Ctrl-drag verified in WebView2, including exact motion coordinates. Physical pointer and other modifiers unrun |
 | IME | Partial | Unrun | [WebView composition](https://chromedevtools.github.io/devtools-protocol/tot/Input/) cancellation and commit probe. No physical IME or candidate-window verification |
 | Text and fonts | Partial | Unrun | CJK, box drawing, combining marks, emoji clusters and ligature samples. Cascadia Mono, Consolas, Menlo then monospace fallback. Combined accents visible. The joined technologist emoji split into two glyphs. Operators stayed separate |
 | Color and graphics | Partial | Unrun | RGB foreground verified. Kitty probe displayed no image. No image renderer installed. Sixel and iTerm images unrun |

@@ -16,6 +16,7 @@ import { sendInput, watchInput } from "./input";
 import { pump, inputWake } from "./pump";
 import { defaultFontSize, shortcut } from "./keys";
 import { findTerminal } from "./find";
+import { promptMarks } from "./prompt-marks";
 
 export function App({
   client,
@@ -87,6 +88,7 @@ export function App({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(node);
+    const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
     };
@@ -245,6 +247,19 @@ export function App({
         }
         return;
       }
+      if (
+        event.target === term.textarea &&
+        event.ctrlKey &&
+        event.shiftKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        prompts.jump(event.key === "ArrowUp" ? -1 : 1)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const action = shortcut(event, term.options.fontSize ?? defaultFontSize);
       if (action === undefined) return;
       event.preventDefault();
@@ -265,6 +280,7 @@ export function App({
       async (frame) => {
         if (frame.reset) {
           ready = false;
+          prompts.clear();
           term.reset();
           term.resize(frame.cols, frame.rows);
         }
@@ -290,6 +306,7 @@ export function App({
         if (active) {
           active = false;
           term.options.disableStdin = true;
+          prompts.clear();
           term.reset();
           term.write("\x1b[?25l");
           setStatus("Session ended");
@@ -309,6 +326,7 @@ export function App({
       document.removeEventListener("keydown", focusQuit, true);
       term.textarea?.removeEventListener("blur", invalidatePaste);
       window.removeEventListener("canopy-palette", applyPalette);
+      prompts.dispose();
       term.dispose();
     };
   }, [client, sleep, focusTerminal, readSelection]);

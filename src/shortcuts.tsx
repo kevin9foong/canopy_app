@@ -32,6 +32,7 @@ const shortcuts: Record<string, [string, string | { action: Action }][]> = {
   ],
   Terminal: [
     ["Find terminal", "Ctrl+Shift+F"],
+    ["Previous or next marked prompt", "Ctrl+Shift+↑ / ↓"],
     ["Copy selection", "Ctrl+Shift+C"],
     ["Paste", "Ctrl+Shift+V"],
     ["Increase font size", "Ctrl+="],

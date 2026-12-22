@@ -210,6 +210,54 @@ export async function parity({
     assert.match(bytes, /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m\r$/);
     report.mouse = "SGR press and release";
     write(
+      "drag.cjs",
+      [
+        'const {stdin,stdout}=process;stdin.setRawMode(true);let hex="";',
+        'stdin.on("data",chunk=>{hex+=chunk.toString("hex");if(!chunk.includes(13))return;',
+        'stdin.setRawMode(false);stdin.pause();stdout.write("\\x1b[?1002l\\x1b[?1006l");',
+        'for(const part of hex.match(/.{1,24}/g))console.log("Drag "+part);});',
+        'stdout.write("\\x1b[?1006h\\x1b[?1002h");console.log("Drag ready "+stdout.columns);',
+      ].join("\n"),
+    );
+    await send("node drag.cjs");
+    const cols = await until("drag mode", async () => {
+      const ready = (await grid()).lines.find((s) =>
+        /^Drag ready \d+$/.test(s),
+      );
+      return ready && Number(ready.split(" ").at(-1));
+    });
+    const boxBounds = await page.locator(".xterm-screen").boundingBox();
+    const rows = (await grid()).lines.length;
+    const move = (col, row) =>
+      page.mouse.move(
+        boxBounds.x + ((col - 0.5) * boxBounds.width) / cols,
+        boxBounds.y + ((row - 0.5) * boxBounds.height) / rows,
+      );
+    await page.keyboard.down("Control");
+    try {
+      await move(3, 3);
+      await page.mouse.down();
+      try {
+        await move(8, 5);
+      } finally {
+        await page.mouse.up();
+      }
+    } finally {
+      await page.keyboard.up("Control");
+    }
+    await press("Enter");
+    const drag = (await prompt()).lines
+      .filter((s) => /^Drag [0-9a-f]+$/.test(s))
+      .map((s) => s.slice(5))
+      .join("");
+    // Control sets bit 16 and button motion adds 32. Hover must be silent.
+    assert.equal(
+      drag,
+      Buffer.from("\x1b[<16;3;3M\x1b[<48;8;5M\x1b[<16;8;5m\r").toString("hex"),
+      "SGR Control drag bytes",
+    );
+    report.drag = "1002 SGR Control press, motion and release";
+    write(
       "image.cjs",
       'process.stdout.write("\\x1b_Ga=T,f=24,s=1,v=1,c=4,r=2;/wAA\\x1b\\\\");console.log("Image end")',
     );
@@ -217,6 +265,33 @@ export async function parity({
     await prompt();
     await capture("parity-graphics");
     report.graphics = "Kitty RGB probe, inspect image and fallback";
+
+    const marked = [
+      "\x1b]133;A\x07First marked prompt",
+      ...Array(100).fill("CNP> ordinary output"),
+      "\x1b]133;A\x07Second marked prompt",
+      ...Array(100).fill("CNP> ordinary output"),
+      "Prompt probe complete",
+    ];
+    write(
+      "marks.cjs",
+      "console.log(" + JSON.stringify(marked.join("\n")) + ");",
+    );
+    await send("node marks.cjs");
+    await line("Prompt probe complete");
+    await prompt();
+    for (const [direction, expected] of [
+      ["Up", "Second marked prompt"],
+      ["Up", "First marked prompt"],
+      ["Down", "Second marked prompt"],
+    ]) {
+      await press("Control+Shift+Arrow" + direction);
+      await until(expected, async () => (await grid()).lines[0] === expected);
+    }
+    await capture("parity-prompt");
+    await press("Control+Shift+ArrowDown");
+    await prompt();
+    report.prompts = "OSC 133 prompt navigation";
 
     write(
       "rows.txt",

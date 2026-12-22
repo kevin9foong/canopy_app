@@ -98,3 +98,41 @@ export async function waitForWebView({
     if (remaining > 0) await pause(Math.min(100, remaining));
   }
 }
+
+// A background window may not receive animation frames. Keep the original
+// focus and prompt requirements, and report only booleans on failure.
+export async function waitForPrompt(page, label, probe, phase) {
+  try {
+    await page.waitForFunction(
+      (doc = document) =>
+        doc
+          .querySelector(".xterm-cursor")
+          ?.parentElement?.textContent.trimEnd() === "CNP>" &&
+        doc.activeElement?.classList.contains("xterm-helper-textarea"),
+      undefined,
+      { polling: 100, timeout: 8000 },
+    );
+  } catch {
+    const state = await Promise.race([
+      page
+        .evaluate((doc = document) => {
+          const cursor = doc.querySelector(".xterm-cursor");
+          return {
+            visible: doc.visibilityState === "visible",
+            focused: doc.hasFocus(),
+            input: !!doc.activeElement?.classList.contains(
+              "xterm-helper-textarea",
+            ),
+            cursor: !!cursor,
+            prompt: cursor?.parentElement?.textContent.trimEnd() === "CNP>",
+          };
+        })
+        .catch(() => null),
+      delay(500, null, { ref: false }),
+    ]);
+    assert.fail(
+      "Concurrent prompt unavailable " +
+        JSON.stringify({ label, probe, phase, state }),
+    );
+  }
+}

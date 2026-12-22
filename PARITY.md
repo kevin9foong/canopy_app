@@ -1,4 +1,4 @@
-# Canopy terminal compatibility · matrix 1
+# Canopy terminal compatibility · matrix 2
 
 The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/release-notes/1-3-0), including scrollback search. The [feature guide](https://ghostty.org/docs/features) and [VT interface](https://ghostty.org/docs/vt) supply categories. The documentation is rolling. This is a behavioral comparison with Canopy, without a side-by-side Ghostty run. Recheck on each native OS before promoting a row. No Windows result transfers to macOS.
 
@@ -15,6 +15,7 @@ The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/releas
 | Alternate screen, editors and pagers | Partial | Unrun | Synthetic editor reattached, [Vim and less probes](tests/parity.mjs) separate. Other DEC modes unverified |
 | Mouse reporting | Partial | Unrun | SGR click and Ctrl-drag verified in WebView2, including exact motion coordinates. Physical pointer and other modifiers unrun |
 | IME | Partial | Unrun | [WebView composition](https://chromedevtools.github.io/devtools-protocol/tot/Input/) cancellation and commit probe. No physical IME or candidate-window verification |
+| Control strings and reattachment | Partial | Unrun | [Grid replay](src/session/control_tests.rs) and [xterm reset](src/terminal-reset.test.ts) cover interrupted 7-bit OSC and DCS strings. Reattached views discard the unfinished payload. Complete title and clipboard operations are never replayed from history. C1 forms and malformed strings can diverge between parsers. |
 | Text and fonts | Partial | Unrun | CJK, box drawing, combining marks, emoji clusters and ligature samples. Cascadia Mono, Consolas, Menlo then monospace fallback. Combined accents visible. The joined technologist emoji split into two glyphs. Operators stayed separate |
 | Color and graphics | Partial | Unrun | RGB foreground verified. Kitty probe displayed no image. No image renderer installed. Sixel and iTerm images unrun |
 | Renderer and accessibility | Partial | Unrun | DOM renderer, keyboard focus and status labels. WebGL and native screen reader trials unrun |

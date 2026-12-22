@@ -281,6 +281,12 @@ async function exercise(root, scale) {
     await button("Save draft").click();
     await edit(review).waitFor();
     await edit(research).waitFor();
+    // A card with content-visibility:auto can resolve by accessible name
+    // before its descendants have been laid out.
+    await edit(review).scrollIntoViewIfNeeded();
+    await edit(review)
+      .getByText("1 dependency", { exact: true })
+      .waitFor({ state: "visible" });
     assert.match(await edit(review).innerText(), /1 dependency/);
     await capture("global");
     await project().selectOption("FormSG");

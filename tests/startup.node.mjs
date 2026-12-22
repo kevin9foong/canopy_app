@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
-import { waitForWebView } from "./startup.mjs";
+import { waitForWebView, waitForPrompt } from "./startup.mjs";
 
 const owner = join("private-profile", "Canopy", "owner");
 const workspace = join("private-profile", "Canopy", "workspace.json");
@@ -185,4 +185,60 @@ test("concurrent reopen records initial responses and disk markers without paths
     return true;
   });
   assert.equal(elapsed(), 20000);
+});
+
+test("concurrent prompt polls independently of paint and requires keyboard focus", async () => {
+  const doc = {
+    visibilityState: "visible",
+    hasFocus: () => true,
+    activeElement: { classList: { contains: () => false } },
+    querySelector: () => ({ parentElement: { textContent: "private prompt" } }),
+  };
+  const run = (fn) => fn(doc);
+  const page = {
+    waitForFunction: async (fn, arg, options) => {
+      assert.deepEqual(options, { polling: 100, timeout: 8000 });
+      assert.equal(run(fn), false);
+      doc.querySelector = () => ({ parentElement: { textContent: "CNP> " } });
+      assert.equal(run(fn), false);
+      doc.activeElement.classList.contains = (name) =>
+        name === "xterm-helper-textarea";
+      assert.equal(run(fn), true);
+      doc.querySelector = () => null;
+      assert.equal(run(fn), false);
+    },
+  };
+  await waitForPrompt(page, "left", 0, "before");
+  doc.querySelector = () => ({
+    parentElement: { textContent: "private window" },
+  });
+  await assert.rejects(
+    waitForPrompt(
+      {
+        waitForFunction: async () => {
+          throw Error("private browser");
+        },
+        evaluate: async (fn) => run(fn),
+      },
+      "right",
+      1,
+      "after",
+    ),
+    ({ message }) => {
+      assert.doesNotMatch(message, /private/);
+      assert.deepEqual(JSON.parse(message.slice(message.indexOf("{"))), {
+        label: "right",
+        probe: 1,
+        phase: "after",
+        state: {
+          visible: true,
+          focused: true,
+          input: true,
+          cursor: true,
+          prompt: false,
+        },
+      });
+      return true;
+    },
+  );
 });

@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { resetTerminal } from "./terminal-reset";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -134,7 +135,7 @@ export function App({
       active = false;
       invalidatePaste();
       term.options.disableStdin = true;
-      term.write("\x1b[?25l");
+      term.write("\x18\x1b[?25l");
       setStatus("Connection lost");
     };
 
@@ -289,7 +290,7 @@ export function App({
         if (frame.reset) {
           ready = false;
           prompts.clear();
-          term.reset();
+          resetTerminal(term);
           term.resize(frame.cols, frame.rows);
         }
         await new Promise<void>((done) =>
@@ -317,7 +318,7 @@ export function App({
           invalidatePaste();
           term.options.disableStdin = true;
           prompts.clear();
-          term.reset();
+          resetTerminal(term);
           term.write("\x1b[?25l");
           setStatus("Session ended");
         }

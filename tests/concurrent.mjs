@@ -1,4 +1,4 @@
-import { waitForWebView } from "./startup.mjs";
+import { waitForWebView, waitForPrompt } from "./startup.mjs";
 import { isCanopyPage } from "./webview-probe.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -64,15 +64,7 @@ async function connect(profile) {
 async function probe(profile) {
   const { page, label, token } = profile;
   await page.bringToFront();
-  const prompt = () =>
-    page.waitForFunction(
-      () =>
-        document
-          .querySelector(".xterm-cursor")
-          ?.parentElement?.textContent.trimEnd() === "CNP>" &&
-        document.activeElement?.classList.contains("xterm-helper-textarea"),
-    );
-  await prompt();
+  await waitForPrompt(page, label, profile.probes, "before");
   const send = async (command) => {
     await page.keyboard.type(command);
     await page.keyboard.press("Enter");
@@ -106,7 +98,7 @@ async function probe(profile) {
       { marker, token },
     ),
   );
-  await prompt();
+  await waitForPrompt(page, label, profile.probes, "after");
   assert(alive(pid));
   assert(alive(profile.app.pid));
   if (profile.shell) assert.equal(pid, profile.shell);

@@ -5,6 +5,7 @@ import {
   shellReady,
 } from "./powershell.mjs";
 import { prepareProvider } from "./provider-env.mjs";
+import { freshIdentity } from "./fresh-identity.mjs";
 import { platformEnvironment } from "../tools/profile.mjs";
 import { chromium } from "playwright-core";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
@@ -205,15 +206,11 @@ async function scenario(mode, scale) {
   const capture = (name) =>
     page.screenshot({ path: join(evidence, name + ".png") });
   const token = randomBytes(5).toString("hex");
-  const identity = async () => {
-    const count = (await grid()).lines.filter((l) =>
-      l.startsWith("PID="),
-    ).length;
-    await send("node p.cjs");
-    const result = await until("shell identity", async () => {
-      const lines = (await grid()).lines.filter((l) => l.startsWith("PID="));
-      return lines.length > count && lines.at(-1);
-    });
+  const identity = async (marker) => {
+    await send("echo " + marker + "&node p.cjs");
+    const result = await until("shell identity " + marker, async () =>
+      freshIdentity((await grid()).lines, marker),
+    );
     const [, pid, value, size] = result.match(
       /^PID=(\d+) TOKEN=(\w+) SIZE=(\d+x\d+)$/,
     );
@@ -388,6 +385,17 @@ async function scenario(mode, scale) {
       file("preview.cjs"),
       `console.log(${JSON.stringify(lines.join("\n"))});`,
     );
+    // The command, output, blank separator and prompt must be visible together.
+    // The work area may clamp the reopened window below this at 150% DPI.
+    const required = lines.length + 3;
+    if ((await grid()).lines.length < required) {
+      native("resize");
+      await until(
+        "preview fits",
+        async () => (await grid()).lines.length >= required,
+      );
+      await checkLive();
+    }
     await send("cls");
     await send("node preview.cjs");
     await until("final log", async () =>
@@ -413,18 +421,19 @@ async function scenario(mode, scale) {
     await prompt();
     await send("cls");
     await send("set CNP_TOKEN=" + token);
-    await send("echo START-" + token);
-    await until("unique start", async () =>
-      (await grid()).lines.includes("START-" + token),
-    );
-    const first = await identity();
+    const first = await identity("INITIAL");
     owned.push(first.pid);
     console.log("Explicit cmd and spaced cwd verified by relative probe");
     native("resize");
     await delay(500);
-    const resized = await identity();
+    const resized = await identity("RESIZED");
     assert.notEqual(first.size, resized.size);
     assert.equal(first.pid, resized.pid);
+    // Keep all three cycles visible even on a 27-row grid.
+    await send("cls&echo START-" + token);
+    await until("unique start", async () =>
+      (await grid()).lines.includes("START-" + token),
+    );
     const expected = ["START-" + token];
     for (let i = 1; i <= 3; i++) {
       if (mode === "negative") {
@@ -473,12 +482,7 @@ async function scenario(mode, scale) {
         expected,
       );
       await capture("after-" + i);
-      assert.equal((await identity()).pid, first.pid);
-      await send("echo FRESH-" + i);
-      await until("fresh command", async () =>
-        (await grid()).lines.includes("FRESH-" + i),
-      );
-      await prompt();
+      assert.equal((await identity("FRESH-" + i)).pid, first.pid);
       console.log("ordered once, cursor and fresh command passed", i);
     }
   }
@@ -591,9 +595,16 @@ async function scenario(mode, scale) {
 try {
   if (process.argv[2] === "--focused") {
     for (const mode of process.argv.slice(3)) {
+      if (mode === "presentation") {
+        await scenario(mode, 1);
+        await scenario(mode, 1.5);
+        continue;
+      }
       assert(
         [
           "default",
+          "live",
+          "negative",
           "latency",
           "alternate",
           "parity",

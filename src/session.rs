@@ -14,6 +14,9 @@ use ts_rs::TS;
 #[cfg(windows)]
 use windows_sys::Win32::System::JobObjects::*;
 
+mod control;
+#[cfg(test)]
+mod control_tests;
 #[cfg(target_os = "macos")]
 mod mac;
 
@@ -197,6 +200,7 @@ fn history_bytes(screen: &mut vt100::Screen, cleared: Option<ClearBoundary>) -> 
 
 struct Grid {
     parser: vt100::Parser<History>,
+    control: control::Control,
     tail: VecDeque<u8>,
     seq: u32,
     unread: bool,
@@ -207,6 +211,7 @@ impl Grid {
     fn new(rows: u16, cols: u16) -> Self {
         Self {
             parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
+            control: control::Control::default(),
             tail: VecDeque::new(),
             seq: 0,
             unread: false,
@@ -217,15 +222,18 @@ impl Grid {
         self.unread |= !data.is_empty();
         // vte's partial UTF-8 decoder can consume a following ASCII byte
         // when its four-byte lookahead ends inside another character.
-        let mut rest = data;
-        while let Some((byte, next)) = rest.split_first() {
-            if byte & 0xc0 != 0x80 {
-                break;
+        let parser = &mut self.parser;
+        self.control.feed(data, |data| {
+            let mut rest = data;
+            while let Some((byte, next)) = rest.split_first() {
+                if byte & 0xc0 != 0x80 {
+                    break;
+                }
+                parser.process(std::slice::from_ref(byte));
+                rest = next;
             }
-            self.parser.process(std::slice::from_ref(byte));
-            rest = next;
-        }
-        self.parser.process(rest);
+            parser.process(rest);
+        });
         self.seq = self.seq.wrapping_add(data.len() as u32);
         self.tail.extend(data);
         self.tail.drain(..self.tail.len().saturating_sub(LIMIT));
@@ -272,6 +280,10 @@ impl Grid {
         bytes.extend(self.parser.screen().state_formatted());
         // The next delta can start mid-character or mid-CSI. Reproduce
         // the unfinished prefix without replaying any completed commands.
+        if let Some(prefix) = self.control.resume() {
+            bytes.extend_from_slice(prefix);
+            return bytes;
+        }
         let mut suffix: Vec<_> = self.tail.iter().rev().take(128).copied().collect();
         suffix.reverse();
         if let Some(i) = suffix.iter().rposition(|&b| b == 0x1b) {

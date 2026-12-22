@@ -17,7 +17,7 @@ enum State {
 
 impl Control {
     // xterm decodes UTF-8 before recognizing C1 controls. Normalize just
-    // the string delimiters for the grid, never the live stream or sequence.
+    // CSI and string delimiters for the grid, never the live stream or sequence.
     pub(super) fn feed(&mut self, mut data: &[u8], mut emit: impl FnMut(&[u8], Option<(u8, u8)>)) {
         if !self.pending_c2 && !data.contains(&0xc2) {
             self.scan(data, emit);
@@ -30,6 +30,7 @@ impl Control {
                 let escape = match second {
                     0x90 => b'P',
                     0x98 => b'X',
+                    0x9b => b'[',
                     0x9c => b'\\',
                     0x9d => b']',
                     0x9e => b'^',

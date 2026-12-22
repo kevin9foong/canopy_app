@@ -1,6 +1,75 @@
 use super::*;
 
 #[test]
+fn encoded_csi_erases_display_or_history_without_changing_live_bytes() {
+    for (stream, expected, row) in [
+        ("A\u{9b}2JZ", " Z", 0),
+        ("OLD\r\nB\r\nC\r\nD\r\nA\u{9b}3JZ", "B\nC\nD\nAZ", 3),
+    ] {
+        let data = stream.as_bytes();
+        for split in 0..=data.len() {
+            let mut grid = Grid::new(4, 32);
+            let before = grid.seq;
+            grid.push(&data[..split]);
+            grid.push(&data[split..]);
+            let ReplyV1::Frame {
+                reset: false,
+                bytes,
+                ..
+            } = grid.read(Some(before))
+            else {
+                panic!("lost live delta at {split}")
+            };
+            assert_eq!(bytes, data);
+            assert_eq!(grid.parser.screen().contents(), expected, "split {split}");
+            assert_eq!(grid.parser.screen().cursor_position(), (row, 2));
+            let snapshot = grid.snapshot();
+            assert!(!snapshot.windows(3).any(|w| w == b"OLD"));
+            let mut restored = vt100::Parser::new(4, 32, 0);
+            restored.process(&snapshot);
+            assert_same_grid(grid.parser.screen(), restored.screen());
+        }
+    }
+}
+
+#[test]
+fn unfinished_encoded_csi_survives_a_previous_escape_in_the_tail() {
+    for command in ["2JZ", "3JZ", "12;4H!"] {
+        let data = format!("\u{9b}{command}");
+        let canonical = format!("\x1b[{command}");
+        // Stop before the final byte, including a split inside U+009B.
+        for split in 1..=data.len() - 2 {
+            let mut grid = Grid::new(16, 32);
+            grid.push(b"\x1b[0mA");
+            let prefix = &data.as_bytes()[..split];
+            grid.push(prefix);
+            let snapshot = grid.snapshot();
+            assert!(
+                snapshot.ends_with(prefix)
+                    || (split >= 2 && snapshot.ends_with(&canonical.as_bytes()[..split])),
+                "missing prefix for {command} at {split}"
+            );
+            let before = grid.seq;
+            let suffix = &data.as_bytes()[split..];
+            grid.push(suffix);
+            let ReplyV1::Frame {
+                reset: false,
+                bytes,
+                ..
+            } = grid.read(Some(before))
+            else {
+                panic!("lost suffix at {split}")
+            };
+            assert_eq!(bytes, suffix);
+            let mut expected = vt100::Parser::new(16, 32, 0);
+            expected.process(b"\x1b[0mA");
+            expected.process(canonical.as_bytes());
+            assert_same_grid(expected.screen(), grid.parser.screen());
+        }
+    }
+}
+
+#[test]
 fn ordinary_utf8_around_encoded_controls_survives_chunking() {
     let text = "£°\u{9d}2;£ÜPRIVATE\u{9c}°£";
     for size in 1..=text.len() {
@@ -176,5 +245,24 @@ fn overflow_mid_control_discards_payload_but_live_deltas_are_exact() {
         assert_same_grid(grid.parser.screen(), restored.screen());
         assert!(!String::from_utf8_lossy(&grid.snapshot()).contains("PRIVATE"));
         assert_eq!(grid.tail.len(), LIMIT);
+    }
+}
+
+#[test]
+fn reset_discards_the_previous_history_boundary() {
+    for depth in [1, 3, 50, HISTORY_ROWS] {
+        let mut grid = Grid::new(3, 24);
+        let labels = b"repeated\r\n".repeat(depth);
+        grid.push(&labels);
+        grid.push(b"old-a\r\nold-b\r\nold-c\x1b[3J\x1b");
+        grid.push(b"c");
+        grid.push(&labels);
+        grid.push(b"a\r\nb\r\nc");
+        let mut restored = vt100::Parser::new(3, 24, HISTORY_ROWS + 1);
+        restored.process(&grid.snapshot());
+        assert_eq!(restored.screen().contents(), "a\nb\nc");
+        restored.screen_mut().set_scrollback(HISTORY_ROWS + 1);
+        assert_eq!(restored.screen().scrollback(), depth);
+        assert!(restored.screen().contents().starts_with("repeated\n"));
     }
 }

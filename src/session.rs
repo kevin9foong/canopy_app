@@ -380,6 +380,11 @@ impl Grid {
             }
             if let Some((command, mode)) = erase {
                 self.breaks.erase(parser.screen_mut(), command, mode);
+                // RIS creates a fresh vt100 screen with empty scrollback.
+                // A prior ED3 marker could otherwise hide new, identical rows.
+                if command == b'c' {
+                    parser.callbacks_mut().cleared = None;
+                }
             }
         });
         self.seq = self.seq.wrapping_add(data.len() as u32);
@@ -434,12 +439,17 @@ impl Grid {
         }
         let mut suffix: Vec<_> = self.tail.iter().rev().take(128).copied().collect();
         suffix.reverse();
-        if let Some(i) = suffix.iter().rposition(|&b| b == 0x1b) {
-            let esc = &suffix[i..];
-            if esc == b"\x1b"
-                || (esc.starts_with(b"\x1b[") && esc[2..].iter().all(|b| (0x20..=0x3f).contains(b)))
-            {
-                bytes.extend_from_slice(esc);
+        // Either introducer can supersede an earlier escape. Use the same
+        // seven-bit CSI as the grid and preserve a pending UTF-8 lead byte.
+        if let Some(i) = suffix
+            .windows(2)
+            .rposition(|w| w == b"\x1b[" || w == b"\xc2\x9b")
+        {
+            let rest = &suffix[i + 2..];
+            let params = rest.strip_suffix(&[0xc2]).unwrap_or(rest);
+            if params.iter().all(|b| (0x20..=0x3f).contains(b)) {
+                bytes.extend_from_slice(b"\x1b[");
+                bytes.extend_from_slice(rest);
                 return bytes;
             }
         }

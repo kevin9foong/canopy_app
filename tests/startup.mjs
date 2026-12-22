@@ -42,6 +42,7 @@ export async function waitForRelease({
 }) {
   const deadline = now() + 20000;
   let cdp = "untried";
+  let httpSeen = false;
   while (true) {
     assert(alive(), "Release app exited during startup");
     if (now() >= deadline) {
@@ -50,23 +51,50 @@ export async function waitForRelease({
         webview: exists(webview),
         workspace: exists(join(dirname(owner), "workspace.json")),
         cdp,
+        httpSeen,
         window: inspect(pid),
       };
       assert.fail("Release WebView2 unavailable " + JSON.stringify(stages));
     }
     if (exists(owner)) {
+      const signal = AbortSignal.timeout(
+        Math.max(0, Math.min(1200, deadline - now())),
+      );
       try {
-        const response = await request(url + "/json/list", {
-          signal: AbortSignal.timeout(1200),
-        });
-        const list = await response.json();
-        if (list.some((target) => target.url.includes("tauri.localhost")))
-          return;
-        cdp = "no-app";
-      } catch {
-        cdp = "unreachable";
+        const response = await request(url + "/json/list", { signal });
+        httpSeen = true;
+        if (!response.ok) {
+          cdp = "http-error";
+          await response.body?.cancel();
+        } else {
+          const list = await response.json();
+          if (
+            !Array.isArray(list) ||
+            !list.every((target) => typeof target?.url === "string")
+          )
+            cdp = "invalid-list";
+          else if (
+            now() < deadline &&
+            list.some((target) => target.url.includes("tauri.localhost"))
+          )
+            return;
+          else cdp = now() >= deadline ? "timeout" : "no-app";
+        }
+      } catch (error) {
+        const code = error?.cause?.code ?? error?.code;
+        if (
+          signal.aborted ||
+          error?.name === "TimeoutError" ||
+          code === "ETIMEDOUT" ||
+          code === "UND_ERR_CONNECT_TIMEOUT"
+        )
+          cdp = "timeout";
+        else if (code === "ECONNREFUSED") cdp = "refused";
+        else if (error instanceof SyntaxError) cdp = "invalid-json";
+        else cdp = "unreachable";
       }
     }
-    await pause(100);
+    const remaining = deadline - now();
+    if (remaining > 0) await pause(Math.min(100, remaining));
   }
 }

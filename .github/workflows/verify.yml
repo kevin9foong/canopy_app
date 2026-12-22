@@ -4,7 +4,9 @@ permissions:
   contents: read
 jobs:
   windows:
-    runs-on: windows-latest
+    # Exercise the same release controls on Server 2022 while investigating
+    # the WebView2 loopback timeout on the Server 2025 hosted image.
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

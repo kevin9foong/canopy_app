@@ -46,7 +46,7 @@ test("poll CDP only after ownership and wait for the app target", async () => {
     if (requests.length === 1) throw Error("not listening yet");
     const targets = [unrelated];
     if (requests.length === 3) targets.push({ url: "http://tauri.localhost/" });
-    return { json: async () => targets };
+    return Response.json(targets);
   };
   await waitForRelease(options);
   assert.equal(requests.length, 3);
@@ -65,16 +65,60 @@ test("detect process exit while retrying CDP", async () => {
   assert(elapsed() < 20000);
 });
 
-for (const [cdp, present] of [
-  ["untried", []],
-  ["unreachable", [owner, webview]],
-  ["no-app", [owner, workspace]],
+function refused() {
+  throw Error("private-error", { cause: { code: "ECONNREFUSED" } });
+}
+
+test("a late app target cannot extend the startup deadline", async () => {
+  const { options, files, requests, elapsed } = fixture();
+  files.add(owner);
+  options.request = async (address) => {
+    requests.push(address);
+    if (elapsed() < 19900) refused();
+    await options.pause(100);
+    return Response.json([{ url: "http://tauri.localhost/" }]);
+  };
+  await assert.rejects(
+    waitForRelease(options),
+    /"cdp":"timeout","httpSeen":true/,
+  );
+  assert.equal(elapsed(), 20000);
+  assert.equal(requests.length, 200);
+});
+
+for (const [cdp, present, httpSeen, request] of [
+  ["untried", [], false],
+  ["unreachable", [owner, webview], false],
+  ["refused", [owner, workspace, webview], false, refused],
+  [
+    "timeout",
+    [owner],
+    false,
+    () => {
+      throw new DOMException("private-error", "TimeoutError");
+    },
+  ],
+  [
+    "http-error",
+    [owner],
+    true,
+    () => Response.json([{ url: "http://tauri.localhost/" }], { status: 503 }),
+  ],
+  ["invalid-json", [owner], true, () => new Response("private-invalid")],
+  ["invalid-list", [owner], true, () => Response.json([{ url: 42 }])],
+  ["no-app", [owner, workspace], true, () => Response.json([unrelated])],
+  [
+    "refused",
+    [owner],
+    true,
+    (attempt) => (attempt === 1 ? Response.json([]) : refused()),
+  ],
 ]) {
-  test(`report only safe startup stages at 20 seconds when CDP is ${cdp}`, async () => {
+  test(`report only safe startup stages at 20 seconds when CDP is ${cdp}, httpSeen=${httpSeen}`, async () => {
     const { options, files, requests, elapsed } = fixture();
     for (const path of present) files.add(path);
-    if (cdp === "no-app") {
-      options.request = async () => ({ json: async () => [unrelated] });
+    if (request) {
+      options.request = async (address) => request(requests.push(address));
     }
     await assert.rejects(waitForRelease(options), ({ message }) => {
       assert.match(message, /^Release WebView2 unavailable /);
@@ -84,11 +128,12 @@ for (const [cdp, present] of [
         webview: files.has(webview),
         workspace: files.has(workspace),
         cdp,
+        httpSeen,
         window: "startup-error",
       });
       return true;
     });
     assert.equal(elapsed(), 20000);
-    if (cdp === "untried") assert.equal(requests.length, 0);
+    assert.equal(requests.length, cdp === "untried" ? 0 : 200);
   });
 }

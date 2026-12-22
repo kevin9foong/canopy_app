@@ -121,14 +121,14 @@ fn run_with_launcher(
     let stdout = capture(owned.child.stdout.take().context("missing stdout")?)?;
     let stderr = capture(owned.child.stderr.take().context("missing stderr")?)?;
     loop {
-        if should_stop(&mut report) || owned.finished()? {
+        if should_stop(&mut report) || owned.finished().context("check task shell exit")? {
             break;
         }
         thread::sleep(Duration::from_millis(10).min(timeout.saturating_sub(start.elapsed())));
     }
     // Close descendants even on a normal exit before waiting for pipe EOF.
-    owned.stop()?;
-    let status = owned.child.wait()?;
+    owned.stop().context("stop task process tree")?;
+    let status = owned.child.wait().context("wait for task shell")?;
     if !report.cancelled && !report.timed_out {
         report.code = status.code();
     }
@@ -304,18 +304,45 @@ mod platform {
                 Ok(info.si_pid() != 0)
             }
         }
-        pub fn stop(&mut self) -> io::Result<()> {
-            if let Some(group) = self.group.take() {
-                // SAFETY: this child's group is owned until the first wait.
-                if unsafe { libc::kill(-group, libc::SIGKILL) } < 0 {
-                    let error = io::Error::last_os_error();
-                    if error.raw_os_error() != Some(libc::ESRCH) {
+        pub fn stop(&mut self) -> Result<()> {
+            let Some(group) = self.group.take() else {
+                return Ok(());
+            };
+            // SAFETY: this child's group is owned until the first wait.
+            if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::ESRCH) {
+                return Ok(());
+            }
+            #[cfg(target_os = "macos")]
+            if error.raw_os_error() == Some(libc::EPERM) {
+                // Darwin skips zombies when signalling a group and can report
+                // EPERM when the unreaped leader is its only member.
+                let exited = self
+                    .finished()
+                    .inspect_err(|_| {
                         let _ = self.child.kill();
-                        return Err(error);
+                    })
+                    .context("check task shell exit after group EPERM")?;
+                if exited {
+                    // Child caches the status. The group ID can now be reused,
+                    // so only probe it, even on error or during Drop.
+                    self.child.wait().context("reap exited task shell")?;
+                    // SAFETY: signal zero checks existence without signalling.
+                    if unsafe { libc::kill(-group, 0) } < 0 {
+                        let probe = io::Error::last_os_error();
+                        if probe.raw_os_error() == Some(libc::ESRCH) {
+                            return Ok(());
+                        }
+                        return Err(probe).context("probe task process group after EPERM");
                     }
+                    return Err(error).context("task process group still exists");
                 }
             }
-            Ok(())
+            let _ = self.child.kill();
+            Err(error.into())
         }
     }
 }

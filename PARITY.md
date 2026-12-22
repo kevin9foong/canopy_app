@@ -1,12 +1,12 @@
-# Canopy terminal compatibility · matrix 2
+# Canopy terminal compatibility · matrix 3
 
 The comparison target is [Ghostty 1.3.0](https://ghostty.org/docs/install/release-notes/1-3-0), including scrollback search. The [feature guide](https://ghostty.org/docs/features) and [VT interface](https://ghostty.org/docs/vt) supply categories. The documentation is rolling. This is a behavioral comparison with Canopy, without a side-by-side Ghostty run. Recheck on each native OS before promoting a row. No Windows result transfers to macOS.
 
 | Area | Windows ConPTY and WebView2 | macOS PTY and WebKit | Probe and limits |
 | --- | --- | --- | --- |
 | Windows, tabs and nested splits | Exercised | Unrun | Moves and splits cover process identity, zoom and resize |
-| Scrollback and wheel | Partial | Unrun | 300 lines, up to 1,000 physical history rows within 256 KiB on remount. Soft wraps become separate lines, narrow panes may clip old contents and a repeated sequence at a full history boundary or a matching prefix after reset can hide newer history |
-| Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, visible matches highlighted while Find has focus. Current selection and count update on input or navigation. No native Find menu |
+| Scrollback and wheel | Partial | Unrun | 300 lines, up to 1,000 physical history rows within 256 KiB on remount. [Soft wraps](src/session/wrap_tests.rs) survive on full history rows at matching widths, including the first visible continuation. Resized history may use hard breaks or clip old contents and a repeated sequence at a full history boundary or a matching prefix after reset can hide newer history |
+| Search | Partial | Unrun | Ctrl+Shift+F, Enter, Shift+Enter and Escape. Case-sensitive literal matches, visible matches highlighted while Find has focus. Current selection and count update on input or navigation. [Reopened history](tests/desktop.mjs) supports searching and copying across soft wraps. No native Find menu |
 | Selection, copy and paste | Partial | Unrun | Mouse and delayed multiline in-memory clipboard in [interactions](tests/interactions.mjs). [Focus loss](tests/parity.mjs) cancels unresolved reads and allows fresh typing. System clipboard permissions untested |
 | Bracketed paste | Partial | Unrun | [VT replay](tests/fixtures/) and [raw bytes](tests/parity.mjs) distinguish mode and transport |
 | Resizing and keyboard | Partial | Unrun | Native resize, zoom, cursor and focus in 1B.3. Five [workspace shortcuts](src/shortcuts.tsx) accept distinct Ctrl+Shift letters and reset across Windows views. Other modifiers and terminal bindings remain fixed |

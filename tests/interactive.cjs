@@ -21,6 +21,8 @@ switch (process.argv[2]) {
     break;
   }
   case "scroll":
+    console.log("HistoryWrap".repeat(32));
+    console.log("Hard break");
     for (let n = 1; n <= 300; n++) console.log("Record " + n);
     break;
   default:

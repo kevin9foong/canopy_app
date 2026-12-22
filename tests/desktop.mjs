@@ -528,6 +528,41 @@ async function scenario(mode, scale) {
         (await grid()).lines.includes("Record 123"),
       );
       await capture("scrollback-reopened");
+      const count = page.locator(".terminal-find [aria-live=polite]");
+      const wrapped = "HistoryWrap".repeat(32);
+      await find.fill(wrapped);
+      await until(
+        "soft wraps searchable after remount",
+        async () =>
+          (await count.innerText()) === "1 of 1" &&
+          (await page.locator(".terminal-match.current").count()) > 1,
+      );
+      await capture("scrollback-wrapped");
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text) => {
+              window.copied = text;
+            },
+          },
+        });
+        window.addEventListener(
+          "copy",
+          (event) => event.preventDefault(),
+          true,
+        );
+      });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Control+Shift+c");
+      await until("restored copy contains no inserted newlines", () =>
+        page.evaluate((text) => window.copied === text, wrapped),
+      );
+      await page.keyboard.press("Control+Shift+f");
+      await find.fill(wrapped + "Hard break");
+      await until(
+        "hard break separates matches",
+        async () => (await count.innerText()) === "No matches",
+      );
       await page.keyboard.press("Escape");
       await send("echo HISTORY-LIVE");
       await until("input after history search", async () =>

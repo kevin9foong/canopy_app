@@ -19,6 +19,8 @@ mod control;
 mod control_tests;
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(test)]
+mod wrap_tests;
 
 #[derive(TS, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -159,12 +161,69 @@ impl vt100::Callbacks for History {
     }
 }
 
-fn history_bytes(screen: &mut vt100::Screen, cleared: Option<ClearBoundary>) -> Vec<u8> {
+// vt100 stores a wrap on the preceding row, xterm on the next one.
+// Erasing the first visible row breaks that link in xterm even when the
+// predecessor is immutable history. Track offsets from the newest row.
+#[derive(Default)]
+struct WrapBreaks(VecDeque<usize>);
+
+impl WrapBreaks {
+    fn advance(&mut self, screen: &mut vt100::Screen) {
+        // While scrolled back one row, vt100 increments the offset with
+        // each scroll even at capacity. No row content or hashes needed.
+        let added = screen.scrollback().saturating_sub(1);
+        screen.set_scrollback(0);
+        if added > 0 {
+            for offset in &mut self.0 {
+                *offset += added;
+            }
+            while self.0.back().is_some_and(|offset| *offset > HISTORY_ROWS) {
+                self.0.pop_back();
+            }
+        }
+    }
+
+    fn erase(&mut self, screen: &mut vt100::Screen, command: u8, mode: u8) {
+        if command == b'c' {
+            self.0.clear();
+            return;
+        }
+        if screen.alternate_screen() {
+            return;
+        }
+        let (row, col) = screen.cursor_position();
+        let touches_top = match (command, mode) {
+            (b'J', 1 | 2) => true,
+            (b'K', 2) => row == 0,
+            (_, 0) => row == 0 && col == 0,
+            _ => false,
+        };
+        if !touches_top {
+            return;
+        }
+        screen.set_scrollback(1);
+        if screen.scrollback() == 1 && screen.row_wrapped(0) && self.0.front() != Some(&1) {
+            self.0.push_front(1);
+        }
+        screen.set_scrollback(0);
+    }
+}
+
+fn history_bytes(
+    screen: &mut vt100::Screen,
+    cleared: Option<ClearBoundary>,
+    breaks: &WrapBreaks,
+) -> (Vec<u8>, bool) {
     let (rows, cols) = screen.size();
     screen.set_scrollback(HISTORY_ROWS);
     let count = screen.scrollback();
     let mut lines = Vec::new();
     let mut size = usize::from(rows - 1);
+    let mut continues = false;
+    // Draw two spaces starting at the right margin to mark the successor
+    // as wrapped. Erase the second space and back up to paint the full row.
+    // This also works when xterm and vt100 disagree on a glyph's width.
+    let wrap = format!("\x1b[{cols}G  \r\x1b[X\x1b[A");
     for offset in 1..=count {
         screen.set_scrollback(offset);
         if cleared
@@ -177,30 +236,74 @@ fn history_bytes(screen: &mut vt100::Screen, cleared: Option<ClearBoundary>) -> 
         // cursor between rows. Never wrap a clipped wide glyph on resize.
         let clipped = screen.cell(0, cols - 1).is_some_and(|c| c.is_wide());
         let width = cols - u16::from(clipped);
-        let mut line = screen.rows_formatted(0, width).next().unwrap();
-        line.extend_from_slice(b"\x1b[0m\r\n");
-        if size + line.len() > HISTORY_BYTES {
+        let line = screen.rows_formatted(0, width).next().unwrap();
+        let wrapped = screen.row_wrapped(0)
+            && !clipped
+            && screen.cell(0, cols).is_none()
+            && screen
+                .cell(0, cols - 1)
+                .is_some_and(|c| c.has_contents() || c.is_wide_continuation())
+            && breaks.0.binary_search(&offset).is_err();
+        let (before, after) = if wrapped {
+            (wrap.as_bytes(), b"\x1b[0m\r\x1b[B".as_slice())
+        } else {
+            (&[][..], b"\x1b[0m\r\n".as_slice())
+        };
+        let length = before.len() + line.len() + after.len();
+        if size + length > HISTORY_BYTES {
             break;
         }
-        size += line.len();
-        lines.push(line);
+        if offset == 1 {
+            continues = wrapped;
+        }
+        size += length;
+        lines.push((before, line, after));
     }
     screen.set_scrollback(0);
     if lines.is_empty() {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     let mut bytes = Vec::with_capacity(size);
-    for line in lines.into_iter().rev() {
+    for (before, line, after) in lines.into_iter().rev() {
+        bytes.extend_from_slice(before);
         bytes.extend(line);
+        bytes.extend_from_slice(after);
     }
     // Push the last rows above the viewport before repainting it.
     bytes.resize(size, b'\n');
+    (bytes, continues)
+}
+
+fn restore_screen(
+    screen: &mut vt100::Screen,
+    cleared: Option<ClearBoundary>,
+    breaks: &WrapBreaks,
+    paint: Vec<u8>,
+) -> Vec<u8> {
+    let (mut bytes, continues) = history_bytes(screen, cleared, breaks);
+    // The viewport is already blank after pushing history. vt100's initial
+    // ED would erase the first row's continuation in xterm. Keep the cursor
+    // and attribute reset, and omit only that exact leading erase.
+    if continues {
+        for prefix in [b"\x1b[?25h\x1b[m\x1b[H", b"\x1b[?25l\x1b[m\x1b[H"] {
+            if let Some(rest) = paint
+                .strip_prefix(prefix)
+                .and_then(|s| s.strip_prefix(b"\x1b[J"))
+            {
+                bytes.extend_from_slice(prefix);
+                bytes.extend_from_slice(rest);
+                return bytes;
+            }
+        }
+    }
+    bytes.extend(paint);
     bytes
 }
 
 struct Grid {
     parser: vt100::Parser<History>,
     control: control::Control,
+    breaks: WrapBreaks,
     tail: VecDeque<u8>,
     seq: u32,
     unread: bool,
@@ -212,6 +315,7 @@ impl Grid {
         Self {
             parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
             control: control::Control::default(),
+            breaks: WrapBreaks::default(),
             tail: VecDeque::new(),
             seq: 0,
             unread: false,
@@ -223,16 +327,33 @@ impl Grid {
         // vte's partial UTF-8 decoder can consume a following ASCII byte
         // when its four-byte lookahead ends inside another character.
         let parser = &mut self.parser;
-        self.control.feed(data, |data| {
-            let mut rest = data;
-            while let Some((byte, next)) = rest.split_first() {
-                if byte & 0xc0 != 0x80 {
-                    break;
+        self.control.feed(data, |data, erase| {
+            // A single CSI S scrolls at most 200 rows. Process ordinary
+            // output in bounded blocks so the offset cannot saturate.
+            let limit = if self.breaks.0.is_empty() {
+                usize::MAX
+            } else {
+                HISTORY_ROWS / 2
+            };
+            for mut rest in data.chunks(limit) {
+                if !self.breaks.0.is_empty() {
+                    parser.screen_mut().set_scrollback(1);
                 }
-                parser.process(std::slice::from_ref(byte));
-                rest = next;
+                while let Some((byte, next)) = rest.split_first() {
+                    if byte & 0xc0 != 0x80 {
+                        break;
+                    }
+                    parser.process(std::slice::from_ref(byte));
+                    rest = next;
+                }
+                parser.process(rest);
+                if !self.breaks.0.is_empty() {
+                    self.breaks.advance(parser.screen_mut());
+                }
             }
-            parser.process(rest);
+            if let Some((command, mode)) = erase {
+                self.breaks.erase(parser.screen_mut(), command, mode);
+            }
         });
         self.seq = self.seq.wrapping_add(data.len() as u32);
         self.tail.extend(data);
@@ -270,14 +391,15 @@ impl Grid {
             // state_formatted only paints the visible grid. Exit on a copy to
             // recover the underlying prompt and save its cursor in the view.
             let mut copy = underlying_screen(self.parser.screen());
-            let mut bytes = history_bytes(copy.screen_mut(), cleared);
-            bytes.extend(copy.screen().contents_formatted());
+            let paint = copy.screen().contents_formatted();
+            let mut bytes = restore_screen(copy.screen_mut(), cleared, &self.breaks, paint);
             bytes.extend_from_slice(b"\x1b[?1049h");
+            bytes.extend(self.parser.screen().state_formatted());
             bytes
         } else {
-            history_bytes(self.parser.screen_mut(), cleared)
+            let paint = self.parser.screen().state_formatted();
+            restore_screen(self.parser.screen_mut(), cleared, &self.breaks, paint)
         };
-        bytes.extend(self.parser.screen().state_formatted());
         // The next delta can start mid-character or mid-CSI. Reproduce
         // the unfinished prefix without replaying any completed commands.
         if let Some(prefix) = self.control.resume() {
@@ -840,7 +962,7 @@ fn capped_history_drops_whole_rows() {
         grid.push(&[b'x'; 390]);
         grid.push(b"\r\n");
     }
-    let bytes = history_bytes(grid.parser.screen_mut(), None);
+    let (bytes, _) = history_bytes(grid.parser.screen_mut(), None, &grid.breaks);
     assert!(bytes.len() <= HISTORY_BYTES);
     assert_eq!(
         bytes.iter().filter(|&&b| b == 10).count(),

@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn snapshot_leaves_a_text_base_ready_for_combining_marks() {
+    for alternate in [false, true] {
+        let mut grid = Grid::new(4, 32);
+        if alternate {
+            grid.push(b"primary\x1b[?1049h");
+        }
+        grid.push(b"\x1b[?2004h\x1b[?1h\x1b[31me");
+        let snapshot = grid.snapshot();
+        // Any trailing mode command resets xterm's preceding character.
+        assert!(snapshot.ends_with(b"e"));
+        let mut restored = vt100::Parser::new(4, 32, 0);
+        restored.process(&snapshot);
+        assert_same_grid(grid.parser.screen(), restored.screen());
+        assert_eq!(
+            grid.parser.screen().input_mode_formatted(),
+            restored.screen().input_mode_formatted()
+        );
+    }
+}
+
+#[test]
 fn encoded_csi_erases_display_or_history_without_changing_live_bytes() {
     for (stream, expected, row) in [
         ("A\u{9b}2JZ", " Z", 0),

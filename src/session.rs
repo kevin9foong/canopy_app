@@ -280,9 +280,11 @@ fn restore_screen(
     screen: &mut vt100::Screen,
     cleared: Option<ClearBoundary>,
     breaks: &WrapBreaks,
+    modes: &[u8],
     paint: Vec<u8>,
 ) -> Vec<u8> {
     let (mut bytes, continues) = history_bytes(screen, cleared, breaks);
+    bytes.extend_from_slice(modes);
     // The viewport is already blank after pushing history. vt100's initial
     // ED would erase the first row's continuation in xterm. Keep the cursor
     // and attribute reset, and omit only that exact leading erase.
@@ -419,18 +421,28 @@ impl Grid {
 
     fn snapshot(&mut self) -> Vec<u8> {
         let cleared = self.parser.callbacks().cleared;
+        // Restore input modes before painting. A trailing mode sequence would
+        // clear xterm's joining state between a base and a combining mark.
+        let modes = self.parser.screen().input_mode_formatted();
         let mut bytes = if self.parser.screen().alternate_screen() {
-            // state_formatted only paints the visible grid. Exit on a copy to
+            // contents_formatted only paints the visible grid. Exit on a copy to
             // recover the underlying prompt and save its cursor in the view.
             let mut copy = underlying_screen(self.parser.screen());
             let paint = copy.screen().contents_formatted();
-            let mut bytes = restore_screen(copy.screen_mut(), cleared, &self.breaks, paint);
+            let mut bytes = restore_screen(copy.screen_mut(), cleared, &self.breaks, &[], paint);
             bytes.extend_from_slice(b"\x1b[?1049h");
-            bytes.extend(self.parser.screen().state_formatted());
+            bytes.extend(modes);
+            bytes.extend(self.parser.screen().contents_formatted());
             bytes
         } else {
-            let paint = self.parser.screen().state_formatted();
-            restore_screen(self.parser.screen_mut(), cleared, &self.breaks, paint)
+            let paint = self.parser.screen().contents_formatted();
+            restore_screen(
+                self.parser.screen_mut(),
+                cleared,
+                &self.breaks,
+                &modes,
+                paint,
+            )
         };
         // The next delta can start mid-character or mid-CSI. Reproduce
         // the unfinished prefix without replaying any completed commands.

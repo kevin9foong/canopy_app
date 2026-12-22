@@ -8,6 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
+import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -296,6 +297,7 @@ export function App({
     node.addEventListener("keydown", onShortcut, true);
     const observer = new ResizeObserver(resize);
     observer.observe(node);
+    const utf8 = new TerminalUtf8();
     void pump(
       client,
       async (frame) => {
@@ -308,9 +310,13 @@ export function App({
           resetTerminal(term);
           term.resize(frame.cols, frame.rows);
         }
-        await new Promise<void>((done) =>
-          term.write(new Uint8Array(frame.bytes), done),
-        );
+        for (const bytes of utf8.parts(
+          new Uint8Array(frame.bytes),
+          frame.reset,
+        )) {
+          if (!active) return;
+          await new Promise<void>((done) => term.write(bytes, done));
+        }
         if (!ready && active) {
           ready = true;
           resize();

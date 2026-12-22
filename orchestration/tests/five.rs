@@ -42,7 +42,10 @@ fn codex_events(id: Id, turn: &str, answer: &str) -> Vec<Value> {
 
 #[test]
 fn five_tasks_with_independent_work_during_approval() -> Result<()> {
-    let root = std::env::temp_dir().join(format!("canopy five {}", uuid::Uuid::new_v4()));
+    let temp = std::env::temp_dir();
+    #[cfg(unix)]
+    let temp = temp.canonicalize()?;
+    let root = temp.join(format!("canopy five {}", uuid::Uuid::new_v4()));
     fs::create_dir(&root)?;
     let result = overnight(&root);
     fs::remove_dir_all(root)?;

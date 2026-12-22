@@ -87,7 +87,10 @@ fn isolated_shell_reports_bind_only_to_their_original_database() -> Result<()> {
     let mut b = Store::open(":memory:")?;
     let run = |store: &mut Store| -> Result<Execution> {
         let mut task = Task::new("test", "echo SHELL_OK");
-        task.cwd = std::env::temp_dir().to_str().unwrap().to_owned();
+        let temp = std::env::temp_dir();
+        #[cfg(unix)]
+        let temp = temp.canonicalize()?;
+        task.cwd = temp.to_str().unwrap().to_owned();
         let key = store.create(task)?;
         let run = store.start_selected(Selection::new(vec![key]))?;
         let (id, _) = store.claim_next(run, 1)?.unwrap();

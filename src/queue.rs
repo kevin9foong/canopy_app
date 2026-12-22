@@ -389,11 +389,22 @@ fn queue_bindings_match() {
     );
 }
 
+#[cfg(test)]
+fn queue_workspace(name: &str) -> Result<PathBuf> {
+    let temp = std::env::temp_dir();
+    // macOS temp paths can include the /var symlink. Keep Windows paths non-verbatim
+    // so joining ".." in the traversal test preserves that component.
+    #[cfg(unix)]
+    let temp = temp.canonicalize()?;
+    let dir = temp.join(format!("canopy-{name}-{}-{}", std::process::id(), now()));
+    std::fs::create_dir(&dir)?;
+    Ok(dir)
+}
+
 #[test]
 fn writers_keep_order_and_quit_retires_unsent_intents() -> Result<()> {
     use canopy_scheduler::{RunState, Task};
-    let dir = std::env::temp_dir().join(format!("canopy-writers-{}-{}", std::process::id(), now()));
-    std::fs::create_dir(&dir)?;
+    let dir = queue_workspace("writers")?;
     let path = dir.join("tasks.sqlite");
     let mut db = Store::open(&path)?;
     let mut ordered = vec![];
@@ -424,8 +435,7 @@ fn writers_keep_order_and_quit_retires_unsent_intents() -> Result<()> {
 
 #[test]
 fn pause_after_claim_retains_single_unsent_attempt() -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("canopy-paused-{}-{}", std::process::id(), now()));
-    std::fs::create_dir(&dir)?;
+    let dir = queue_workspace("paused")?;
     let path = dir.join("tasks.sqlite");
     let mut store = Store::open(&path)?;
     let mut task = canopy_scheduler::Task::new("Pause", "echo once>>marker");
@@ -453,8 +463,7 @@ fn pause_after_claim_retains_single_unsent_attempt() -> Result<()> {
 
 #[test]
 fn rejected_workspace_preserves_reviewed_queue() -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("canopy-review-{}-{}", std::process::id(), now()));
-    std::fs::create_dir(&dir)?;
+    let dir = queue_workspace("review")?;
     let path = dir.join("tasks.sqlite");
     let mut db = Store::open(&path)?;
     let mut task = canopy_scheduler::Task::new("Bad path", "echo never");

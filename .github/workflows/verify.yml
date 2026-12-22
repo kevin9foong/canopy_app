@@ -14,6 +14,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Check wire compatibility before building
         run: node tests/ipc-check.mjs
+      - name: Check release startup failures with simulated time
+        run: node --test tests/startup.node.mjs
       - run: rustup component add rustfmt clippy
       - run: cargo fetch --locked
       - name: Check Windows desktop prerequisites

@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { waitForRelease } from "./startup.mjs";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
 import { configure } from "../tools/toolchain.mjs";
@@ -116,20 +117,13 @@ async function verifyManagedDisabled(page) {
 
 async function verify() {
   const url = "http://127.0.0.1:" + port;
-  const deadline = Date.now() + 20000;
-  while (true) {
-    assert.equal(proc.exitCode, null, "Release app exited during startup");
-    assert(Date.now() < deadline, "Release WebView2 unavailable");
-    if (
-      existsSync(owner) &&
-      (await fetch(url + "/json/list", { signal: AbortSignal.timeout(1200) })
-        .then((r) => r.json())
-        .then((list) => list.some((t) => t.url.includes("tauri.localhost")))
-        .catch(() => false))
-    )
-      break;
-    await delay(100);
-  }
+  await waitForRelease({
+    owner,
+    webview: env.WEBVIEW2_USER_DATA_FOLDER,
+    url,
+    pid: proc.pid,
+    alive: () => proc.exitCode === null && proc.signalCode === null,
+  });
   assert(!existsSync(join(dir, "owner")), "Test profile was honored");
   await delay(650);
   browser = await chromium.connectOverCDP(url, { timeout: 8000 });

@@ -115,7 +115,10 @@ fn selected_shell_runs_once_in_bound_directory() -> Result<()> {
             "cat marker.txt"
         },
     );
-    let cwd = std::env::temp_dir().join(format!("canopy-selected shell {}", std::process::id()));
+    let temp = std::env::temp_dir();
+    #[cfg(unix)]
+    let temp = temp.canonicalize()?;
+    let cwd = temp.join(format!("canopy-selected shell {}", std::process::id()));
     std::fs::create_dir(&cwd)?;
     std::fs::write(cwd.join("marker.txt"), "local-marker")?;
     task.cwd = cwd.to_str().unwrap().to_string();

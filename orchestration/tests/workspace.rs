@@ -5,7 +5,10 @@ use std::{fs, sync::atomic::AtomicBool};
 #[test]
 fn missing_or_changed_output_withdraws_only_the_unsent_writer() -> Result<()> {
     for missing in [true, false] {
-        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let temp = std::env::temp_dir();
+        #[cfg(unix)]
+        let temp = temp.canonicalize()?;
+        let dir = temp.join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&dir)?;
         let file = dir.join("marker.txt");
         fs::write(&file, "before")?;
@@ -47,7 +50,10 @@ fn missing_or_changed_output_withdraws_only_the_unsent_writer() -> Result<()> {
 fn expiry_between_permit_and_spawn_has_no_effect() -> Result<()> {
     use std::sync::atomic::{AtomicI64, Ordering};
     static CLOCK: AtomicI64 = AtomicI64::new(99);
-    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let temp = std::env::temp_dir();
+    #[cfg(unix)]
+    let temp = temp.canonicalize()?;
+    let dir = temp.join(uuid::Uuid::new_v4().to_string());
     fs::create_dir(&dir)?;
     let mut db = Store::open(":memory:")?;
     let mut task = Task::new("late", "echo forbidden>marker.txt");
@@ -66,9 +72,11 @@ fn expiry_between_permit_and_spawn_has_no_effect() -> Result<()> {
     )?;
     let (id, _) = db.claim_next(run, 90)?.unwrap();
     let router = Dispatcher::with_clock(|| CLOCK.fetch_add(1, Ordering::Relaxed));
-    assert!(router
+    let error = router
         .run_shell(&mut db, id, 95, &AtomicBool::new(false))
-        .is_err());
+        .err()
+        .expect("deadline should prevent shell launch");
+    assert_eq!(error.to_string(), "Stop-launching time reached");
     assert!(!dir.join("marker.txt").exists());
     assert_eq!(db.dispatch(id)?, Dispatch::NotSent);
     fs::remove_dir(dir)?;

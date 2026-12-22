@@ -115,6 +115,7 @@ assert(
 const payload = { [basename(exe)]: hash(exe) };
 let archive, signing, signedExecutable;
 if (windows) {
+  run(process.execPath, "tools/windows-manifest.mjs", exe);
   payload["WebView2Loader.dll"] = hash(join(target, "WebView2Loader.dll"));
   archive = join(
     out,

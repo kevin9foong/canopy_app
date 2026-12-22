@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { configure, npmCommand } from "./tools/toolchain.mjs";
 
@@ -83,6 +84,12 @@ run("cargo", "build", "--release", "--locked");
 if (mac) {
   node("tests/mac-desktop.mjs");
 } else {
+  for (const profile of ["debug", "release"]) {
+    node(
+      "tools/windows-manifest.mjs",
+      join(process.env.CARGO_TARGET_DIR || "target", profile, "canopy.exe"),
+    );
+  }
   node("tests/production.mjs");
   node("tests/profile-check.mjs");
   node("dev.mjs", "scenario", "concurrent");

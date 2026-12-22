@@ -114,15 +114,50 @@ async function exercise(root, scale) {
   }
 
   async function probe(marker) {
-    await page.waitForFunction(() => {
-      const pane = document.querySelector('[data-pane="1"][data-focused=true]');
-      return (
-        pane?.querySelector(".xterm-helper-textarea:focus") &&
-        pane
-          .querySelector(".xterm-cursor")
-          ?.parentElement?.textContent.trimEnd() === "CNP>"
+    try {
+      await page.waitForFunction(() => {
+        const pane = document.querySelector(
+          '[data-pane="1"][data-focused=true]',
+        );
+        return (
+          pane?.querySelector(".xterm-helper-textarea:focus") &&
+          pane
+            .querySelector(".xterm-cursor")
+            ?.parentElement?.textContent.trimEnd() === "CNP>"
+        );
+      });
+    } catch (error) {
+      if (error.name !== "TimeoutError") throw error;
+      const state = await page
+        .evaluate(() => {
+          const pane = document.querySelector('[data-pane="1"]');
+          const cursor = pane?.querySelector(".xterm-cursor");
+          const active = document.activeElement;
+          return {
+            documentFocused: document.hasFocus(),
+            visibility: document.visibilityState,
+            textareaFocused: !!pane?.querySelector(
+              ".xterm-helper-textarea:focus",
+            ),
+            activeTag: active?.tagName,
+            activeClass: active?.getAttribute("class"),
+            paneFocused: pane?.matches("[data-focused=true]") ?? false,
+            cursorPresent: !!cursor,
+            promptMatches:
+              cursor?.parentElement?.textContent.trimEnd() === "CNP>",
+            status: document.querySelector("footer [role=status]")?.dataset
+              .state,
+            viewport: [innerWidth, innerHeight],
+            paneSize: pane && [pane.clientWidth, pane.clientHeight],
+            devicePixelRatio,
+          };
+        })
+        .catch(() => ({ unavailable: true }));
+      throw new Error(
+        `Prompt timeout ${JSON.stringify({ marker, scale, ...state })}`,
+        { cause: error },
       );
-    });
+    }
     await page.keyboard.type("set CNP_TOKEN=" + marker);
     await key("Enter");
     await page.keyboard.type("node p.cjs");

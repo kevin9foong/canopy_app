@@ -101,3 +101,59 @@ test("a lost wake disables waits only for that session after 500 ms", async () =
   await vi.advanceTimersByTimeAsync(0);
   expect(other.settled).toHaveBeenCalledWith(true);
 });
+
+test("input gets an echo before the channel fallback and polling still recovers", async () => {
+  const { pump, inputWake } = await import("./pump");
+  const { watchInput, sendInput } = await import("./input");
+  const client = sessions.client(17);
+  const input = inputWake();
+  const unwatch = watchInput(client, input.wake);
+  let seq = 1;
+  let registrations = 0;
+  const drawn: number[] = [];
+  invoke.mockImplementation(async (name, args) => {
+    if (name === "wait_output") {
+      registrations++;
+      // Acknowledge registration without delivering a notification.
+      return;
+    }
+    expect(name).toBe("session_terminal");
+    const { request } = args;
+    if (request.kind === "input") {
+      seq++;
+      return { kind: "ok" };
+    }
+    return {
+      kind: "frame",
+      seq,
+      reset: request.after === null,
+      rows: 5,
+      cols: 10,
+      bytes: request.after !== null && request.after !== seq ? [seq] : [],
+    };
+  });
+  const done = pump(
+    client,
+    async (frame) => {
+      drawn.push(...frame.bytes);
+    },
+    () => true,
+    input.sleep,
+    input,
+  );
+  await vi.advanceTimersByTimeAsync(150);
+  expect(registrations).toBe(1);
+  await sendInput(client, "X");
+  await vi.advanceTimersByTimeAsync(2);
+  expect(drawn).toEqual([2]);
+  await vi.advanceTimersByTimeAsync(460);
+  seq++;
+  await vi.advanceTimersByTimeAsync(30);
+  expect(drawn).toEqual([2, 3]);
+  expect(registrations).toBe(1);
+  unwatch();
+  input.dispose();
+  await vi.advanceTimersByTimeAsync(0);
+  await done;
+  expect(vi.getTimerCount()).toBe(0);
+});

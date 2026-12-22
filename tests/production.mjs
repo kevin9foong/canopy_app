@@ -133,6 +133,7 @@ async function verify() {
     .find((p) => p.url().includes("tauri.localhost"));
   assert(page);
   page.setDefaultTimeout(10000);
+  await page.bringToFront();
   await page
     .getByRole("status")
     .filter({ hasText: /^Live$/ })
@@ -182,6 +183,10 @@ async function verify() {
     "disconnect",
     "output",
   ]);
+  // A live bridge can respond before the terminal accepts keyboard input.
+  await page.waitForFunction(() =>
+    Boolean(document.querySelector(".xterm-helper-textarea:focus")),
+  );
   await page.keyboard.type("echo DETACHED-1-3");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() =>

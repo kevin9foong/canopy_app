@@ -8,12 +8,41 @@ export function inputWake() {
   let rapidUntil = 0;
   let disposed = false;
   let resume: (() => void) | undefined;
+  let pending = false;
+  let parked: ((ready: boolean) => void) | undefined;
+
+  function interrupt() {
+    resume?.();
+    parked?.(true);
+    parked = undefined;
+  }
+
+  function notified(ready: boolean) {
+    pending = false;
+    parked?.(ready);
+    parked = undefined;
+  }
 
   return {
     wake() {
       if (disposed) return;
       rapidUntil = performance.now() + 45;
-      resume?.();
+      interrupt();
+    },
+    get disposed() {
+      return disposed;
+    },
+    park(register: () => Promise<boolean>) {
+      if (disposed || performance.now() < rapidUntil) return false;
+      // Keep one handler on the native wait. Input detaches just the local
+      // sleeper, so repeated interruptions can reuse the same registration.
+      return new Promise<boolean>((resolve) => {
+        parked = resolve;
+        if (!pending) {
+          pending = true;
+          register().then(notified, () => notified(false));
+        }
+      });
     },
     sleep(ms: number) {
       if (disposed) return Promise.resolve();
@@ -30,7 +59,7 @@ export function inputWake() {
     },
     dispose() {
       disposed = true;
-      resume?.();
+      interrupt();
     },
   };
 }
@@ -41,12 +70,13 @@ export async function pump(
   active: () => boolean,
   sleep: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
+  input?: ReturnType<typeof inputWake>,
 ) {
   let after: number | null = null;
   let quiet = 0;
-  while (active()) {
+  while (active() && !input?.disposed) {
     const reply: ReplyV1 = await client({ kind: "read", after });
-    if (!active() || reply.kind === "ended") return;
+    if (!active() || input?.disposed || reply.kind === "ended") return;
     if (reply.kind !== "frame") throw Error("Unexpected terminal response");
     if (reply.reset || reply.bytes.length) await draw(reply);
     quiet =
@@ -55,8 +85,13 @@ export async function pump(
         : 0;
     after = reply.seq;
     // A notification never consumes output. Read again under current ownership.
-    if (quiet >= 4 && client.waitOutput && (await client.waitOutput(after)))
-      continue;
+    if (quiet >= 4 && client.waitOutput) {
+      const waiting = input
+        ? input.park(() => client.waitOutput!(reply.seq))
+        : client.waitOutput(after);
+      if (waiting && (await waiting)) continue;
+      if (input?.disposed) return;
+    }
     await sleep(reply.bytes.length ? 0 : 25);
   }
 }

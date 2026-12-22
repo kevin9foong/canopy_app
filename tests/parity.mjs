@@ -266,27 +266,61 @@ export async function parity({
     await capture("parity-graphics");
     report.graphics = "Kitty RGB probe, inspect image and fallback";
 
-    const marked = [
-      "\x1b]133;A\x07First marked prompt",
-      ...Array(100).fill("CNP> ordinary output"),
-      "\x1b]133;A\x07Second marked prompt",
-      ...Array(100).fill("CNP> ordinary output"),
-      "Prompt probe complete",
-    ];
+    // Wait for each prompt to be rendered before scrolling it offscreen.
+    // A single console repaint may otherwise coalesce the two prompt rows.
+    const transport = (after) =>
+      page.evaluate(async (after) => {
+        const frame = await window.__TAURI_INTERNALS__.invoke(
+          "session_terminal",
+          {
+            id: 1,
+            request: { kind: "read", after },
+          },
+        );
+        if (frame.kind !== "frame")
+          throw Error("Prompt probe lost the session");
+        return {
+          seq: frame.seq,
+          reset: frame.reset,
+          rows: frame.rows,
+          starts: frame.reset
+            ? null
+            : new TextDecoder()
+                .decode(Uint8Array.from(frame.bytes))
+                .split("\x1b]133;A").length - 1,
+        };
+      }, after);
+    const beforeMarks = await transport(null);
     write(
       "marks.cjs",
-      "console.log(" + JSON.stringify(marked.join("\n")) + ");",
+      [
+        "const { stdin, stdout } = process; stdin.setRawMode(true);",
+        "let step = 0;",
+        'stdin.on("data", () => {',
+        '  if (++step === 1) stdout.write("CNP> ordinary output\\n".repeat(100) + "\\x1b]133;A\\x07Second marked prompt\\n");',
+        '  else { stdin.setRawMode(false); stdin.pause(); stdout.write("CNP> ordinary output\\n".repeat(100) + "Prompt probe complete\\n"); }',
+        "});",
+        'stdout.write("\\x1b]133;A\\x07First marked prompt\\n");',
+      ].join("\n"),
     );
     await send("node marks.cjs");
+    for (const name of ["First marked prompt", "Second marked prompt"]) {
+      await line(name);
+      await press("Space");
+    }
     await line("Prompt probe complete");
     await prompt();
+    report.promptTransport = await transport(beforeMarks.seq);
     for (const [direction, expected] of [
       ["Up", "Second marked prompt"],
       ["Up", "First marked prompt"],
       ["Down", "Second marked prompt"],
     ]) {
       await press("Control+Shift+Arrow" + direction);
-      await until(expected, async () => (await grid()).lines[0] === expected);
+      await until(
+        direction + " to " + expected,
+        async () => (await grid()).lines[0] === expected,
+      );
     }
     await capture("parity-prompt");
     await press("Control+Shift+ArrowDown");

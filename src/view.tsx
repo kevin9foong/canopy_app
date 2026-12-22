@@ -301,6 +301,7 @@ export function App({
       },
       () => active,
       sleep ?? input.sleep,
+      input,
     )
       .then(() => {
         if (active) {

@@ -174,12 +174,21 @@ fn decode(bytes: &[u8]) -> Result<Value> {
     Ok(value)
 }
 
+// Keep EOF distinct from a truncated record, an I/O error or a lost reader.
+// Only a deliberate input close followed by clean shutdown seals a goal.
+fn next_frame(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
+    if input.fill_buf()?.is_empty() {
+        return Ok(None);
+    }
+    frame(input).map(Some)
+}
+
 type Request = (Vec<u8>, SyncSender<io::Result<()>>);
 
 pub struct Server {
-    _process: Process,
-    send: SyncSender<Request>,
-    output: Receiver<Result<Vec<u8>>>,
+    process: Process,
+    send: Option<SyncSender<Request>>,
+    output: Receiver<Result<Option<Vec<u8>>>>,
 }
 
 impl Server {
@@ -221,15 +230,15 @@ impl Server {
         // pending-output limit. Backpressure eventually stalls the pipe.
         let (tx, output) = sync_channel(8);
         thread::Builder::new().spawn(move || loop {
-            let next = frame(&mut reader);
-            let failed = next.is_err();
-            if tx.send(next).is_err() || failed {
+            let next = next_frame(&mut reader);
+            let finished = !matches!(next, Ok(Some(_)));
+            if tx.send(next).is_err() || finished {
                 break;
             }
         })?;
         Ok(Self {
-            _process: process,
-            send,
+            process,
+            send: Some(send),
             output,
         })
     }
@@ -240,6 +249,8 @@ impl Server {
         bytes.push(b'\n');
         let (ack, done) = sync_channel(1);
         self.send
+            .as_ref()
+            .context("Codex input closed")?
             .try_send((bytes, ack))
             .map_err(|_| anyhow::anyhow!("Codex stdin unavailable"))?;
         done.recv_timeout(WRITE_TIMEOUT)
@@ -249,16 +260,55 @@ impl Server {
 
     pub fn read(&mut self, timeout: Duration) -> Result<Option<Value>> {
         match self.output.recv_timeout(timeout) {
-            Ok(bytes) => decode(&bytes?).map(Some),
+            Ok(bytes) => decode(&bytes?.context("Codex stdout closed")?).map(Some),
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Codex reader closed"),
         }
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.process._home.0.clone()
+    }
+
+    pub fn close_input(&mut self) {
+        self.send.take();
+    }
+
+    pub fn drain(&mut self, timeout: Duration) -> Result<Option<Value>> {
+        ensure!(self.send.is_none(), "Codex input still open");
+        let started = std::time::Instant::now();
+        if let Some(bytes) = self
+            .output
+            .recv_timeout(timeout)
+            .context("Incomplete Codex shutdown")??
+        {
+            return decode(&bytes).map(Some);
+        }
+        let remaining = timeout
+            .saturating_sub(started.elapsed())
+            .as_millis()
+            .min(3000) as u32;
+        // SAFETY: this process owns the child for the entire bounded wait.
+        let status = unsafe { WaitForSingleObject(self.process.child.as_raw_handle(), remaining) };
+        ensure!(
+            status == 0 && self.process.child.wait()?.success(),
+            "Codex shutdown failed"
+        );
+        Ok(None)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_shutdown_distinguishes_eof_and_partial_output() {
+        let mut stream = b"{}\n".as_slice();
+        assert_eq!(next_frame(&mut stream).unwrap().unwrap(), b"{}\n");
+        assert!(next_frame(&mut stream).unwrap().is_none());
+        assert!(next_frame(&mut b"{}".as_slice()).is_err());
+    }
 
     #[test]
     fn isolated_fixture_configuration() {

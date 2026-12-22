@@ -19,16 +19,20 @@ type Props = {
   close: () => void;
 };
 
-function unsupported(d: DraftV1, port?: number | null) {
+function isGoal(text: string) {
+  return text.startsWith("/goal ") && !!text.slice(6).trim();
+}
+
+export function unsupported(d: DraftV1, port?: number | null) {
   if (port && d.provider === "codex") {
     if (
       d.mode !== "new" ||
-      d.instruction.trimStart().startsWith("/") ||
+      (d.instruction.trimStart().startsWith("/") && !isGoal(d.instruction)) ||
       d.checks.length ||
       d.workspace !== null ||
       d.retries
     )
-      return "Managed Codex needs a new prompt without goals, checks, workspace bindings or retries.";
+      return "Use a new prompt or /goal objective without checks, workspace bindings or retries.";
     return;
   }
   if (d.provider !== "shell") return "Agent execution is unavailable.";
@@ -122,6 +126,13 @@ export function Queue({
       deps: [...deps],
     };
   });
+  const goalCount =
+    port && !fixture
+      ? ordered.filter(
+          ({ draft }) =>
+            draft.provider === "codex" && isGoal(draft.instruction),
+        ).length
+      : 0;
   const tooMany =
     !!port &&
     !fixture &&
@@ -178,6 +189,11 @@ export function Queue({
     >
       <div className="queue-bar">
         <h2>Queue preview</h2>
+        {goalCount > 0 && (
+          <span className="queue-warning">
+            {goalCount} local Codex {goalCount === 1 ? "goal" : "goals"}
+          </span>
+        )}
         <button disabled={busy} onClick={close}>
           Close preview
         </button>
@@ -244,9 +260,12 @@ export function Queue({
               </div>
               {port && !fixture && d.provider === "codex" && (
                 <div className="queue-warning">
-                  Managed Codex · temporary read-only thread · prompts and named
-                  inputs go to 127.0.0.1:{port}. In-sandbox reads may run.
-                  Approval requests can only be declined.
+                  {isGoal(d.instruction)
+                    ? "Managed Codex goal · One automatic turn. Requires a complete goal and final answer. A crash or cleanup failure may leave temporary thread files."
+                    : "Managed Codex · temporary thread."}{" "}
+                  Read-only sandbox · prompts and named inputs go to 127.0.0.1:
+                  {port}. In-sandbox reads may run. Approval requests can only
+                  be declined.
                 </div>
               )}
               <div className="queue-cwd">{d.cwd}</div>

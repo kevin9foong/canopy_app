@@ -1,4 +1,4 @@
-//! One ephemeral thread on a private App Server connection. Never include
+//! One thread on a private, disposable fixture App Server. Never include
 //! server messages in diagnostics, since they can contain prompt content.
 use crate::codex_process::Server;
 use anyhow::{ensure, Context, Result};
@@ -11,6 +11,7 @@ use std::{
 
 const MAX_PENDING: usize = 128;
 const COMMAND_APPROVAL: &str = "item/commandExecution/requestApproval";
+mod goal;
 
 pub struct Client {
     server: Server,
@@ -19,6 +20,7 @@ pub struct Client {
     thread: Option<String>,
     turn: Option<String>,
     approval: Option<Value>,
+    goal: Option<goal::Goal>,
 }
 
 fn identifier(value: &Value) -> Result<&str> {
@@ -36,9 +38,10 @@ fn supported(result: &Value) -> bool {
         .is_some_and(|(name, version)| !name.is_empty() && version == "0.179.0")
 }
 
-fn thread_id(result: &Value) -> Result<String> {
+fn thread_id(result: &Value, ephemeral: bool) -> Result<String> {
     ensure!(
-        result["thread"]["ephemeral"] == true
+        result["thread"]["ephemeral"] == ephemeral
+            && (ephemeral || result["thread"]["turns"] == json!([]))
             && result["modelProvider"] == "fixture"
             && result["approvalPolicy"] == "on-request"
             && result["sandbox"]["type"] == "readOnly"
@@ -86,6 +89,7 @@ impl Client {
             thread: None,
             turn: None,
             approval: None,
+            goal: None,
         }
     }
 
@@ -118,6 +122,10 @@ impl Client {
     }
 
     pub fn start(&mut self, cwd: &str, cancel: &AtomicBool) -> Result<String> {
+        self.start_thread(cwd, cancel, true)
+    }
+
+    fn start_thread(&mut self, cwd: &str, cancel: &AtomicBool, ephemeral: bool) -> Result<String> {
         ensure!(self.thread.is_none(), "Thread already started");
         let init = self.rpc(
             1,
@@ -137,7 +145,7 @@ impl Client {
             "thread/start",
             json!({
                 "cwd":cwd,"modelProvider":"fixture","model":"gpt-5",
-                "ephemeral":true,"approvalPolicy":"on-request","sandbox":"read-only"
+                "ephemeral":ephemeral,"approvalPolicy":"on-request","sandbox":"read-only"
             }),
             cancel,
         )?;
@@ -147,12 +155,13 @@ impl Client {
             )? == canopy_orchestration::workspace_identity(cwd)?,
             "Unexpected Codex working directory"
         );
-        let thread = thread_id(&result)?;
+        let thread = thread_id(&result, ephemeral)?;
         self.thread = Some(thread.clone());
         Ok(thread)
     }
 
     pub fn send(&mut self, params: Value, cancel: &AtomicBool) -> Result<String> {
+        ensure!(self.goal.is_none(), "Expected a prompt thread");
         ensure!(self.turn.is_none(), "Turn already sent");
         validate_input(&params, self.thread.as_deref().context("Missing thread")?)?;
         let result = self.rpc(3, "turn/start", params, cancel)?;
@@ -170,9 +179,20 @@ impl Client {
         self.remaining(cancel)?;
         let event = match self.pending.pop_front() {
             Some(message) => message,
-            None => self.read(cancel)?,
+            None => {
+                let message = self.read(cancel)?;
+                if let Some(goal) = &mut self.goal {
+                    goal.observe(&message)?;
+                }
+                message
+            }
         };
         let method = identifier(&event["method"])?;
+        if method == "turn/completed" {
+            if let Some(goal) = &mut self.goal {
+                goal.delivered = true;
+            }
+        }
         let p = &event["params"];
         self.approval = None;
         if method == COMMAND_APPROVAL
@@ -200,6 +220,10 @@ impl Client {
             return Ok(());
         };
         let method = identifier(&event["method"])?;
+        if let Some(goal) = &self.goal {
+            ensure!(method != "turn/started", "Unexpected second turn");
+            goal.check_binding(&event)?;
+        }
         ensure!(
             event.get("id").is_none()
                 && !matches!(
@@ -257,7 +281,7 @@ mod tests {
         }
         let receipt = json!({"thread":{"id":"s","ephemeral":true},"modelProvider":"fixture",
             "approvalPolicy":"on-request","sandbox":{"type":"readOnly","networkAccess":false}});
-        assert_eq!(thread_id(&receipt).unwrap(), "s");
+        assert_eq!(thread_id(&receipt, true).unwrap(), "s");
         for path in [
             "/thread/id",
             "/thread/ephemeral",
@@ -268,7 +292,7 @@ mod tests {
         ] {
             let mut bad = receipt.clone();
             *bad.pointer_mut(path).unwrap() = Value::Null;
-            assert!(thread_id(&bad).is_err());
+            assert!(thread_id(&bad, true).is_err());
         }
     }
 

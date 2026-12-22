@@ -434,7 +434,7 @@ export function TaskEditor({
           <span role="status">
             {backupStatus ||
               (localCodex
-                ? "Draft · Managed Codex available locally"
+                ? "Local Codex · New prompt or /goal objective"
                 : "Draft only · Live agents unavailable")}
           </span>
           <button disabled={busy} type="button" onClick={discard}>

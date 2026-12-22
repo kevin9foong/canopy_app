@@ -72,15 +72,21 @@ pub fn validate(task: &canopy_scheduler::Task) -> Result<()> {
     validate_prompt(task)
 }
 #[cfg(any(test, windows))]
+fn is_goal(instruction: &str) -> bool {
+    instruction
+        .strip_prefix("/goal ")
+        .is_some_and(|text| !text.trim().is_empty())
+}
+#[cfg(any(test, windows))]
 fn validate_prompt(task: &canopy_scheduler::Task) -> Result<()> {
     ensure!(
         task.provider == "codex"
             && task.target == canopy_scheduler::Target::New
-            && !task.instruction.trim_start().starts_with('/')
+            && (!task.instruction.trim_start().starts_with('/') || is_goal(&task.instruction))
             && task.checks.is_empty()
             && task.workspace.is_none()
             && task.retries == 0,
-        "Managed Codex requires a new response-only prompt without retries"
+        "Choose a new Codex prompt or /goal objective without retries, checks or workspace bindings"
     );
     canopy_orchestration::validate_template(task)
 }
@@ -143,109 +149,160 @@ mod windows {
         result.evidence.push(reason.to_string());
         db.finish(id, result)
     }
+    enum Collected {
+        Interrupted(String, &'static str),
+        Finished {
+            remote: String,
+            turn: String,
+            events: Vec<serde_json::Value>,
+        },
+    }
     pub fn execute(db: &mut Store, id: Id, cancel: &AtomicBool) -> Result<()> {
         let attempt = db.attempt(id)?;
         let task = db.task(attempt.key)?;
         validate_prompt(&task)?;
         let (exe, port) = settings().context("Missing local endpoint")?;
         let transfer = preview(db, id)?;
+        let goal = is_goal(&task.instruction);
         let timeout = Duration::from_millis(task.timeout_ms);
         let deadline = Instant::now()
             .checked_add(timeout)
             .context("Invalid timeout")?;
         ensure!(!cancel.load(Ordering::Acquire), "Stopped");
         let server = Server::start(&exe, port, Path::new(&task.cwd))?;
+        let home = goal.then(|| server.home());
         let mut client = Client::new(
             server,
             deadline
                 .checked_duration_since(Instant::now())
                 .context("Timed out")?,
         );
-        let remote = client.start(&task.cwd, cancel)?;
-        let mut router = Dispatcher::with_clock(now);
-        router.bind_workspace(
-            "codex",
-            attempt.session.as_deref().context("Missing session")?,
-            &remote,
-            Capabilities {
-                send: true,
-                observe: true,
-                capture: true,
-                correlate: true,
-                ..Default::default()
-            },
-            &task.project,
-            &task.cwd,
-        )?;
-        let mut turn = String::new();
-        ensure!(
-            router.send_preview(db, id, now(), &transfer, |command| {
-                let Command::Codex { method, params } = command else {
-                    bail!("Unexpected provider")
-                };
-                ensure!(method == "turn/start", "Unsupported turn");
-                turn = client.send(params, cancel)?;
-                Ok(turn.clone())
-            })?,
-            "Not issued"
-        );
-        let mut events = Vec::new();
-        let mut bytes = 0usize;
-        loop {
-            let message = match client.next(cancel) {
-                Ok(m) => m,
-                Err(_) if cancel.load(Ordering::Acquire) || Instant::now() >= deadline => {
-                    drop(client);
-                    return interrupted(db, id, turn, "Local Codex stopped or expired");
-                }
-                Err(error) => return Err(error),
+        let mut collect = |client: &mut Client| -> Result<Collected> {
+            let remote = if goal {
+                client.start_goal_thread(&task.cwd, cancel)?
+            } else {
+                client.start(&task.cwd, cancel)?
             };
-            let p = &message["params"];
-            let method = &message["method"];
-            if message.get("id").is_some() {
-                ensure!(
-                    method == "item/commandExecution/requestApproval"
-                        && p["threadId"] == remote
-                        && p["turnId"] == turn,
-                    "Unsupported provider request"
-                );
-                let decision = wait_for_decline(db, id, cancel, &mut client);
-                let reason = if decision.is_ok() {
-                    if client
-                        .confirmed_cancel(message["id"].clone(), cancel)
-                        .is_ok()
-                    {
-                        "Operator declined command. Codex confirmed interruption."
-                    } else {
-                        "Operator declined command. Provider interruption unconfirmed."
-                    }
-                } else {
-                    "Approval interrupted. Local thread stopped."
-                };
-                drop(client);
-                return interrupted(db, id, turn, reason);
-            }
-            if p["threadId"] != remote {
-                continue;
-            }
-            let end = method == "turn/completed" && p["turn"]["id"] == turn;
-            bytes += serde_json::to_vec(&message)?.len();
+            let mut router = Dispatcher::with_clock(now);
+            router.bind_workspace(
+                "codex",
+                attempt.session.as_deref().context("Missing session")?,
+                &remote,
+                Capabilities {
+                    send: true,
+                    observe: true,
+                    capture: true,
+                    correlate: true,
+                    goal,
+                    ..Default::default()
+                },
+                &task.project,
+                &task.cwd,
+            )?;
+            let mut turn = String::new();
             ensure!(
-                events.len() < 4096 && bytes <= 4 * 1024 * 1024,
-                "Provider event limit"
+                router.send_preview(db, id, now(), &transfer, |command| {
+                    let Command::Codex { method, params } = command else {
+                        bail!("Unexpected provider")
+                    };
+                    turn = match (goal, method.as_str()) {
+                        (true, "thread/goal/set") => client.send_goal(params, cancel)?,
+                        (false, "turn/start") => client.send(params, cancel)?,
+                        _ => bail!("Unexpected Codex dispatch mode"),
+                    };
+                    Ok(turn.clone())
+                })?,
+                "Not issued"
             );
-            events.push(json!({"attempt":id.to_string(),"message":message}));
-            if end {
-                break;
+            let mut events = Vec::new();
+            let mut bytes = 0usize;
+            loop {
+                let message = match client.next(cancel) {
+                    Ok(m) => m,
+                    Err(_) if cancel.load(Ordering::Acquire) || Instant::now() >= deadline => {
+                        return Ok(Collected::Interrupted(
+                            turn,
+                            "Local Codex stopped or expired",
+                        ));
+                    }
+                    Err(error) => return Err(error),
+                };
+                let p = &message["params"];
+                let method = &message["method"];
+                if message.get("id").is_some() {
+                    ensure!(
+                        method == "item/commandExecution/requestApproval"
+                            && p["threadId"] == remote
+                            && p["turnId"] == turn,
+                        "Unsupported provider request"
+                    );
+                    let decision = wait_for_decline(db, id, cancel, client);
+                    let reason = if decision.is_ok() {
+                        if client
+                            .confirmed_cancel(message["id"].clone(), cancel)
+                            .is_ok()
+                        {
+                            "Operator declined command. Codex confirmed interruption."
+                        } else {
+                            "Operator declined command. Provider interruption unconfirmed."
+                        }
+                    } else {
+                        "Approval interrupted. Local thread stopped."
+                    };
+                    return Ok(Collected::Interrupted(turn, reason));
+                }
+                if p["threadId"] != remote {
+                    continue;
+                }
+                let end = method == "turn/completed" && p["turn"]["id"] == turn;
+                bytes += serde_json::to_vec(&message)?.len();
+                ensure!(
+                    events.len() < 4096 && bytes <= 4 * 1024 * 1024,
+                    "Provider event limit"
+                );
+                events.push(json!({"attempt":id.to_string(),"message":message}));
+                if end {
+                    break;
+                }
             }
-        }
+            if goal {
+                for message in client.read_goal(cancel)? {
+                    bytes += serde_json::to_vec(&message)?.len();
+                    ensure!(
+                        events.len() < 4096 && bytes <= 4 * 1024 * 1024,
+                        "Provider event limit"
+                    );
+                    events.push(json!({"attempt":id.to_string(),"message":message}));
+                }
+            }
+            Ok(Collected::Finished {
+                remote,
+                turn,
+                events,
+            })
+        };
+        let collected = collect(&mut client);
         drop(client);
+        if let Some(home) = home {
+            ensure!(!home.try_exists()?, "Temporary goal data needs cleanup");
+        }
+        let (remote, turn, events) = match collected? {
+            Collected::Interrupted(turn, reason) => return interrupted(db, id, turn, reason),
+            Collected::Finished {
+                remote,
+                turn,
+                events,
+            } => (remote, turn, events),
+        };
+        if goal && (cancel.load(Ordering::Acquire) || Instant::now() >= deadline) {
+            return interrupted(db, id, turn, "Local Codex stopped or expired");
+        }
         let stream = Stream {
             session: &remote,
             turn: &turn,
             events: &events,
             sealed: true,
-            goal_request: None,
+            goal_request: goal.then_some(4),
         };
         ensure!(
             matches!(
@@ -290,6 +347,36 @@ fn input_placeholders_checked_before_start() {
     assert!(validate_prompt(&task).is_err());
     task.instruction = "Review {{draft}}".into();
     assert!(validate_prompt(&task).is_ok());
+}
+
+#[test]
+fn goal_limits() {
+    let mut task = canopy_scheduler::Task::new("test", "/goal Summarize the contract");
+    task.provider = "codex".into();
+    assert!(validate_prompt(&task).is_ok());
+    for bad in [
+        "/goal",
+        "/goal   ",
+        "/goal\nWrite",
+        "/goals Write",
+        "/review",
+        " /goal Write",
+    ] {
+        task.instruction = bad.into();
+        assert!(validate_prompt(&task).is_err());
+    }
+    task.instruction = "/goal Summarize".into();
+    task.checks.push("unchecked".into());
+    assert!(validate_prompt(&task).is_err());
+    task.checks.clear();
+    task.workspace = Some(5);
+    assert!(validate_prompt(&task).is_err());
+    task.workspace = None;
+    task.retries = 1;
+    assert!(validate_prompt(&task).is_err());
+    task.retries = 0;
+    task.target = canopy_scheduler::Target::Continue(1);
+    assert!(validate_prompt(&task).is_err());
 }
 
 #[test]

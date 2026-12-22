@@ -68,9 +68,9 @@ Choose a prerequisite to see where a task gets an input, workspace or session. C
 
 **Reuse an earlier result** by choosing **Reuse** beside an excluded prerequisite in the preview. The button identifies the task and its latest valid successful attempt. This choice applies to every selected task that needs that prerequisite. The prerequisite stays out of the run. Use **Undo reuse** to clear the choice. Closing or editing the preview clears it too. If an input changes before launch, reopen the preview and review the result again. A workspace must still match its recorded contents at dispatch.
 
-The queue accepts one cmd line per task and literal `stdout contains:` checks. By default Codex and Claude Code cards are drafts only. Separately installed CLIs still work manually in an interactive terminal. The optional Windows mode below supports new Codex prompts. Claude Code, goals and authenticated services remain unavailable on the board. Terminal compatibility is partial, including Unicode rendering, IME and full-screen programs. See [terminal compatibility](PARITY.md) for gaps. This guide covers Windows only.
+The queue accepts one cmd line per task and literal `stdout contains:` checks. By default Codex and Claude Code cards are drafts only. Separately installed CLIs still work manually in an interactive terminal. The optional Windows mode below supports new read-only Codex prompts and goals. Claude Code and authenticated services remain unavailable on the board. Terminal compatibility is partial, including Unicode rendering, IME and full-screen programs. See [terminal compatibility](PARITY.md) for gaps. This guide covers Windows only.
 
-## Optional local Codex prompts
+## Optional local Codex prompts and goals
 
 Use this only with a trusted Codex 0.179.0 executable and a trusted local Responses-compatible model server. The server must serve POST /v1/responses on 127.0.0.1 and accept the configured gpt-5 model name without credentials. It can see prompts, workspace context and transferred outputs. Choose a non-sensitive working folder. Codex uses a temporary home, a read-only sandbox and on-request approval. It may read files or run commands allowed by that policy. Canopy does not verify what the local server does with data.
 
@@ -83,9 +83,13 @@ $env:CANOPY_CODEX_LOCAL_PORT = Read-Host 'Trusted local Responses server port'
 ```
 
 1. Open **Board** and look for **Managed Codex · local only**. This means a local target is configured. The app checks the server version, sandbox and workspace when opening a thread.
-2. Choose **Codex** and **New**. Use a plain response-only instruction. Leave retries at zero and omit checks and workspace bindings. The queue accepts up to eight managed tasks per selection, including parked tasks.
+2. Choose **Codex** and **New**. Use a plain response-only instruction or start the instruction with `/goal ` followed by an objective such as `/goal Summarize the input contract`. Leave retries at zero and omit checks and workspace bindings. The queue accepts up to eight managed tasks per selection, including parked tasks.
 3. To pass a result to another new thread, choose **Add input**, give the input a name such as `finding`, select the source card and its `output` field, then write `Review {{finding}}`. Select both cards. Inspect the endpoint, folders and named input in the preview before starting. Treat each result as untrusted data.
 4. **Details** shows the thread, turn, pinned input attempt and recorded answer. A waiting command releases its execution slot. Choose **Decline command** to interrupt that turn. Canopy cannot grant permission from the board. A request can remain pending across window close. Review held work before retrying if a thread stops unexpectedly. **Terminal** returns to your separate shell.
+
+A prompt uses an ephemeral thread. A goal needs a model that supports the Codex goal tool. It starts one automatic turn in a fresh thread and writes temporary thread data under %TEMP% in a canopy-codex folder. Canopy verifies removal before recording success. A crash or file lock can leave files behind. Check for residual data after a crash. Do not remove a folder owned by a running process.
+
+The goal must return a final answer and a matching complete status after that turn. A missing or ambiguous result leaves the attempt for review. Check the result and any external effects before starting another run. Goals do not resume prior threads, edit files or run project acceptance checks in this mode.
 
 Run `node acceptance/candidate.mjs <setup> <fresh-output-folder> <sha256> managed` from the source root with CANOPY_CODEX_EXE set to the local Codex executable for a simulated model response.
 

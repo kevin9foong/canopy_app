@@ -27,6 +27,7 @@ Local test fixtures simulate model responses. The optional managed Codex mode is
 
 - [Development and validation](DEVELOPMENT.md)
 - [Windows installation and operation](GUIDE.md)
+- [macOS verification handoff for RC20](MAC-HANDOFF.md)
 - [Terminal compatibility](PARITY.md)
 
 The public repository contains source and tests. Local profiles, release evidence and installer binaries stay outside version control.

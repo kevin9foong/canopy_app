@@ -1,19 +1,36 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const local = (...parts) => join(root, ".tools", ...parts);
 const windows = process.platform === "win32";
 const mac = process.platform === "darwin";
 const env = process.env;
 
+// Git keeps ignored files out of a linked worktree, so .tools exists only in
+// the main checkout. Share its toolchain. Build output stays in this worktree.
+function mainCheckout() {
+  try {
+    const link = readFileSync(join(root, ".git"), "utf8");
+    const gitDir = resolve(root, link.match(/^gitdir: (.+)$/m)[1]);
+    const common = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+    return dirname(resolve(gitDir, common));
+  } catch {
+    return root; // .git is a directory in the main checkout
+  }
+}
+const cargo = join("cargo/bin", windows ? "cargo.exe" : "cargo");
+const toolRoot = existsSync(join(root, ".tools", cargo))
+  ? root
+  : mainCheckout();
+const local = (...parts) => join(toolRoot, ".tools", ...parts);
+
 export function configure() {
-  if (!existsSync(local("cargo/bin", windows ? "cargo.exe" : "cargo"))) return;
+  if (!existsSync(local(cargo))) return;
   env.CARGO_HOME = local("cargo");
   env.RUSTUP_HOME = local("rustup");
-  env.CARGO_TARGET_DIR ||= local("verify-target");
+  env.CARGO_TARGET_DIR ||= join(root, ".tools/verify-target");
   const bins = [local("cargo/bin")];
   if (windows) bins.push(local("gcc/mingw64/bin"));
   env.PATH = [...new Set([...bins, ...(env.PATH || "").split(delimiter)])].join(

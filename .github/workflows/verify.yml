@@ -56,12 +56,8 @@ jobs:
           node-version: 24
       - run: npm ci --no-audit --no-fund
       - run: rustup component add rustfmt clippy
-      - run: node tests/ipc-check.mjs
-      - run: npm run build
-      - run: npm test
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo fetch --locked
+      - run: node dev.mjs check fast
       - run: cargo build --release --locked
       - run: xcrun swiftc -swift-version 5 tests/mac-window.swift -o "$RUNNER_TEMP/mac-window"
       # Window automation requires a separately authorized interactive desktop.

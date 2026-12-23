@@ -8,6 +8,8 @@ Run these commands at the repository root on an interactive Windows desktop for 
 | `node dev.mjs bootstrap` | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies. |
 | `node dev.mjs run-isolated` | Launch an interactive debug cmd session with disposable state and no browser debugging port. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
 | `node dev.mjs scenario concurrent` | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`. |
+| `node dev.mjs check fast` | Run the formatting, lint, type, contract, unit and Rust checks that need no desktop, browser or release build. Runs every check, prints output only for failures and lists the failed commands. |
+| `node dev.mjs cargo ARGS` | Run Cargo with the toolchain that the checks use, such as `node dev.mjs cargo test --locked -p canopy-scheduler --test limits`. |
 | `node dev.mjs check` | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies. |
 | `node dev.mjs benchmark` | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display. |
 | `node dev.mjs collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded. |

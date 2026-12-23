@@ -62,15 +62,7 @@ fn layout_bindings_match() {
         "// Generated from src/layout.rs\nimport type {{ SessionInfoV1 }} from \"./catalog\";\nexport {}\nexport {}\nexport {}\n",
         Tree::decl(), WindowStateV1::decl(), ActionV1::decl()
     );
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/layout.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/layout.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/layout.ts", &source);
 }
 
 #[test]

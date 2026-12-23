@@ -17,7 +17,9 @@ for (const dependency of scheduler.dependencies) {
       !dependency.rename &&
       dependency.source ===
         "registry+https://github.com/rust-lang/crates.io-index",
-    "Unexpected scheduler dependency " + dependency.name,
+    "Unexpected scheduler dependency " +
+      dependency.name +
+      ". Put code that needs it in orchestration/ or src/.",
   );
 }
 console.log("Scheduler dependency boundary passed");

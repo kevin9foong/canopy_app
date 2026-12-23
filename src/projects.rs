@@ -41,15 +41,7 @@ fn projects_bindings_match() {
         ProjectsV1::decl(),
         ProjectActionV1::decl()
     );
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/projects.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/projects.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/projects.ts", &source);
 }
 
 #[cfg(windows)]

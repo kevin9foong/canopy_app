@@ -23,13 +23,5 @@ fn catalog_bindings_match() {
         SessionInfoV1::decl(),
         CatalogV1::decl()
     );
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/catalog.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/catalog.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/catalog.ts", &source);
 }

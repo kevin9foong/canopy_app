@@ -275,13 +275,5 @@ fn progress_bindings_match() {
     ] {
         source.push_str(&format!("export {decl}\n"));
     }
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/progress-api.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/progress-api.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/progress-api.ts", &source);
 }

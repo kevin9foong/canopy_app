@@ -26,7 +26,8 @@ function checkCompatibility() {
   const diagnostics = ts.getPreEmitDiagnostics(program);
   if (diagnostics.length) {
     throw Error(
-      "Incompatible IPC V1\n" +
+      "Incompatible IPC V1. Restore the V1 shape in the Rust type, or add a " +
+        "new protocol version for a breaking change. V1 stays frozen.\n" +
         ts.formatDiagnostics(diagnostics, {
           getCurrentDirectory: ts.sys.getCurrentDirectory,
           getCanonicalFileName: (name) => name,
@@ -44,7 +45,10 @@ function checkImports(file, text) {
       throw Error(file + " requires a literal module path");
     const name = specifier.text.replaceAll("\\", "/").split(/[?#]/)[0];
     if (file !== "src/client.ts" && /(^|\/)@tauri-apps\//i.test(name)) {
-      throw Error(file + " must use src/client.ts for Tauri");
+      throw Error(
+        file +
+          " must use src/client.ts for Tauri. Export a function there and import it.",
+      );
     }
     if (
       !testFile.test(file) &&

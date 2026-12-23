@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import {
@@ -13,6 +13,7 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { fast } from "./tools/checks.mjs";
 import { configure, doctor, npmCommand } from "./tools/toolchain.mjs";
 import { createProfile } from "./tools/profile.mjs";
 
@@ -72,16 +73,26 @@ function collect(name) {
 async function main() {
   if (command === "doctor") return report();
   if (command === "collect-evidence") return collect(arg);
+  if (command === "cargo") {
+    const result = spawnSync("cargo", process.argv.slice(3), {
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    return;
+  }
   if (
     !["bootstrap", "check", "run-isolated", "scenario", "benchmark"].includes(
       command,
     )
   )
     throw Error(
-      "Use doctor, bootstrap, check, run-isolated, scenario, benchmark or collect-evidence",
+      "Use doctor, bootstrap, check, cargo, run-isolated, scenario, benchmark or collect-evidence",
     );
   if (!mac && process.platform !== "win32")
     throw Error("Native checks need Windows or macOS");
+  if (command === "check" && arg === "fast") return fast();
   if (command === "check" && arg && arg !== (mac ? "macos" : "windows"))
     throw Error("Native check requires the requested Windows or macOS host");
   if (command === "bootstrap") {

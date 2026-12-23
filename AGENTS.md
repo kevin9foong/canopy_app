@@ -1,6 +1,6 @@
 # Canopy
 
-A Tauri desktop app for terminals and task queues. Windows and macOS are equally important: a change must work on both.
+A Tauri desktop app for terminals and task queues. Supported platforms are Windows and macOS.
 
 ## Layers
 

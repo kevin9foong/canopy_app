@@ -12,7 +12,7 @@ Run these commands at the repository root on an interactive Windows desktop for 
 | `node dev.mjs benchmark` | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display. |
 | `node dev.mjs collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded. |
 
-Use Node 24, npm, stable Rust with rustfmt and Clippy, a matching Windows linker, PowerShell 7 and WebView2. The local Windows toolchain under .tools is selected when available. Its default build location is .tools/verify-target. A system Cargo installation uses its normal target directory. Keep any CARGO_TARGET_DIR override private to this worktree.
+Use Node 24, npm, stable Rust with rustfmt and Clippy, a matching Windows linker, PowerShell 7 and WebView2. A local toolchain under .tools is selected when available. A linked Git worktree without one uses the toolchain in the main checkout. Its default build location is .tools/verify-target in the current worktree. A system Cargo installation uses its normal target directory. Keep any CARGO_TARGET_DIR override private to this worktree.
 
 The default checks exercise local fixtures. To include installed Codex checks set `$env:CANOPY_CODEX_EXE = (Get-Command codex.exe -ErrorAction Stop).Source` in the same PowerShell session. Those probes use disposable configuration and local model responses. They never exercise a paid provider. The local model fixture cannot verify authenticated calls.
 

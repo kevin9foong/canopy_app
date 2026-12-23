@@ -41,6 +41,7 @@ node(
   "tests/webview-probe.node.mjs",
   "tests/powershell.node.mjs",
   "tests/fresh-identity.node.mjs",
+  "tests/toolchain.node.mjs",
 );
 node("tests/ipc-check.mjs");
 node("tests/scheduler-boundary.mjs");

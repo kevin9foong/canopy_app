@@ -1,6 +1,6 @@
 # Canopy
 
-A Tauri desktop app for terminals and task queues. Windows is the primary platform.
+A Tauri desktop app for terminals and task queues. Windows and macOS are equally important: a change must work on both.
 
 ## Layers
 
@@ -19,7 +19,7 @@ Each layer uses only the ones below it.
 3. Before each commit, run `node dev.mjs check fast` until it passes.
 4. After a view change, also run `node dev.mjs scenario browser`. It drives the real views in headless Chrome or Edge.
 
-The full `node dev.mjs check` opens windows and sends keys to the desktop. Run it only when the user agrees. CI runs it on Windows for every push and pull request.
+The full `node dev.mjs check` opens windows and sends keys to the desktop. Run it only when the user agrees. For every push and pull request, CI runs it on Windows. On macOS, CI runs only `check fast` and a release build, so a passing macOS job does not cover the desktop scenarios. Tell the user when a change still needs `node dev.mjs check macos` on a Mac.
 
 ## Constraints that the code does not show
 

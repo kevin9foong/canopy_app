@@ -27,7 +27,7 @@ The full `node dev.mjs check` opens windows and sends keys to the desktop. Run i
 - [tests/contracts/v1.ts](tests/contracts/v1.ts) is the frozen wire contract. A breaking change needs a new protocol version.
 - A local check compiles code for the current OS only. After you edit `#[cfg(windows)]` code on a Mac, or macOS code on Windows, wait for that platform's CI job.
 - In new tests, use offline fixtures and simulated time. Never call a paid provider.
-- A `macos-build` job that is cancelled after 15 minutes with no steps never got a runner. Run `gh run rerun RUN-ID --failed`.
+- A cancelled `macos-build` job with no steps never got a runner. Run `gh run rerun RUN-ID --failed`.
 
 ## Read when needed
 

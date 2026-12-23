@@ -1,35 +1,47 @@
-<h1 align="center">Canopy</h1>
+<div align="center">
 
-<p align="center"><strong>A desktop terminal that keeps your shells running and lets you choose which tasks run next.</strong></p>
+# Canopy
 
-<p align="center">
-  <a href="#try-it-on-windows">Try it on Windows</a> ·
-  <a href="GUIDE.md">User guide</a> ·
-  <a href="DEVELOPMENT.md">Development</a> ·
-  <a href="MAC-HANDOFF.md">macOS handoff</a>
-</p>
+**A desktop terminal with a task board. Keep your shells alive. Choose what runs.**
 
-![Canopy with a Git diff on the left, a development server above the test results on the right](docs/images/split-terminal.png)
+[Product tour](#product-tour) · [Developer quickstart](#developer-quickstart) · [User guide](GUIDE.md)
 
-## Close the window. Keep the shells.
+</div>
 
-Split a workspace into panes for your server, tests and Git commands. Close the window and reopen Canopy to reconnect to the same live processes. Choose **Quit** when you want to stop them.
+## Product tour
 
-## Run only what you select
+![Three Canopy panes showing a Git diff, a development server and a test run](docs/images/split-terminal.png)
 
-Press **Ctrl+Shift+B** to open one task board across projects. Pick a few tasks, review their commands and dependencies, then start the queue. Everything else stays put.
+**Close the window. Keep the shells.** Reopen Canopy to reconnect to your server, tests and Git session. **Quit** ends them.
 
-![Canopy task board showing a draft publish task, client generation blocked by schema validation, and completed lint checks](docs/images/task-board.png)
+### Run checks. Leave publishing for later.
 
-*Sample project in Canopy’s offline demo. Lint has finished, client generation is waiting for schema validation, and publishing stays in Draft.*
+![Atlas task board with Publish package in Draft, Generate client blocked, Validate schema running and Run lint done](docs/images/task-board.png)
 
-## See what happened
+Select tasks across projects, preview the commands and start just that queue. Here, **Publish package** stays in Draft.
 
-Open the **Morning report** to find failed or blocked tasks and inspect their output. When you rerun a task, you can explicitly reuse a successful prerequisite instead of running it again.
+<table>
+<tr>
+<td width="54%"><img src="docs/images/dependencies.png" alt="Generate client depends on Validate schema, which is still running" width="100%"></td>
+<td width="46%">
+<h3>What’s holding up the client?</h3>
+Follow a blocked task to its prerequisite. Explore the dependency graph without changing the queue.
+</td>
+</tr>
+<tr>
+<td>
+<h3>What finished while I was away?</h3>
+Open the morning report to see what needs attention, what’s running and what passed. Inspect the output for each attempt.
+</td>
+<td><img src="docs/images/morning-report.png" alt="Morning report showing one blocked task, one running task and the successful lint output" width="100%"></td>
+</tr>
+</table>
 
-## Try it on Windows
+*Screenshots show Canopy’s interface with an offline sample project.*
 
-Build the preview from source with Node.js 24, stable Rust and a compatible linker, PowerShell 7 and the WebView2 Runtime.
+## Developer quickstart
+
+**Windows preview** · Build from source with Node.js 24, stable Rust and a compatible linker, PowerShell 7 and WebView2.
 
 ```powershell
 git clone https://github.com/kevin9foong/canopy_app.git
@@ -42,6 +54,21 @@ node dev.mjs bootstrap
 node dev.mjs run-isolated
 ```
 
-The launcher uses a temporary profile. Close the window, then press **Enter** in the launcher to reconnect.
+### Try your first run
 
-**Preview status** · Windows shell tasks run locally with your permissions. Managed Codex is opt-in and limited to a local model. Managed Claude Code is unavailable. macOS verification is pending. See [terminal compatibility](PARITY.md) for known gaps.
+| Try | How |
+| --- | --- |
+| Split the terminal | Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd>. Close the window, then press <kbd>Enter</kbd> in the launcher to reconnect. |
+| Create a shell task | Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> → **New task**. Choose **Shell** and **New**. Enter a title, a local folder’s absolute path and `echo CANOPY_OK` as the instruction. |
+| Verify the output | Set **Success checks** to `stdout contains:CANOPY_OK`. Save the draft, select it and choose **Add to queue** → **Start selected (1)**. Open **Details** to see the result. |
+
+The launcher uses a temporary profile. Commands run with your permissions.
+
+<details>
+<summary>Platform and agent support</summary>
+
+Windows is the primary test platform. macOS verification is pending. Optional managed Codex runs use a local model in read-only mode. Managed Claude Code is unavailable.
+
+</details>
+
+[Development and tests](DEVELOPMENT.md) · [macOS handoff](MAC-HANDOFF.md) · [Terminal compatibility](PARITY.md)

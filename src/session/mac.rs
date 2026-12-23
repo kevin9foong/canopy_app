@@ -118,14 +118,17 @@ fn quit_reaps_shell_and_stops_separate_foreground_job() {
     std::fs::remove_dir(&home).unwrap();
     for group in [pid, foreground.expect("missing foreground helper")] {
         let deadline = Instant::now() + Duration::from_secs(3);
-        // SAFETY: signal zero probes existence without delivering a signal.
-        while unsafe { libc::killpg(group, 0) } == 0 {
+        // Darwin reports EPERM while the killed group holds only zombies that
+        // launchd has yet to reap. Only ESRCH proves that the group is gone.
+        loop {
+            // SAFETY: signal zero probes existence without delivering a signal.
+            let result = unsafe { libc::killpg(group, 0) };
+            let error = std::io::Error::last_os_error();
+            if result < 0 && error.raw_os_error() == Some(libc::ESRCH) {
+                break;
+            }
             assert!(Instant::now() < deadline, "group {group} survived Quit");
             thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(
-            std::io::Error::last_os_error().raw_os_error(),
-            Some(libc::ESRCH)
-        );
     }
 }

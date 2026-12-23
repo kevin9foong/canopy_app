@@ -70,6 +70,6 @@ node dev.mjs run-isolated
 
 Shell tasks run in `cmd.exe` with your account's permissions and only `System32` on PATH, so use full paths for tools such as Node.js or Git.
 
-Windows is the primary test platform. macOS verification is pending.
+Supported platforms are Windows and macOS. Desktop verification on macOS is still pending.
 
 [Development and tests](DEVELOPMENT.md) · [macOS handoff](MAC-HANDOFF.md) · [Terminal compatibility](PARITY.md)

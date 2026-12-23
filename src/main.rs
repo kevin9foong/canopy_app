@@ -1,4 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(test)]
+mod bindings;
 mod board;
 mod catalog;
 #[cfg(windows)]

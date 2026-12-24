@@ -1,4 +1,10 @@
-import type { ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
@@ -19,6 +25,51 @@ export function Markdown({
   } catch {
     return <pre className="md-plain md-wrapped">{source}</pre>;
   }
+}
+
+/**
+ * Reads the image that a document names. It gives nothing for an address
+ * that is not a file the document may show.
+ */
+export type ImageLoader = (href: string) => Promise<Blob> | undefined;
+export const Images = createContext<ImageLoader | undefined>(undefined);
+
+// An image of the document. The image shows from a blob address, which can
+// run no script and load nothing. Until it is read, and when it cannot be
+// read, its place shows what the source says.
+function Picture({
+  href,
+  alt,
+  children,
+}: {
+  href: string;
+  alt: string;
+  children: ReactNode;
+}) {
+  const load = useContext(Images);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    let made: string | undefined;
+    let gone = false;
+    void load?.(href)?.then(
+      (blob) => {
+        if (gone) return;
+        made = URL.createObjectURL(blob);
+        setUrl(made);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+      setUrl(undefined);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [load, href]);
+  return url ? (
+    <img className="md-image" src={url} alt={alt} title={href} />
+  ) : (
+    children
+  );
 }
 
 type Follow = ((url: string) => void) | undefined;
@@ -169,24 +220,30 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
           token.type === "image"
             ? `Image: ${token.text || token.href}`
             : inline(token.tokens, follow);
-        if (!follow || !web.test(token.href))
-          return (
+        const named =
+          !follow || !web.test(token.href) ? (
             <span key={key} className="md-link" title={token.href}>
               {label}
             </span>
+          ) : (
+            <a
+              key={key}
+              href={token.href}
+              title={token.href}
+              onClick={(event) => {
+                event.preventDefault();
+                follow(token.href);
+              }}
+            >
+              {label}
+            </a>
           );
-        return (
-          <a
-            key={key}
-            href={token.href}
-            title={token.href}
-            onClick={(event) => {
-              event.preventDefault();
-              follow(token.href);
-            }}
-          >
-            {label}
-          </a>
+        return token.type === "image" ? (
+          <Picture key={key} href={token.href} alt={token.text}>
+            {named}
+          </Picture>
+        ) : (
+          named
         );
       }
       case "checkbox":

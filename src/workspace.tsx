@@ -641,10 +641,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           const selected = view(active).selection.current?.() ?? "";
           setPreview(
             selected.trim()
-              ? { text: selected, origin: "Selection" }
+              ? { pane: active, text: selected, origin: "Selection" }
               : {
                   text: view(active).screen.current?.() ?? "",
                   origin: "Screen",
+                  pane: active,
                 },
           );
         };
@@ -813,6 +814,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {preview && (
         <Preview
           source={preview}
+          readFile={
+            manager.readFile &&
+            ((path) => manager.readFile!(preview.pane, path))
+          }
           onLink={
             manager.open &&
             ((url) =>
@@ -1046,6 +1051,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       void manager.readFile!(id, path).then(
                         (data) =>
                           setPreview({
+                            pane: id,
                             file: { path, kind: fileKind(path)!, data },
                           }),
                         () => setError("Could not open " + fileName(path)),

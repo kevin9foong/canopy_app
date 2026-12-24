@@ -176,6 +176,67 @@ export async function files(page, origin, capture) {
       /^>{5000} the last word$/,
     );
     await close();
+
+    // A document shows the images that it names. A path that is not whole
+    // starts at the folder of the document. An image that is not there,
+    // and one on the web, stay as their names.
+    await page.evaluate((png) => {
+      const desk = window.canopyDesk;
+      desk.file("docs/img/red.png", png, true);
+      desk.file(
+        "docs/report.md",
+        "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
+          "![Gone](img/gone.png) ![Logo](https://example.com/logo.png)\n",
+      );
+      window.canopyFixture.output("\r\nReport in docs/report.md\r\n");
+      window.canopyFixture.advance(25);
+    }, png);
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "report.md" })
+      .waitFor();
+    const before = (await read()).length;
+    await click("docs/report.md", modifier);
+    await dialog
+      .getByRole("heading", { name: "Report", exact: true })
+      .waitFor();
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll(".preview img.md-image")].filter(
+          (image) => image.naturalWidth === 1,
+        ).length === 2,
+    );
+    const shown = dialog.locator("img.md-image");
+    assert.deepEqual(
+      await shown.evaluateAll((all) => all.map((image) => image.alt)),
+      ["Red", "Again"],
+    );
+    assert.match(await shown.first().getAttribute("src"), /^blob:/);
+    await dialog.getByText("Image: Gone").waitFor();
+    await dialog.getByText("Image: Logo").waitFor();
+    // Each file is read one time, and the web address is not read.
+    assert.deepEqual((await read()).slice(before).sort(), [
+      "1 docs/img/gone.png",
+      "1 docs/img/red.png",
+      "1 docs/report.md",
+    ]);
+    await close();
+
+    // Text from the screen shows its images too, from the folder of the
+    // pane.
+    await page.evaluate(() => {
+      window.canopyFixture.output("\r\n![Chart](out/chart.png)\r\n");
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "![Chart]" }).waitFor();
+    await page.keyboard.press("Meta+Shift+R");
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.preview img.md-image[alt="Chart"]')
+          ?.naturalWidth === 1,
+    );
+    assert.equal((await read()).at(-1), "1 out/chart.png");
+    await close();
   }
   console.log("Browser passed Markdown, Mermaid and image files in Preview");
 }

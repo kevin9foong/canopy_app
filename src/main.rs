@@ -664,6 +664,8 @@ fn run() -> anyhow::Result<()> {
         }
         Err(e) => return Err(e.into()),
     }
+    #[cfg(target_os = "macos")]
+    launch::install_zsh_marks(&profile);
     let (recovery, registry) = Recovery::load(&profile)?;
     tauri::Builder::default()
         .manage(queue::Runner::default())

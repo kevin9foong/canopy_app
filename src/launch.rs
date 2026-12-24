@@ -138,6 +138,46 @@ fn terminal_env(current: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str
     vars
 }
 
+#[cfg(target_os = "macos")]
+static ZSH_MARKS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Writes the zsh startup files that mark each prompt into `profile`. Each
+/// zsh that starts after this call reads them.
+#[cfg(target_os = "macos")]
+pub fn install_zsh_marks(profile: &Path) {
+    if let Some(dir) = write_zsh_marks(&profile.join("shell/zsh")) {
+        let _ = ZSH_MARKS.set(dir);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn write_zsh_marks(dir: &Path) -> Option<PathBuf> {
+    let files = [
+        (".zshenv", include_str!("shell/zsh/zshenv")),
+        ("marks.zsh", include_str!("shell/zsh/marks.zsh")),
+    ];
+    std::fs::create_dir_all(dir).ok()?;
+    for (name, text) in files {
+        let file = dir.join(name);
+        if std::fs::read_to_string(&file).is_ok_and(|old| old == text) {
+            continue;
+        }
+        std::fs::write(file, text).ok()?;
+    }
+    Some(dir.to_path_buf())
+}
+
+/// zsh reads its first startup file from ZDOTDIR. That file gives the
+/// person's own ZDOTDIR back before zsh reads their files.
+#[cfg(target_os = "macos")]
+fn mark_zsh_prompts(cmd: &mut CommandBuilder, dir: &Path, own: Option<OsString>) {
+    match own {
+        Some(own) => cmd.env("CANOPY_ZSH_ZDOTDIR", own),
+        None => cmd.env_remove("CANOPY_ZSH_ZDOTDIR"),
+    }
+    cmd.env("ZDOTDIR", dir);
+}
+
 fn directory(request: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf> {
     let dir = match request {
         Some(dir) => path::absolute(dir)?,
@@ -210,6 +250,12 @@ impl Launch {
             // login shell, as Terminal does, so PATH matches the user's setup.
             if cmd.get_argv().len() == 1 && accepts_login_flag(&self.shell) {
                 cmd.arg("-l");
+            }
+            if let Some(dir) = ZSH_MARKS
+                .get()
+                .filter(|_| self.shell.file_name() == Some("zsh".as_ref()))
+            {
+                mark_zsh_prompts(&mut cmd, dir, env::var_os("ZDOTDIR"));
             }
         }
         #[cfg(windows)]
@@ -308,6 +354,117 @@ mod tests {
         assert_eq!(zsh.get_env("TERM"), Some("xterm-256color".as_ref()));
         let custom = launch("/opt/tools/my-repl").command();
         assert_eq!(custom.get_argv(), &["/opt/tools/my-repl"]);
+    }
+
+    /// Runs `input` in an interactive zsh that reads Canopy's startup files
+    /// first, with `home` as its home folder, and returns what zsh showed.
+    #[cfg(target_os = "macos")]
+    fn zsh_shows(home: &Path, own: Option<&Path>, input: &str) -> String {
+        use portable_pty::{native_pty_system, PtySize};
+        use std::io::{Read, Write};
+        use std::time::{Duration, Instant};
+
+        let marks = write_zsh_marks(&home.join("canopy/shell/zsh")).unwrap();
+        let mut cmd = CommandBuilder::new("/bin/zsh");
+        cmd.env_clear();
+        cmd.env("HOME", home);
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("PATH", "/usr/bin:/bin");
+        cmd.cwd(home);
+        cmd.arg("-i");
+        mark_zsh_prompts(&mut cmd, &marks, own.map(Into::into));
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        let mut shell = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let (send, shown) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = reader.read_to_end(&mut text);
+            let _ = send.send(text);
+        });
+        let mut writer = pair.master.take_writer().unwrap();
+        writer.write_all(input.as_bytes()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while shell.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "zsh did not exit");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(writer);
+        drop(pair.master);
+        String::from_utf8_lossy(&shown.recv_timeout(Duration::from_secs(10)).unwrap()).into()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn zsh_marks_each_prompt_and_reads_the_persons_own_files() {
+        const MARK: &str = "\x1b]133;A\x07";
+        const LEAK: &str = "[[ $PS1 == *133* ]] && print LEAK || print CLEAN\n";
+        const SEEN: &str =
+            "print -r -- \"Z=${ZDOTDIR-none} E=${FROM_ENV-} C=${CANOPY_ZSH_ZDOTDIR-none}\"\n";
+        let root = env::temp_dir().join(format!("canopy-zsh-marks-{}", std::process::id()));
+        let home = |name: &str, files: &[(&str, &str)]| {
+            let home = root.join(name);
+            for (file, text) in files {
+                let file = home.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            home
+        };
+
+        // A prompt that .zshrc sets one time.
+        let fixed = home(
+            "fixed",
+            &[(".zshenv", "FROM_ENV=1\n"), (".zshrc", "PS1='P> '\n")],
+        );
+        let shown = zsh_shows(&fixed, None, &format!("true\n{LEAK}{SEEN}exit\n"));
+        assert!(shown.matches(MARK).count() >= 4, "{shown:?}");
+        assert!(shown.contains("\r\nCLEAN\r\n"), "{shown:?}");
+        assert!(shown.contains("Z=none E=1 C=none"), "{shown:?}");
+
+        // A theme that makes the prompt again before each prompt.
+        let theme = home(
+            "theme",
+            &[(
+                ".zshrc",
+                "theme() { PS1='T> ' }\nprecmd_functions+=(theme)\n",
+            )],
+        );
+        let first = zsh_shows(&theme, None, "exit\n");
+        assert!(first.contains(MARK), "{first:?}");
+        let shown = zsh_shows(&theme, None, &format!("true\n{LEAK}exit\n"));
+        assert!(shown.matches(MARK).count() >= 3, "{shown:?}");
+        assert!(shown.contains("\r\nCLEAN\r\n"), "{shown:?}");
+
+        // A person who keeps the zsh files in a folder of their own.
+        let own = home("own", &[("zd/.zshrc", "PS1='Z> '\n")]);
+        let zd = own.join("zd");
+        let shown = zsh_shows(&own, Some(&zd), &format!("{SEEN}exit\n"));
+        assert!(
+            shown.contains(&format!("Z={} E= C=none", zd.display())),
+            "{shown:?}"
+        );
+        assert!(shown.matches(MARK).count() >= 2, "{shown:?}");
+
+        // A person who turns the marks off.
+        let off = home("off", &[(".zshrc", "CANOPY_PROMPT_MARKS=off\n")]);
+        let shown = zsh_shows(&off, None, "true\nexit\n");
+        assert!(!shown.contains("133"), "{shown:?}");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn zsh_reads_the_marks_and_other_shells_do_not() {
+        let dir = Path::new("/profile/shell/zsh");
+        let mut zsh = CommandBuilder::new("/bin/zsh");
+        mark_zsh_prompts(&mut zsh, dir, Some("/own".into()));
+        assert_eq!(zsh.get_env("ZDOTDIR"), Some(dir.as_os_str()));
+        assert_eq!(zsh.get_env("CANOPY_ZSH_ZDOTDIR"), Some("/own".as_ref()));
+        mark_zsh_prompts(&mut zsh, dir, None);
+        assert_eq!(zsh.get_env("CANOPY_ZSH_ZDOTDIR"), None);
     }
 
     #[cfg(target_os = "macos")]

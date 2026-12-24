@@ -16,6 +16,7 @@ const rows: Record<string, Row[]> = {
     "board.open",
     "board.draft",
     "terminal.new",
+    "window.new",
     "group.previous",
     "group.next",
     "group.move-up",

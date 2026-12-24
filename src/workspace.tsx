@@ -456,6 +456,40 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       setSwitching(false);
     }
   };
+  // A new window starts with a shell of its own, in the folder of the pane
+  // that has the keyboard. The shell opens here as a tab and moves out
+  // before this window shows it, and this window keeps its place.
+  const openWindow = async () => {
+    if (busy.current || !manager.apply || !native) return;
+    busy.current = true;
+    setSwitching(true);
+    setError("");
+    setMenu(undefined);
+    let next: WindowStateV1 | undefined;
+    try {
+      await writes.current;
+      version.current++;
+      next = await manager.apply({ kind: "create", target: null, axis: null });
+      next = await manager.apply({
+        kind: "move",
+        id: next.active,
+        window: 0,
+        target: null,
+      });
+      if (
+        next.active !== native.active &&
+        next.sessions.some((session) => session.id === native.active)
+      )
+        next = await manager.apply({ kind: "select", id: native.active });
+    } catch {
+      setError("Could not open window");
+    } finally {
+      // A shell that could not move out stays here as a tab.
+      if (next) setCatalog(next);
+      busy.current = false;
+      setSwitching(false);
+    }
+  };
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) return;
@@ -614,6 +648,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         );
       case "terminal.new":
         return () => void change();
+      case "window.new":
+        return native && (() => void openWindow());
       case "sidebar.toggle":
         return toggleSidebar;
       case "group.previous":

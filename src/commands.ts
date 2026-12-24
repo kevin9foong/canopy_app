@@ -44,6 +44,11 @@ const specs = {
     mac: ["Cmd+T"],
     custom: "new",
   },
+  "window.new": {
+    label: "New window",
+    group: "Workspace",
+    mac: ["Cmd+N"],
+  },
   "group.previous": {
     label: "Previous tab",
     group: "Workspace",

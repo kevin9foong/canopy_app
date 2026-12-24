@@ -29,6 +29,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Action | Default keys or control |
 | --- | --- |
 | Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
+| Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
 | Group work by folder | Choose **New project** in the sidebar |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Ctrl+Shift+Z |

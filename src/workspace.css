@@ -4,6 +4,7 @@
   grid-template:
     "tabs tabs" auto
     "nav panes" minmax(0, 1fr)
+    "update update" auto
     "footer footer" auto / auto minmax(0, 1fr);
 }
 .window-title {

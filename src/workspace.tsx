@@ -753,12 +753,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
     </span>
   );
-  if (native && !active)
+  if (native && !active) {
+    // macOS calls this a tab everywhere else, and shows its key.
+    const mac = currentPlatform() === "mac";
     return (
       <div className="empty-window">
         <p>No terminals in this window</p>
-        <button autoFocus disabled={switching} onClick={() => void change()}>
-          New terminal
+        <button
+          autoFocus
+          disabled={switching}
+          aria-keyshortcuts={
+            mac ? ariaShortcut("terminal.new", "mac", keys) : undefined
+          }
+          onClick={() => void change()}
+        >
+          {mac ? (
+            <>
+              New tab <kbd>{shortcutLabel("terminal.new", "mac", keys)}</kbd>
+            </>
+          ) : (
+            "New terminal"
+          )}
         </button>
         <button
           className="quit"
@@ -776,6 +791,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <UpdateNotice {...update} done={() => {}} />
       </div>
     );
+  }
   if (!catalog || !active || !group)
     return error ? <p role="alert">{error}</p> : null;
   const multiple = group.ids.length > 1;

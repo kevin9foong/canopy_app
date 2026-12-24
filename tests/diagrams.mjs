@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+
+// Mermaid text in the preview is drawn as a diagram, with or without its
+// code fence. The drawing is an image, so nothing in it can run.
+export async function diagrams(page, origin) {
+  const dialog = page.getByRole("dialog", { name: "Preview" });
+  const figures = dialog.locator(".md-diagram");
+  const clipboard = () => page.evaluate(() => window.copied);
+  const show = async (lines) => {
+    await page.goto(origin + "/index.html?platform=mac#tabs");
+    await page.reload();
+    await page
+      .locator('[data-pane="1"][data-focused=true] textarea:focus')
+      .waitFor({ state: "attached" });
+    await page.evaluate(
+      (text) => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async (value) => void (window.copied = value) },
+        });
+        window.canopyFixture.reset(text);
+        window.canopyFixture.advance(25);
+      },
+      lines.join("\r\n") + "\r\n",
+    );
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: lines.at(-1) })
+      .waitFor();
+    await page.keyboard.press("Meta+a");
+    await page.keyboard.press("Meta+Shift+R");
+    await dialog.waitFor();
+  };
+  const drawn = (figure) =>
+    figure
+      .locator("img")
+      .evaluate((img) =>
+        img.decode().then(() => [img.naturalWidth > 0, img.src.slice(0, 5)]),
+      );
+
+  await show([
+    "The restore path:",
+    "",
+    "sequenceDiagram",
+    "    View->>Session: snapshot()",
+    "    Session-->>View: history",
+    "demo$ cat flow.md",
+    "```mermaid",
+    "flowchart LR",
+    '    A[PTY] --> B["<script>window.pwned = 1</script>"]',
+    "```",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "    A -->",
+    "```",
+    "",
+    "pie is not a diagram here",
+  ]);
+
+  // The bare diagram and the fenced one are both drawn.
+  await figures.locator("img").nth(1).waitFor();
+  assert.equal(await figures.count(), 3);
+  assert.deepEqual(await drawn(figures.nth(0)), [true, "blob:"]);
+  assert.deepEqual(await drawn(figures.nth(1)), [true, "blob:"]);
+  assert.deepEqual(
+    await figures.locator("figcaption > span:first-child").allTextContents(),
+    ["mermaid · sequence", "mermaid · flowchart", "mermaid"],
+  );
+  assert.equal(await page.locator("script:not([src])").count(), 0);
+  assert.equal(await page.evaluate(() => window.pwned), undefined);
+
+  await figures.nth(1).getByRole("button", { name: "Copy SVG" }).click();
+  await figures.nth(1).getByRole("button", { name: "Copied" }).waitFor();
+  assert.match(
+    await clipboard(),
+    /^<svg [^>]*class="mermaid mermaid-flowchart"/,
+  );
+  await figures.nth(0).getByRole("button", { name: "Copy source" }).click();
+  await figures.nth(0).getByRole("button", { name: "Copied" }).waitFor();
+  assert.equal(
+    await clipboard(),
+    "sequenceDiagram\n    View->>Session: snapshot()\n    Session-->>View: history",
+  );
+
+  // A shell prompt came straight after the bare diagram. It is not drawn.
+  await dialog.getByText("demo$ cat flow.md", { exact: true }).waitFor();
+
+  // A diagram with a mistake keeps its source and says what is wrong.
+  const broken = figures.nth(2);
+  assert.match(
+    await broken.getByRole("alert").textContent(),
+    /^Could not draw this diagram\. Error at line 2/,
+  );
+  assert.equal(await broken.locator("img").count(), 0);
+  assert.equal(
+    await broken.locator("code").textContent(),
+    "flowchart LR\n    A -->",
+  );
+  assert.equal(
+    await broken.getByRole("button", { name: "Copy SVG" }).count(),
+    0,
+  );
+  await dialog.getByText("pie is not a diagram here").waitFor();
+
+  // A selection that is one diagram shows only the diagram.
+  await show(["  graph TD", "    A[Plan] --> B[Ship]"]);
+  await figures.locator("img").waitFor();
+  assert.equal(await figures.count(), 1);
+  assert.deepEqual(await drawn(figures), [true, "blob:"]);
+  await dialog
+    .locator("header")
+    .getByRole("button", { name: "Copy source" })
+    .click();
+  assert.equal(await clipboard(), "graph TD\n  A[Plan] --> B[Ship]");
+  console.log(
+    "Browser passed Mermaid diagrams, bare and fenced, as inert images",
+  );
+}

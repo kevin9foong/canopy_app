@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { lexer, type Token, type Tokens } from "marked";
+import { CopyButton } from "./copy-button";
+import { Diagram } from "./diagram";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -198,32 +200,14 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
 }
 
 function CodeBlock({ lang, text }: { lang: string; text: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = () => {
-    const done = (next: "copied" | "failed") => {
-      setState(next);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setState("idle"), 1600);
-    };
-    navigator.clipboard.writeText(text).then(
-      () => done("copied"),
-      () => done("failed"),
-    );
-  };
   const name = lang.split(/\s/)[0];
+  if (/^(mermaid|mmd)$/i.test(name))
+    return <Diagram source={text} bare={/\sbare$/.test(lang)} />;
   return (
     <figure className="md-code">
       <figcaption>
         <span>{name || "text"}</span>
-        <button type="button" onClick={copy} aria-live="polite">
-          {state === "copied"
-            ? "Copied"
-            : state === "failed"
-              ? "Copy failed"
-              : "Copy"}
-        </button>
+        <CopyButton label="Copy" text={text} />
       </figcaption>
       <pre tabIndex={0}>
         <code>{text}</code>

@@ -171,11 +171,12 @@ impl Recovery {
         self.failed.load(Ordering::Acquire)
     }
 
-    /// Save what is pending, then save nothing more. The shells end as the
-    /// app exits, and a window that closes their panes in answer must not
-    /// take them out of the saved workspace.
+    /// Save the workspace as it is now, then save nothing more. The shells
+    /// end as the app exits, and a window that closes their panes in answer
+    /// must not take them out of the saved workspace. The save is not only
+    /// for what is pending: a shell that changed folder asks for no save.
     pub fn seal(&self, registry: &Registry) {
-        self.flush(registry, false);
+        self.flush(registry, true);
         self.sealed.store(true, Ordering::Release);
     }
 
@@ -295,9 +296,9 @@ fn a_sealed_workspace_keeps_the_panes_that_close_during_exit() -> anyhow::Result
     assert!(recovery.flush(&registry, false));
     assert_eq!(panes(storage::load(&profile)?), Some(3));
 
-    // The exit saves a pending change, and nothing after it.
+    // The exit saves the workspace as it is, with or without a change that
+    // asked for a save, and nothing after it.
     registry.apply(1, ActionV1::Close { id: 2 })?;
-    recovery.changed();
     recovery.seal(&registry);
     assert_eq!(panes(storage::load(&profile)?), Some(2));
     registry.apply(1, ActionV1::Close { id: 4 })?;

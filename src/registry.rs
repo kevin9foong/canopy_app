@@ -4,7 +4,7 @@ use crate::{
     layout::{ActionV1, Tree, WindowStateV1},
     projects::{self, BindingV1, ProjectActionV1, ProjectV1, ProjectsV1},
     session::{ReplyV1, RequestV1, Session},
-    storage::{Saved, SavedWindow},
+    storage::{self, Saved, SavedFolder, SavedWindow},
     titles::TitleV1,
 };
 use anyhow::{ensure, Context, Result};
@@ -295,11 +295,12 @@ impl Registry {
 
     // Storage has already checked tree membership, IDs and bindings.
     // The saved shells ended with the last run, so each pane gets a fresh
-    // one. A pane whose shell cannot start, such as one in a missing project
-    // folder, stays ended.
+    // one, in the folder the pane was in if that folder is still there. A
+    // project pane stays inside its project folder. A pane whose shell
+    // cannot start, such as one in a missing project folder, stays ended.
     fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
-        let start = |repository: Option<(u32, u32)>| {
-            let cwd = match repository {
+        let start = |id: u32, repository: Option<(u32, u32)>| {
+            let home = match repository {
                 Some((project, folder)) => saved
                     .projects
                     .iter()
@@ -308,6 +309,13 @@ impl Registry {
                     .ok()?,
                 None => launch.cwd.clone(),
             };
+            let cwd = saved
+                .folders
+                .iter()
+                .find(|folder| folder.id == id)
+                .map(|folder| std::path::PathBuf::from(&folder.cwd))
+                .filter(|dir| dir.is_dir() && (repository.is_none() || dir.starts_with(&home)))
+                .unwrap_or(home);
             Session::start(&Launch {
                 shell: launch.shell.clone(),
                 cwd,
@@ -338,7 +346,7 @@ impl Registry {
                     sessions.insert(
                         id,
                         Arc::new(Entry {
-                            session: start(repository),
+                            session: start(id, repository),
                             repository,
                             access: RwLock::new(()),
                         }),
@@ -360,7 +368,7 @@ impl Registry {
 
     pub fn saved(&self) -> Saved {
         let state = self.state.lock().unwrap();
-        Saved {
+        let mut saved = Saved {
             version: 1,
             focused: 1,
             projects: state.projects.clone(),
@@ -376,7 +384,28 @@ impl Registry {
                     bounds: None,
                 })
                 .collect(),
+            folders: vec![],
+        };
+        let mut panes = vec![];
+        for window in &saved.windows {
+            for group in &window.groups {
+                group.visit_ids(&mut |id| {
+                    panes.extend(state.sessions.get(&id).cloned().map(|e| (id, e)))
+                });
+            }
         }
+        drop(state);
+        // Read each shell only after releasing the registry lock. A folder
+        // that the workspace file cannot hold is left out, so that it
+        // cannot stop the save.
+        saved.folders = panes
+            .into_iter()
+            .filter_map(|(id, entry)| {
+                let cwd = entry.session.as_ref()?.cwd()?.to_str()?.to_owned();
+                storage::valid_folder(&cwd).then_some(SavedFolder { id, cwd })
+            })
+            .collect();
+        saved
     }
 
     pub fn reorder(&self, window: u32, id: u32, step: i32) -> Result<WindowStateV1> {
@@ -696,6 +725,7 @@ pub(crate) fn plain_workspace(panes: &[u32]) -> Registry {
         }],
         projects: vec![],
         bindings: vec![],
+        folders: vec![],
     };
     Registry::restore_with_launch(
         &saved,
@@ -748,6 +778,7 @@ fn restored_workspace() -> Registry {
                 folder: u32::from(id == 4),
             })
             .collect(),
+        folders: vec![],
     };
     Registry::restore_with_launch(
         &saved,
@@ -795,6 +826,7 @@ fn restore_starts_fresh_shells_in_saved_layout() -> Result<()> {
             project: 1,
             folder: 0,
         }],
+        folders: vec![],
     };
     #[cfg(windows)]
     let shell =
@@ -978,6 +1010,89 @@ fn new_panes_start_in_the_folder_of_their_neighbour() -> Result<()> {
     std::fs::remove_dir(&deep)?;
     assert_eq!(folder(1), None);
     registry.shutdown();
+    std::fs::remove_dir(&root)?;
+    Ok(())
+}
+
+// /bin/sh reports no folder, so this reads the folder of the shell process.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn restored_panes_return_to_their_folders() -> Result<()> {
+    use crate::projects::{BindingV1, ProjectV1};
+    let root = std::env::temp_dir().join(format!("canopy-restore-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("deep dir"))?;
+    let root = root.canonicalize()?;
+    let deep = root.join("deep dir");
+    let launch = || Launch {
+        shell: "/bin/sh".into(),
+        cwd: root.clone(),
+    };
+    let folder = |registry: &Registry, id: u32| {
+        let entry = registry.state.lock().unwrap().sessions[&id].clone();
+        entry.session.as_ref().unwrap().cwd()
+    };
+    let kept = |id: u32, dir: &std::path::Path| SavedFolder {
+        id,
+        cwd: dir.to_str().unwrap().to_owned(),
+    };
+
+    let registry = Registry::open(launch())?;
+    let tab = registry
+        .apply(
+            1,
+            ActionV1::Create {
+                target: None,
+                axis: None,
+            },
+        )?
+        .active;
+    registry.route(
+        1,
+        tab,
+        RequestV1::Input {
+            data: "cd 'deep dir'\n".into(),
+        },
+    )?;
+    let moved = std::time::Instant::now();
+    while folder(&registry, tab) != Some(deep.clone()) {
+        ensure!(
+            moved.elapsed().as_secs() < 10,
+            "shell did not change folder"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let mut saved = registry.saved();
+    assert_eq!(saved.folders, [kept(1, &root), kept(tab, &deep)]);
+    registry.shutdown();
+
+    // Each pane starts where it was.
+    let restored = Registry::restore_with_launch(&saved, launch());
+    assert_eq!(folder(&restored, 1), Some(root.clone()));
+    assert_eq!(folder(&restored, tab), Some(deep.clone()));
+    restored.shutdown();
+
+    // A project pane stays inside its project folder.
+    saved.projects = vec![ProjectV1 {
+        id: 1,
+        name: "Deep".into(),
+        folders: vec![deep.to_str().unwrap().to_owned()],
+    }];
+    saved.bindings = vec![BindingV1 {
+        id: 1,
+        project: 1,
+        folder: 0,
+    }];
+    let restored = Registry::restore_with_launch(&saved, launch());
+    assert_eq!(folder(&restored, 1), Some(deep.clone()));
+    restored.shutdown();
+    saved.projects.clear();
+    saved.bindings.clear();
+
+    // A folder that is gone: the pane starts where a new terminal does.
+    std::fs::remove_dir(&deep)?;
+    let restored = Registry::restore_with_launch(&saved, launch());
+    assert_eq!(folder(&restored, tab), Some(root.clone()));
+    restored.shutdown();
     std::fs::remove_dir(&root)?;
     Ok(())
 }

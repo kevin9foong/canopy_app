@@ -3,22 +3,12 @@ import {
   defaults,
   letters,
   loadKeymap,
-  mappedAction,
   parseKeymap,
   saveKeymap,
   storageKey,
 } from "./keymap";
 
 const custom = { new: "H", menu: "K", right: "L", down: "Y", zoom: "G" };
-const chord = {
-  key: "H",
-  ctrlKey: true,
-  shiftKey: true,
-  altKey: false,
-  metaKey: false,
-  isComposing: false,
-};
-
 test("keep the original five bindings and restrict choices to available letters", () => {
   expect(defaults).toEqual({
     new: "T",
@@ -50,32 +40,6 @@ test("discard the entire mapping on malformed data, missing or extra actions, co
     ),
   ])
     expect(parseKeymap(raw), String(raw)).toEqual(defaults);
-});
-
-test("dispatch the active mapping in either case and release the old bindings", () => {
-  for (const keys of [defaults, custom])
-    for (const [action, key] of Object.entries(keys)) {
-      expect(mappedAction(keys, { ...chord, key })).toBe(action);
-      expect(mappedAction(keys, { ...chord, key: key.toLowerCase() })).toBe(
-        action,
-      );
-    }
-  for (const key of Object.values(defaults))
-    expect(mappedAction(custom, { ...chord, key })).toBeUndefined();
-});
-
-test("leave other modifiers, composition, clipboard shortcuts and unrelated keys alone", () => {
-  for (const change of [
-    { ctrlKey: false },
-    { shiftKey: false },
-    { altKey: true },
-    { metaKey: true },
-    { isComposing: true },
-    ...["C", "V", "M", "Tab", "Dead", "Process", "K", "Ｈ", "HH"].map(
-      (key) => ({ key }),
-    ),
-  ])
-    expect(mappedAction(custom, { ...chord, ...change })).toBeUndefined();
 });
 
 afterEach(() => vi.unstubAllGlobals());

@@ -9,6 +9,12 @@ import type { SessionManager } from "../../src/client";
 
 if (import.meta.env.MODE !== "canopy-fixture")
   throw Error("Development fixture disabled");
+// The scenarios run with Windows keys on every host. Add ?platform=mac to a
+// fixture URL to exercise the macOS bindings.
+document.documentElement.dataset.platform =
+  new URLSearchParams(location.search).get("platform") === "mac"
+    ? "mac"
+    : "other";
 const { client, sleep, controls } = createFixture();
 Object.assign(window, { canopyFixture: controls });
 const container = createRoot(document.getElementById("root")!);

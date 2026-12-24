@@ -1,46 +1,59 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { defaults, letters, saveKeymap, type Keymap } from "./keymap";
 import {
-  defaults,
-  letters,
-  saveKeymap,
-  type Action,
-  type Keymap,
-} from "./keymap";
+  commands,
+  currentPlatform,
+  shortcutLabel,
+  type CommandId,
+} from "./commands";
 import "./shortcuts.css";
 import "./palette.css";
 import { isLightPalette, setLightPalette } from "./palette";
 
-const shortcuts: Record<string, [string, string | { action: Action }][]> = {
+type Row = CommandId | { label: string; mac: string; other: string };
+const rows: Record<string, Row[]> = {
   Workspace: [
-    ["Task board", "Ctrl+Shift+B"],
-    ["Draft from selection", "Ctrl+Shift+N"],
-    ["New scratch terminal", { action: "new" }],
-    ["Previous group", "Ctrl+Page Up"],
-    ["Next group", "Ctrl+Page Down"],
-    ["Move group up", "Ctrl+Shift+Page Up"],
-    ["Move group down", "Ctrl+Shift+Page Down"],
-    ["Focus Quit", "Ctrl+Shift+Q"],
-    ["Show shortcuts", "Ctrl+Shift+/"],
+    "board.open",
+    "board.draft",
+    "terminal.new",
+    "group.previous",
+    "group.next",
+    "group.move-up",
+    "group.move-down",
+    { label: "Go to group 1 to 8", mac: "⌘1 – ⌘8", other: "" },
+    "group.select-last",
+    "sidebar.toggle",
+    "app.quit",
+    "help.shortcuts",
   ],
   Panes: [
-    ["Pane actions", { action: "menu" }],
-    ["Split right", { action: "right" }],
-    ["Split down", { action: "down" }],
-    ["Focus adjacent pane", "Alt+Arrow"],
-    ["Zoom or restore", { action: "zoom" }],
-    ["Resize focused divider", "Arrow keys"],
+    "pane.menu",
+    "pane.split-right",
+    "pane.split-down",
+    { label: "Focus adjacent pane", mac: "⌥⌘Arrow", other: "Alt+Arrow" },
+    "pane.previous",
+    "pane.next",
+    "pane.zoom",
+    "pane.close",
+    { label: "Resize focused divider", mac: "Arrow keys", other: "Arrow keys" },
   ],
   Terminal: [
-    ["Find terminal", "Ctrl+Shift+F"],
-    ["Previous or next marked prompt", "Ctrl+Shift+↑ / ↓"],
-    ["Copy selection", "Ctrl+Shift+C"],
-    ["Paste", "Ctrl+Shift+V"],
-    ["Increase font size", "Ctrl+="],
-    ["Decrease font size", "Ctrl+-"],
-    ["Reset font size", "Ctrl+0"],
+    "terminal.find",
+    "terminal.prompt-previous",
+    "terminal.prompt-next",
+    "terminal.copy",
+    "terminal.paste",
+    "terminal.select-all",
+    "terminal.clear",
+    "terminal.scroll-top",
+    "terminal.scroll-bottom",
+    "terminal.font-bigger",
+    "terminal.font-smaller",
+    "terminal.font-reset",
+    { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
+    { label: "Delete to start of line", mac: "⌘⌫", other: "" },
   ],
 };
-
 export function ShortcutHelp({
   keys,
   screenReader,
@@ -56,6 +69,7 @@ export function ShortcutHelp({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
+  const platform = currentPlatform();
   function apply(next: Keymap) {
     const saved = saveKeymap(next);
     setFailed(!saved);
@@ -101,56 +115,69 @@ export function ShortcutHelp({
             />
             Screen reader mode
           </label>
-          <button type="button" onClick={() => apply(defaults)}>
-            Reset shortcuts
-          </button>
+          {platform === "other" && (
+            <button type="button" onClick={() => apply(defaults)}>
+              Reset shortcuts
+            </button>
+          )}
         </div>
         {failed && (
           <p role="alert">
             Couldn’t save shortcuts. Your previous keys are still active.
           </p>
         )}
-        {Object.entries(shortcuts).map(([group, rows]) => (
+        {Object.entries(rows).map(([group, items]) => (
           <section key={group}>
             <h3>{group}</h3>
             <dl>
-              {rows.map(([label, binding]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    {typeof binding === "string" ? (
-                      <kbd>{binding}</kbd>
-                    ) : (
-                      <label className="shortcut-binding">
-                        Ctrl+Shift+
-                        <select
-                          aria-label={label + " shortcut"}
-                          value={keys[binding.action]}
-                          onChange={(event) =>
-                            apply({
-                              ...keys,
-                              [binding.action]: event.currentTarget.value,
-                            })
-                          }
-                        >
-                          {letters.map((letter) => (
-                            <option
-                              key={letter}
-                              disabled={
-                                keys[binding.action] !== letter &&
-                                Object.values(keys).includes(letter)
-                              }
-                              value={letter}
-                            >
-                              {letter}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </dd>
-                </div>
-              ))}
+              {items.map((row) => {
+                const id = typeof row === "string" ? row : undefined;
+                const label = id
+                  ? commands[id].label
+                  : (row as Exclude<Row, string>).label;
+                const text = id
+                  ? shortcutLabel(id, platform, keys)
+                  : (row as Exclude<Row, string>)[platform];
+                const action = id && commands[id].custom;
+                if (!text) return null;
+                return (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      {action && platform === "other" ? (
+                        <label className="shortcut-binding">
+                          Ctrl+Shift+
+                          <select
+                            aria-label={label + " shortcut"}
+                            value={keys[action]}
+                            onChange={(event) =>
+                              apply({
+                                ...keys,
+                                [action]: event.currentTarget.value,
+                              })
+                            }
+                          >
+                            {letters.map((letter) => (
+                              <option
+                                key={letter}
+                                disabled={
+                                  keys[action] !== letter &&
+                                  Object.values(keys).includes(letter)
+                                }
+                                value={letter}
+                              >
+                                {letter}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <kbd>{text}</kbd>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           </section>
         ))}

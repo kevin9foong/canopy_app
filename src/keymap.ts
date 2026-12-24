@@ -66,23 +66,3 @@ export function saveKeymap(keys: Keymap): boolean {
     return false;
   }
 }
-
-export function mappedAction(
-  keys: Keymap,
-  event: Pick<
-    KeyboardEvent,
-    "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "isComposing"
-  >,
-): Action | undefined {
-  if (
-    !event.ctrlKey ||
-    !event.shiftKey ||
-    event.altKey ||
-    event.metaKey ||
-    event.isComposing ||
-    !/^[A-Za-z]$/.test(event.key)
-  )
-    return;
-  const letter = event.key.toUpperCase();
-  return actions.find((action) => keys[action] === letter);
-}

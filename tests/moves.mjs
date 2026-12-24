@@ -391,7 +391,7 @@ async function exercise(root) {
     });
     const recovered = [];
     for (page of windows) {
-      await page.locator('[data-state="Session ended"]').waitFor();
+      await page.locator('[data-state="Live"]').waitFor();
       recovered.push(
         Number(
           await page

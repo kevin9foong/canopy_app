@@ -1,0 +1,80 @@
+.settings {
+  width: min(28em, 95vw);
+}
+.settings section > label,
+.settings .settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+.settings :is(select, input[type="text"]) {
+  box-sizing: border-box;
+  width: 13em;
+  min-height: 28px;
+  padding: 0 8px;
+  background: var(--graphite);
+  color: inherit;
+  font: inherit;
+  border: 1px solid #525a68;
+  border-radius: 4px;
+}
+.settings input::placeholder {
+  color: #8690a0;
+}
+.settings section > label.settings-check {
+  justify-content: start;
+  gap: 8px;
+  cursor: pointer;
+}
+.settings-check input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.settings-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.settings-stepper button {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+.settings-stepper output {
+  min-width: 3ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.settings button:disabled {
+  opacity: 0.45;
+}
+.settings p {
+  margin: 0 0 4px 24px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #98a2b3;
+}
+.settings p[role="alert"] {
+  margin: 10px 0 0;
+  color: #efcb82;
+}
+.settings .settings-reset {
+  margin-top: 16px;
+}
+:root[data-palette="light"] {
+  .settings :is(select, input[type="text"]) {
+    background: #fff;
+    border-color: #788598;
+  }
+  .settings p,
+  .settings input::placeholder {
+    color: #49596f;
+  }
+  .settings p[role="alert"] {
+    color: var(--warning);
+  }
+}

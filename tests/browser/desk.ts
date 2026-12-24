@@ -2,6 +2,7 @@ import type { Client, SessionManager } from "../../src/client";
 import type { ActionV1, WindowStateV1 } from "../../src/layout";
 import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
+import type { UsageV1 } from "../../src/usage";
 
 type Shell = { client: Client; ended: boolean; unread: boolean };
 
@@ -20,6 +21,33 @@ export function createDesk(shell: () => Client) {
   const shells = new Map<number, Shell>();
   const titles = new Map<number, TitleV1>();
   const opened: string[] = [];
+  // Reset times are stored as seconds from now, so a report reads the same
+  // whenever the app asks for it.
+  type Report = {
+    claude: string;
+    agents: {
+      agent: string;
+      age: number;
+      limits: { minutes: number; used: number; resetsIn?: number }[];
+    }[];
+  };
+  let report: Report = { claude: "missing", agents: [] };
+  const usage = (): UsageV1 => {
+    const now = Math.floor(Date.now() / 1000);
+    return {
+      claude: report.claude,
+      agents: report.agents.map(({ agent, age, limits }) => ({
+        agent,
+        updated: now - age,
+        limits: limits.map(({ minutes, used, resetsIn }) => ({
+          minutes,
+          used,
+          ...(resetsIn !== undefined && { resetsAt: now + resetsIn }),
+        })),
+      })),
+    };
+  };
+  const moves: string[] = [];
   const files = new Map<string, Uint8Array>();
   const read: string[] = [];
   let groups: Tree[] = [];
@@ -51,6 +79,20 @@ export function createDesk(shell: () => Client) {
     client: (id) => shells.get(id)!.client,
     titles: async () => [...titles.values()],
     open: async (url) => void opened.push(url),
+    usage: async () => usage(),
+    async connectClaude(connect) {
+      if (report.claude !== (connect ? "available" : "connected"))
+        throw Error("cannot change");
+      report = connect
+        ? { ...report, claude: "connected" }
+        : {
+            claude: "available",
+            agents: report.agents.filter((a) => a.agent !== "claude"),
+          };
+      return usage();
+    },
+    drag: async () => void moves.push("drag"),
+    zoom: async () => void moves.push("zoom"),
     async readFile(id, path) {
       read.push(id + " " + path);
       const data = files.get(path);
@@ -113,6 +155,7 @@ export function createDesk(shell: () => Client) {
   const controls = {
     state,
     opened: () => [...opened],
+    moves: () => [...moves],
     /** Give the fixture a file. The content is text, or base64 with a flag. */
     file(path: string, content: string, base64 = false) {
       files.set(
@@ -126,6 +169,10 @@ export function createDesk(shell: () => Client) {
     title(id: number, title?: string, cwd?: string) {
       titles.set(id, { id, title, cwd });
     },
+    usage(next: Report) {
+      report = next;
+    },
+    usageState: () => report.claude,
     unread(id: number) {
       shells.get(id)!.unread = true;
     },

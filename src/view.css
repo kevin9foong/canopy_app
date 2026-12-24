@@ -3,6 +3,11 @@
   --graphite: #16181d;
   --accent: #a6d4ff;
   --gutter: 16px;
+  --titlebar: 0px;
+}
+/* The macOS overlay title bar. Keep in step with src/titlebar.ts. */
+:root[data-titlebar="overlay"] {
+  --titlebar: 38px;
 }
 body {
   margin: 0;

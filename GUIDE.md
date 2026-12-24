@@ -34,7 +34,8 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Ctrl+Shift+Z |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
-| Change font size or reset | Ctrl+=, Ctrl+- or Ctrl+0 |
+| Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |
+| Set the theme, font, font size and cursor for every terminal | Ctrl+, or the sliders button in the footer opens **Settings**. On macOS press ⌘,. Changes apply at once and stay after a relaunch. |
 | Read terminal output with assistive technology | Ctrl+Shift+/ opens **Keyboard shortcuts**. Tab to **Screen reader mode**, press Space, then Escape. Only the active pane exposes rows and announces new output. Turn it off the same way. The setting resets when the window is recreated. |
 | Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette** for this window. The setting resets when the view is recreated. |
 
@@ -51,6 +52,19 @@ To open a file that the output names, hold Ctrl, or ⌘ on macOS, and click its 
 If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+Down to jump to the previous or next prompt. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy leaves your shell profile unchanged.
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
+
+## See how much agent usage is left
+
+The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. The footer has no meter when no agent has reported a limit on this computer.
+
+| Agent | Where the numbers come from |
+| --- | --- |
+| Codex | The newest session log in the Codex folder. Codex writes its limits there after each reply. |
+| Claude Code, on macOS | Claude Code gives its limits only to a status line command. Select the meter, then **Show Claude usage**. Canopy adds a `statusLine` entry to the Claude Code settings file. The command saves the limits in the Canopy profile folder and shows nothing in Claude Code. The first numbers arrive with the next reply in Claude Code. **Stop reading Claude usage** removes the entry. |
+
+Canopy does not offer **Show Claude usage** when Claude Code already has a status line, and it never replaces one. Claude Code reports limits only for a subscription plan.
+
+Canopy sends no request and reads no credentials for these numbers. They are as old as the last reply of the agent, and the panel shows that age. A window whose reset time has passed shows as 100% left.
 
 ## Explore task dependencies
 

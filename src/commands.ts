@@ -89,6 +89,12 @@ const specs = {
     group: "Workspace",
     shared: ["Ctrl+Shift+Q"],
   },
+  "settings.open": {
+    label: "Settings",
+    group: "Workspace",
+    mac: ["Cmd+Comma"],
+    shared: ["Ctrl+Comma"],
+  },
   "help.shortcuts": {
     label: "Show shortcuts",
     group: "Workspace",
@@ -308,6 +314,7 @@ const glyphs: Record<string, string> = {
 };
 const characters: Record<string, string> = {
   Slash: "/",
+  Comma: ",",
   Equal: "=",
   Minus: "-",
   BracketLeft: "[",

@@ -21,6 +21,14 @@ test("several files become several words", () => {
   expect(dropText([], "mac")).toBe("");
 });
 
+test("Windows quotes a name that could end the command or start another", () => {
+  for (const name of ["a;calc.exe;.png", "a&b.png", "(1).png", "50%.png"])
+    expect(dropText(["C:\\tmp\\" + name], "other")).toBe(`"C:\\tmp\\${name}" `);
+  expect(dropText(["C:\\tmp\\日本語-1_a.png"], "other")).toBe(
+    "C:\\tmp\\日本語-1_a.png ",
+  );
+});
+
 test("Windows quotes a path that has a space", () => {
   expect(dropText(["C:\\Users\\me\\a.png"], "other")).toBe(
     "C:\\Users\\me\\a.png ",

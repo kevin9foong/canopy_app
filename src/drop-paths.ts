@@ -15,5 +15,11 @@ export function dropText(paths: readonly string[], platform: Platform) {
 const escaped = (path: string) =>
   path.replace(/[^A-Za-z0-9_./:@%+=,\-\u0080-\uffff]/g, "\\$&");
 
-// As Windows Terminal does. A Windows file name cannot hold a double quote.
-const quoted = (path: string) => (/\s/.test(path) ? `"${path}"` : path);
+// Windows Terminal quotes a path that has a space. A name can also hold
+// characters that end a command or start another one, such as ";" and "&",
+// so any character that is not plainly part of a path gets the quotes. A
+// Windows file name cannot hold a double quote. The quotes do not stop
+// PowerShell from reading "$" inside them, and no quoting suits both it
+// and cmd.
+const quoted = (path: string) =>
+  /[^A-Za-z0-9_.:\\/\-\u0080-\uffff]/.test(path) ? `"${path}"` : path;

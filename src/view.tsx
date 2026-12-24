@@ -14,7 +14,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { screenText } from "./preview-text";
-import { findPaths } from "./file-links";
+import { pathRanges, type Cell } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -148,22 +148,45 @@ export function App({
     // A path to a document or an image opens in Preview the same way.
     term.registerLinkProvider({
       provideLinks(row, done) {
-        const line = term.buffer.active.getLine(row - 1);
-        if (!line || !show.current) return done(undefined);
-        const links = findPaths(line.translateToString(true)).map(
-          ({ path, start }) => ({
+        const buffer = term.buffer.active;
+        if (!buffer.getLine(row - 1) || !show.current) return done(undefined);
+        // A long line folds over several rows. Read the whole line, so
+        // that a path that folds is one link.
+        let first = row;
+        while (
+          first > 1 &&
+          row - first < 64 &&
+          buffer.getLine(first - 1)?.isWrapped
+        )
+          first--;
+        const rows: Cell[][] = [];
+        for (let y = first; rows.length < 128; y++) {
+          const line = buffer.getLine(y - 1);
+          if (!line || (y > first && !line.isWrapped)) break;
+          const cells: Cell[] = [];
+          for (let x = 0; x < line.length; x++) {
+            const cell = line.getCell(x);
+            cells.push({
+              chars: cell?.getChars() ?? "",
+              width: cell?.getWidth() ?? 1,
+            });
+          }
+          rows.push(cells);
+        }
+        const links = pathRanges(rows)
+          .map(({ path, start, end }) => ({
             text: path,
             range: {
-              start: { x: start + 1, y: row },
-              end: { x: start + path.length, y: row },
+              start: { x: start.x, y: start.y + first - 1 },
+              end: { x: end.x, y: end.y + first - 1 },
             },
             activate(event: MouseEvent) {
               if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
             },
             hover: () => hint(true),
             leave: () => hint(false),
-          }),
-        );
+          }))
+          .filter(({ range }) => range.start.y <= row && row <= range.end.y);
         done(links.length ? links : undefined);
       },
     });

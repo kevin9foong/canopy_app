@@ -47,3 +47,40 @@ export function findPaths(line: string): { path: string; start: number }[] {
     .filter((match) => !/^[a-z][a-z0-9+.-]*:\/\//i.test(match[0]))
     .map((match) => ({ path: match[0], start: match.index }));
 }
+
+/** One cell of a terminal row: what it shows and how many columns it takes.
+ * The cell after a wide character takes none. */
+export type Cell = { chars: string; width: number };
+type Place = { x: number; y: number };
+
+/**
+ * The paths in one line of output and the cells each covers. A long line
+ * folds over several rows of the terminal, and a wide character takes two
+ * columns, so a place in the text is not a place on the screen. Columns
+ * and rows count from 1, and rows count from the first row of the line.
+ */
+export function pathRanges(
+  rows: readonly (readonly Cell[])[],
+): { path: string; start: Place; end: Place }[] {
+  let text = "";
+  // For each character of the text, the first and last column of its cell.
+  const places: { y: number; first: number; last: number }[] = [];
+  rows.forEach((cells, row) =>
+    cells.forEach(({ chars, width }, column) => {
+      if (!width) return;
+      const shown = chars || " ";
+      text += shown;
+      for (let i = 0; i < shown.length; i++)
+        places.push({ y: row + 1, first: column + 1, last: column + width });
+    }),
+  );
+  return findPaths(text).map(({ path, start }) => {
+    const from = places[start];
+    const to = places[start + path.length - 1];
+    return {
+      path,
+      start: { x: from.first, y: from.y },
+      end: { x: to.last, y: to.y },
+    };
+  });
+}

@@ -24,6 +24,7 @@ const rows: Record<string, Row[]> = {
     "group.select-last",
     "sidebar.toggle",
     "app.quit",
+    "settings.open",
     "help.shortcuts",
   ],
   Panes: [
@@ -99,14 +100,19 @@ export function ShortcutHelp({
       </header>
       <div role="region" aria-label="Shortcut list" tabIndex={0}>
         <div className="shortcut-options">
-          <label className="palette-choice">
-            <input
-              type="checkbox"
-              defaultChecked={isLightPalette()}
-              onChange={(event) => setLightPalette(event.currentTarget.checked)}
-            />
-            Light palette
-          </label>
+          {/* macOS sets the theme in Settings. */}
+          {platform === "other" && (
+            <label className="palette-choice">
+              <input
+                type="checkbox"
+                defaultChecked={isLightPalette()}
+                onChange={(event) =>
+                  setLightPalette(event.currentTarget.checked)
+                }
+              />
+              Light palette
+            </label>
+          )}
           <label className="palette-choice">
             <input
               type="checkbox"

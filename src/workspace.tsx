@@ -30,6 +30,7 @@ import { TabStrip } from "./tabs";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
+import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
@@ -82,6 +83,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }>();
   const [screenReader, setScreenReader] = useState(false);
   const [help, setHelp] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
     const update = (event: StorageEvent) => {
@@ -276,6 +278,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       !closing &&
       !creating &&
       !help &&
+      !settings &&
       (!board || board.hidden)
     ) {
       selected.current?.scrollIntoView({ block: "nearest" });
@@ -289,6 +292,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     footer,
     creating,
     help,
+    settings,
     board,
     closing,
   ]);
@@ -496,6 +500,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     switch (id) {
       case "help.shortcuts":
         return () => setHelp(true);
+      case "settings.open":
+        return () => setSettings(true);
       case "board.open":
         return manager.board && (() => setBoard({}));
       case "board.draft":
@@ -547,7 +553,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
-      if (menu || closing || creating || help || (board && !board.hidden))
+      if (
+        menu ||
+        closing ||
+        creating ||
+        help ||
+        settings ||
+        (board && !board.hidden)
+      )
         return;
       const id = matchCommand(event, currentPlatform(), keys);
       const run = id && command(id);
@@ -637,6 +650,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           onClose={() => setHelp(false)}
         />
       )}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       {!expanded && groups.length > 1 && (
         <TabStrip
           tabs={groups.map((g) => ({
@@ -818,6 +832,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     screenReader &&
                     !menu &&
                     !help &&
+                    !settings &&
                     !creating &&
                     (!board || !!board.hidden)
                   }
@@ -880,6 +895,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         }}
                       >
                         •••
+                      </button>
+                      <button
+                        aria-label="Settings"
+                        aria-keyshortcuts={aria("settings.open")}
+                        title={`Settings (${hint("settings.open")})`}
+                        aria-haspopup="dialog"
+                        disabled={switching}
+                        onClick={() => setSettings(true)}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
+                          <circle cx="10.5" cy="4.5" r="1.5" />
+                          <circle cx="5.5" cy="11.5" r="1.5" />
+                        </svg>
                       </button>
                       <button
                         aria-label="Keyboard shortcuts"

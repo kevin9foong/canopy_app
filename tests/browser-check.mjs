@@ -302,6 +302,8 @@ async function scenario(browser, files) {
   await tabs(page, origin);
   const { links } = await import("./links.mjs");
   await links(page, origin);
+  const { settings } = await import("./settings.mjs");
+  await settings(page, origin, capture);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);

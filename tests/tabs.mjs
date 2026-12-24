@@ -91,6 +91,12 @@ export async function tabs(page, origin) {
   assert.deepEqual(await names(), ["Terminal 4", "Terminal 1", "vim notes.md"]);
   await selected("Terminal 4");
   await focused(4);
+  // The first click after a drag counts.
+  await tab("Terminal 1").click();
+  await selected("Terminal 1");
+  await focused(3);
+  await tab("Terminal 4").click();
+  await focused(4);
 
   // Closing a live tab asks first. Escape keeps it.
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
@@ -182,6 +188,21 @@ export async function tabs(page, origin) {
   assert.equal(await quit.count(), 0);
   await press("Meta+b");
   await strip.waitFor();
+
+  // A tab whose shell exits while it is held leaves, and the strip stays.
+  const before = await names();
+  await press("Meta+t");
+  const held = (await desk()).active;
+  await focused(held);
+  const gone = await box("Terminal " + held);
+  await page.mouse.move(gone.x + gone.width / 2, gone.y + gone.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gone.x - 40, gone.y + gone.height / 2, { steps: 4 });
+  await page.evaluate((id) => window.canopyDesk.end(id), held);
+  await tab("Terminal " + held).waitFor({ state: "detached" });
+  await page.mouse.move(gone.x - 80, gone.y + gone.height / 2, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(await names(), before);
 
   // Other platforms keep the sidebar until the person hides it.
   await page.evaluate((key) => localStorage.removeItem(key), key);

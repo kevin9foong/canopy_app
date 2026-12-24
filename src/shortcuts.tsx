@@ -100,9 +100,9 @@ export function ShortcutHelp({
         </button>
       </header>
       <div role="region" aria-label="Shortcut list" tabIndex={0}>
-        <div className="shortcut-options">
-          {/* macOS sets the theme in Settings. */}
-          {platform === "other" && (
+        {/* macOS has these in Settings, and its keys are not chosen here. */}
+        {platform === "other" && (
+          <div className="shortcut-options">
             <label className="palette-choice">
               <input
                 type="checkbox"
@@ -113,21 +113,21 @@ export function ShortcutHelp({
               />
               Light palette
             </label>
-          )}
-          <label className="palette-choice">
-            <input
-              type="checkbox"
-              checked={screenReader}
-              onChange={(event) => onScreenReader(event.currentTarget.checked)}
-            />
-            Screen reader mode
-          </label>
-          {platform === "other" && (
+            <label className="palette-choice">
+              <input
+                type="checkbox"
+                checked={screenReader}
+                onChange={(event) =>
+                  onScreenReader(event.currentTarget.checked)
+                }
+              />
+              Screen reader mode
+            </label>
             <button type="button" onClick={() => apply(defaults)}>
               Reset shortcuts
             </button>
-          )}
-        </div>
+          </div>
+        )}
         {failed && (
           <p role="alert">
             Couldn’t save shortcuts. Your previous keys are still active.

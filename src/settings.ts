@@ -15,6 +15,8 @@ export interface Settings {
   cursorBlink: boolean;
   /** macOS: Option sends Meta (Esc before the key) and types no symbols. */
   optionIsMeta: boolean;
+  /** The active pane gives its rows and new output to assistive technology. */
+  screenReader: boolean;
 }
 
 export const defaultSettings: Settings = {
@@ -24,6 +26,7 @@ export const defaultSettings: Settings = {
   cursor: "block",
   cursorBlink: false,
   optionIsMeta: false,
+  screenReader: false,
 };
 
 const storageKey = "canopy.settings.v1";
@@ -61,6 +64,7 @@ export function parseSettings(raw: string | null): Settings {
     cursor: choice(cursors, stored.cursor) ?? defaultSettings.cursor,
     cursorBlink: flag(stored.cursorBlink, defaultSettings.cursorBlink),
     optionIsMeta: flag(stored.optionIsMeta, defaultSettings.optionIsMeta),
+    screenReader: flag(stored.screenReader, defaultSettings.screenReader),
   };
 }
 

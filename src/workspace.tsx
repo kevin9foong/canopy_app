@@ -34,6 +34,7 @@ import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
+import { loadSettings, saveSettings, settingsEvent } from "./settings";
 import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
@@ -93,7 +94,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     initialText?: string;
     hidden?: boolean;
   }>();
-  const [screenReader, setScreenReader] = useState(false);
+  const [screenReader, setScreenReader] = useState(
+    () => loadSettings().screenReader,
+  );
+  useEffect(() => {
+    const update = () => setScreenReader(loadSettings().screenReader);
+    window.addEventListener(settingsEvent, update);
+    return () => window.removeEventListener(settingsEvent, update);
+  }, []);
   const [help, setHelp] = useState(false);
   const [preview, setPreview] = useState<PreviewSource>();
   const [settings, setSettings] = useState(false);
@@ -713,7 +721,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <ShortcutHelp
           keys={keys}
           screenReader={screenReader}
-          onScreenReader={setScreenReader}
+          onScreenReader={(screenReader) =>
+            saveSettings({ ...loadSettings(), screenReader })
+          }
           onChange={setKeys}
           onClose={() => setHelp(false)}
         />

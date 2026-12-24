@@ -155,6 +155,23 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </p>
           </section>
         )}
+        <section>
+          <h3>Accessibility</h3>
+          <label className="settings-check">
+            <input
+              type="checkbox"
+              checked={settings.screenReader}
+              onChange={(event) =>
+                change({ screenReader: event.currentTarget.checked })
+              }
+            />
+            Screen reader mode
+          </label>
+          <p>
+            The active pane gives its rows and its new output to assistive
+            technology.
+          </p>
+        </section>
         {failed && (
           <p role="alert">
             Couldn’t save the settings. They apply until this window closes.

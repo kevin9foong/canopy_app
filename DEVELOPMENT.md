@@ -8,6 +8,8 @@ Run these commands at the repository root on an interactive Windows desktop for 
 | `node dev.mjs bootstrap` | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies. |
 | `node dev.mjs run-isolated` | Launch an interactive debug cmd session, or on macOS a bash session with the prompt `CNP>`, with disposable state and no browser debugging port. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
 | `node dev.mjs scenario concurrent` | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`. |
+| `node dev.mjs check fast` | Run the formatting, lint, type, contract, unit and Rust checks that need no desktop, browser or release build. Runs every check, prints output only for failures and lists the failed commands. |
+| `node dev.mjs cargo ARGS` | Run Cargo with the toolchain that the checks use, such as `node dev.mjs cargo test --locked -p canopy-scheduler --test limits`. |
 | `node dev.mjs check` | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies. |
 | `node dev.mjs benchmark` | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display. |
 | `node dev.mjs collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded. |
@@ -26,7 +28,7 @@ The root command `node verify.mjs` retains the original evidence destination for
 
 The browser check requires a local Chrome or Edge installation. Run `node dev.mjs scenario browser` after bootstrap to build the test entry in a temporary directory and drive the real React and xterm view. Playwright serves the exact build files in memory. The fixture controls synthetic output deadlines and the pump polling clock. Native rendering and clipboard timers still use real time.
 
-Run `node tests/ipc-check.mjs` to compare the current API with the frozen V1 types. For intentional changes generate the TypeScript definitions with `UPDATE_BINDINGS=1` set only for `cargo test bindings_match` and review compatibility separately. Use a new protocol version for breaking changes. Never enable regeneration in verification.
+Run `node tests/ipc-check.mjs` to compare the current API with the frozen V1 types. For intentional changes generate the TypeScript definitions with `UPDATE_BINDINGS=1` set only for `node dev.mjs cargo test --locked bindings_match` and review compatibility separately. Use a new protocol version for breaking changes. Never enable regeneration in verification.
 
 The [Windows workflow](.github/workflows/verify.yml) invokes the same contract check and `node dev.mjs check`. The full check builds debug and release executables. The release test supplies a disposable LOCALAPPDATA and working directory, checks production profile selection and exercises the IPC boundary. Its shell can access the Windows account home. The debugger is supplied to the disposable WebView by the test process. It is not enabled by Canopy on ordinary launches.
 

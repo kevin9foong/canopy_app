@@ -400,15 +400,7 @@ fn queue_bindings_match() {
     ] {
         source.push_str(&format!("export {decl}\n"));
     }
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/queue-api.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/queue-api.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/queue-api.ts", &source);
 }
 
 #[cfg(test)]

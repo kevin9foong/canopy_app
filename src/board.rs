@@ -233,15 +233,7 @@ fn board_bindings_match() {
     ] {
         source.push_str(&format!("export {decl}\n"));
     }
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/board-api.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/board-api.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/board-api.ts", &source);
 }
 
 #[test]

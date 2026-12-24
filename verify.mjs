@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { configure, npmCommand } from "./tools/toolchain.mjs";
+import { headless, prepare } from "./tools/checks.mjs";
+import { npmCommand } from "./tools/toolchain.mjs";
 
 const mac = process.platform === "darwin";
 if (!mac && process.platform !== "win32")
@@ -12,12 +13,7 @@ if (process.argv[2] && process.argv[2] !== platform)
     "Native check requires a matching host, current host is " + platform,
   );
 console.log("Native verification", platform);
-configure();
-if (process.env.UPDATE_BINDINGS !== undefined)
-  throw Error(
-    "Unset UPDATE_BINDINGS before verification. Regenerate separately.",
-  );
-process.env.CARGO_NET_OFFLINE = "true";
+prepare();
 function run(bin, ...args) {
   console.log(">", bin, ...args);
   execFileSync(bin, args, {
@@ -30,36 +26,8 @@ const node = (...args) => run(process.execPath, ...args);
 if (!existsSync("node_modules/vite")) {
   run(...npmCommand(), "ci", "--offline", "--no-audit", "--no-fund");
 }
-run("cargo", "fmt", "--all", "--", "--check");
-node("tests/quality.mjs");
-node(
-  "--test",
-  "tests/seed-cards.node.mjs",
-  "tests/timing.node.mjs",
-  "tests/trace.node.mjs",
-  "tests/startup.node.mjs",
-  "tests/webview-probe.node.mjs",
-  "tests/powershell.node.mjs",
-  "tests/fresh-identity.node.mjs",
-  "tests/toolchain.node.mjs",
-);
-node("tests/ipc-check.mjs");
-node("tests/scheduler-boundary.mjs");
-node("node_modules/typescript/bin/tsc", "--noEmit");
-node("node_modules/vitest/vitest.mjs", "run");
-node("node_modules/vite/bin/vite.js", "build");
+for (const [bin, ...args] of headless) run(bin, ...args);
 node("tests/browser-check.mjs");
-run(
-  "cargo",
-  "clippy",
-  "--workspace",
-  "--locked",
-  "--all-targets",
-  "--",
-  "-D",
-  "warnings",
-);
-run("cargo", "test", "--workspace", "--locked");
 node("tools/soak.mjs", "--smoke");
 if (!mac && process.env.CANOPY_CODEX_EXE) {
   node("tests/provider-schema.mjs");

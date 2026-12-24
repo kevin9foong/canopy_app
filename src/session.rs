@@ -54,15 +54,7 @@ fn bindings_match() {
         RequestV1::decl(),
         ReplyV1::decl()
     );
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/api.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/api.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/api.ts", &source);
 }
 
 const LIMIT: usize = 65536;

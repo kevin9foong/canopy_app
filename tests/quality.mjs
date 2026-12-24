@@ -69,7 +69,9 @@ for (const file of globSync([
   const source = read(file);
   if (/^\/\/ Generated from src\/[^\r\n]+\.rs\r?\n/.test(source)) continue;
   if (!(await prettier.check(source, { filepath: file, endOfLine: "auto" }))) {
-    fail("Prettier mismatch in " + file);
+    fail(
+      `Prettier mismatch in ${file}. Run node node_modules/prettier/bin/prettier.cjs --write ${file}`,
+    );
   }
   formatted++;
 }

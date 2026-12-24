@@ -320,15 +320,7 @@ fn managed_bindings_match() {
         "// Generated from src/managed.rs\nexport {}\n",
         ManagedActionV1::decl()
     );
-    if std::env::var_os("UPDATE_BINDINGS").is_some() {
-        std::fs::write("src/managed-api.ts", &source).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string("src/managed-api.ts")
-            .unwrap()
-            .replace("\r\n", "\n"),
-        source
-    );
+    crate::bindings::check("src/managed-api.ts", &source);
 }
 #[test]
 fn input_placeholders_checked_before_start() {

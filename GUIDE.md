@@ -34,6 +34,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Ctrl+Shift+Z |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
+| Type the path of a file | Drag the file from another app onto a pane. The path is quoted for the shell, and that pane takes the keyboard |
 | Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |
 | Set the theme, font, font size and cursor for every terminal | Ctrl+, or the sliders button in the footer opens **Settings**. On macOS press ⌘,. Changes apply at once and stay after a relaunch. |
 | Read terminal output with assistive technology | Ctrl+Shift+/ opens **Keyboard shortcuts**. Tab to **Screen reader mode**, press Space, then Escape. Only the active pane exposes rows and announces new output. Turn it off the same way. On macOS, the checkbox is in **Settings**. The setting stays for later launches. |

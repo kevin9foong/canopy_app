@@ -44,9 +44,24 @@ If a clipboard read stalls, open Find with Ctrl+Shift+F and press Esc to return 
 
 Use Ctrl+Shift+F for a case-sensitive literal search in the current terminal. Enter advances, Shift+Enter goes back and Esc closes search. While the search field has focus, Canopy highlights visible matches and selects the current one for copying. The count refreshes when you type or navigate. When you reconnect to a running shell, Canopy restores up to 1,000 physical rows of scrollback within a 256 KiB limit. Wrapped lines can return as separate rows. Narrower panes can clip old lines. If a pattern of rows repeats after a history clear or reset, some newer rows may be hidden. Quit discards terminal history. Clearing scrollback hides prior rows from the restored view but does not securely erase the underlying memory.
 
+Use Ctrl+Shift+R, or ⇧⌘R on macOS, to preview terminal text as a document. The preview shows the selection, or the visible screen when nothing is selected. It lays out Markdown headings, lists, tables and task lists. Each code block has a Copy button, and **Copy Markdown** copies the whole text without the screen's indent. Web links open in your browser. Tags in the text are shown as text and never run. Esc closes the preview.
+
 If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+Down to jump to the previous or next prompt. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy leaves your shell profile unchanged.
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
+
+## See how much agent usage is left
+
+The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. The footer has no meter when no agent has reported a limit on this computer.
+
+| Agent | Where the numbers come from |
+| --- | --- |
+| Codex | The newest session log in the Codex folder. Codex writes its limits there after each reply. |
+| Claude Code, on macOS | Claude Code gives its limits only to a status line command. Select the meter, then **Show Claude usage**. Canopy adds a `statusLine` entry to the Claude Code settings file. The command saves the limits in the Canopy profile folder and shows nothing in Claude Code. The first numbers arrive with the next reply in Claude Code. **Stop reading Claude usage** removes the entry. |
+
+Canopy does not offer **Show Claude usage** when Claude Code already has a status line, and it never replaces one. Claude Code reports limits only for a subscription plan.
+
+Canopy sends no request and reads no credentials for these numbers. They are as old as the last reply of the agent, and the panel shows that age. A window whose reset time has passed shows as 100% left.
 
 ## Explore task dependencies
 

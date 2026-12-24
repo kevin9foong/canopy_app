@@ -9,6 +9,7 @@ import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
+import type { UsageV1 } from "./usage";
 import type { BoardActionV1, CardV1 } from "./board-api";
 import type { ManagedActionV1 } from "./managed-api";
 import type { QueueActionV1, QueueV1, LimitsV1 } from "./queue-api";
@@ -25,6 +26,8 @@ export interface SessionManager {
   reorder?(id: number, step: number): Promise<WindowStateV1>;
   titles?(): Promise<TitleV1[]>;
   open?(url: string): Promise<void>;
+  usage?(): Promise<UsageV1>;
+  connectClaude?(connect: boolean): Promise<UsageV1>;
   drag?(): Promise<void>;
   zoom?(): Promise<void>;
   projects?(): Promise<ProjectsV1>;
@@ -50,6 +53,8 @@ export const sessions: SessionManager = {
   reorder: (id, step) => invoke("reorder_group", { id, step }),
   titles: () => invoke("session_titles"),
   open: (url) => invoke("open_link", { url }),
+  usage: () => invoke("usage_read"),
+  connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
   drag: () => invoke("window_drag"),
   zoom: () => invoke("window_zoom"),
   projects: () => invoke("project_list"),

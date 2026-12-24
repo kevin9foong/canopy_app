@@ -12,6 +12,7 @@ import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { screenText } from "./preview-text";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -29,9 +30,11 @@ export function App({
   client,
   sleep,
   controls,
+  meters,
   switching,
   focusTerminal,
   readSelection,
+  readScreen,
   focused = true,
   screenReader = false,
   footerHost,
@@ -41,8 +44,11 @@ export function App({
   client: Client;
   sleep?: (ms: number) => Promise<void>;
   controls?: ReactNode;
+  /** Shown at the end of the footer, before Quit. */
+  meters?: ReactNode;
   switching?: boolean;
   readSelection?: RefObject<(() => string) | null>;
+  readScreen?: RefObject<(() => string) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
   focused?: boolean;
   screenReader?: boolean;
@@ -135,6 +141,19 @@ export function App({
     };
     window.addEventListener("canopy-palette", applyPalette);
     if (readSelection) readSelection.current = () => term.getSelection();
+    if (readScreen)
+      readScreen.current = () => {
+        const buffer = term.buffer.active;
+        return screenText(
+          Array.from({ length: term.rows }, (_, row) => {
+            const line = buffer.getLine(buffer.viewportY + row);
+            return {
+              text: line?.translateToString(true) ?? "",
+              wrapped: !!line?.isWrapped,
+            };
+          }),
+        );
+      };
     // Only the focused pane mounts Quit. Read its current ref so focus
     // changes and footer moves never restart the renderer or its pump.
     const focusQuit = (event: KeyboardEvent) => {
@@ -405,6 +424,7 @@ export function App({
       unwatch();
       input.dispose();
       if (readSelection) readSelection.current = null;
+      if (readScreen) readScreen.current = null;
       if (focusTerminal) focusTerminal.current = null;
       observer.disconnect();
       window.clearTimeout(noticeTimer);
@@ -419,7 +439,7 @@ export function App({
       applyReader.current = null;
       term.dispose();
     };
-  }, [client, sleep, focusTerminal, readSelection]);
+  }, [client, sleep, focusTerminal, readSelection, readScreen]);
   // Change only the accessibility tree. Restarting the pump would lose
   // selection and reset the scroll position on every pane switch.
   useLayoutEffect(() => {
@@ -434,6 +454,7 @@ export function App({
         {status}
       </span>
       {notice && <span role="alert">{notice}</span>}
+      {meters}
       <button
         ref={quit}
         aria-keyshortcuts="Control+Shift+Q"

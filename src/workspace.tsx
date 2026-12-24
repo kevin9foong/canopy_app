@@ -647,6 +647,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           New terminal
         </button>
         <button
+          className="quit"
           title="Quit Canopy and end all sessions"
           onClick={() =>
             void manager
@@ -962,7 +963,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <button
                         aria-label="New terminal"
                         aria-keyshortcuts={aria("terminal.new")}
-                        title={`New scratch terminal (${hint("terminal.new")})`}
+                        title={`New tab (${hint("terminal.new")})`}
                         disabled={switching}
                         onClick={() => void change()}
                       >

@@ -57,7 +57,10 @@ test("every binding that shipped before macOS support still works on both platfo
   ];
   for (const platform of ["mac", "other"] as const)
     for (const [chord, id] of original)
-      expect(match(chord, platform), `${chord} on ${platform}`).toBe(id);
+      // macOS has no Quit button to focus: Command+Q quits from the menu bar.
+      if (platform === "other" || id !== "app.quit")
+        expect(match(chord, platform), `${chord} on ${platform}`).toBe(id);
+  expect(match("Ctrl+Shift+Q", "mac")).toBeUndefined();
 });
 
 test("macOS adds the Cmd shortcuts people know from other terminals", () => {

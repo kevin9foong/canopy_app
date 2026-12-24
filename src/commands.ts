@@ -39,30 +39,30 @@ const specs = {
     shared: ["Ctrl+Shift+N"],
   },
   "terminal.new": {
-    label: "New scratch terminal",
+    label: "New tab",
     group: "Workspace",
     mac: ["Cmd+T"],
     custom: "new",
   },
   "group.previous": {
-    label: "Previous group",
+    label: "Previous tab",
     group: "Workspace",
     mac: ["Cmd+Shift+BracketLeft"],
     shared: ["Ctrl+PageUp", "Ctrl+Shift+Tab"],
   },
   "group.next": {
-    label: "Next group",
+    label: "Next tab",
     group: "Workspace",
     mac: ["Cmd+Shift+BracketRight"],
     shared: ["Ctrl+PageDown", "Ctrl+Tab"],
   },
   "group.move-up": {
-    label: "Move group up",
+    label: "Move tab back",
     group: "Workspace",
     shared: ["Ctrl+Shift+PageUp"],
   },
   "group.move-down": {
-    label: "Move group down",
+    label: "Move tab forward",
     group: "Workspace",
     shared: ["Ctrl+Shift+PageDown"],
   },
@@ -75,7 +75,7 @@ const specs = {
   "group.select-7": digit(7),
   "group.select-8": digit(8),
   "group.select-last": {
-    label: "Last group",
+    label: "Last tab",
     group: "Workspace",
     mac: ["Cmd+Digit9"],
   },
@@ -84,10 +84,12 @@ const specs = {
     group: "Workspace",
     mac: ["Cmd+B"],
   },
+  // macOS quits from the menu bar or with Command+Q, and shows no Quit
+  // button to focus.
   "app.quit": {
     label: "Focus Quit",
     group: "Workspace",
-    shared: ["Ctrl+Shift+Q"],
+    other: ["Ctrl+Shift+Q"],
   },
   "settings.open": {
     label: "Settings",
@@ -221,7 +223,7 @@ const specs = {
 
 function digit(n: number): Spec {
   return {
-    label: "Group " + n,
+    label: "Tab " + n,
     group: "Workspace",
     mac: ["Cmd+Digit" + n],
   };

@@ -220,7 +220,7 @@ async function exercise(root) {
     await page.keyboard.press("Control+Shift+d");
     await probe(2);
     assert.equal(new Set([app.pid, ...shells.map((s) => s.pid)]).size, 3);
-    await action("Move to new group");
+    await action("Move to new tab");
     await pane(1).waitFor({ state: "detached" });
     await probe(2);
     await capture("group");
@@ -264,7 +264,7 @@ async function exercise(root) {
     await expectShortcut("Control+Shift+T");
     await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
     await page
-      .getByRole("combobox", { name: "New scratch terminal shortcut" })
+      .getByRole("combobox", { name: "New tab shortcut" })
       .selectOption("H");
     await expectShortcut("Control+Shift+H");
     await page.getByRole("button", { name: "Reset shortcuts" }).click();

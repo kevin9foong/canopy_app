@@ -299,6 +299,7 @@
 /* macOS quits from the menu bar or with Command+Q, and the tab strip has
    its own New tab button. The footer does not repeat them. */
 :root[data-platform="mac"] .workspace footer button.quit,
+:root[data-platform="mac"] .empty-window button.quit,
 :root[data-platform="mac"]
   .workspace[data-strip]
   footer

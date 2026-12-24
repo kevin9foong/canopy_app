@@ -259,7 +259,9 @@ async function scenario(mode) {
         console.log("Ordered once, focused cursor, fresh command", i);
       }
     }
-    native("quit");
+    // The killed shell of the negative run left nothing to ask about.
+    if (mode === "negative") native("quit");
+    else native("quit", "confirm");
     await until(
       "explicit Quit cleanup",
       () => owned.every((pid) => !alive(pid)),

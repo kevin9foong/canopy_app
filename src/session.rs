@@ -66,8 +66,8 @@ fn bindings_match() {
 }
 
 const LIMIT: usize = 65536;
-const HISTORY_ROWS: usize = 1000;
-const HISTORY_BYTES: usize = 256 * 1024;
+const HISTORY_ROWS: usize = 10_000;
+const HISTORY_BYTES: usize = 1024 * 1024;
 
 fn underlying_screen(screen: &vt100::Screen) -> vt100::Parser {
     let mut copy = vt100::Parser::default();

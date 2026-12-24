@@ -51,9 +51,13 @@ if (location.hash === "#overnight") {
   };
   root.render(<Workspace manager={manager} />);
 } else if (location.hash === "#tabs") {
-  let first: typeof client | undefined = client;
+  let first: ReturnType<typeof createFixture> | undefined = {
+    client,
+    sleep,
+    controls,
+  };
   const desk = createDesk(() => {
-    const next = first ?? createFixture().client;
+    const next = first ?? createFixture();
     first = undefined;
     return next;
   });

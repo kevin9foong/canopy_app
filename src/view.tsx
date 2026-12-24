@@ -42,6 +42,7 @@ export function App({
   keys = defaults,
   openLink,
   openFile,
+  ended,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -59,6 +60,8 @@ export function App({
   openLink?: (url: string) => void;
   /** Show a document or image at a path from the terminal. */
   openFile?: (path: string) => void;
+  /** The shell of this terminal has exited. */
+  ended?: () => void;
 }) {
   const keymap = useRef(keys);
   keymap.current = keys;
@@ -66,6 +69,8 @@ export function App({
   follow.current = openLink;
   const show = useRef(openFile);
   show.current = openFile;
+  const exited = useRef(ended);
+  exited.current = ended;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -449,6 +454,7 @@ export function App({
           resetTerminal(term);
           term.write("\x1b[?25l");
           setStatus("Session ended");
+          exited.current?.();
         }
       })
       .catch(fail);

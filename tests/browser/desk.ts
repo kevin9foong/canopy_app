@@ -4,7 +4,8 @@ import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
 import type { UsageV1 } from "../../src/usage";
 
-type Shell = { client: Client; ended: boolean; unread: boolean };
+type Fixture = { client: Client; controls: { end(): void } };
+type Shell = Fixture & { ended: boolean; unread: boolean };
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -17,7 +18,7 @@ function without(tree: Tree, id: number): Tree | undefined {
 
 // A window with groups, splits, titles and reordering, like the desktop
 // runtime. Its state lives in memory and resets on reload.
-export function createDesk(shell: () => Client) {
+export function createDesk(shell: () => Fixture) {
   const shells = new Map<number, Shell>();
   const titles = new Map<number, TitleV1>();
   const opened: string[] = [];
@@ -54,7 +55,7 @@ export function createDesk(shell: () => Client) {
   let active = 0;
   let last = 0;
   const open = () => {
-    shells.set(++last, { client: shell(), ended: false, unread: false });
+    shells.set(++last, { ...shell(), ended: false, unread: false });
     return last;
   };
   groups.push(open());
@@ -176,8 +177,18 @@ export function createDesk(shell: () => Client) {
     unread(id: number) {
       shells.get(id)!.unread = true;
     },
+    /** The shell exits, as it does after the exit command. */
     end(id: number) {
       shells.get(id)!.ended = true;
+      shells.get(id)!.controls.end();
+    },
+    /** A tab whose session had ended before this window opened it. */
+    restoreEnded() {
+      const id = open();
+      shells.get(id)!.ended = true;
+      shells.get(id)!.controls.end();
+      groups.push(id);
+      return id;
     },
   };
   return { manager, controls };

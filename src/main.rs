@@ -611,6 +611,7 @@ fn run() -> anyhow::Result<()> {
                 }
             }
             RunEvent::Exit => {
+                _app.state::<Recovery>().seal(&_app.state::<Registry>());
                 _app.state::<queue::Runner>().shutdown();
                 #[cfg(target_os = "macos")]
                 _app.state::<Registry>().shutdown();

@@ -284,6 +284,20 @@ impl State {
     }
 }
 
+// The first size of a new shell, from the rows and columns of the pane that
+// it opens beside. A split gives the shell less than half of that pane,
+// because each pane has its own margin and a divider sits between the two.
+// The size must not be more than the pane gets: zsh fills the width it is
+// told with spaces before its first prompt, and in a narrower pane those
+// spaces wrap and leave a stray mark above the prompt.
+fn first_size((rows, cols): (u16, u16), split: Option<&str>) -> (u16, u16) {
+    match split {
+        Some("x") => (rows, (cols.saturating_sub(10) / 2).max(2)),
+        Some(_) => ((rows.saturating_sub(2) / 2).max(2), cols),
+        None => (rows, cols),
+    }
+}
+
 // A project pane stays inside its project folder. The folder asked for is
 // one a shell told, so it counts only by the place it really is: a path
 // through `..` or through a link can start inside the project and end
@@ -670,23 +684,35 @@ impl Registry {
                 let neighbour = target
                     .or(requested.is_none().then_some(local.active))
                     .and_then(|id| state.sessions.get(&id).cloned());
+                let beside = state.sessions.get(&target.unwrap_or(local.active)).cloned();
                 drop(state);
                 // Read the session only after releasing the registry lock.
                 let inherited = neighbour.and_then(|entry| entry.session.as_ref()?.cwd());
+                let size = beside
+                    .and_then(|entry| Some(entry.session.as_ref()?.size()))
+                    .map_or(crate::session::START, |size| {
+                        first_size(size, target.and(axis.as_deref()))
+                    });
                 let session = match project {
                     Some((p, folder)) => {
                         let home = p.cwd(folder)?;
-                        Session::start(&Launch {
-                            shell: settings.shell.clone(),
-                            cwd: inside(home, inherited),
-                        })?
+                        Session::start_sized(
+                            &Launch {
+                                shell: settings.shell.clone(),
+                                cwd: inside(home, inherited),
+                            },
+                            size,
+                        )?
                     }
                     None => match inherited {
-                        Some(cwd) => Session::start(&Launch {
-                            shell: settings.shell.clone(),
-                            cwd,
-                        })?,
-                        None => Session::start(settings)?,
+                        Some(cwd) => Session::start_sized(
+                            &Launch {
+                                shell: settings.shell.clone(),
+                                cwd,
+                            },
+                            size,
+                        )?,
+                        None => Session::start_sized(settings, size)?,
                     },
                 };
                 state = self.state.lock().unwrap();
@@ -1042,6 +1068,58 @@ fn new_panes_start_in_the_folder_of_their_neighbour() -> Result<()> {
     assert_eq!(folder(1), None);
     registry.shutdown();
     std::fs::remove_dir(&root)?;
+    Ok(())
+}
+
+// A shell that starts wider than its pane prints its first prompt for the
+// wrong width.
+#[cfg(test)]
+#[test]
+fn a_new_shell_starts_at_the_size_of_the_pane_it_gets() -> Result<()> {
+    #[cfg(windows)]
+    let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+    #[cfg(not(windows))]
+    let shell = PathBuf::from("/bin/sh");
+    let registry = Registry::open(Launch {
+        shell,
+        cwd: std::env::temp_dir(),
+    })?;
+    let size = |id| match registry.route(1, id, RequestV1::Read { after: None }) {
+        Ok(ReplyV1::Frame { rows, cols, .. }) => (rows, cols),
+        _ => panic!("expected a live shell"),
+    };
+    let create = |target, axis: Option<&str>| {
+        registry.apply(
+            1,
+            ActionV1::Create {
+                target,
+                axis: axis.map(str::to_owned),
+            },
+        )
+    };
+    registry.route(
+        1,
+        1,
+        RequestV1::Resize {
+            rows: 40,
+            cols: 120,
+        },
+    )?;
+    // A split to the right shares the columns, and a split below the rows.
+    assert_eq!(create(Some(1), Some("x"))?.active, 2);
+    assert_eq!(size(2), (40, 55));
+    assert_eq!(create(Some(1), Some("y"))?.active, 3);
+    assert_eq!(size(3), (19, 120));
+    // A new tab starts at the size of the active pane.
+    registry.apply(1, ActionV1::Select { id: 2 })?;
+    assert_eq!(create(None, None)?.active, 4);
+    assert_eq!(size(4), (40, 55));
+    assert_eq!(size(1), (40, 120));
+    // A pane too small to share still gives a size that a shell can take.
+    assert_eq!(first_size((2, 2), Some("x")), (2, 2));
+    assert_eq!(first_size((2, 2), Some("y")), (2, 2));
+    #[cfg(target_os = "macos")]
+    registry.shutdown();
     Ok(())
 }
 

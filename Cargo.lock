@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "canopy"
-version = "1.0.0-rc.20"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "canopy-orchestration",

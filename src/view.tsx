@@ -191,6 +191,16 @@ export function App({
       },
     });
     term.open(node);
+    // Select All takes every row of the screen, and the rows after the
+    // last line of text are empty. The copied text ends at that line.
+    const selected = () => term.getSelection().replace(/[\r\n]+$/, "");
+    const onCopy = (event: ClipboardEvent) => {
+      if (!term.hasSelection() || !event.clipboardData) return;
+      event.clipboardData.setData("text/plain", selected());
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    node.addEventListener("copy", onCopy, true);
     const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
@@ -318,7 +328,7 @@ export function App({
     const clipboard = async (action: "copy" | "paste") => {
       try {
         if (action === "copy") {
-          const text = term.getSelection();
+          const text = selected();
           if (text) await navigator.clipboard.writeText(text);
         } else if (active && ready) {
           const generation = focusGeneration;
@@ -507,6 +517,7 @@ export function App({
       observer.disconnect();
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
+      node.removeEventListener("copy", onCopy, true);
       field.removeEventListener("input", search);
       field.removeEventListener("blur", highlights.clear);
       highlights.clear();

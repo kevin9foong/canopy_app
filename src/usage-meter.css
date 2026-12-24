@@ -203,3 +203,22 @@
     color: var(--warning);
   }
 }
+
+/* The marks are filled shapes, unlike the stroked icons of the footer. */
+.workspace footer .agent-logo,
+.usage-panel .agent-logo {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  stroke: none;
+}
+.workspace footer .agent-logo[data-agent="claude"],
+.usage-panel .agent-logo[data-agent="claude"] {
+  fill: #d97757;
+}
+.usage-panel h2 span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}

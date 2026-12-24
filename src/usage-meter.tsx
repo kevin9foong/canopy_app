@@ -17,6 +17,7 @@ import {
   tightest,
   windowName,
 } from "./limits";
+import { AgentLogo, hasLogo } from "./agent-logos";
 import "./usage-meter.css";
 
 const seconds = () => Math.floor(Date.now() / 1000);
@@ -163,7 +164,10 @@ export function UsageMeter({
             {usage.agents.map((agent) => (
               <section key={agent.agent}>
                 <h2>
-                  {agentNames[agent.agent] ?? agent.agent}
+                  <span>
+                    <AgentLogo agent={agent.agent} />
+                    {agentNames[agent.agent] ?? agent.agent}
+                  </span>
                   <small>{age(agent.updated, now)}</small>
                 </h2>
                 {agent.limits.map((limit) => {
@@ -196,7 +200,14 @@ export function UsageMeter({
             {usage.claude !== "missing" &&
               !(claude && usage.claude !== "connected") && (
                 <section>
-                  {!claude && <h2>Claude</h2>}
+                  {!claude && (
+                    <h2>
+                      <span>
+                        <AgentLogo agent="claude" />
+                        Claude
+                      </span>
+                    </h2>
+                  )}
                   {!claude && (
                     <p>
                       {usage.claude === "connected"
@@ -231,7 +242,11 @@ function Chip({ agent, now }: { agent: AgentUsageV1; now: number }) {
   const free = left(tightest(agent, now), now);
   return (
     <span className="usage-chip" data-level={level(free)}>
-      {agentNames[agent.agent] ?? agent.agent}
+      {hasLogo(agent.agent) ? (
+        <AgentLogo agent={agent.agent} />
+      ) : (
+        (agentNames[agent.agent] ?? agent.agent)
+      )}
       <span className="usage-bars" aria-hidden="true">
         {agent.limits.map((limit) => (
           <i

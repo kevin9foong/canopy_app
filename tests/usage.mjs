@@ -44,7 +44,10 @@ export async function usage(page, origin, capture) {
   // Codex reports one window. The chip gives what is left of it.
   await report({ claude: "available", agents: [codex] });
   await named("Codex 91% left (weekly)");
-  assert.equal(await meter.innerText(), "Codex\n91%");
+  // The chip is the mark of the agent, its bars and the number. The name
+  // is in the label, for a tooltip and for assistive technology.
+  assert.equal(await meter.innerText(), "91%");
+  assert.equal(await meter.locator('svg[data-agent="codex"]').count(), 1);
   assert.equal(await meter.locator(".usage-bars i").count(), 1);
   assert.equal(
     await meter.locator(".usage-chip").getAttribute("data-level"),
@@ -54,7 +57,7 @@ export async function usage(page, origin, capture) {
   assert.equal((await quit.boundingBox()).x, quitAt);
   const box = await meter.boundingBox();
   assert.ok(box.x + box.width <= quitAt, "meter is left of Quit");
-  assert.ok(box.width < 120, `chip is ${box.width}px wide`);
+  assert.ok(box.width < 90, `chip is ${box.width}px wide`);
 
   // The panel names each window, what is left and when it starts again.
   await meter.click();
@@ -81,7 +84,24 @@ export async function usage(page, origin, capture) {
   // Its first report arrives while the panel is open.
   await report({ claude: "connected", agents: [codex, claude] });
   await named("Codex 91% left (weekly), Claude 8% left (5-hour)");
-  assert.equal(await meter.innerText(), "Codex\n91%\nClaude\n8%");
+  assert.equal(await meter.innerText(), "91%\n8%");
+  assert.deepEqual(
+    await meter
+      .locator("svg.agent-logo")
+      .evaluateAll((marks) => marks.map((mark) => mark.dataset.agent)),
+    ["codex", "claude"],
+  );
+  assert.deepEqual(await panel.locator("h2 span").allInnerTexts(), [
+    "Codex",
+    "Claude",
+  ]);
+  // The Claude mark keeps its own color. The OpenAI mark takes the text color.
+  assert.equal(
+    await meter
+      .locator('svg[data-agent="claude"]')
+      .evaluate((mark) => getComputedStyle(mark).fill),
+    "rgb(217, 119, 87)",
+  );
   assert.deepEqual(
     await meter
       .locator(".usage-chip")

@@ -3,16 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to release, such as 1.0.0
-        required: true
+        description: Version, such as 1.0.0. Leave empty to choose it from the commits.
+        required: false
         type: string
 permissions:
   contents: read
 # One release at a time, so that two runs cannot both push to main.
 concurrency: release
 jobs:
-  # One job sets the version and creates the draft. Two build jobs that each
-  # look for the draft at the same time would create two.
+  # One job chooses the version and creates the draft. Two build jobs that
+  # each look for the draft at the same time would create two.
   draft:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -22,28 +22,61 @@ jobs:
       id: ${{ steps.release.outputs.id }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      # This checkout keeps its credentials, because the next step pushes.
+      # This checkout keeps its credentials, because the next step pushes. It
+      # fetches every commit and tag, because that step reads the commits since
+      # the last release.
       - uses: actions/checkout@v4
-      - name: Set the version, commit it to main and tag it
+        with:
+          fetch-depth: 0
+      - name: Choose the version, commit it to main and tag it
         id: version
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "::error::$VERSION is not a version such as 1.0.0 or 1.0.0-rc.21"
-            exit 1
-          fi
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Run this workflow from main"
             exit 1
           fi
+          current=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ -z "$VERSION" ] && ! git rev-parse --quiet --verify "refs/tags/v$current" > /dev/null; then
+            # Cargo.toml names a version that has no tag yet. Release that one.
+            VERSION=$current
+          elif [ -z "$VERSION" ]; then
+            if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$current"; then
+              echo "::error::The last release, $current, is a pre-release. Enter the version to release."
+              exit 1
+            fi
+            # The titles of the commits since the last release choose the version.
+            subjects=$(git log --format=%s "v$current..HEAD")
+            bodies=$(git log --format=%b "v$current..HEAD")
+            IFS=. read -r major minor patch <<< "$current"
+            if grep -Eq '^[a-z]+(\([^)]*\))?!: ' <<< "$subjects" ||
+              grep -Eq '^BREAKING[ -]CHANGE: ' <<< "$bodies"; then
+              VERSION="$((major + 1)).0.0"
+            elif grep -Eq '^feat(\([^)]*\))?: ' <<< "$subjects"; then
+              VERSION="$major.$((minor + 1)).0"
+            elif grep -Eq '^fix(\([^)]*\))?: ' <<< "$subjects"; then
+              VERSION="$major.$minor.$((patch + 1))"
+            elif [ "$(gh release view "v$current" --json isDraft --jq .isDraft 2> /dev/null)" = true ]; then
+              # The last run stopped before it published. Build that release again.
+              VERSION=$current
+            else
+              echo "::error::No feat or fix since v$current, so there is nothing to release. Enter a version to release anyway."
+              exit 1
+            fi
+          fi
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$VERSION"; then
+            echo "::error::$VERSION is not a version such as 1.0.0 or 1.0.0-rc.21"
+            exit 1
+          fi
+          echo "Releasing $VERSION. The last release was $current." >> "$GITHUB_STEP_SUMMARY"
           tag="v$VERSION"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           # A rerun finds the tag. Build what it names and change nothing.
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
             exit 0
           fi
-          current=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           if [ "$current" != "$VERSION" ]; then
             sed '/^\[package\]/,/^\[/s/^version = ".*"/version = "'"$VERSION"'"/' Cargo.toml > Cargo.toml.new
             mv Cargo.toml.new Cargo.toml
@@ -137,3 +170,32 @@ jobs:
         with:
           releaseId: ${{ needs.draft.outputs.id }}
           args: --config tauri.release.conf.json ${{ matrix.args }} ${{ env.SIGNED_CONFIG }} -- --locked
+
+  # Both builds passed, so the draft has every file. Installed copies see the
+  # release from here on.
+  publish:
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.draft.outputs.tag }}
+        run: |
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for wanted in 'latest\.json' '\.dmg' '-setup\.exe' '\.app\.tar\.gz'; do
+            if ! grep -Eq -e "$wanted\$" <<< "$assets"; then
+              echo "::error::The draft has no file that ends in $wanted, so it stays a draft"
+              exit 1
+            fi
+          done
+          # A version such as 1.2.0-rc.1 is for testers. Installed copies only
+          # read the latest release, which a pre-release never is.
+          case $TAG in
+            *-*) gh release edit "$TAG" --draft=false --prerelease ;;
+            *) gh release edit "$TAG" --draft=false --latest ;;
+          esac

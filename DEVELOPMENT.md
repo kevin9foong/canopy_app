@@ -128,21 +128,21 @@ For a supplemental input check against an earlier build, run the same command fr
 
 ## Releasing
 
-You start the [release workflow](.github/workflows/release.yml) by hand and give it a version. The workflow sets the version, builds a universal macOS app and a Windows x64 installer, and uploads them to a draft GitHub release. Installed copies offer the new version after you publish the draft.
+You start the [release workflow](.github/workflows/release.yml) by hand. The workflow chooses the version, builds a universal macOS app and a Windows x64 installer, and publishes them as a GitHub release. Installed copies offer the new version as soon as the workflow finishes.
 
-1. On GitHub, open **Actions**, choose **Canopy release**, then choose **Run workflow**. Keep the `main` branch and enter the version, such as `1.0.0`. From a terminal, the same run is:
+1. On GitHub, open **Actions**, choose **Canopy release**, then choose **Run workflow**. Keep the `main` branch and leave the version empty. From a terminal, the same run is:
 
    ```
-   gh workflow run release.yml -f version=1.0.0
+   gh workflow run release.yml
    ```
 
-2. The workflow writes the version to `Cargo.toml` and `Cargo.lock`, commits that change to `main` as `chore(release): 1.0.0`, and tags the commit `v1.0.0`. This commit has no pull request, and the [verification workflow](.github/workflows/verify.yml) does not run on it.
-3. Pull `main` afterwards, so that your checkout has the new version.
-4. Wait for both build jobs to pass. If one fails, choose **Re-run failed jobs**. To start again from the beginning, run the workflow with the same version: it finds the tag and builds the same commit. Do not publish a draft that lacks a platform.
-5. Install the `.dmg` and the `-setup.exe` from the draft and test them.
-6. Publish the release with **Set as a pre-release** cleared and **Set as the latest release** selected.
+2. The workflow reads the titles of the commits on `main` since the last release. A title with `!` before the colon, or a `BREAKING CHANGE:` line in a commit message, raises the major version. Otherwise a `feat` raises the minor version, and otherwise a `fix` raises the patch version. With none of these, the workflow stops, because there is nothing to release. [AGENTS.md](AGENTS.md) has the rules for titles.
+3. To choose the version yourself, enter it, such as `1.2.0` or `1.2.0-rc.1`. Do this for a pre-release, and for the release after one.
+4. The workflow writes the version to `Cargo.toml` and `Cargo.lock`, commits that change to `main` as `chore(release): 1.2.0`, and tags the commit `v1.2.0`. This commit has no pull request, and the [verification workflow](.github/workflows/verify.yml) does not run on it. Pull `main` afterwards, so that your checkout has the new version.
+5. When both builds pass, the workflow publishes the release as the latest release. Nobody tests the installers first, so merge only what you would ship. A version with a suffix, such as `1.2.0-rc.1`, is published as a pre-release for testers to download.
+6. If a build fails, the release stays a draft that no installed copy sees. Choose **Re-run failed jobs**, or run the workflow again: with no new `feat` or `fix`, it finds the draft and builds the same version.
 
-Installed copies read `latest.json` from the latest published release that is not a pre-release. Drafts and pre-releases never reach them. The pre-release setting on GitHub decides this, not the version number. Publish a version such as `1.0.0-rc.21` as a full release if users must receive it.
+Installed copies read `latest.json` from the latest published release that is not a pre-release. Drafts and pre-releases never reach them.
 
 A copy looks for an update when a window opens and every six hours. It offers only a higher version.
 

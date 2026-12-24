@@ -36,6 +36,7 @@ export function TabStrip({
   create,
   close,
   move,
+  doubleClickCreates = true,
 }: {
   tabs: Tab[];
   disabled: boolean;
@@ -44,6 +45,8 @@ export function TabStrip({
   create: () => void;
   close?: (id: number) => void;
   move?: (id: number, steps: number) => void;
+  // Off under an overlay title bar, where a double-click zooms the window.
+  doubleClickCreates?: boolean;
 }) {
   const current = useRef<HTMLDivElement>(null);
   const currentId = tabs.find((tab) => tab.current)?.id;
@@ -66,7 +69,12 @@ export function TabStrip({
       className="tab-strip"
       onDoubleClick={(event) => {
         // The empty part of the strip opens a tab, as in a browser.
-        if (event.target === event.currentTarget && !disabled) create();
+        if (
+          doubleClickCreates &&
+          event.target === event.currentTarget &&
+          !disabled
+        )
+          create();
       }}
     >
       <div role="tablist" aria-label="Terminal tabs">

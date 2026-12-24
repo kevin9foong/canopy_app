@@ -28,6 +28,8 @@ export interface SessionManager {
   open?(url: string): Promise<void>;
   usage?(): Promise<UsageV1>;
   connectClaude?(connect: boolean): Promise<UsageV1>;
+  drag?(): Promise<void>;
+  zoom?(): Promise<void>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
   ready?(id: number): Promise<void>;
@@ -53,6 +55,8 @@ export const sessions: SessionManager = {
   open: (url) => invoke("open_link", { url }),
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
+  drag: () => invoke("window_drag"),
+  zoom: () => invoke("window_zoom"),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   ready: (id) => invoke("pane_ready", { id }),

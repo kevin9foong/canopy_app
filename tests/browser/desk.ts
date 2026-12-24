@@ -47,6 +47,7 @@ export function createDesk(shell: () => Client) {
       })),
     };
   };
+  const moves: string[] = [];
   let groups: Tree[] = [];
   let active = 0;
   let last = 0;
@@ -88,6 +89,8 @@ export function createDesk(shell: () => Client) {
           };
       return usage();
     },
+    drag: async () => void moves.push("drag"),
+    zoom: async () => void moves.push("zoom"),
     async reorder(id, step) {
       const from = index(id);
       const to = from + step;
@@ -144,6 +147,7 @@ export function createDesk(shell: () => Client) {
   const controls = {
     state,
     opened: () => [...opened],
+    moves: () => [...moves],
     title(id: number, title?: string, cwd?: string) {
       titles.set(id, { id, title, cwd });
     },

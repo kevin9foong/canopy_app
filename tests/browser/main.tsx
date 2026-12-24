@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { loadFonts } from "../../src/fonts";
+import { startSettings } from "../../src/settings";
 import { App } from "../../src/view";
 import { createFixture } from "./fake";
 import { createDesk } from "./desk";
@@ -18,6 +19,7 @@ document.documentElement.dataset.platform =
     : "other";
 if (new URLSearchParams(location.search).has("titlebar"))
   document.documentElement.dataset.titlebar = "overlay";
+startSettings();
 const { client, sleep, controls } = createFixture();
 Object.assign(window, { canopyFixture: controls });
 const container = createRoot(document.getElementById("root")!);

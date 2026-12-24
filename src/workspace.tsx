@@ -33,6 +33,7 @@ import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
+import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
@@ -94,6 +95,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [screenReader, setScreenReader] = useState(false);
   const [help, setHelp] = useState(false);
   const [preview, setPreview] = useState<PreviewSource>();
+  const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
     const update = (event: StorageEvent) => {
@@ -292,6 +294,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       !creating &&
       !help &&
       !preview &&
+      !settings &&
       (!board || board.hidden)
     ) {
       selected.current?.scrollIntoView({ block: "nearest" });
@@ -306,6 +309,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     creating,
     help,
     preview,
+    settings,
     board,
     closing,
   ]);
@@ -525,6 +529,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 },
           );
         };
+      case "settings.open":
+        return () => setSettings(true);
       case "board.open":
         return manager.board && (() => setBoard({}));
       case "board.draft":
@@ -582,6 +588,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         creating ||
         help ||
         preview ||
+        settings ||
         (board && !board.hidden)
       )
         return;
@@ -686,6 +693,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           onClose={() => setHelp(false)}
         />
       )}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       {overlay && expanded && (
         <header className="window-title">{labelOf(group).label}</header>
       )}
@@ -872,6 +880,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     !menu &&
                     !help &&
                     !preview &&
+                    !settings &&
                     !creating &&
                     (!board || !!board.hidden)
                   }
@@ -942,6 +951,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         }}
                       >
                         •••
+                      </button>
+                      <button
+                        aria-label="Settings"
+                        aria-keyshortcuts={aria("settings.open")}
+                        title={`Settings (${hint("settings.open")})`}
+                        aria-haspopup="dialog"
+                        disabled={switching}
+                        onClick={() => setSettings(true)}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
+                          <circle cx="10.5" cy="4.5" r="1.5" />
+                          <circle cx="5.5" cy="11.5" r="1.5" />
+                        </svg>
                       </button>
                       <button
                         aria-label="Keyboard shortcuts"

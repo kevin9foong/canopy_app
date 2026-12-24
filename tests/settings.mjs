@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+
+// Settings apply at once to every open terminal and stay after a relaunch.
+export async function settings(page, origin, capture) {
+  const key = "canopy.settings.v1";
+  const press = (keys) => page.keyboard.press(keys);
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const rows = (id) => page.locator(`[data-pane="${id}"] .xterm-rows`);
+  const style = (id, name) =>
+    rows(id).evaluate((node, name) => getComputedStyle(node)[name], name);
+  const palette = () =>
+    page.evaluate(() => document.documentElement.dataset.palette ?? "dark");
+  const stored = () =>
+    page.evaluate((key) => JSON.parse(localStorage.getItem(key)), key);
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const size = dialog.getByRole("group", { name: "Font size" });
+
+  await page.goto(origin + "/index.html?platform=mac#tabs");
+  await page.reload();
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  await page.reload();
+  await focused(1);
+  assert.equal(await style(1, "fontSize"), "14px");
+  assert.match(await style(1, "fontFamily"), /^"JetBrains Mono"/);
+  assert.equal(await palette(), "dark");
+
+  // Command+comma opens Settings, as in other macOS apps.
+  await press("Meta+Comma");
+  await dialog.waitFor();
+  assert.equal(await size.locator("output").innerText(), "14");
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "Reset to defaults" })
+      .isDisabled(),
+    true,
+  );
+
+  // Each change shows in the terminal behind the dialog.
+  await dialog.getByLabel("Theme", { exact: true }).selectOption("light");
+  assert.equal(await palette(), "light");
+  await size.getByRole("button", { name: "Larger font" }).click();
+  await size.getByRole("button", { name: "Larger font" }).click();
+  assert.equal(await size.locator("output").innerText(), "16");
+  assert.equal(await style(1, "fontSize"), "16px");
+  await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
+  assert.match(await style(1, "fontFamily"), /^"?Menlo"?, "JetBrains Mono"/);
+  await dialog.getByLabel("Cursor", { exact: true }).selectOption("bar");
+  await dialog.getByLabel("Use Option as Meta").check();
+  assert.deepEqual(await stored(), {
+    theme: "light",
+    font: "Menlo",
+    fontSize: 16,
+    cursor: "bar",
+    cursorBlink: false,
+    optionIsMeta: true,
+  });
+  if (capture) await capture("settings");
+
+  // Escape returns to the terminal, which now has the bar cursor.
+  await press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await focused(1);
+  await page.locator('[data-pane="1"] .xterm-cursor-bar').waitFor();
+
+  // Zoom is for one pane. Reset returns to the size from Settings.
+  await press("Meta+Equal");
+  assert.equal(await style(1, "fontSize"), "17px");
+  await press("Meta+0");
+  assert.equal(await style(1, "fontSize"), "16px");
+  // A new pane starts with the settings.
+  await press("Meta+d");
+  await focused(2);
+  assert.equal(await style(2, "fontSize"), "16px");
+
+  // The settings are still there after a relaunch.
+  await page.reload();
+  await focused(1);
+  assert.equal(await style(1, "fontSize"), "16px");
+  assert.equal(await palette(), "light");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await dialog.waitFor();
+  assert.equal(
+    await dialog.getByLabel("Theme", { exact: true }).inputValue(),
+    "light",
+  );
+  assert.equal(
+    await dialog.getByLabel("Font", { exact: true }).inputValue(),
+    "Menlo",
+  );
+
+  // Match system follows the appearance of the computer while it changes.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dialog.getByLabel("Theme", { exact: true }).selectOption("system");
+  assert.equal(await palette(), "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.palette === "light",
+  );
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.palette === undefined,
+  );
+
+  // Reset puts every setting back and removes the stored copy.
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  assert.equal(await style(1, "fontSize"), "14px");
+  assert.equal(await palette(), "dark");
+  assert.equal(await stored(), null);
+  assert.equal(
+    await dialog.getByLabel("Font", { exact: true }).inputValue(),
+    "",
+  );
+  assert.equal(
+    await dialog.getByLabel("Cursor", { exact: true }).inputValue(),
+    "block",
+  );
+  await press("Escape");
+  await focused(1);
+  await page.locator('[data-pane="1"] .xterm-cursor-block').waitFor();
+
+  // Windows opens it with Control+comma, and has no Option key setting.
+  await page.goto(origin + "/index.html#tabs");
+  await page.reload();
+  await focused(1);
+  await press("Control+Comma");
+  await dialog.waitFor();
+  assert.equal(await dialog.getByLabel("Use Option as Meta").count(), 0);
+  await press("Escape");
+  await focused(1);
+  console.log("Browser passed settings for theme, font, cursor and Option key");
+}

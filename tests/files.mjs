@@ -151,6 +151,23 @@ export async function files(page, origin, capture) {
       .waitFor();
     assert.equal(await dialog.count(), 0);
 
+    // A path that folds over two rows is one link, from either row.
+    await page.evaluate(() => {
+      const { cols } = window.canopyFixture
+        .inspect()
+        .requests.findLast((request) => request.kind === "resize");
+      window.canopyDesk.file("folded/notes.md", "# Folded\n");
+      window.canopyFixture.output(
+        "\r\n" + "#".repeat(cols - 10) + " folded/notes.md\r\n",
+      );
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "tes.md" }).waitFor();
+    await click("tes.md", modifier);
+    await dialog.getByRole("heading", { name: "Folded" }).waitFor();
+    assert.equal((await read()).at(-1), "1 folded/notes.md");
+    await close();
+
     // Text that nests too deep to lay out shows as it was written.
     await click("deep.md", modifier);
     await dialog.locator("pre.md-plain").waitFor();

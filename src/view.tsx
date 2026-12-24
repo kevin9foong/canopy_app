@@ -14,6 +14,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { screenText } from "./preview-text";
+import { findPaths } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -40,6 +41,7 @@ export function App({
   footerHost,
   keys = defaults,
   openLink,
+  openFile,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -55,11 +57,15 @@ export function App({
   footerHost?: HTMLElement;
   keys?: Keymap;
   openLink?: (url: string) => void;
+  /** Show a document or image at a path from the terminal. */
+  openFile?: (path: string) => void;
 }) {
   const keymap = useRef(keys);
   keymap.current = keys;
   const follow = useRef(openLink);
   follow.current = openLink;
+  const show = useRef(openFile);
+  show.current = openFile;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -131,6 +137,28 @@ export function App({
         leave: () => hint(false),
       }),
     );
+    // A path to a document or an image opens in Preview the same way.
+    term.registerLinkProvider({
+      provideLinks(row, done) {
+        const line = term.buffer.active.getLine(row - 1);
+        if (!line || !show.current) return done(undefined);
+        const links = findPaths(line.translateToString(true)).map(
+          ({ path, start }) => ({
+            text: path,
+            range: {
+              start: { x: start + 1, y: row },
+              end: { x: start + path.length, y: row },
+            },
+            activate(event: MouseEvent) {
+              if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
+            },
+            hover: () => hint(true),
+            leave: () => hint(false),
+          }),
+        );
+        done(links.length ? links : undefined);
+      },
+    });
     term.open(node);
     const prompts = promptMarks(term);
     const applyPalette = () => {

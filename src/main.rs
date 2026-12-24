@@ -5,6 +5,7 @@ mod catalog;
 mod codex_process;
 #[cfg(windows)]
 mod codex_rpc;
+mod files;
 #[cfg(debug_assertions)]
 mod fixture;
 mod launch;
@@ -290,6 +291,30 @@ async fn usage_connect_claude(
     .map_err(|e| e.to_string())?
 }
 
+// The person opened a path from the terminal with the command key.
+#[tauri::command]
+async fn preview_file(
+    window: tauri::WebviewWindow,
+    id: u32,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    let owner = authorize(&window)?;
+    let folder = window
+        .state::<Registry>()
+        .folder(owner, id)
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let home =
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        files::resolve(&path, folder.as_deref(), home.as_deref())
+            .and_then(|path| files::read(&path))
+            .map(tauri::ipc::Response::new)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn list_sessions(window: tauri::WebviewWindow) -> Result<CatalogV1, String> {
     window_state(window).await.map(Into::into)
@@ -541,6 +566,7 @@ fn run() -> anyhow::Result<()> {
             usage_connect_claude,
             window_drag,
             window_zoom,
+            preview_file,
             project_action,
             board_action,
             queue_action,

@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+
+// A path to a document or an image in the output opens in Preview when the
+// person clicks it with the platform's command key held.
+export async function files(page, origin, capture) {
+  const dialog = page.getByRole("dialog", { name: /^Preview/ });
+  const read = () => page.evaluate(() => window.canopyDesk.read());
+  const focused = () =>
+    page
+      .locator('[data-pane="1"][data-focused=true] textarea:focus')
+      .waitFor({ state: "attached" });
+  const centre = (needle) =>
+    page.evaluate((needle) => {
+      const walker = document.createTreeWalker(
+        document.querySelector(".xterm-rows"),
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node; (node = walker.nextNode());) {
+        const at = node.data.indexOf(needle);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + needle.length);
+        const box = range.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }
+    }, needle);
+  const click = async (needle, modifier) => {
+    const { x, y } = await centre(needle);
+    await page.mouse.move(x - 4, y);
+    await page.mouse.move(x, y);
+    await page.locator(".xterm-cursor-pointer").waitFor();
+    if (modifier) await page.keyboard.down(modifier);
+    await page.mouse.click(x, y);
+    if (modifier) await page.keyboard.up(modifier);
+  };
+  const close = async () => {
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await focused();
+  };
+  // One red pixel.
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+
+  for (const [query, modifier] of [
+    ["", "Control"],
+    ["?platform=mac", "Meta"],
+  ]) {
+    await page.goto(origin + "/index.html" + query + "#tabs");
+    await page.reload();
+    await focused();
+    await page.evaluate(() => {
+      window.copied = undefined;
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text) => void (window.copied = text),
+          write: async ([item]) => {
+            const blob = await item.getType("image/png");
+            window.copied = `${blob.type} ${blob.size > 0}`;
+          },
+        },
+      });
+    });
+    await page.evaluate((png) => {
+      const desk = window.canopyDesk;
+      desk.file(
+        "docs/plan.md",
+        "# Release plan\n\n- [x] Build\n- [ ] Ship\n\n```sh\nnpm test\n```\n",
+      );
+      desk.file("flow.mmd", "flowchart LR\n  A[Plan] --> B[Ship]\n");
+      desk.file("out/chart.png", png, true);
+      desk.file(
+        "report/trend.svg",
+        `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160">
+          <rect width="320" height="160" rx="8" fill="#1c1f25"/>
+          <path d="M20 130 L80 96 L140 104 L200 58 L260 66 L300 24" fill="none" stroke="#83d4ac" stroke-width="4"/>
+          <path d="M20 140 H300" stroke="#525a68"/>
+          <text x="20" y="28" fill="#c2cad6" font-family="sans-serif" font-size="14">Tests passed per week</text>
+        </svg>`,
+      );
+      window.canopyFixture.output(
+        "\r\nWrote docs/plan.md, flow.mmd and out/chart.png. Not gone.md\r\n" +
+          "Chart saved to report/trend.svg\r\n",
+      );
+      window.canopyFixture.advance(25);
+    }, png);
+    await page.locator(".xterm-rows").filter({ hasText: "plan.md" }).waitFor();
+
+    // A plain click reads nothing.
+    await click("docs/plan.md");
+    assert.match(
+      await page.locator("main").getAttribute("title"),
+      /-click to open link$/,
+    );
+    assert.deepEqual(await read(), []);
+
+    // A Markdown file shows as a document.
+    await click("docs/plan.md", modifier);
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    assert.deepEqual(await read(), ["1 docs/plan.md"]);
+    // This host is a Mac, where Control-click also opens the pane menu.
+    // The Windows keys are checked up to here.
+    if (modifier === "Control") continue;
+    assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
+    assert.equal(await dialog.locator("pre code").innerText(), "npm test");
+    await dialog.getByRole("button", { name: "Copy Markdown" }).waitFor();
+    await close();
+
+    // A Mermaid file shows as a drawing, with its source to copy.
+    await click("flow.mmd", modifier);
+    const drawing = dialog.locator(".md-diagram img");
+    await drawing.waitFor();
+    assert.match(await drawing.getAttribute("src"), /^blob:/);
+    await dialog.getByRole("button", { name: "Copy source" }).first().waitFor();
+    await close();
+
+    // An image shows at its own size and copies as a PNG.
+    await click("out/chart.png", modifier);
+    const image = dialog.locator("img.preview-image");
+    await image.waitFor();
+    await page.waitForFunction(
+      () => document.querySelector("img.preview-image").naturalWidth === 1,
+    );
+    assert.match(await image.getAttribute("src"), /^blob:/);
+    assert.equal(await image.getAttribute("alt"), "chart.png");
+    await dialog.getByRole("button", { name: "Copy image" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(await page.evaluate(() => window.copied), "image/png true");
+    await close();
+
+    // A vector image is drawn to a PNG for the clipboard.
+    await click("report/trend.svg", modifier);
+    await page.waitForFunction(
+      () => document.querySelector("img.preview-image")?.naturalWidth === 320,
+    );
+    await page.evaluate(() => (window.copied = undefined));
+    await dialog.getByRole("button", { name: "Copy image" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(await page.evaluate(() => window.copied), "image/png true");
+    if (capture) await capture("files");
+    await close();
+
+    // A file that cannot be read says so and opens nothing.
+    await click("gone.md", modifier);
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Could not open gone.md" })
+      .waitFor();
+    assert.equal(await dialog.count(), 0);
+  }
+  console.log("Browser passed Markdown, Mermaid and image files in Preview");
+}

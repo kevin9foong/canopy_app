@@ -47,6 +47,8 @@ Use Ctrl+Shift+F for a case-sensitive literal search in the current terminal. En
 
 Use Ctrl+Shift+R, or ⇧⌘R on macOS, to preview terminal text as a document. The preview shows the selection, or the visible screen when nothing is selected. It lays out Markdown headings, lists, tables and task lists. Mermaid text is drawn as a diagram, with or without its code fence, and you can copy its source or its SVG. Each code block has a Copy button, and **Copy Markdown** copies the whole text without the screen's indent. Web links open in your browser. Tags in the text are shown as text and never run. Esc closes the preview.
 
+To open a file that the output names, hold Ctrl, or ⌘ on macOS, and click its path. Preview shows Markdown files (`.md`, `.markdown`) as documents, Mermaid files (`.mmd`, `.mermaid`) as diagrams and images (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.avif`) with a **Copy image** button. A relative path starts at the folder of the pane. Preview does not open other file types, documents larger than 2 MB or images larger than 32 MB.
+
 If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+Down to jump to the previous or next prompt. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy leaves your shell profile unchanged.
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.

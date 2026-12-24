@@ -1,0 +1,118 @@
+//! Files that the Preview dialog shows when the person opens a path from
+//! the terminal. Only documents and images are read, up to a size limit.
+use anyhow::{bail, ensure, Context, Result};
+use std::path::{Path, PathBuf};
+
+const DOCUMENTS: &[&str] = &["md", "markdown", "mmd", "mermaid"];
+const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+const DOCUMENT_BYTES: u64 = 2 * 1024 * 1024;
+const IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The file a path in the terminal means: `~` is the home folder, and a
+/// relative path starts at the folder of the pane.
+pub fn resolve(path: &str, folder: Option<&Path>, home: Option<&Path>) -> Result<PathBuf> {
+    let path = path.trim();
+    ensure!(!path.is_empty() && !path.contains('\0'), "not a path");
+    if let Some(rest) = path.strip_prefix("~/") {
+        return Ok(home.context("no home folder")?.join(rest));
+    }
+    let path = Path::new(path);
+    if path.is_absolute() {
+        return Ok(path.into());
+    }
+    Ok(folder
+        .context("the folder of this pane is not known")?
+        .join(path))
+}
+
+pub fn read(path: &Path) -> Result<Vec<u8>> {
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let limit = if DOCUMENTS.contains(&extension.as_str()) {
+        DOCUMENT_BYTES
+    } else if IMAGES.contains(&extension.as_str()) {
+        IMAGE_BYTES
+    } else {
+        bail!("Preview does not show .{extension} files")
+    };
+    let meta = std::fs::metadata(path).with_context(|| format!("{} not found", path.display()))?;
+    ensure!(meta.is_file(), "{} is not a file", path.display());
+    ensure!(
+        meta.len() <= limit,
+        "{} is larger than {} MB",
+        path.display(),
+        limit / 1024 / 1024
+    );
+    Ok(std::fs::read(path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_resolve_from_the_pane_folder_and_home() {
+        let folder = Path::new(if cfg!(windows) {
+            "C:\\work\\app"
+        } else {
+            "/work/app"
+        });
+        let home = Path::new(if cfg!(windows) {
+            "C:\\Users\\me"
+        } else {
+            "/home/me"
+        });
+        let at = |path| resolve(path, Some(folder), Some(home)).unwrap();
+        assert_eq!(at("docs/plan.md"), folder.join("docs/plan.md"));
+        assert_eq!(at(" ./out.png "), folder.join("./out.png"));
+        assert_eq!(at("~/notes/a.md"), home.join("notes/a.md"));
+        let absolute = if cfg!(windows) {
+            "D:\\x\\a.md"
+        } else {
+            "/x/a.md"
+        };
+        assert_eq!(at(absolute), Path::new(absolute));
+        // A relative path means nothing without the folder of the pane.
+        assert!(resolve("a.md", None, Some(home)).is_err());
+        assert!(resolve("~/a.md", Some(folder), None).is_err());
+        assert!(resolve("", Some(folder), Some(home)).is_err());
+    }
+
+    #[test]
+    fn only_documents_and_images_within_the_limit_are_read() {
+        let root = std::env::temp_dir().join(format!("canopy-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("folder.md")).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            std::fs::write(root.join(name), bytes).unwrap();
+            root.join(name)
+        };
+        assert_eq!(read(&file("Plan.MD", b"# Plan")).unwrap(), b"# Plan");
+        assert_eq!(
+            read(&file("chart.png", &[0x89, b'P'])).unwrap(),
+            [0x89, b'P']
+        );
+        for refused in [
+            file("notes.txt", b"x"),
+            file("id_rsa", b"x"),
+            file("script.sh", b"x"),
+            root.join("folder.md"),
+            root.join("missing.md"),
+        ] {
+            assert!(read(&refused).is_err(), "{}", refused.display());
+        }
+        let large = root.join("large.md");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(DOCUMENT_BYTES + 1)
+            .unwrap();
+        assert!(read(&large)
+            .unwrap_err()
+            .to_string()
+            .contains("larger than 2 MB"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

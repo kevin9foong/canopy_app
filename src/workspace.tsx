@@ -19,6 +19,7 @@ import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
+import { fileKind, fileName } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -895,6 +896,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     ((url) =>
                       void manager.open!(url).catch(() =>
                         setError("Could not open link"),
+                      ))
+                  }
+                  openFile={
+                    manager.readFile &&
+                    ((path) =>
+                      void manager.readFile!(id, path).then(
+                        (data) =>
+                          setPreview({
+                            file: { path, kind: fileKind(path)!, data },
+                          }),
+                        () => setError("Could not open " + fileName(path)),
                       ))
                   }
                   meters={

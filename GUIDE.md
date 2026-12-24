@@ -57,7 +57,7 @@ If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+
 
 ## Use Canopy on macOS
 
-To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab.
+To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. A tab shows the title that its program reports. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
 
 <!-- mac-keys -->
 | Action | Keys |

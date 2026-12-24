@@ -592,13 +592,31 @@ impl Registry {
                             .context("unknown project")
                     })
                     .transpose()?;
+                // A split starts where its neighbour is, and a new scratch
+                // terminal starts where the active pane is.
+                let neighbour = target
+                    .or(requested.is_none().then_some(local.active))
+                    .and_then(|id| state.sessions.get(&id).cloned());
                 drop(state);
+                // Read the session only after releasing the registry lock.
+                let inherited = neighbour.and_then(|entry| entry.session.as_ref()?.cwd());
                 let session = match project {
-                    Some((p, folder)) => Session::start(&Launch {
-                        shell: settings.shell.clone(),
-                        cwd: p.cwd(folder)?,
-                    })?,
-                    None => Session::start(settings)?,
+                    Some((p, folder)) => {
+                        // A project pane stays inside its project folder.
+                        let home = p.cwd(folder)?;
+                        let cwd = inherited.filter(|dir| dir.starts_with(&home));
+                        Session::start(&Launch {
+                            shell: settings.shell.clone(),
+                            cwd: cwd.unwrap_or(home),
+                        })?
+                    }
+                    None => match inherited {
+                        Some(cwd) => Session::start(&Launch {
+                            shell: settings.shell.clone(),
+                            cwd,
+                        })?,
+                        None => Session::start(settings)?,
+                    },
                 };
                 state = self.state.lock().unwrap();
                 state.insert(
@@ -859,6 +877,73 @@ fn reorder_swaps_whole_groups_within_sidebar_section() -> Result<()> {
             .collect::<Vec<_>>(),
         [(4, 1, 1), (6, 1, 0), (8, 1, 0), (12, 1, 0)]
     );
+    Ok(())
+}
+
+// /bin/sh reports no folder, so this reads the folder of the shell process.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn new_panes_start_in_the_folder_of_their_neighbour() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("canopy-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("deep dir"))?;
+    let root = root.canonicalize()?;
+    let deep = root.join("deep dir");
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: root.clone(),
+    })?;
+    let folder = |id: u32| {
+        let entry = registry.state.lock().unwrap().sessions[&id].clone();
+        entry.session.as_ref().unwrap().cwd()
+    };
+    let create = |target: Option<u32>| {
+        registry
+            .apply(
+                1,
+                ActionV1::Create {
+                    target,
+                    axis: target.map(|_| "y".into()),
+                },
+            )
+            .map(|state| state.active)
+    };
+    assert_eq!(folder(1), Some(root.clone()));
+    registry.route(
+        1,
+        1,
+        RequestV1::Input {
+            data: "cd 'deep dir'\n".into(),
+        },
+    )?;
+    let moved = std::time::Instant::now();
+    while folder(1) != Some(deep.clone()) {
+        ensure!(
+            moved.elapsed().as_secs() < 10,
+            "shell did not change folder"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // A split follows the pane it splits. A new terminal follows the active
+    // pane, which is now that split.
+    let split = create(Some(1))?;
+    assert_eq!(folder(split), Some(deep.clone()));
+    let tab = create(None)?;
+    assert_eq!(folder(tab), Some(deep.clone()));
+    // A folder that is gone is not inherited.
+    registry.shutdown();
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: deep.clone(),
+    })?;
+    let folder = |id: u32| {
+        let entry = registry.state.lock().unwrap().sessions[&id].clone();
+        entry.session.as_ref().unwrap().cwd()
+    };
+    assert_eq!(folder(1), Some(deep.clone()));
+    std::fs::remove_dir(&deep)?;
+    assert_eq!(folder(1), None);
+    registry.shutdown();
+    std::fs::remove_dir(&root)?;
     Ok(())
 }
 

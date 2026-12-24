@@ -25,6 +25,7 @@ export interface SessionManager {
   notice?(): Promise<string | null>;
   reorder?(id: number, step: number): Promise<WindowStateV1>;
   titles?(): Promise<TitleV1[]>;
+  open?(url: string): Promise<void>;
   usage?(): Promise<UsageV1>;
   connectClaude?(connect: boolean): Promise<UsageV1>;
   projects?(): Promise<ProjectsV1>;
@@ -49,6 +50,7 @@ export const sessions: SessionManager = {
   notice: () => invoke("recovery_notice"),
   reorder: (id, step) => invoke("reorder_group", { id, step }),
   titles: () => invoke("session_titles"),
+  open: (url) => invoke("open_link", { url }),
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
   projects: () => invoke("project_list"),

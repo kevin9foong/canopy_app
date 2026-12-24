@@ -20,6 +20,7 @@ function without(tree: Tree, id: number): Tree | undefined {
 export function createDesk(shell: () => Client) {
   const shells = new Map<number, Shell>();
   const titles = new Map<number, TitleV1>();
+  const opened: string[] = [];
   // Reset times are stored as seconds from now, so a report reads the same
   // whenever the app asks for it.
   type Report = {
@@ -74,6 +75,7 @@ export function createDesk(shell: () => Client) {
     select: async (id) => manager.apply!({ kind: "select", id }),
     client: (id) => shells.get(id)!.client,
     titles: async () => [...titles.values()],
+    open: async (url) => void opened.push(url),
     usage: async () => usage(),
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))
@@ -141,6 +143,7 @@ export function createDesk(shell: () => Client) {
   };
   const controls = {
     state,
+    opened: () => [...opened],
     title(id: number, title?: string, cwd?: string) {
       titles.set(id, { id, title, cwd });
     },

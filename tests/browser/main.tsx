@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { loadFonts } from "../../src/fonts";
 import { App } from "../../src/view";
 import { createFixture } from "./fake";
 import { overnight } from "./overnight";
@@ -15,7 +17,11 @@ document.documentElement.dataset.platform =
     : "other";
 const { client, sleep, controls } = createFixture();
 Object.assign(window, { canopyFixture: controls });
-const root = createRoot(document.getElementById("root")!);
+const container = createRoot(document.getElementById("root")!);
+const root = {
+  render: (view: ReactNode) =>
+    void loadFonts().then(() => container.render(view)),
+};
 if (location.hash === "#overnight") {
   root.render(<Workspace manager={overnight(client)} />);
 } else if (location.hash === "#splits") {

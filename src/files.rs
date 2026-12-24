@@ -15,8 +15,11 @@ pub fn resolve(path: &str, folder: Option<&Path>, home: Option<&Path>) -> Result
     ensure!(!path.is_empty() && !path.contains('\0'), "not a path");
     // The path is text that a program printed. A look at a network path
     // sends this computer to a server that the text chose.
+    // Windows reads two slashes of either kind as the start of one.
+    let mut start = path.chars();
+    let slash = |c: Option<char>| matches!(c, Some('/' | '\\'));
     ensure!(
-        !path.starts_with("\\\\") && !path.starts_with("//"),
+        !(slash(start.next()) && slash(start.next())),
         "Preview does not open network paths"
     );
     if let Some(rest) = path.strip_prefix("~/") {
@@ -85,7 +88,12 @@ mod tests {
         assert!(resolve("a.md", None, Some(home)).is_err());
         assert!(resolve("~/a.md", Some(folder), None).is_err());
         assert!(resolve("", Some(folder), Some(home)).is_err());
-        for network in ["\\\\server\\share\\a.md", "//server/share/a.md"] {
+        for network in [
+            "\\\\server\\share\\a.md",
+            "//server/share/a.md",
+            "/\\server\\share\\a.md",
+            "\\/server/share/a.md",
+        ] {
             assert!(resolve(network, Some(folder), Some(home)).is_err());
         }
     }

@@ -56,6 +56,7 @@ export async function settings(page, origin, capture) {
     cursor: "bar",
     cursorBlink: false,
     optionIsMeta: true,
+    screenReader: false,
   });
   if (capture) await capture("settings");
 
@@ -121,6 +122,33 @@ export async function settings(page, origin, capture) {
   await focused(1);
   await page.locator('[data-pane="1"] .xterm-cursor-block').waitFor();
 
+  // Screen reader mode is a setting on macOS: it stays after a relaunch,
+  // and Keyboard shortcuts no longer has a copy of it.
+  const tree = page.locator('[data-pane="1"] .xterm-accessibility-tree');
+  const reader = dialog.getByLabel("Screen reader mode");
+  assert.equal(await tree.count(), 0);
+  await press("Meta+Comma");
+  await reader.check();
+  await press("Escape");
+  await focused(1);
+  await tree.waitFor({ state: "attached" });
+  await page.reload();
+  await focused(1);
+  await tree.waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await help.waitFor();
+  assert.equal(await help.getByRole("checkbox").count(), 0);
+  await press("Escape");
+  await focused(1);
+  await press("Meta+Comma");
+  assert.ok(await reader.isChecked());
+  await reader.uncheck();
+  assert.equal(await stored(), null);
+  await press("Escape");
+  await focused(1);
+  await tree.waitFor({ state: "detached" });
+
   // Windows opens it with Control+comma, and has no Option key setting.
   await page.goto(origin + "/index.html#tabs");
   await page.reload();
@@ -128,7 +156,19 @@ export async function settings(page, origin, capture) {
   await press("Control+Comma");
   await dialog.waitFor();
   assert.equal(await dialog.getByLabel("Use Option as Meta").count(), 0);
+  // Windows keeps its checkbox in Keyboard shortcuts, and both places
+  // change the same setting.
+  await reader.check();
   await press("Escape");
   await focused(1);
-  console.log("Browser passed settings for theme, font, cursor and Option key");
+  await press("Control+Shift+Slash");
+  const copy = page.getByRole("checkbox", { name: "Screen reader mode" });
+  assert.ok(await copy.isChecked());
+  await copy.uncheck();
+  assert.equal(await stored(), null);
+  await press("Escape");
+  await focused(1);
+  console.log(
+    "Browser passed settings for theme, font, cursor, Option key and screen reader",
+  );
 }

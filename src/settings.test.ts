@@ -19,10 +19,12 @@ test("missing and invalid stored fields fall back one by one", () => {
         cursor: "bar",
         cursorBlink: "yes",
         optionIsMeta: true,
+        screenReader: 1,
         extra: 1,
       }),
     ),
   ).toEqual({ ...defaultSettings, cursor: "bar", optionIsMeta: true });
+  expect(parseSettings('{"screenReader":true}').screenReader).toBe(true);
 });
 
 test("the font size stays inside the range a terminal can show", () => {

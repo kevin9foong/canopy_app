@@ -122,6 +122,13 @@ export async function usage(page, origin, capture) {
   await focused(1);
   assert.equal(await meter.getAttribute("aria-expanded"), "false");
 
+  // The meter closes its panel too, and the keys go back the same way.
+  await meter.click();
+  await panel.waitFor();
+  await meter.click();
+  await panel.waitFor({ state: "detached" });
+  await focused(1);
+
   // A split moves the footer to the new pane. The meter comes with it.
   await page.keyboard.press("Control+Shift+d");
   await focused(2);

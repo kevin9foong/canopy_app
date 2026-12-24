@@ -83,9 +83,13 @@ case "capture":
           id > 0 else { fail("Cannot identify Canopy capture window") }
     print(id)
 case "quit":
-    key(12, [.maskControl, .maskShift])
-    usleep(200000)
-    key(36)
+    // Quit Canopy in the menu bar. While a shell runs, Canopy asks first,
+    // and Return confirms. With no shell that runs, it quits at once.
+    key(12, .maskCommand)
+    if args.count > 4 && args[4] == "confirm" {
+        usleep(600000)
+        key(36)
+    }
 case "type":
     // US ANSI virtual key codes, including gaps for unused keys.
     let layout = Array("asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm. ")

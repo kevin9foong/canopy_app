@@ -28,7 +28,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 
 | Action | Default keys or control |
 | --- | --- |
-| Start a scratch shell or switch groups | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
+| Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
 | Group work by folder | Choose **New project** in the sidebar |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Ctrl+Shift+Z |
@@ -39,7 +39,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Read terminal output with assistive technology | Ctrl+Shift+/ opens **Keyboard shortcuts**. Tab to **Screen reader mode**, press Space, then Escape. Only the active pane exposes rows and announces new output. Turn it off the same way. The setting resets when the window is recreated. |
 | Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette** for this window. The setting resets when the view is recreated. |
 
-In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/ or the question mark in the terminal footer. Choose a letter for New scratch terminal, Pane actions, Split right, Split down or Zoom or restore. The modifier stays Ctrl+Shift. A letter already in use is unavailable. To swap two bindings, move one to a spare letter first. Changes apply across windows in the same profile. **Reset shortcuts** restores all five defaults. Press Escape to return to the terminal.
+In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/ or the question mark in the terminal footer. Choose a letter for New tab, Pane actions, Split right, Split down or Zoom or restore. The modifier stays Ctrl+Shift. A letter already in use is unavailable. To swap two bindings, move one to a spare letter first. Changes apply across windows in the same profile. **Reset shortcuts** restores all five defaults. Press Escape to return to the terminal.
 
 If a clipboard read stalls, open Find with Ctrl+Shift+F and press Esc to return to the terminal. Leaving the terminal cancels pending clipboard reads. Text already accepted for input stays queued.
 

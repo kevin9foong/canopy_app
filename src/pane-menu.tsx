@@ -122,7 +122,7 @@ export function PaneMenu({
               choose({ window: destinations.current, target: null })
             }
           >
-            Move to new group
+            Move to new tab
           </button>
           {destinations.groups.map((target) => (
             <button

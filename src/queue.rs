@@ -283,6 +283,15 @@ impl Runner {
         crate::progress::read(&db, action, active, notice)
     }
 
+    /// True while the queue runs tasks.
+    pub fn active(&self) -> bool {
+        self.worker
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(_, worker)| !worker.is_finished())
+    }
+
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
         if let Some((_, handle)) = self.worker.lock().unwrap().take() {

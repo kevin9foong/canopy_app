@@ -83,8 +83,11 @@ export function loadSettings(): Settings {
 /** Apply the settings to every open terminal, and keep them for the next
  * launch. They still apply to this window when they cannot be stored. */
 export function saveSettings(next: Settings): boolean {
+  const theme = loadSettings().theme;
   current = parseSettings(JSON.stringify(next));
-  applyTheme(current);
+  // Only a new theme sets the palette. The palette of a window can also
+  // come from the Light palette choice, which another setting must keep.
+  if (current.theme !== theme) applyTheme(current);
   window.dispatchEvent(new Event(settingsEvent));
   try {
     const changed = (Object.keys(defaultSettings) as (keyof Settings)[]).some(
@@ -116,6 +119,14 @@ export function applyTheme({ theme }: Settings) {
 export function startSettings() {
   applyTheme(loadSettings());
   system()?.addEventListener("change", () => applyTheme(loadSettings()));
+  // Another window changed the settings. Read them again, so that this
+  // window shows them, and so that its next change starts from them.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== storageKey && event.key !== null) return;
+    current = undefined;
+    applyTheme(loadSettings());
+    window.dispatchEvent(new Event(settingsEvent));
+  });
 }
 
 export function terminalOptions(settings: Settings): ITerminalOptions {

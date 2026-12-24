@@ -173,8 +173,14 @@ export function App({
       term.options.theme = currentTheme();
     };
     window.addEventListener("canopy-palette", applyPalette);
+    // A pane keeps its own zoom until the size in Settings changes.
+    let settingsSize = loadSettings().fontSize;
     const applySettings = () => {
-      Object.assign(term.options, terminalOptions(loadSettings()));
+      const settings = loadSettings();
+      const options = terminalOptions(settings);
+      if (settings.fontSize === settingsSize) delete options.fontSize;
+      settingsSize = settings.fontSize;
+      Object.assign(term.options, options);
       resize();
     };
     window.addEventListener(settingsEvent, applySettings);

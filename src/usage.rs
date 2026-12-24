@@ -1,0 +1,552 @@
+//! How much of each agent's usage limit is left.
+//!
+//! Canopy holds no account credentials and makes no network request for
+//! this. It reads what the agent tools write on this machine:
+//!
+//! - Codex records its rate limits in every session log.
+//! - Claude Code passes its rate limits to a status line command. When the
+//!   person connects it, Canopy installs a command that saves them.
+use anyhow::{ensure, Context, Result};
+use serde::Serialize;
+use serde_json::Value;
+use std::{
+    fs,
+    io::{Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+use ts_rs::TS;
+
+/// One limit window, such as five hours or a week.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitV1 {
+    /// Length of the window in minutes.
+    pub minutes: u32,
+    /// Percentage of the window already used, from 0 to 100.
+    pub used: f32,
+    /// Unix seconds when the window starts again.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUsageV1 {
+    /// "codex" or "claude".
+    pub agent: String,
+    /// Unix seconds when the agent last reported these limits.
+    pub updated: u32,
+    pub limits: Vec<LimitV1>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageV1 {
+    pub agents: Vec<AgentUsageV1>,
+    /// Whether Claude Code reports to Canopy: "connected", "available" when
+    /// it can be connected, "custom" when another status line is set, or
+    /// "missing" when Claude Code has no settings folder.
+    pub claude: String,
+}
+
+#[test]
+fn usage_bindings_match() {
+    let source = format!(
+        "// Generated from src/usage.rs\nexport {}\nexport {}\nexport {}\n",
+        LimitV1::decl(),
+        AgentUsageV1::decl(),
+        UsageV1::decl()
+    );
+    if std::env::var_os("UPDATE_BINDINGS").is_some() {
+        fs::write("src/usage.ts", &source).unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string("src/usage.ts")
+            .unwrap()
+            .replace("\r\n", "\n"),
+        source
+    );
+}
+
+/// The folders this module reads and writes.
+pub struct Sources {
+    /// Codex's folder, usually `~/.codex`.
+    pub codex: PathBuf,
+    /// Claude Code's folder, usually `~/.claude`.
+    pub claude: PathBuf,
+    /// Canopy's profile folder.
+    pub profile: PathBuf,
+}
+
+impl Sources {
+    pub fn from_env(profile: &Path) -> Option<Self> {
+        let home = PathBuf::from(std::env::var_os(if cfg!(windows) {
+            "USERPROFILE"
+        } else {
+            "HOME"
+        })?);
+        let folder = |var: &str, name: &str| {
+            std::env::var_os(var)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(name))
+        };
+        Some(Self {
+            codex: folder("CODEX_HOME", ".codex"),
+            claude: folder("CLAUDE_CONFIG_DIR", ".claude"),
+            profile: profile.into(),
+        })
+    }
+
+    pub fn read(&self) -> UsageV1 {
+        UsageV1 {
+            agents: [self.codex_usage(), self.claude_usage()]
+                .into_iter()
+                .flatten()
+                .collect(),
+            claude: self.claude_state().into(),
+        }
+    }
+
+    fn codex_usage(&self) -> Option<AgentUsageV1> {
+        // sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl. A session
+        // can run past midnight, so look at the last few days.
+        let mut days = vec![self.codex.join("sessions")];
+        for _ in 0..3 {
+            days = days.iter().flat_map(|dir| newest(dir, 3)).collect();
+        }
+        let mut logs: Vec<_> = days
+            .iter()
+            .flat_map(|day| newest(day, usize::MAX))
+            .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+            .filter_map(|path| Some((modified(&path)?, path)))
+            .collect();
+        logs.sort();
+        logs.iter().rev().take(8).find_map(|(updated, path)| {
+            let limits = tail(path)
+                .lines()
+                .rev()
+                .filter(|line| line.starts_with('{') && line.contains("\"rate_limits\""))
+                .find_map(|line| {
+                    let report: Value = serde_json::from_str(line).ok()?;
+                    let limits = &report["payload"]["rate_limits"];
+                    let limits: Vec<_> = ["primary", "secondary"]
+                        .iter()
+                        .filter_map(|name| {
+                            let window = &limits[name];
+                            Some(LimitV1 {
+                                minutes: window["window_minutes"].as_u64()?.try_into().ok()?,
+                                used: percent(&window["used_percent"])?,
+                                resets_at: seconds(&window["resets_at"]),
+                            })
+                        })
+                        .collect();
+                    (!limits.is_empty()).then_some(limits)
+                })?;
+            Some(AgentUsageV1 {
+                agent: "codex".into(),
+                updated: *updated,
+                limits,
+            })
+        })
+    }
+
+    fn claude_report(&self) -> PathBuf {
+        self.profile.join("claude-usage.json")
+    }
+
+    fn claude_usage(&self) -> Option<AgentUsageV1> {
+        let path = self.claude_report();
+        let report: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;
+        let limits: Vec<_> = [("five_hour", 300), ("seven_day", 10080)]
+            .iter()
+            .filter_map(|(name, minutes)| {
+                let window = &report["rate_limits"][name];
+                Some(LimitV1 {
+                    minutes: *minutes,
+                    used: percent(&window["used_percentage"])?,
+                    resets_at: seconds(&window["resets_at"]),
+                })
+            })
+            .collect();
+        (!limits.is_empty()).then(|| AgentUsageV1 {
+            agent: "claude".into(),
+            updated: modified(&path).unwrap_or_default(),
+            limits,
+        })
+    }
+
+    fn script(&self) -> PathBuf {
+        self.profile.join("claude-statusline.sh")
+    }
+
+    /// The status line command as Claude Code's shell runs it.
+    fn command(&self) -> String {
+        quote(&self.script())
+    }
+
+    fn settings(&self) -> PathBuf {
+        self.claude.join("settings.json")
+    }
+
+    fn claude_state(&self) -> &'static str {
+        if cfg!(windows) || !self.claude.is_dir() {
+            return "missing";
+        }
+        let settings = fs::read_to_string(self.settings()).unwrap_or_default();
+        match serde_json::from_str::<Value>(&settings) {
+            Ok(value) => match value.get("statusLine") {
+                Some(line) if line["command"] == self.command() => "connected",
+                Some(_) => "custom",
+                None => "available",
+            },
+            // A missing file can be created. A broken one is left alone.
+            Err(_) if settings.trim().is_empty() => "available",
+            Err(_) => "custom",
+        }
+    }
+
+    /// Make Claude Code report its limits to Canopy, or stop it. Only a
+    /// settings file with no status line of its own is changed.
+    pub fn connect_claude(&self, connect: bool) -> Result<()> {
+        let path = self.settings();
+        let settings = fs::read_to_string(&path).unwrap_or_default();
+        let entry = format!(
+            "\n  \"statusLine\": {{ \"type\": \"command\", \"command\": {} }}",
+            Value::String(self.command())
+        );
+        let next = match (self.claude_state(), connect) {
+            ("available", true) => {
+                fs::create_dir_all(&self.profile)?;
+                fs::write(self.script(), script(&self.claude_report()))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(self.script(), fs::Permissions::from_mode(0o755))?;
+                }
+                insert(&settings, &entry)
+            }
+            ("connected", false) => {
+                let _ = fs::remove_file(self.script());
+                let _ = fs::remove_file(self.claude_report());
+                remove(&settings, &entry)?
+            }
+            ("connected", true) | ("available", false) => return Ok(()),
+            (state, _) => anyhow::bail!("Claude Code settings are {state}"),
+        };
+        // Nothing but the status line may differ from what was there.
+        let rest = |text: &str| {
+            let mut value: Value = serde_json::from_str(text).ok()?;
+            value.as_object_mut()?.remove("statusLine");
+            Some(value)
+        };
+        let before = if settings.trim().is_empty() {
+            "{}"
+        } else {
+            &settings
+        };
+        ensure!(
+            rest(&next).is_some() && rest(&next) == rest(before),
+            "Could not edit {}",
+            path.display()
+        );
+        // Keep a settings file that is a link to another place as a link,
+        // and keep who may read it.
+        let path = fs::canonicalize(&path).unwrap_or(path);
+        let draft = path.with_extension("json.canopy-tmp");
+        fs::write(&draft, next)?;
+        if let Ok(meta) = fs::metadata(&path) {
+            fs::set_permissions(&draft, meta.permissions())?;
+        }
+        fs::rename(&draft, &path).with_context(|| format!("Could not save {}", path.display()))
+    }
+}
+
+/// Add one member at the start of a JSON object, and change nothing else.
+fn insert(object: &str, entry: &str) -> String {
+    let Some(open) = object.find('{') else {
+        return format!("{{{entry}\n}}\n");
+    };
+    let rest = &object[open + 1..];
+    let empty = rest.trim_start().starts_with('}');
+    let (comma, rest) = if empty {
+        ("\n", rest.trim_start())
+    } else {
+        (",", rest)
+    };
+    format!("{}{{{entry}{comma}{rest}", &object[..open])
+}
+
+/// Take the member back out. If the file was reformatted since, drop the key
+/// and write the object again.
+fn remove(object: &str, entry: &str) -> Result<String> {
+    for written in [format!("{entry},"), format!("{entry}\n"), entry.to_owned()] {
+        if object.contains(&written) {
+            return Ok(object.replacen(&written, "", 1));
+        }
+    }
+    let mut value: Value = serde_json::from_str(object)?;
+    value
+        .as_object_mut()
+        .context("settings are not an object")?
+        .remove("statusLine");
+    Ok(serde_json::to_string_pretty(&value)? + "\n")
+}
+
+/// The status line command. It prints nothing, so Claude Code shows no
+/// status line. A session reports limits only after its first reply, so a
+/// report without them must not replace one that has them.
+fn script(report: &Path) -> String {
+    let report = quote(report);
+    format!(
+        "#!/bin/sh\n\
+         # Written by Canopy. Claude Code runs this as its status line command.\n\
+         # It saves the usage limits that Claude Code reports, so that Canopy\n\
+         # can show them. To stop it, turn off Claude usage in Canopy.\n\
+         input=$(cat)\n\
+         case $input in\n\
+         *'\"rate_limits\"'*)\n\
+         \x20 umask 077\n\
+         \x20 printf '%s' \"$input\" > {report}.tmp && mv -f {report}.tmp {report}\n\
+         \x20 ;;\n\
+         esac\n"
+    )
+}
+
+fn quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
+fn percent(value: &Value) -> Option<f32> {
+    let used = value.as_f64()?;
+    used.is_finite().then(|| used.clamp(0.0, 100.0) as f32)
+}
+
+fn seconds(value: &Value) -> Option<u32> {
+    value.as_u64()?.try_into().ok()
+}
+
+fn modified(path: &Path) -> Option<u32> {
+    let time = fs::metadata(path).ok()?.modified().ok()?;
+    time.duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .try_into()
+        .ok()
+}
+
+/// The entries of a folder with the greatest names.
+fn newest(dir: &Path, count: usize) -> Vec<PathBuf> {
+    let mut entries: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    entries.into_iter().rev().take(count).collect()
+}
+
+/// The end of a file as text. A session log can grow to many megabytes, and
+/// the newest report is near its end.
+fn tail(path: &Path) -> String {
+    const TAIL: u64 = 512 * 1024;
+    let mut bytes = Vec::new();
+    if let Ok(mut file) = fs::File::open(path) {
+        let length = file.metadata().map_or(0, |m| m.len());
+        if file
+            .seek(SeekFrom::Start(length.saturating_sub(TAIL)))
+            .is_ok()
+        {
+            let _ = file.take(TAIL).read_to_end(&mut bytes);
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sources(name: &str) -> Sources {
+        let root = std::env::temp_dir().join(format!("canopy-usage-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        Sources {
+            codex: root.join("codex"),
+            claude: root.join("claude"),
+            profile: root.join("profile"),
+        }
+    }
+
+    fn done(sources: Sources) {
+        fs::remove_dir_all(sources.profile.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn codex_limits_come_from_the_newest_session_that_reports_them() {
+        let s = sources("codex");
+        assert_eq!(s.read().agents, []);
+        let day = s.codex.join("sessions/2026/12/24");
+        fs::create_dir_all(&day).unwrap();
+        let report = |used: f64| {
+            format!(
+                "{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"rate_limits\":\
+                 {{\"primary\":{{\"used_percent\":{used},\"window_minutes\":300,\"resets_at\":1798427716}},\
+                 \"secondary\":{{\"used_percent\":120.0,\"window_minutes\":10080}},\"plan_type\":\"plus\"}}}}}}\n"
+            )
+        };
+        fs::write(
+            day.join("rollout-a.jsonl"),
+            format!(
+                "{}{}{{\"type\":\"event_msg\",\"payload\":{{\"rate_limits\":null}}}}\n",
+                report(9.0),
+                report(12.5)
+            ),
+        )
+        .unwrap();
+        // A newer session that has not reported limits yet hides nothing.
+        fs::create_dir_all(s.codex.join("sessions/2026/12/25")).unwrap();
+        fs::write(
+            s.codex.join("sessions/2026/12/25/rollout-b.jsonl"),
+            "{\"type\":\"session_meta\"}\n",
+        )
+        .unwrap();
+        let usage = s.read();
+        assert_eq!(usage.claude, "missing");
+        assert_eq!(usage.agents.len(), 1);
+        assert_eq!(usage.agents[0].agent, "codex");
+        assert!(usage.agents[0].updated > 0);
+        assert_eq!(
+            usage.agents[0].limits,
+            [
+                LimitV1 {
+                    minutes: 300,
+                    used: 12.5,
+                    resets_at: Some(1798427716)
+                },
+                // More than the whole window reads as all of it.
+                LimitV1 {
+                    minutes: 10080,
+                    used: 100.0,
+                    resets_at: None
+                },
+            ]
+        );
+        done(s);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_connects_through_a_status_line_and_disconnects_cleanly() {
+        let s = sources("claude");
+        assert_eq!(s.read().claude, "missing");
+        assert!(s.connect_claude(true).is_err());
+        fs::create_dir_all(&s.claude).unwrap();
+        let original = "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n";
+        fs::write(s.settings(), original).unwrap();
+        assert_eq!(s.read().claude, "available");
+
+        s.connect_claude(true).unwrap();
+        assert_eq!(s.read().claude, "connected");
+        let settings = fs::read_to_string(s.settings()).unwrap();
+        let value: Value = serde_json::from_str(&settings).unwrap();
+        assert_eq!(value["model"], "opus");
+        assert_eq!(value["statusLine"]["type"], "command");
+        // Every other line of the file is as the person wrote it.
+        assert!(settings.ends_with(&original[1..]));
+
+        // Claude Code pipes its status to the command. Run it as a shell would.
+        let run = |input: &str| {
+            use std::io::Write;
+            let mut child = std::process::Command::new("/bin/sh")
+                .args(["-c", value["statusLine"]["command"].as_str().unwrap()])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            assert_eq!(output.stdout, b"", "the status line stays empty");
+        };
+        run("{\"model\":{\"id\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":23.5,\
+             \"resets_at\":1738425600},\"seven_day\":{\"used_percentage\":41.2,\"resets_at\":1738857600}}}");
+        // A new session has no limits yet. It must not erase the last report.
+        run("{\"model\":{\"id\":\"x\"}}");
+        let usage = s.read();
+        assert_eq!(usage.agents.len(), 1);
+        assert_eq!(usage.agents[0].agent, "claude");
+        assert_eq!(
+            usage.agents[0].limits,
+            [
+                LimitV1 {
+                    minutes: 300,
+                    used: 23.5,
+                    resets_at: Some(1738425600)
+                },
+                LimitV1 {
+                    minutes: 10080,
+                    used: 41.2,
+                    resets_at: Some(1738857600)
+                },
+            ]
+        );
+
+        s.connect_claude(false).unwrap();
+        assert_eq!(fs::read_to_string(s.settings()).unwrap(), original);
+        assert_eq!(s.read().claude, "available");
+
+        // Settings kept in another folder and linked, readable by the owner only.
+        use std::os::unix::fs::PermissionsExt;
+        let real = s.profile.join("dotfiles-settings.json");
+        fs::rename(s.settings(), &real).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&real, s.settings()).unwrap();
+        s.connect_claude(true).unwrap();
+        assert!(fs::symlink_metadata(s.settings()).unwrap().is_symlink());
+        assert_eq!(
+            fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(fs::read_to_string(&real).unwrap().contains("statusLine"));
+        s.connect_claude(false).unwrap();
+        assert_eq!(fs::read_to_string(&real).unwrap(), original);
+        assert_eq!(s.read().agents, []);
+        assert!(!s.script().exists());
+        done(s);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_status_line_is_never_replaced() {
+        let s = sources("custom");
+        fs::create_dir_all(&s.claude).unwrap();
+        let theirs = "{\"statusLine\":{\"type\":\"command\",\"command\":\"~/mine.sh\"}}";
+        fs::write(s.settings(), theirs).unwrap();
+        assert_eq!(s.read().claude, "custom");
+        assert!(s.connect_claude(true).is_err());
+        assert!(s.connect_claude(false).is_err());
+        assert_eq!(fs::read_to_string(s.settings()).unwrap(), theirs);
+        // Settings that do not parse are left alone too.
+        fs::write(s.settings(), "{ not json").unwrap();
+        assert_eq!(s.read().claude, "custom");
+        assert!(s.connect_claude(true).is_err());
+        // No settings file yet: one is created, and removed content is exact.
+        fs::remove_file(s.settings()).unwrap();
+        s.connect_claude(true).unwrap();
+        assert_eq!(s.read().claude, "connected");
+        fs::write(s.settings(), "{}").unwrap();
+        assert_eq!(s.read().claude, "available");
+        s.connect_claude(true).unwrap();
+        s.connect_claude(false).unwrap();
+        assert_eq!(fs::read_to_string(s.settings()).unwrap(), "{}");
+        done(s);
+    }
+}

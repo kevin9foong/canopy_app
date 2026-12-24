@@ -39,6 +39,8 @@ export interface SessionManager {
   zoom?(): Promise<void>;
   /** Hear of each drop of files on this window, from now on. */
   drops?(dropped: (drop: DropV1) => void): void;
+  /** Hear when Quit in the menu bar wants an answer, from now on. */
+  quits?(asked: () => void): void;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
   projects?(): Promise<ProjectsV1>;
@@ -77,6 +79,10 @@ export const sessions: SessionManager = {
     void invoke("watch_drops", { sink: new Channel<DropV1>(dropped) }).catch(
       () => {},
     ),
+  quits: (asked) =>
+    void invoke("watch_quit", {
+      sink: new Channel<boolean>(() => asked()),
+    }).catch(() => {}),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   ready: (id) => invoke("pane_ready", { id }),

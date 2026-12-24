@@ -17,6 +17,7 @@ mod power;
 mod progress;
 mod projects;
 mod queue;
+mod quit;
 mod recovery;
 mod run_control;
 mod storage;
@@ -341,6 +342,84 @@ async fn create_session(window: tauri::WebviewWindow) -> Result<CatalogV1, Strin
     .await
     .map(Into::into)
 }
+/// Let the page of this window ask the person before Quit.
+#[tauri::command]
+fn watch_quit(window: tauri::WebviewWindow, sink: tauri::ipc::Channel<bool>) -> Result<(), String> {
+    let owner = authorize(&window)?;
+    window.state::<quit::Quits>().watch(owner, sink);
+    Ok(())
+}
+
+/// Quit in the menu bar. With no shell that runs there is nothing to
+/// lose, so Canopy quits. Otherwise the window in use asks the person, and
+/// with no window open, the windows come back and the first one asks.
+#[cfg(target_os = "macos")]
+fn quit_asked(app: &tauri::AppHandle) {
+    let registry = app.state::<Registry>();
+    let running = registry.windows().into_iter().any(|window| {
+        registry
+            .list(window)
+            .is_ok_and(|state| state.sessions.iter().any(|session| !session.ended))
+    });
+    let mut windows: Vec<_> = app.webview_windows().into_values().collect();
+    windows.sort_by_key(|window| !window.is_focused().unwrap_or(false));
+    let ids = windows
+        .iter()
+        .filter_map(|window| window_id(window.label()).ok());
+    let asked = running && {
+        match app.state::<quit::Quits>().ask(ids) {
+            Some(id) => {
+                let label = if id == 1 {
+                    "main".to_owned()
+                } else {
+                    format!("pane-{id}")
+                };
+                if let Some(window) = app.get_webview_window(&label) {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                true
+            }
+            None => show(app).is_ok(),
+        }
+    };
+    if !asked {
+        if let Err(error) = save_workspace(app) {
+            eprintln!("{error}");
+        }
+        app.exit(0);
+    }
+}
+
+/// The menu bar of macOS as Tauri makes it, with a Quit that asks first.
+#[cfg(target_os = "macos")]
+fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    // The first menu is the one with the name of the app, and Quit is its
+    // last item.
+    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.into_iter().next() {
+        if let Some(MenuItemKind::Predefined(quit)) = own.items()?.into_iter().last() {
+            own.remove(&quit)?;
+        }
+        own.append(&MenuItem::with_id(
+            app,
+            "quit",
+            "Quit Canopy",
+            true,
+            Some("Cmd+Q"),
+        )?)?;
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == "quit" {
+            quit_asked(app);
+        }
+    });
+    Ok(())
+}
+
 /// Tell the page of this window about the files dropped on it.
 #[tauri::command]
 fn watch_drops(
@@ -577,6 +656,7 @@ fn run() -> anyhow::Result<()> {
     tauri::Builder::default()
         .manage(queue::Runner::default())
         .manage(drops::Drops::default())
+        .manage(quit::Quits::<tauri::ipc::Channel<bool>>::default())
         .manage(profile)
         .manage(lock)
         .manage(registry)
@@ -586,6 +666,7 @@ fn run() -> anyhow::Result<()> {
             session_terminal,
             wait_output,
             watch_drops,
+            watch_quit,
             window_state,
             pane_ready,
             pane_action,
@@ -614,6 +695,8 @@ fn run() -> anyhow::Result<()> {
         ])
         .setup(move |app| {
             update::register(app.handle())?;
+            #[cfg(target_os = "macos")]
+            menu_bar(app.handle())?;
             show(app.handle())?;
             #[cfg(all(target_os = "macos", debug_assertions))]
             if std::env::var_os("CANOPY_TEST").is_some()
@@ -660,6 +743,7 @@ fn run() -> anyhow::Result<()> {
                         .retain(|_, owner| *owner != id);
                     _app.state::<Registry>().destroyed(id);
                     _app.state::<drops::Drops>().forget(id);
+                    _app.state::<quit::Quits>().forget(id);
                     _app.state::<Recovery>().changed();
                     #[cfg(debug_assertions)]
                     notify("destroyed");

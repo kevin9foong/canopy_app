@@ -64,6 +64,8 @@ export function createDesk(shell: () => Fixture) {
   let checks = 0;
   const installs: string[] = [];
   let dropped: ((drop: DropV1) => void) | undefined;
+  let quitAsked: (() => void) | undefined;
+  let quits = 0;
   let moveFails = false;
   const moves: string[] = [];
   // The panes that moved out to windows of their own.
@@ -99,12 +101,20 @@ export function createDesk(shell: () => Fixture) {
     create: async () =>
       manager.apply!({ kind: "create", target: null, axis: null }),
     select: async (id) => manager.apply!({ kind: "select", id }),
-    client: (id) => shells.get(id)!.client,
+    // Quit goes to the app, so it works with no shell left.
+    client: (id) => (request) => {
+      if (request.kind === "quit") quits++;
+      const shell = shells.get(id);
+      return shell ? shell.client(request) : Promise.resolve({ kind: "ok" });
+    },
     titles: async () => [...titles.values()],
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
     drops(handler) {
       dropped = handler;
+    },
+    quits(handler) {
+      quitAsked = handler;
     },
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))
@@ -253,6 +263,12 @@ export function createDesk(shell: () => Fixture) {
     unread(id: number) {
       shells.get(id)!.unread = true;
     },
+    /** The person chooses Quit in the menu bar, or presses its key. */
+    askQuit() {
+      quitAsked?.();
+    },
+    /** The times that the page told the app to quit. */
+    quits: () => quits,
     /** Files from another app are dropped at a point of the page. */
     drop(paths: string[], x: number, y: number) {
       dropped?.({ paths, x, y });

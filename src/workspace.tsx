@@ -4,6 +4,7 @@ import { createRef } from "react";
 import { Splits, leaves, split, type Tree } from "./splits";
 import {
   ClosePane,
+  QuitQuestion,
   PaneMenu,
   neighbor,
   type MenuPosition,
@@ -553,6 +554,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     () => manager.drops?.((drop) => dropped.current?.(drop)),
     [manager],
   );
+  // Quit in the menu bar of macOS asks here before it ends every shell.
+  const [quitting, setQuitting] = useState(false);
+  useEffect(() => manager.quits?.(() => setQuitting(true)), [manager]);
+  const quit = () =>
+    void manager
+      .client(1)({ kind: "quit" })
+      .catch(() => setError("Quit failed"));
+  const question = quitting && (
+    <QuitQuestion
+      answer={(confirmed) => {
+        setQuitting(false);
+        if (confirmed) quit();
+      }}
+      lost={focus}
+    />
+  );
   // On macOS a shell that exits while this window has it closes its pane,
   // as Close pane does. A session that had already ended when the window
   // opened stays, to say so. Windows keeps every ended pane for now: its
@@ -727,14 +744,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (
-        !empty &&
-        (menu ||
-          closing ||
-          creating ||
-          help ||
-          preview ||
-          settings ||
-          (board && !board.hidden))
+        quitting ||
+        (!empty &&
+          (menu ||
+            closing ||
+            creating ||
+            help ||
+            preview ||
+            settings ||
+            (board && !board.hidden)))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.
@@ -801,14 +819,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <button
           className="quit"
           title="Quit Canopy and end all sessions"
-          onClick={() =>
-            void manager
-              .client(1)({ kind: "quit" })
-              .catch(() => setError("Quit failed"))
-          }
+          onClick={quit}
         >
           Quit
         </button>
+        {question}
         {error && <p role="alert">{error}</p>}
         {recovery}
         <UpdateNotice {...update} done={() => {}} />
@@ -1226,6 +1241,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       </div>
       <UpdateNotice {...update} done={focus} />
       <div className="workspace-footer" ref={setFooter} />
+      {question}
       {closing && (
         <ClosePane
           ids={closing.ids}

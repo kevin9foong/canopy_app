@@ -212,6 +212,64 @@ export function ClosePane({
   );
 }
 
+/** The question before Quit in the menu bar ends every shell. */
+export function QuitQuestion({
+  answer,
+  lost,
+}: {
+  answer: (quit: boolean) => void;
+  // The person stays, and nothing had the keyboard before the question.
+  lost: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  // Quit can come at any time, over a terminal or over another dialog.
+  // What had the keyboard gets it back when the person stays.
+  const before = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    before.current = document.activeElement;
+    dialog.current!.showModal();
+    // The person asked to quit, so Enter confirms and Escape backs out.
+    confirm.current!.focus();
+  }, []);
+  const stay = () => {
+    // The rest of the page takes no focus while the dialog is open.
+    dialog.current?.close();
+    const held =
+      before.current instanceof HTMLElement && before.current !== document.body
+        ? before.current
+        : undefined;
+    held?.focus();
+    answer(false);
+    // In a window that opens to ask, the question comes before the
+    // terminal has the keyboard. The focus stays on the closed dialog for
+    // a moment in WebKit, so the focused element does not tell.
+    if (document.activeElement !== held) lost();
+  };
+  return (
+    <dialog
+      className="pane-confirm"
+      ref={dialog}
+      aria-labelledby="quit-title"
+      aria-describedby="quit-note"
+      onCancel={(event) => {
+        event.preventDefault();
+        stay();
+      }}
+    >
+      <strong id="quit-title">Quit Canopy?</strong>
+      <p id="quit-note">
+        This ends every session and stops its running processes. To keep them
+        running, close the window.
+      </p>
+      <button onClick={stay}>Cancel</button>
+      <button ref={confirm} onClick={() => answer(true)}>
+        Quit
+      </button>
+    </dialog>
+  );
+}
+
 // Prefer panes sharing the requested edge, then the closest centre.
 export function neighbor(id: number, key: string) {
   const panels = [...document.querySelectorAll<HTMLElement>("[data-pane]")];

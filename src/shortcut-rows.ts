@@ -1,0 +1,50 @@
+import type { CommandId } from "./commands";
+
+export type Row = CommandId | { label: string; mac: string; other: string };
+/** The rows of Keyboard shortcuts, by group. The guide lists the same rows. */
+export const rows: Record<string, Row[]> = {
+  Workspace: [
+    "board.open",
+    "board.draft",
+    "terminal.new",
+    "window.new",
+    "group.previous",
+    "group.next",
+    "group.move-up",
+    "group.move-down",
+    { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "" },
+    "group.select-last",
+    "sidebar.toggle",
+    "app.quit",
+    "settings.open",
+    "help.shortcuts",
+  ],
+  Panes: [
+    "pane.menu",
+    "pane.split-right",
+    "pane.split-down",
+    { label: "Focus adjacent pane", mac: "⌥⌘Arrow", other: "Alt+Arrow" },
+    "pane.previous",
+    "pane.next",
+    "pane.zoom",
+    "pane.close",
+    { label: "Resize focused divider", mac: "Arrow keys", other: "Arrow keys" },
+  ],
+  Terminal: [
+    "terminal.find",
+    "terminal.preview",
+    "terminal.prompt-previous",
+    "terminal.prompt-next",
+    "terminal.copy",
+    "terminal.paste",
+    "terminal.select-all",
+    "terminal.clear",
+    "terminal.scroll-top",
+    "terminal.scroll-bottom",
+    "terminal.font-bigger",
+    "terminal.font-smaller",
+    "terminal.font-reset",
+    { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
+    { label: "Delete to start of line", mac: "⌘⌫", other: "" },
+  ],
+};

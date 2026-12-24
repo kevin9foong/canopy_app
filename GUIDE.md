@@ -70,7 +70,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Next tab | ⇧⌘] |
 | Move tab back | ⌃⇧Page Up |
 | Move tab forward | ⌃⇧Page Down |
-| Tab 1 to Tab 8 | ⌘1 to ⌘8 |
+| Go to tab 1 to 8 | ⌘1 – ⌘8 |
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
 | Settings | ⌘, |
@@ -78,14 +78,12 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Pane actions | ⌃⇧P |
 | Split right | ⌘D |
 | Split down | ⇧⌘D |
-| Focus pane left | ⌥⌘← |
-| Focus pane right | ⌥⌘→ |
-| Focus pane up | ⌥⌘↑ |
-| Focus pane down | ⌥⌘↓ |
+| Focus adjacent pane | ⌥⌘Arrow |
 | Previous pane | ⌘[ |
 | Next pane | ⌘] |
 | Zoom or restore | ⇧⌘↩ |
 | Close pane | ⌘W |
+| Resize focused divider | Arrow keys |
 | Find terminal | ⌘F |
 | Preview selection | ⇧⌘R |
 | Previous marked prompt | ⌘↑ |
@@ -99,6 +97,8 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Increase font size | ⌘= |
 | Decrease font size | ⌘- |
 | Reset font size | ⌘0 |
+| Start or end of line | ⌘← / ⌘→ |
+| Delete to start of line | ⌘⌫ |
 <!-- /mac-keys -->
 
 A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.

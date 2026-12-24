@@ -3,6 +3,49 @@
 pub(super) struct Control {
     state: State,
     pending_c2: bool,
+    // The current OSC payload, up to OSC_LIMIT bytes, and whether its
+    // terminator has started with ESC.
+    osc: Vec<u8>,
+    osc_ending: bool,
+    // What the shell last reported about itself: OSC 0 or 2, and OSC 7.
+    pub(super) title: Option<String>,
+    pub(super) cwd: Option<String>,
+}
+
+const OSC_LIMIT: usize = 2048;
+
+// Titles come from the program in the terminal. Keep them short and free of
+// control characters before they reach the window chrome.
+fn label(bytes: &[u8]) -> Option<String> {
+    let text: String = String::from_utf8_lossy(bytes)
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(256)
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+// OSC 7 carries file://host/path with percent-encoded bytes.
+fn osc7_path(uri: &[u8]) -> Option<String> {
+    let rest = uri.strip_prefix(b"file://")?;
+    let path = &rest[rest.iter().position(|b| *b == b'/')?..];
+    let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut i = 0;
+    while i < path.len() {
+        match (path[i], hex(path.get(i + 1)), hex(path.get(i + 2))) {
+            (b'%', Some(high), Some(low)) => {
+                bytes.push((high * 16 + low) as u8);
+                i += 3;
+            }
+            (byte, ..) => {
+                bytes.push(byte);
+                i += 1;
+            }
+        }
+    }
+    label(&bytes)
 }
 
 #[derive(Default)]
@@ -67,13 +110,35 @@ impl Control {
             match (&self.state, b) {
                 (Osc | UntilSt, 0x1b | 0x18 | 0x1a) | (Osc, 7) => {
                     start = i;
+                    match (&self.state, b) {
+                        (Osc, 7) => self.report(),
+                        (Osc, 0x1b) => self.osc_ending = true,
+                        _ => {}
+                    }
                     self.state = if b == 0x1b { Escape } else { Ground };
                 }
-                (Osc | UntilSt, _) => {}
-                (_, 0x1b) => self.state = Escape,
+                (Osc, _) => {
+                    // Keep one byte past the limit to mark it as oversized.
+                    if self.osc.len() <= OSC_LIMIT {
+                        self.osc.push(b);
+                    }
+                }
+                (UntilSt, _) => {}
+                (_, 0x1b) => {
+                    self.osc_ending = false;
+                    self.state = Escape;
+                }
                 (Escape, b']' | b'P' | b'X' | b'^' | b'_') => {
                     emit(&data[start..=i], None);
+                    self.osc_ending = false;
+                    self.osc.clear();
                     self.state = if b == b']' { Osc } else { UntilSt };
+                }
+                // ESC \ ends the string. Any other byte abandons it.
+                (Escape, b'\\') if self.osc_ending => {
+                    self.osc_ending = false;
+                    self.report();
+                    self.state = Ground;
                 }
                 // Split the stream at ordinary ED and EL so the caller can
                 // inspect the cursor before later output changes the viewport.
@@ -106,6 +171,19 @@ impl Control {
         if !matches!(self.state, Osc | UntilSt) && start < data.len() {
             emit(&data[start..], None);
         }
+    }
+
+    // Act on a complete OSC payload such as "2;title".
+    fn report(&mut self) {
+        if self.osc.len() <= OSC_LIMIT {
+            let mut parts = self.osc.splitn(2, |b| *b == b';');
+            match (parts.next(), parts.next().unwrap_or_default()) {
+                (Some(b"0" | b"2"), text) => self.title = label(text),
+                (Some(b"7"), uri) => self.cwd = osc7_path(uri),
+                _ => {}
+            }
+        }
+        self.osc.clear();
     }
 
     pub(super) fn resume(&self, bytes: &mut Vec<u8>) -> bool {

@@ -5,6 +5,7 @@ use crate::{
     projects::{self, BindingV1, ProjectActionV1, ProjectV1, ProjectsV1},
     session::{ReplyV1, RequestV1, Session},
     storage::{Saved, SavedWindow},
+    titles::TitleV1,
 };
 use anyhow::{ensure, Context, Result};
 use std::{
@@ -462,6 +463,28 @@ impl Registry {
 
     pub fn apply(&self, window: u32, action: ActionV1) -> Result<WindowStateV1> {
         self.apply_scoped(window, action, None)
+    }
+
+    /// Titles of this window's sessions that report one.
+    pub fn titles(&self, window: u32) -> Result<Vec<TitleV1>> {
+        let sessions: Vec<_> = {
+            let state = self.state.lock().unwrap();
+            let local = state.window(window)?;
+            state
+                .sessions
+                .iter()
+                .filter(|(id, _)| local.owns(**id))
+                .map(|(id, entry)| (*id, entry.clone()))
+                .collect()
+        };
+        // Read grid locks only after releasing the registry lock.
+        Ok(sessions
+            .into_iter()
+            .filter_map(|(id, entry)| {
+                let (title, cwd) = entry.session.as_ref()?.title();
+                (title.is_some() || cwd.is_some()).then_some(TitleV1 { id, title, cwd })
+            })
+            .collect())
     }
 
     pub fn projects(&self, window: u32) -> Result<ProjectsV1> {

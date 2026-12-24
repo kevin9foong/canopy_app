@@ -8,6 +8,7 @@ import type { CatalogV1 } from "./catalog";
 
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { ProjectsV1, ProjectActionV1 } from "./projects";
+import type { TitleV1 } from "./titles";
 import type { BoardActionV1, CardV1 } from "./board-api";
 import type { ManagedActionV1 } from "./managed-api";
 import type { QueueActionV1, QueueV1, LimitsV1 } from "./queue-api";
@@ -22,6 +23,7 @@ export interface SessionManager {
   discard?(): Promise<void>;
   notice?(): Promise<string | null>;
   reorder?(id: number, step: number): Promise<WindowStateV1>;
+  titles?(): Promise<TitleV1[]>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
   ready?(id: number): Promise<void>;
@@ -43,6 +45,7 @@ export const sessions: SessionManager = {
   discard: () => invoke("quit_unsaved"),
   notice: () => invoke("recovery_notice"),
   reorder: (id, step) => invoke("reorder_group", { id, step }),
+  titles: () => invoke("session_titles"),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   ready: (id) => invoke("pane_ready", { id }),

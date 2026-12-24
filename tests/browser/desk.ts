@@ -1,0 +1,116 @@
+import type { Client, SessionManager } from "../../src/client";
+import type { ActionV1, WindowStateV1 } from "../../src/layout";
+import { leaves, split, type Tree } from "../../src/splits";
+import type { TitleV1 } from "../../src/titles";
+
+type Shell = { client: Client; ended: boolean; unread: boolean };
+
+function without(tree: Tree, id: number): Tree | undefined {
+  if (typeof tree === "number") return tree === id ? undefined : tree;
+  const first = without(tree.first, id);
+  const second = without(tree.second, id);
+  if (first === undefined) return second;
+  if (second === undefined) return first;
+  return { ...tree, first, second };
+}
+
+// A window with groups, splits, titles and reordering, like the desktop
+// runtime. Its state lives in memory and resets on reload.
+export function createDesk(shell: () => Client) {
+  const shells = new Map<number, Shell>();
+  const titles = new Map<number, TitleV1>();
+  let groups: Tree[] = [];
+  let active = 0;
+  let last = 0;
+  const open = () => {
+    shells.set(++last, { client: shell(), ended: false, unread: false });
+    return last;
+  };
+  groups.push(open());
+  active = 1;
+  const index = (id: number) => groups.findIndex((g) => leaves(g).includes(id));
+  const state = (): WindowStateV1 => ({
+    window: 1,
+    active,
+    windows: [1],
+    groups: structuredClone(groups),
+    sessions: [...shells].map(([id, { ended, unread }]) => ({
+      id,
+      ended,
+      ...(unread && { unread }),
+    })),
+  });
+  const manager: SessionManager = {
+    list: async () => state(),
+    create: async () =>
+      manager.apply!({ kind: "create", target: null, axis: null }),
+    select: async (id) => manager.apply!({ kind: "select", id }),
+    client: (id) => shells.get(id)!.client,
+    titles: async () => [...titles.values()],
+    async reorder(id, step) {
+      const from = index(id);
+      const to = from + step;
+      if (from < 0 || Math.abs(step) !== 1 || !groups[to])
+        throw Error("cannot reorder");
+      [groups[from], groups[to]] = [groups[to], groups[from]];
+      return state();
+    },
+    async apply(action: ActionV1) {
+      switch (action.kind) {
+        case "create": {
+          const id = open();
+          const { target, axis } = action;
+          if (target !== null && (axis === "x" || axis === "y"))
+            groups[index(target)] = split(
+              groups[index(target)],
+              target,
+              id,
+              axis,
+            );
+          else groups.push(id);
+          active = id;
+          break;
+        }
+        case "select":
+          if (!shells.has(action.id)) throw Error("unknown pane");
+          active = action.id;
+          shells.get(active)!.unread = false;
+          break;
+        case "close": {
+          const at = index(action.id);
+          const rest = without(groups[at], action.id);
+          if (rest === undefined) groups.splice(at, 1);
+          else groups[at] = rest;
+          shells.delete(action.id);
+          titles.delete(action.id);
+          if (active === action.id)
+            active =
+              rest !== undefined
+                ? leaves(rest)[0]
+                : (leaves(groups[Math.min(at, groups.length - 1)] ?? 0)[0] ??
+                  0);
+          break;
+        }
+        case "resize":
+          groups[index(leaves(action.tree)[0])] = action.tree;
+          break;
+        default:
+          throw Error("unsupported fixture action");
+      }
+      return state();
+    },
+  };
+  const controls = {
+    state,
+    title(id: number, title?: string, cwd?: string) {
+      titles.set(id, { id, title, cwd });
+    },
+    unread(id: number) {
+      shells.get(id)!.unread = true;
+    },
+    end(id: number) {
+      shells.get(id)!.ended = true;
+    },
+  };
+  return { manager, controls };
+}

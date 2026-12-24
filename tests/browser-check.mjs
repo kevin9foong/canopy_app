@@ -298,6 +298,8 @@ async function scenario(browser, files) {
   );
   const { macKeys } = await import("./mac-keys.mjs");
   await macKeys(page, origin);
+  const { tabs } = await import("./tabs.mjs");
+  await tabs(page, origin);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);

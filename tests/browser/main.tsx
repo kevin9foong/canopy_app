@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { loadFonts } from "../../src/fonts";
 import { App } from "../../src/view";
 import { createFixture } from "./fake";
+import { createDesk } from "./desk";
 import { overnight } from "./overnight";
 import { Workspace } from "../../src/workspace";
 import type { SessionManager } from "../../src/client";
@@ -45,6 +46,15 @@ if (location.hash === "#overnight") {
     client: (id) => fixtures[id - 1].client,
   };
   root.render(<Workspace manager={manager} />);
+} else if (location.hash === "#tabs") {
+  let first: typeof client | undefined = client;
+  const desk = createDesk(() => {
+    const next = first ?? createFixture().client;
+    first = undefined;
+    return next;
+  });
+  Object.assign(window, { canopyDesk: desk.controls });
+  root.render(<Workspace manager={desk.manager} />);
 } else if (location.hash === "#reopen") {
   const second = createFixture();
   second.controls.output("second shell");

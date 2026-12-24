@@ -396,6 +396,9 @@ impl Grid {
     fn has_unread(&self) -> bool {
         self.unread && !self.ended
     }
+    fn title(&self) -> (Option<String>, Option<String>) {
+        (self.control.title.clone(), self.control.cwd.clone())
+    }
     fn read(&mut self, after: Option<u32>) -> ReplyV1 {
         if self.ended {
             return ReplyV1::Ended;
@@ -702,6 +705,11 @@ impl Session {
         self.grid.lock().unwrap().ended
     }
 
+    /// The title and working folder that the shell last reported.
+    pub fn title(&self) -> (Option<String>, Option<String>) {
+        self.grid.lock().unwrap().title()
+    }
+
     /// Output since the last frame read by any view of this live session.
     pub fn has_unread(&self) -> bool {
         self.grid.lock().unwrap().has_unread()
@@ -765,6 +773,41 @@ fn output_wait_handles_changes_before_and_during_registration() {
             assert!(matches!(grid.read(Some(0)), ReplyV1::Frame { bytes, .. } if bytes == b"abc"));
         }
     }
+}
+
+#[test]
+fn shell_reported_title_and_folder_are_kept() {
+    let mut g = Grid::new(4, 20);
+    assert_eq!(g.title(), (None, None));
+    g.receive(b"\x1b]0;vim notes.md\x07");
+    g.receive(b"\x1b]7;file://host/Users/me/my%20repo\x1b\\");
+    assert_eq!(
+        g.title(),
+        (
+            Some("vim notes.md".into()),
+            Some("/Users/me/my repo".into())
+        )
+    );
+    // Semicolons survive. An icon name or another OSC changes nothing.
+    g.receive(b"\x1b]2;a;b\x1b\\\x1b]1;icon only\x07\x1b]133;A\x07");
+    assert_eq!(g.title().0.as_deref(), Some("a;b"));
+    // A title can arrive in pieces, and its tab character is dropped.
+    for chunk in [&b"\x1b]2;make"[..], b"\ttest", b"\x1b", b"\\"] {
+        g.receive(chunk);
+    }
+    assert_eq!(g.title().0.as_deref(), Some("maketest"));
+    // A cancelled or oversized title is ignored.
+    g.receive(b"\x1b]2;cancelled\x18");
+    g.receive(&[&b"\x1b]2;"[..], &[b'x'; 5000], b"\x07"].concat());
+    assert_eq!(g.title().0.as_deref(), Some("maketest"));
+    // The grid still shows only printable output.
+    g.receive(b"ok");
+    assert_eq!(g.parser.screen().contents(), "ok");
+    // An empty title clears it, so the tab falls back to the folder.
+    g.receive(b"\x1b]2;\x07");
+    assert_eq!(g.title(), (None, Some("/Users/me/my repo".into())));
+    g.receive(b"\x1b]7;not-a-file-uri\x07");
+    assert_eq!(g.title().1, None);
 }
 
 #[test]

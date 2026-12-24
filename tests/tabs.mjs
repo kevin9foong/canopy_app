@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+
+// The tab strip stands in for the sidebar. macOS starts with tabs, and other
+// platforms start with the sidebar until the person hides it.
+export async function tabs(page, origin) {
+  const key = "canopy.navigation.v1";
+  const press = (keys) => page.keyboard.press(keys);
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
+  const tab = (name) => strip.getByRole("tab", { name, exact: true });
+  const names = () => strip.locator(".tab-label").allTextContents();
+  const sidebar = page.getByRole("navigation");
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const desk = () => page.evaluate(() => window.canopyDesk.state());
+  const selected = async (name) =>
+    assert.equal(await tab(name).getAttribute("aria-selected"), "true");
+
+  await page.goto(origin + "/index.html?platform=mac#tabs");
+  await page.reload();
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  await page.reload();
+
+  // One terminal needs no strip. A second one brings it up, not the sidebar.
+  await focused(1);
+  assert.equal(await strip.count(), 0);
+  await press("Meta+t");
+  await focused(2);
+  assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
+  await selected("Terminal 2");
+  assert.equal(await sidebar.count(), 0);
+
+  // Tabs take their label from what the shell reports.
+  await page.evaluate(() => {
+    window.canopyDesk.title(1, "me@host:~/code/app");
+    window.canopyDesk.title(2, "vim notes.md", "/home/me/notes");
+  });
+  await tab("app").waitFor();
+  assert.deepEqual(await names(), ["app", "vim notes.md"]);
+  assert.equal(await tab("app").getAttribute("title"), "~/code/app");
+  assert.equal(
+    await tab("vim notes.md").getAttribute("title"),
+    "/home/me/notes",
+  );
+
+  await tab("app").click();
+  await focused(1);
+  await selected("app");
+  await press("Meta+d");
+  await focused(3);
+  assert.match(
+    await tab("Terminal 1").getAttribute("aria-description"),
+    /2 panes/,
+  );
+
+  // Output in a background tab marks it. Selecting the tab clears the mark.
+  await page.evaluate(() => window.canopyDesk.unread(2));
+  await strip.locator('[role="tab"][aria-description*="New output"]').waitFor();
+  await tab("vim notes.md").click();
+  await focused(2);
+  await strip
+    .locator('[role="tab"][aria-description*="New output"]')
+    .waitFor({ state: "detached" });
+
+  // The plus button opens a tab at the end.
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  await focused(4);
+  assert.deepEqual(await names(), ["Terminal 1", "vim notes.md", "Terminal 4"]);
+
+  // So does a double-click on the empty part of the strip.
+  const bar = await page.locator(".tab-strip").boundingBox();
+  await page.mouse.dblclick(bar.x + bar.width - 12, bar.y + bar.height / 2);
+  await focused(5);
+  await page.getByRole("button", { name: "Close Terminal 5" }).click();
+  await press("Enter");
+  await tab("Terminal 5").waitFor({ state: "detached" });
+  await focused(4);
+
+  // Drag the last tab to the front.
+  const box = async (name) => tab(name).boundingBox();
+  const from = await box("Terminal 4");
+  const to = await box("Terminal 1");
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.canopyDesk.state().groups[0] === 4);
+  assert.deepEqual(await names(), ["Terminal 4", "Terminal 1", "vim notes.md"]);
+  await selected("Terminal 4");
+  await focused(4);
+
+  // Closing a live tab asks first. Escape keeps it.
+  await page.getByRole("button", { name: "Close vim notes.md" }).click();
+  const confirm = page.getByRole("dialog", { name: "Close vim notes.md?" });
+  await confirm.waitFor();
+  await press("Escape");
+  await confirm.waitFor({ state: "detached" });
+  assert.equal((await desk()).groups.length, 3);
+  await page.getByRole("button", { name: "Close vim notes.md" }).click();
+  await confirm
+    .getByRole("button", { name: "End session", exact: true })
+    .click();
+  await tab("vim notes.md").waitFor({ state: "detached" });
+  assert.deepEqual(await names(), ["Terminal 4", "Terminal 1"]);
+
+  // A tab with two panes names how many sessions end. An ended tab closes
+  // without a question.
+  await page.getByRole("button", { name: "Close Terminal 1" }).click();
+  const both = page.getByRole("dialog", { name: "Close Terminal 1?" });
+  assert.match(await both.innerText(), /ends 2 sessions/);
+  await press("Enter");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 1,
+  );
+  assert.equal(await strip.count(), 0);
+  await focused(4);
+  await press("Meta+t");
+  await focused(6);
+  await page.evaluate(() => window.canopyDesk.end(6));
+  await strip
+    .locator('[role="tab"][aria-description*="Session ended"]')
+    .waitFor();
+  await page.getByRole("button", { name: "Close Terminal 6" }).click();
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 1,
+  );
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await focused(4);
+
+  // Showing the sidebar replaces the strip, and the choice is kept.
+  await press("Meta+t");
+  await focused(7);
+  await strip.waitFor();
+  await press("Meta+b");
+  await sidebar.waitFor();
+  assert.equal(await strip.count(), 0);
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), key),
+    "sidebar",
+  );
+  await press("Meta+t");
+  await focused(8);
+  await sidebar.waitFor();
+  await press("Meta+b");
+  await strip.waitFor();
+  assert.equal(await sidebar.count(), 0);
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), key),
+    "tabs",
+  );
+
+  // Other platforms keep the sidebar until the person hides it.
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  await page.goto(origin + "/index.html#tabs");
+  await page.reload();
+  await focused(1);
+  await press("Control+Shift+t");
+  await focused(2);
+  await sidebar.waitFor();
+  assert.equal(await strip.count(), 0);
+  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await strip.waitFor();
+  assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
+  await press("Control+Shift+t");
+  await focused(3);
+  assert.equal(await sidebar.count(), 0);
+  assert.equal((await names()).length, 3);
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  console.log(
+    "Browser passed tab titles, activity, reorder, close and the sidebar choice",
+  );
+}

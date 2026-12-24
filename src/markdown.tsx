@@ -12,7 +12,13 @@ export function Markdown({
   source: string;
   onLink?: (url: string) => void;
 }) {
-  return <>{blocks(lexer(source, { gfm: true }), onLink)}</>;
+  // Text can nest deeper than the reader of Markdown can follow, such as
+  // a line of a thousand quote marks. It then shows as it was written.
+  try {
+    return <>{blocks(lexer(source, { gfm: true }), onLink)}</>;
+  } catch {
+    return <pre className="md-plain md-wrapped">{source}</pre>;
+  }
 }
 
 type Follow = ((url: string) => void) | undefined;

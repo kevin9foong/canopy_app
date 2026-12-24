@@ -72,6 +72,35 @@ function Picture({
   );
 }
 
+/**
+ * Gives the way to open the file that a link of the document names. It
+ * gives nothing for a link that is not a file Preview shows.
+ */
+export type FileOpener = (href: string) => (() => void) | undefined;
+export const Files = createContext<FileOpener | undefined>(undefined);
+
+// A link to another document or image on this computer. Other links that
+// are not web addresses show their text only.
+function FileLink({ href, children }: { href: string; children: ReactNode }) {
+  const open = useContext(Files)?.(href);
+  return open ? (
+    <a
+      href={href}
+      title={href}
+      onClick={(event) => {
+        event.preventDefault();
+        open();
+      }}
+    >
+      {children}
+    </a>
+  ) : (
+    <span className="md-link" title={href}>
+      {children}
+    </span>
+  );
+}
+
 type Follow = ((url: string) => void) | undefined;
 const web = /^https?:\/\//;
 // Box-drawing characters mean the text was laid out in columns already.
@@ -222,9 +251,9 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
             : inline(token.tokens, follow);
         const named =
           !follow || !web.test(token.href) ? (
-            <span key={key} className="md-link" title={token.href}>
+            <FileLink key={key} href={token.href}>
               {label}
-            </span>
+            </FileLink>
           ) : (
             <a
               key={key}

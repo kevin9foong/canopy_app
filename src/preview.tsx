@@ -1,8 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import { fileName, imageBeside, imageType, type FileKind } from "./file-links";
-import { Images, Markdown, type ImageLoader } from "./markdown";
+import {
+  fileBeside,
+  fileKind,
+  fileName,
+  imageType,
+  type FileKind,
+} from "./file-links";
+import {
+  Files,
+  Images,
+  Markdown,
+  type FileOpener,
+  type ImageLoader,
+} from "./markdown";
 import { fenceDiagrams, isDiagram, tidy } from "./preview-text";
 import "./preview.css";
 
@@ -54,12 +66,15 @@ const isPng = (data: ArrayBuffer) =>
 export function Preview({
   source,
   readFile,
+  openFile,
   onLink,
   onClose,
 }: {
   source: PreviewSource;
   /** Reads a file by a path as the pane of the source understands it. */
   readFile?: (path: string) => Promise<ArrayBuffer>;
+  /** Shows another file in place of this one. */
+  openFile?: (path: string) => void;
   onLink?: (url: string) => void;
   onClose: () => void;
 }) {
@@ -94,8 +109,8 @@ export function Preview({
   const images = useMemo<ImageLoader>(() => {
     const read = new Map<string, Promise<Blob>>();
     return (href) => {
-      const path = imageBeside(file?.path, href);
-      if (!path || !reader.current) return;
+      const path = fileBeside(file?.path, href);
+      if (!path || fileKind(path) !== "image" || !reader.current) return;
       if (!read.has(path)) {
         if (read.size >= mostImages) return;
         read.set(
@@ -108,6 +123,20 @@ export function Preview({
       return read.get(path);
     };
   }, [file]);
+  // Another file in the same dialog starts at its top.
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [source]);
+  // A link to another document or image opens it here.
+  const opener = useRef(openFile);
+  opener.current = openFile;
+  const files = useMemo<FileOpener>(
+    () => (href) => {
+      const path = fileBeside(file?.path, href);
+      return path && opener.current ? () => opener.current?.(path) : undefined;
+    },
+    [file],
+  );
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -172,9 +201,11 @@ export function Preview({
         ) : diagram ? (
           <Diagram source={text} bare={!file} />
         ) : text ? (
-          <Images value={images}>
-            <Markdown source={fenceDiagrams(text)} onLink={onLink} />
-          </Images>
+          <Files value={files}>
+            <Images value={images}>
+              <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+            </Images>
+          </Files>
         ) : (
           <p className="preview-empty">
             {file

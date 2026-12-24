@@ -9,7 +9,7 @@ export async function preview(page, origin) {
     "    # Migration plan   ",
     "",
     "    The **scheduler** moves. See the [design note](https://example.com/design)",
-    "    and the [local file](docs/plan.md).",
+    "    and the [local file](src/main.rs).",
     "",
     "    1. Add the `queue_v2` table",
     "    2. Remove the old path",
@@ -115,7 +115,8 @@ export async function preview(page, origin) {
     assert.ok(copied.startsWith("# Migration plan\n\nThe **scheduler**"));
     assert.ok(copied.endsWith("AT&amp;T &#169; 5 &lt; 6"));
 
-    // A web link opens in the browser. Any other link is plain text.
+    // A web link opens in the browser. A link to a file that Preview does
+    // not show is plain text.
     assert.equal(await body.locator("a").count(), 1);
     await body.getByRole("link", { name: "design note" }).click();
     await page.waitForFunction(() => window.canopyDesk.opened().length === 1);
@@ -124,7 +125,7 @@ export async function preview(page, origin) {
     ]);
     assert.equal(
       await body.locator(".md-link").getAttribute("title"),
-      "docs/plan.md",
+      "src/main.rs",
     );
 
     // Workspace shortcuts wait while the preview is open.

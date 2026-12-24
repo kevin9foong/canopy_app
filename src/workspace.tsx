@@ -610,6 +610,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
+  // A document or an image, read through the pane that named it.
+  const showFile = (pane: number, path: string) =>
+    void manager.readFile!(pane, path).then(
+      (data) =>
+        setPreview({ pane, file: { path, kind: fileKind(path)!, data } }),
+      () => setError("Could not open " + fileName(path)),
+    );
   const command = (id: CommandId): (() => void) | undefined => {
     // A window with no terminal can still open one.
     if (!active || !group)
@@ -833,6 +840,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           readFile={
             manager.readFile &&
             ((path) => manager.readFile!(preview.pane, path))
+          }
+          openFile={
+            manager.readFile && ((path) => showFile(preview.pane, path))
           }
           onLink={
             manager.open &&
@@ -1061,18 +1071,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         setError("Could not open link"),
                       ))
                   }
-                  openFile={
-                    manager.readFile &&
-                    ((path) =>
-                      void manager.readFile!(id, path).then(
-                        (data) =>
-                          setPreview({
-                            pane: id,
-                            file: { path, kind: fileKind(path)!, data },
-                          }),
-                        () => setError("Could not open " + fileName(path)),
-                      ))
-                  }
+                  openFile={manager.readFile && ((path) => showFile(id, path))}
                   meters={
                     <UsageMeter
                       {...usage}

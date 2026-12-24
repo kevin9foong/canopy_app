@@ -164,6 +164,28 @@ export async function tabs(page, origin) {
   await whole.waitFor({ state: "detached" });
   await focused(only);
   await press("Meta+d");
+  // The pane with the keys is at full strength, and the other pane steps back.
+  const strength = (expected) =>
+    page.waitForFunction(
+      (expected) =>
+        JSON.stringify(
+          Array.from(document.querySelectorAll("[data-pane]"), (pane) => [
+            pane.dataset.focused,
+            getComputedStyle(pane).opacity,
+          ]),
+        ) === JSON.stringify(expected),
+      expected,
+    );
+  await strength([
+    ["false", "0.72"],
+    ["true", "1"],
+  ]);
+  await press("Meta+Alt+ArrowLeft");
+  await strength([
+    ["true", "1"],
+    ["false", "0.72"],
+  ]);
+  await press("Meta+Alt+ArrowRight");
   await page.waitForFunction(
     (only) => window.canopyDesk.state().active !== only,
     only,

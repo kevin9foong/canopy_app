@@ -191,11 +191,38 @@ impl Sources {
         self.claude.join("settings.json")
     }
 
+    /// The text of the settings file. A file that is not there reads as
+    /// empty, and one can be made. A file that is there and cannot be read,
+    /// such as one that is not text, one that belongs to another user, or a
+    /// link that leads nowhere, is an error: it must never be taken for
+    /// empty and written over.
+    fn settings_text(&self) -> std::io::Result<String> {
+        let path = self.settings();
+        let absent = |path: &Path| matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        match fs::read_to_string(&path) {
+            Err(_) if absent(&path) => Ok(String::new()),
+            other => other,
+        }
+    }
+
+    fn write_script(&self) -> Result<()> {
+        fs::create_dir_all(&self.profile)?;
+        fs::write(self.script(), script(&self.claude_report()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(self.script(), fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+
     fn claude_state(&self) -> &'static str {
         if cfg!(windows) || !self.claude.is_dir() {
             return "missing";
         }
-        let settings = fs::read_to_string(self.settings()).unwrap_or_default();
+        let Ok(settings) = self.settings_text() else {
+            return "unreadable";
+        };
         match serde_json::from_str::<Value>(&settings) {
             Ok(value) => match value.get("statusLine") {
                 Some(line) if line["command"] == self.command() => "connected",
@@ -212,28 +239,26 @@ impl Sources {
     /// settings file with no status line of its own is changed.
     pub fn connect_claude(&self, connect: bool) -> Result<()> {
         let path = self.settings();
-        let settings = fs::read_to_string(&path).unwrap_or_default();
+        let state = self.claude_state();
+        let settings = if state == "missing" {
+            String::new()
+        } else {
+            self.settings_text()
+                .with_context(|| format!("Could not read {}", path.display()))?
+        };
         let entry = format!(
             "\n  \"statusLine\": {{ \"type\": \"command\", \"command\": {} }}",
             Value::String(self.command())
         );
-        let next = match (self.claude_state(), connect) {
+        let next = match (state, connect) {
             ("available", true) => {
-                fs::create_dir_all(&self.profile)?;
-                fs::write(self.script(), script(&self.claude_report()))?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(self.script(), fs::Permissions::from_mode(0o755))?;
-                }
+                self.write_script()?;
                 insert(&settings, &entry)
             }
-            ("connected", false) => {
-                let _ = fs::remove_file(self.script());
-                let _ = fs::remove_file(self.claude_report());
-                remove(&settings, &entry)?
-            }
-            ("connected", true) | ("available", false) => return Ok(()),
+            ("connected", false) => remove(&settings, &entry)?,
+            // The settings name the command, so the command must be there.
+            ("connected", true) => return self.write_script(),
+            ("available", false) => return Ok(()),
             (state, _) => anyhow::bail!("Claude Code settings are {state}"),
         };
         // Nothing but the status line may differ from what was there.
@@ -260,7 +285,14 @@ impl Sources {
         if let Ok(meta) = fs::metadata(&path) {
             fs::set_permissions(&draft, meta.permissions())?;
         }
-        fs::rename(&draft, &path).with_context(|| format!("Could not save {}", path.display()))
+        fs::rename(&draft, &path).with_context(|| format!("Could not save {}", path.display()))?;
+        // The command goes only after the settings stop naming it. Claude
+        // Code would run a command that is not there at each update.
+        if !connect {
+            let _ = fs::remove_file(self.script());
+            let _ = fs::remove_file(self.claude_report());
+        }
+        Ok(())
     }
 }
 
@@ -297,7 +329,9 @@ fn remove(object: &str, entry: &str) -> Result<String> {
 
 /// The status line command. It prints nothing, so Claude Code shows no
 /// status line. A session reports limits only after its first reply, so a
-/// report without them must not replace one that has them.
+/// report without them must not replace one that has them. Several Claude
+/// Code sessions run it at once, so each run writes a file of its own and
+/// then puts it in place whole.
 fn script(report: &Path) -> String {
     let report = quote(report);
     format!(
@@ -309,7 +343,7 @@ fn script(report: &Path) -> String {
          case $input in\n\
          *'\"rate_limits\"'*)\n\
          \x20 umask 077\n\
-         \x20 printf '%s' \"$input\" > {report}.tmp && mv -f {report}.tmp {report}\n\
+         \x20 printf '%s' \"$input\" > {report}.$$.tmp && mv -f {report}.$$.tmp {report}\n\
          \x20 ;;\n\
          esac\n"
     )
@@ -520,6 +554,92 @@ mod tests {
         assert_eq!(fs::read_to_string(&real).unwrap(), original);
         assert_eq!(s.read().agents, []);
         assert!(!s.script().exists());
+        done(s);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_that_cannot_be_read_are_never_replaced() {
+        let s = sources("unreadable");
+        fs::create_dir_all(&s.claude).unwrap();
+        // Not text.
+        let bytes = b"{\"permissions\": \"\xff\xfe\"}";
+        fs::write(s.settings(), bytes).unwrap();
+        assert_eq!(s.read().claude, "unreadable");
+        assert!(s.connect_claude(true).is_err());
+        assert_eq!(fs::read(s.settings()).unwrap(), bytes);
+        // A link to settings on a disk that is not there now.
+        fs::remove_file(s.settings()).unwrap();
+        std::os::unix::fs::symlink(s.profile.join("unmounted/settings.json"), s.settings())
+            .unwrap();
+        assert_eq!(s.read().claude, "unreadable");
+        assert!(s.connect_claude(true).is_err());
+        assert!(fs::symlink_metadata(s.settings()).unwrap().is_symlink());
+        assert!(!s.script().exists());
+        done(s);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_stays_while_the_settings_name_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = sources("ordered");
+        fs::create_dir_all(&s.claude).unwrap();
+        s.connect_claude(true).unwrap();
+        // The settings cannot be saved, so Claude Code still runs the command.
+        fs::set_permissions(&s.claude, fs::Permissions::from_mode(0o500)).unwrap();
+        let stopped = s.connect_claude(false);
+        fs::set_permissions(&s.claude, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(stopped.is_err());
+        assert_eq!(s.read().claude, "connected");
+        assert!(s.script().exists());
+        // A command that went missing comes back when the person connects.
+        fs::remove_file(s.script()).unwrap();
+        s.connect_claude(true).unwrap();
+        assert!(s.script().exists());
+        s.connect_claude(false).unwrap();
+        assert!(!s.script().exists());
+        done(s);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sessions_that_report_at_once_leave_one_whole_report() {
+        use std::io::Write;
+        let s = sources("together");
+        fs::create_dir_all(&s.claude).unwrap();
+        s.connect_claude(true).unwrap();
+        let padding = "x".repeat(300_000);
+        let children: Vec<_> = (0..12)
+            .map(|n| {
+                let mut child = std::process::Command::new("/bin/sh")
+                    .arg(s.script())
+                    .stdin(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut stdin = child.stdin.take().unwrap();
+                let input = format!(
+                    "{{\"pad\":\"{padding}\",\"rate_limits\":{{\"five_hour\":\
+                     {{\"used_percentage\":{n},\"resets_at\":1738425600}}}}}}"
+                );
+                (
+                    child,
+                    std::thread::spawn(move || stdin.write_all(input.as_bytes())),
+                )
+            })
+            .collect();
+        for (mut child, writer) in children {
+            writer.join().unwrap().unwrap();
+            assert!(child.wait().unwrap().success());
+        }
+        let usage = s.read();
+        assert_eq!(usage.agents.len(), 1, "the report is one whole document");
+        let left: Vec<_> = fs::read_dir(&s.profile)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| name.to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
         done(s);
     }
 

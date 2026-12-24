@@ -13,6 +13,12 @@ const IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 pub fn resolve(path: &str, folder: Option<&Path>, home: Option<&Path>) -> Result<PathBuf> {
     let path = path.trim();
     ensure!(!path.is_empty() && !path.contains('\0'), "not a path");
+    // The path is text that a program printed. A look at a network path
+    // sends this computer to a server that the text chose.
+    ensure!(
+        !path.starts_with("\\\\") && !path.starts_with("//"),
+        "Preview does not open network paths"
+    );
     if let Some(rest) = path.strip_prefix("~/") {
         return Ok(home.context("no home folder")?.join(rest));
     }
@@ -79,6 +85,9 @@ mod tests {
         assert!(resolve("a.md", None, Some(home)).is_err());
         assert!(resolve("~/a.md", Some(folder), None).is_err());
         assert!(resolve("", Some(folder), Some(home)).is_err());
+        for network in ["\\\\server\\share\\a.md", "//server/share/a.md"] {
+            assert!(resolve(network, Some(folder), Some(home)).is_err());
+        }
     }
 
     #[test]

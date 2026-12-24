@@ -10,6 +10,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use std::{
     collections::BTreeMap,
+    path::PathBuf,
     sync::{Arc, Mutex, RwLock},
 };
 
@@ -283,6 +284,18 @@ impl State {
     }
 }
 
+// A project pane stays inside its project folder. The folder asked for is
+// one a shell told, so it counts only by the place it really is: a path
+// through `..` or through a link can start inside the project and end
+// outside it.
+fn inside(home: PathBuf, wanted: Option<PathBuf>) -> PathBuf {
+    wanted
+        .and_then(|dir| projects::directory(dir.to_str()?).ok())
+        .map(PathBuf::from)
+        .filter(|dir| dir.starts_with(&home))
+        .unwrap_or(home)
+}
+
 pub struct Registry {
     state: Mutex<State>,
     launch: Mutex<Option<Launch>>,
@@ -309,13 +322,16 @@ impl Registry {
                     .ok()?,
                 None => launch.cwd.clone(),
             };
-            let cwd = saved
+            let kept = saved
                 .folders
                 .iter()
                 .find(|folder| folder.id == id)
-                .map(|folder| std::path::PathBuf::from(&folder.cwd))
-                .filter(|dir| dir.is_dir() && (repository.is_none() || dir.starts_with(&home)))
-                .unwrap_or(home);
+                .map(|folder| PathBuf::from(&folder.cwd))
+                .filter(|dir| dir.is_dir());
+            let cwd = match repository {
+                Some(_) => inside(home, kept),
+                None => kept.unwrap_or(home),
+            };
             Session::start(&Launch {
                 shell: launch.shell.clone(),
                 cwd,
@@ -642,12 +658,10 @@ impl Registry {
                 let inherited = neighbour.and_then(|entry| entry.session.as_ref()?.cwd());
                 let session = match project {
                     Some((p, folder)) => {
-                        // A project pane stays inside its project folder.
                         let home = p.cwd(folder)?;
-                        let cwd = inherited.filter(|dir| dir.starts_with(&home));
                         Session::start(&Launch {
                             shell: settings.shell.clone(),
-                            cwd: cwd.unwrap_or(home),
+                            cwd: inside(home, inherited),
                         })?
                     }
                     None => match inherited {
@@ -1011,6 +1025,64 @@ fn new_panes_start_in_the_folder_of_their_neighbour() -> Result<()> {
     assert_eq!(folder(1), None);
     registry.shutdown();
     std::fs::remove_dir(&root)?;
+    Ok(())
+}
+
+// A program that the shell ran, such as ssh or another shell, can report a
+// folder. The shell then changes folder and reports none.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_folder_of_the_shell_process_outranks_an_old_report() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("canopy-report-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("elsewhere"))?;
+    let root = root.canonicalize()?;
+    let elsewhere = root.join("elsewhere");
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: root.clone(),
+    })?;
+    let session = registry.state.lock().unwrap().sessions[&1].clone();
+    let session = session.session.as_ref().unwrap();
+    registry.route(
+        1,
+        1,
+        RequestV1::Input {
+            data: "printf '\\033]7;file://%s\\007' \"$PWD/elsewhere\"\n".into(),
+        },
+    )?;
+    let sent = std::time::Instant::now();
+    while session.title().1.map(PathBuf::from) != Some(elsewhere.clone()) {
+        ensure!(sent.elapsed().as_secs() < 10, "no report arrived");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(session.cwd(), Some(root.clone()));
+    registry.shutdown();
+    std::fs::remove_dir(&elsewhere)?;
+    std::fs::remove_dir(&root)?;
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_project_pane_starts_only_at_a_real_place_inside_its_project() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("canopy-inside-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("project/sub"))?;
+    std::fs::create_dir_all(root.join("outside"))?;
+    let root = root.canonicalize()?;
+    let project = root.join("project");
+    std::os::unix::fs::symlink(root.join("outside"), project.join("link"))?;
+    let start = |wanted: &str| inside(project.clone(), Some(project.join(wanted)));
+    assert_eq!(start("sub"), project.join("sub"));
+    assert_eq!(start("sub/../sub"), project.join("sub"));
+    // Each of these paths starts with the project folder and ends outside.
+    assert_eq!(start("../outside"), project);
+    assert_eq!(start("link"), project);
+    assert_eq!(start("missing"), project);
+    assert_eq!(inside(project.clone(), None), project);
+    std::fs::remove_file(project.join("link"))?;
+    for dir in ["project/sub", "project", "outside", ""] {
+        std::fs::remove_dir(root.join(dir))?;
+    }
     Ok(())
 }
 

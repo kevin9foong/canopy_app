@@ -23,10 +23,12 @@ async function launch() {
 }
 
 async function scenario(browser, files) {
-  const page = await browser.newPage({
+  // A context of its own, so that a scenario can open a second window.
+  const context = await browser.newContext({
     viewport: { width: 1120, height: 720 },
     serviceWorkers: "block",
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));

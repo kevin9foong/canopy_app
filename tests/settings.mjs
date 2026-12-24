@@ -66,10 +66,69 @@ export async function settings(page, origin, capture) {
   await focused(1);
   await page.locator('[data-pane="1"] .xterm-cursor-bar').waitFor();
 
-  // Zoom is for one pane. Reset returns to the size from Settings.
+  // Zoom is for one pane. Another setting keeps it, a new size in Settings
+  // replaces it, and reset returns to the size from Settings.
+  await press("Meta+Equal");
+  assert.equal(await style(1, "fontSize"), "17px");
+  await press("Meta+Comma");
+  await dialog.getByLabel("Blink the cursor").check();
+  assert.equal(await style(1, "fontSize"), "17px");
+  await size.getByRole("button", { name: "Smaller font" }).click();
+  assert.equal(await style(1, "fontSize"), "15px");
+  await size.getByRole("button", { name: "Larger font" }).click();
+  await dialog.getByLabel("Blink the cursor").uncheck();
+  await press("Escape");
+  await focused(1);
   await press("Meta+Equal");
   assert.equal(await style(1, "fontSize"), "17px");
   await press("Meta+0");
+  assert.equal(await style(1, "fontSize"), "16px");
+
+  // A second window of the app has the same settings. A change in one
+  // shows in the other, and neither writes over what the other set.
+  const blinks = (window, wanted) =>
+    window.waitForFunction(
+      (wanted) =>
+        [...document.querySelectorAll("dialog[open] label")]
+          .find((label) => label.textContent.includes("Blink the cursor"))
+          .querySelector("input").checked === wanted,
+      wanted,
+    );
+  const other = await page.context().newPage();
+  await other.goto(origin + "/index.html?platform=mac#tabs");
+  await other
+    .locator('[data-pane="1"][data-focused=true] textarea:focus')
+    .waitFor({ state: "attached" });
+  const far = other.getByRole("dialog", { name: "Settings" });
+  await other.keyboard.press("Meta+Comma");
+  await far.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await far.getByRole("button", { name: "Larger font" }).click();
+  await page.waitForFunction(
+    () => document.documentElement.dataset.palette === undefined,
+  );
+  assert.equal(await style(1, "fontSize"), "17px");
+  await page.bringToFront();
+  await press("Meta+Comma");
+  await dialog.getByLabel("Blink the cursor").check();
+  assert.deepEqual(
+    (({ theme, fontSize, cursorBlink }) => [theme, fontSize, cursorBlink])(
+      await stored(),
+    ),
+    ["dark", 17, true],
+  );
+  await blinks(other, true);
+  await other.bringToFront();
+  await far.getByLabel("Theme", { exact: true }).selectOption("light");
+  await far.getByRole("button", { name: "Smaller font" }).click();
+  await far.getByLabel("Blink the cursor").uncheck();
+  await other.close();
+  await page.waitForFunction(
+    () => document.documentElement.dataset.palette === "light",
+  );
+  await page.bringToFront();
+  await blinks(page, false);
+  await press("Escape");
+  await focused(1);
   assert.equal(await style(1, "fontSize"), "16px");
   // A new pane starts with the settings.
   await press("Meta+d");
@@ -166,6 +225,14 @@ export async function settings(page, origin, capture) {
   assert.ok(await copy.isChecked());
   await copy.uncheck();
   assert.equal(await stored(), null);
+  // The Light palette choice of this window stays when a setting changes.
+  await page.getByRole("checkbox", { name: "Light palette" }).check();
+  assert.equal(await palette(), "light");
+  await copy.check();
+  assert.equal(await palette(), "light");
+  await copy.uncheck();
+  await page.getByRole("checkbox", { name: "Light palette" }).uncheck();
+  assert.equal(await palette(), "dark");
   await press("Escape");
   await focused(1);
   console.log(

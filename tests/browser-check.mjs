@@ -23,10 +23,12 @@ async function launch() {
 }
 
 async function scenario(browser, files) {
-  const page = await browser.newPage({
+  // A context of its own, so a scenario can open a second page in it.
+  const context = await browser.newContext({
     viewport: { width: 1120, height: 720 },
     serviceWorkers: "block",
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -327,6 +329,8 @@ async function scenario(browser, files) {
   await diagrams(page, origin);
   const { usage } = await import("./usage.mjs");
   await usage(page, origin, capture);
+  const { update } = await import("./update.mjs");
+  await update(page.context(), origin, evidence, errors);
   const { titlebar } = await import("./titlebar.mjs");
   await titlebar(page, origin);
   const { settings } = await import("./settings.mjs");

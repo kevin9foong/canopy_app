@@ -10,6 +10,7 @@ import type { ActionV1, WindowStateV1 } from "./layout";
 import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { UsageV1 } from "./usage";
+import type { UpdateV1 } from "./update";
 import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
 import type { ManagedActionV1 } from "./managed-api";
@@ -29,6 +30,11 @@ export interface SessionManager {
   open?(url: string): Promise<void>;
   usage?(): Promise<UsageV1>;
   connectClaude?(connect: boolean): Promise<UsageV1>;
+  update?: {
+    check(): Promise<UpdateV1 | null>;
+    /** Restarts the app, so it resolves only in a fake. */
+    install(): Promise<void>;
+  };
   drag?(): Promise<void>;
   zoom?(): Promise<void>;
   /** Hear of each drop of files on this window, from now on. */
@@ -60,6 +66,10 @@ export const sessions: SessionManager = {
   open: (url) => invoke("open_link", { url }),
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
+  update: {
+    check: () => invoke("update_check"),
+    install: () => invoke("update_install"),
+  },
   drag: () => invoke("window_drag"),
   zoom: () => invoke("window_zoom"),
   readFile: (id, path) => invoke("preview_file", { id, path }),

@@ -75,14 +75,19 @@ export async function overnight(page, capture) {
   await graph.getByRole("button", { name: /Back/ }).click();
   await current.getByText("Generate client").waitFor();
   const picker = graph.getByLabel("Explore task");
+  // Arrow keys on a closed select do not change its value in Chrome on macOS.
+  const pick = (key, value) =>
+    process.platform === "darwin"
+      ? picker.selectOption(value)
+      : page.keyboard.press(key);
   await picker.focus();
-  await page.keyboard.press("ArrowDown");
+  await pick("ArrowDown", "3");
   await current.getByText("Run lint").waitFor();
   assert(
     await picker.evaluate((el) => el === document.activeElement),
     "Keep picker focus",
   );
-  await page.keyboard.press("ArrowUp");
+  await pick("ArrowUp", "2");
   await current.getByText("Generate client").waitFor();
   await page.setViewportSize({ width: 400, height: 670 });
   await page.evaluate(

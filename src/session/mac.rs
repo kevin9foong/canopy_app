@@ -1,16 +1,68 @@
 use super::Session;
 use portable_pty::{Child, MasterPty};
-use std::{sync::Mutex, thread, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+    thread,
+    time::Duration,
+};
 
 type Shell = Box<dyn Child + Send + Sync>;
 
 // The monitor and Quit must never race waitpid against a signal. Only the
 // holder of this lock may reap the shell, and reaping consumes the handle.
-pub(super) struct Job(Mutex<Option<Shell>>);
+// The second field is the program that the shell process ran at its first
+// output.
+pub(super) struct Job(Mutex<Option<Shell>>, OnceLock<Option<PathBuf>>);
 
 impl Job {
     pub(super) fn new(child: Shell) -> Self {
-        Self(Mutex::new(Some(child)))
+        Self(Mutex::new(Some(child)), OnceLock::new())
+    }
+
+    fn pid(&self) -> Option<libc::c_int> {
+        Some(self.0.lock().unwrap().as_ref()?.process_id()? as libc::c_int)
+    }
+
+    /// The program that the shell process runs now.
+    fn program(&self) -> Option<PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: path is writable for the size passed.
+        let len =
+            unsafe { libc::proc_pidpath(self.pid()?, path.as_mut_ptr().cast(), path.len() as u32) };
+        (len > 0).then(|| std::ffi::OsStr::from_bytes(&path[..len as usize]).into())
+    }
+
+    /// Call when output arrives. The first output comes from the shell
+    /// itself: a launcher such as `/bin/sh` prints nothing before it gives
+    /// its process to the real shell.
+    pub(super) fn shown(&self) {
+        self.1.get_or_init(|| self.program());
+    }
+
+    /// True when the shell runs a program: the shell process has a child, or
+    /// `exec` gave the process to another program. A shell that waits at its
+    /// prompt has neither. A shell that cannot be read counts as busy, and
+    /// so does one that has shown nothing yet.
+    pub(super) fn busy(&self) -> bool {
+        let Some(pid) = self.pid() else {
+            return false;
+        };
+        let mut children = [0 as libc::pid_t; 4];
+        // SAFETY: children is writable for the size passed.
+        let count = unsafe {
+            libc::proc_listchildpids(
+                pid,
+                children.as_mut_ptr().cast(),
+                size_of_val(&children) as libc::c_int,
+            )
+        };
+        count != 0
+            || match self.1.get() {
+                Some(Some(first)) => self.program().as_ref() != Some(first),
+                _ => true,
+            }
     }
 
     fn running(slot: &mut Option<Shell>) -> bool {
@@ -36,7 +88,7 @@ impl Job {
     /// folder still has one.
     pub(super) fn cwd(&self) -> Option<std::path::PathBuf> {
         use std::os::unix::ffi::OsStrExt;
-        let pid = self.0.lock().unwrap().as_ref()?.process_id()?;
+        let pid = self.pid()?;
         // SAFETY: proc_vnodepathinfo is plain data, so zeroes are valid.
         let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_vnodepathinfo>();
@@ -44,7 +96,7 @@ impl Job {
         // writes no more than that.
         let written = unsafe {
             libc::proc_pidinfo(
-                pid as libc::c_int,
+                pid,
                 libc::PROC_PIDVNODEPATHINFO,
                 0,
                 std::ptr::from_mut(&mut info).cast(),

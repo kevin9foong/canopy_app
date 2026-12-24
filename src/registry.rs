@@ -541,6 +541,23 @@ impl Registry {
         Ok(entry.and_then(|entry| entry.session.as_ref()?.cwd()))
     }
 
+    /// True when one of these sessions of the window can lose work if it
+    /// ends now.
+    pub fn busy(&self, window: u32, ids: &[u32]) -> Result<bool> {
+        let sessions: Vec<_> = {
+            let state = self.state.lock().unwrap();
+            let local = state.window(window)?;
+            ids.iter()
+                .map(|id| local.check(*id).map(|()| state.sessions.get(id).cloned()))
+                .collect::<Result<_>>()?
+        };
+        // Read the sessions only after releasing the registry lock.
+        Ok(sessions
+            .into_iter()
+            .flatten()
+            .any(|entry| entry.session.as_ref().is_some_and(|s| s.busy())))
+    }
+
     pub fn titles(&self, window: u32) -> Result<Vec<TitleV1>> {
         let sessions: Vec<_> = {
             let state = self.state.lock().unwrap();

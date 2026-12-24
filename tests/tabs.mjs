@@ -175,6 +175,47 @@ export async function tabs(page, origin) {
   await one.waitFor({ state: "detached" });
   await focused(only);
 
+  // A shell that waits at its prompt closes with no question: the pane by
+  // Command+W, and the tab by its Close button. A tab asks when one of its
+  // shells runs a program.
+  await press("Meta+d");
+  await page.waitForFunction(
+    (only) => window.canopyDesk.state().active !== only,
+    only,
+  );
+  const split = (await desk()).active;
+  await page.evaluate((id) => window.canopyDesk.idle(id), split);
+  await press("Meta+w");
+  await focused(only);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.ok(!(await desk()).sessions.some((s) => s.id === split));
+  await press("Meta+t");
+  await page.waitForFunction(
+    (only) => window.canopyDesk.state().active !== only,
+    only,
+  );
+  const fresh = (await desk()).active;
+  await press("Meta+d");
+  await page.waitForFunction(
+    (fresh) => window.canopyDesk.state().active !== fresh,
+    fresh,
+  );
+  const beside = (await desk()).active;
+  await page.evaluate((id) => window.canopyDesk.idle(id), fresh);
+  const shut = page.getByRole("button", { name: "Close Terminal " + fresh });
+  await shut.click();
+  await whole.waitFor();
+  await press("Escape");
+  await whole.waitFor({ state: "detached" });
+  await page.evaluate((id) => window.canopyDesk.idle(id), beside);
+  await shut.click();
+  await focused(only);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.deepEqual(
+    (await desk()).sessions.filter((s) => [fresh, beside].includes(s.id)),
+    [],
+  );
+
   // Command+W with a dialog open closes the dialog. The page takes the
   // key, so it never reaches the menu bar, which would close the window.
   await page.evaluate(() => {

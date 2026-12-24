@@ -103,13 +103,17 @@ export function fileBeside(
 ): string | undefined {
   const drive = /^[a-z]:[\\/]/i.test(href);
   if (!drive && /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
-  if (/^(\/\/|\\\\)/.test(href)) return;
   let path: string;
   try {
     path = decodeURIComponent(href.split(/[?#]/, 1)[0]);
   } catch {
     return;
   }
+  // Two slashes of either kind start a network path on Windows. A look at
+  // one sends this computer to a server that the document chose.
+  if (/^[\\/]{2}/.test(path)) return;
+  // "./a.png" is "a.png".
+  path = path.replace(/^(?:\.[\\/])+/, "");
   if (!fileKind(path)) return;
   if (drive || /^~?\//.test(path) || !document) return path;
   return document.slice(0, document.search(/[^\\/]*$/)) + path;

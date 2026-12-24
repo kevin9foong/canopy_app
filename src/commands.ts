@@ -264,17 +264,24 @@ export function bindings(
 }
 
 // The punctuation keys that chords name, with what each prints on a US
-// keyboard. People choose these keys by the character printed on them, and
-// another layout prints it on another key.
-const punctuation: Record<string, readonly string[]> = {
+// keyboard: first without Shift, then with it. People choose these keys by
+// the character printed on them, and another layout prints it on another
+// key. "+" counts without Shift too, because many layouts print it so and
+// people press it to make text bigger.
+const punctuation: Record<string, readonly [string, string]> = {
   Slash: ["/", "?"],
   Comma: [",", "<"],
   BracketLeft: ["[", "{"],
   BracketRight: ["]", "}"],
-  Equal: ["=", "+"],
+  Equal: ["=+", "+"],
   Minus: ["-", "_"],
 };
-const punctuationCharacters = new Set(Object.values(punctuation).flat());
+const punctuationCharacters = new Set(
+  Object.values(punctuation).flatMap(([plain, shifted]) => [
+    ...plain,
+    ...shifted,
+  ]),
+);
 const keypad: Record<string, readonly string[]> = {
   NumpadAdd: ["+"],
   NumpadSubtract: ["-"],
@@ -292,14 +299,23 @@ function pressed(chord: string, event: KeyEvent) {
     return false;
   if (key.length === 1) return event.key.toUpperCase() === key;
   const prints = punctuation[key];
-  if (prints)
-    // The place of the key decides only where the layout prints none of
-    // these characters on it, such as a letter of another script. A German
-    // keyboard prints "-" where a US keyboard has "/": that key is minus.
+  if (prints) {
+    // A chord without Shift is the character the key prints alone. A key
+    // that prints "<" alone, as a German keyboard has, is not the comma.
+    const [plain, shifted] = prints;
+    if (event.key.length === 1 && plain.includes(event.key)) return true;
+    if (event.shiftKey && shifted === event.key) return true;
+    // The place of the key decides only where the layout prints no Latin
+    // letter, digit or mark of these on it, such as a letter of another
+    // script. A German keyboard prints "-" where a US keyboard has "/":
+    // that key is minus. Dvorak prints "w" where a US keyboard has ",":
+    // that key is W.
     return (
-      prints.includes(event.key) ||
-      (event.code === key && !punctuationCharacters.has(event.key))
+      event.code === key &&
+      !punctuationCharacters.has(event.key) &&
+      !/^[a-z0-9]$/i.test(event.key)
     );
+  }
   if (event.code === key || event.key === key) return true;
   const characters = key.startsWith("Digit") ? [key.slice(5)] : keypad[key];
   return !!characters?.includes(event.key);

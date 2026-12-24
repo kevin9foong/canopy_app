@@ -107,6 +107,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }, []);
   const [help, setHelp] = useState(false);
   const [preview, setPreview] = useState<PreviewSource>();
+  const previewed = useRef(preview);
+  previewed.current = preview;
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -609,10 +611,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     );
   };
   // A document or an image, read through the pane that named it.
-  const showFile = (pane: number, path: string) =>
-    manager.readFile!(pane, path).then((data) =>
-      setPreview({ pane, file: { path, kind: fileKind(path)!, data } }),
-    );
+  // A file that a document links to shows only if that document is still
+  // the one in view when the read ends.
+  const showFile = (pane: number, path: string, from?: PreviewSource) =>
+    manager.readFile!(pane, path).then((data) => {
+      if (from && previewed.current !== from) return;
+      setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+    });
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
@@ -840,7 +845,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ((path) => manager.readFile!(preview.pane, path))
           }
           openFile={
-            manager.readFile && ((path) => showFile(preview.pane, path))
+            manager.readFile &&
+            ((path) => showFile(preview.pane, path, preview))
           }
           onLink={
             manager.open &&

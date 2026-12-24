@@ -70,6 +70,7 @@ export function createDesk(shell: () => Fixture) {
   const away: number[] = [];
   const files = new Map<string, Uint8Array>();
   const read: string[] = [];
+  const held = new Map<string, () => void>();
   let groups: Tree[] = [];
   let active = 0;
   let last = 0;
@@ -132,6 +133,8 @@ export function createDesk(shell: () => Fixture) {
     zoom: async () => void moves.push("zoom"),
     async readFile(id, path) {
       read.push(id + " " + path);
+      if (held.has(path))
+        await new Promise<void>((resolve) => held.set(path, resolve));
       const data = files.get(path);
       if (!data) throw Error("not found");
       return data.slice().buffer;
@@ -221,6 +224,14 @@ export function createDesk(shell: () => Fixture) {
       );
     },
     read: () => [...read],
+    /** The next read of this file waits until unhold. */
+    hold(path: string) {
+      held.set(path, () => {});
+    },
+    unhold(path: string) {
+      held.get(path)?.();
+      held.delete(path);
+    },
     title(id: number, title?: string, cwd?: string) {
       titles.set(id, { id, title, cwd });
     },

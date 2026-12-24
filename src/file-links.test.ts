@@ -120,6 +120,7 @@ test("a file that a document names starts at the folder of the document", () => 
     "C:\\work\\img\\chart.png",
   );
   expect(fileBeside("plan.md", "chart.svg")).toBe("chart.svg");
+  expect(fileBeside("docs/plan.md", "././chart.svg")).toBe("docs/chart.svg");
   expect(fileBeside("docs/plan.md", "design.md#goals")).toBe("docs/design.md");
   expect(fileBeside("docs/plan.md", "flow.mmd")).toBe("docs/flow.mmd");
   // Text from the terminal has no document: the path starts at the pane.
@@ -135,6 +136,9 @@ test("an address that is not a file for Preview on this computer is not read", (
     "file:///etc/logo.png",
     "data:image/png;base64,AAAA",
     "//server/share/logo.png",
+    "/\\server\\share\\logo.png",
+    "\\/server/share/logo.png",
+    "%2F%2Fserver/share/logo.png",
     "\\\\server\\share\\logo.png",
     "script.js",
     "notes.txt",

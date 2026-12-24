@@ -226,6 +226,28 @@ export async function files(page, origin, capture) {
     // a file that Preview does not show stays as text.
     await dialog.getByText("Source", { exact: true }).waitFor();
     assert.equal(await dialog.getByRole("link", { name: "Source" }).count(), 0);
+    // A linked file that arrives after Preview closed does not open it
+    // again.
+    await page.evaluate(() => window.canopyDesk.hold("docs/plan.md"));
+    await dialog.getByRole("link", { name: "Plan" }).click();
+    await page.waitForFunction(
+      () => window.canopyDesk.read().at(-1) === "1 docs/plan.md",
+    );
+    await close();
+    await page.evaluate(async () => {
+      window.canopyDesk.unhold("docs/plan.md");
+      // Two frames: time for a wrong dialog to open.
+      for (let frame = 0; frame < 2; frame++)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    assert.equal(await dialog.count(), 0);
+    // The terminal looks for a link again when the pointer comes from
+    // another cell.
+    await page.mouse.move(40, 300);
+    await click("docs/report.md", modifier);
+    await dialog
+      .getByRole("heading", { name: "Report", exact: true })
+      .waitFor();
     // A linked file that cannot be read says so, and the document stays.
     await dialog.getByRole("link", { name: "Lost" }).click();
     await dialog

@@ -124,6 +124,28 @@
   padding-left: 14px;
   border-left: 1px solid #414956;
 }
+/* A zoomed pane hides the others, so its button stays lit. */
+.workspace footer button.zoom[aria-pressed="true"] {
+  color: #a5d6ff;
+  background: #303744;
+}
+/* macOS: a live terminal needs no label. The footer names the state only
+   while it connects, after it ends or when it is lost. Assistive technology
+   reads it in every state. */
+:root[data-platform="mac"]
+  .workspace
+  footer
+  [role="status"][data-state="Live"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .workspace footer button:last-child {
   margin-left: auto;
 }

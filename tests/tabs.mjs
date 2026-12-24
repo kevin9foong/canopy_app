@@ -148,6 +148,27 @@ export async function tabs(page, origin) {
     "tabs",
   );
 
+  // Command+W asks about the tab when its pane is the only one, and about
+  // the pane when the tab has others.
+  const only = (await desk()).active;
+  await press("Meta+w");
+  const whole = page.getByRole("dialog", { name: /^Close Terminal \d+\?$/ });
+  await whole.waitFor();
+  await press("Escape");
+  await whole.waitFor({ state: "detached" });
+  await focused(only);
+  await press("Meta+d");
+  await page.waitForFunction(
+    (only) => window.canopyDesk.state().active !== only,
+    only,
+  );
+  await press("Meta+w");
+  const one = page.getByRole("dialog", { name: "Close this pane?" });
+  await one.waitFor();
+  await press("Enter");
+  await one.waitFor({ state: "detached" });
+  await focused(only);
+
   // On macOS the footer does not repeat what the tab strip and the menu
   // bar already give: New tab and Quit.
   const create = page.getByRole("button", { name: "New terminal" });
@@ -174,9 +195,12 @@ export async function tabs(page, origin) {
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await strip.waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
-  // Windows keeps both footer buttons beside the strip.
+  // Windows keeps both footer buttons beside the strip, and the Live label.
   await create.waitFor();
   await quit.waitFor();
+  const live = page.locator(".workspace footer").getByRole("status");
+  assert.equal(await live.textContent(), "Live");
+  assert.ok((await live.boundingBox()).width > 20);
   await press("Control+Shift+t");
   await focused(3);
   assert.equal(await sidebar.count(), 0);

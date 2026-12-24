@@ -10,6 +10,7 @@ fn deliver(grid: &Mutex<Grid>, watch: &OutputWatch, data: &[u8]) {
 #[test]
 fn repaint_uses_new_margin_and_publishes_prompt() {
     let grid = Mutex::new(Grid::new(4, 100));
+    grid.lock().unwrap().used = true;
     let watch = OutputWatch::default();
     let repaint = b"\x1b[1;110Hright\x1b[2;1HPS> ";
     resize_grid(&grid, &watch, 4, 120, || {

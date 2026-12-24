@@ -23,7 +23,7 @@ async function launch() {
 }
 
 async function scenario(browser, files) {
-  // A context of its own, so that a scenario can open a second window.
+  // A context of its own, so a scenario can open a second page in it.
   const context = await browser.newContext({
     viewport: { width: 1120, height: 720 },
     serviceWorkers: "block",
@@ -329,6 +329,8 @@ async function scenario(browser, files) {
   await diagrams(page, origin);
   const { usage } = await import("./usage.mjs");
   await usage(page, origin, capture);
+  const { update } = await import("./update.mjs");
+  await update(page.context(), origin, evidence, errors);
   const { titlebar } = await import("./titlebar.mjs");
   await titlebar(page, origin);
   const { settings } = await import("./settings.mjs");

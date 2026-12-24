@@ -290,6 +290,16 @@ impl State {
 // The size must not be more than the pane gets: zsh fills the width it is
 // told with spaces before its first prompt, and in a narrower pane those
 // spaces wrap and leave a stray mark above the prompt.
+/// A folder as a prompt shows it: the home folder is `~`.
+#[cfg(target_os = "macos")]
+fn folder_label(dir: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    match home.and_then(|home| dir.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => dir.display().to_string(),
+    }
+}
+
 fn first_size((rows, cols): (u16, u16), split: Option<&str>) -> (u16, u16) {
     match split {
         Some("x") => (rows, (cols.saturating_sub(10) / 2).max(2)),
@@ -587,7 +597,15 @@ impl Registry {
         Ok(sessions
             .into_iter()
             .filter_map(|(id, entry)| {
-                let (title, cwd) = entry.session.as_ref()?.title();
+                let session = entry.session.as_ref()?;
+                let (title, cwd) = session.title();
+                // A shell that reports no folder still has one on macOS, so
+                // its tab can show the folder and not a number.
+                #[cfg(target_os = "macos")]
+                let cwd = session
+                    .cwd()
+                    .map(|dir| folder_label(&dir, std::env::home_dir().as_deref()))
+                    .or(cwd);
                 (title.is_some() || cwd.is_some()).then_some(TitleV1 { id, title, cwd })
             })
             .collect())
@@ -1074,6 +1092,45 @@ fn new_panes_start_in_the_folder_of_their_neighbour() -> Result<()> {
 // A shell that starts wider than its pane prints its first prompt for the
 // wrong width.
 #[cfg(test)]
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_that_reports_no_title_is_named_by_its_folder() -> Result<()> {
+    use std::path::Path;
+    let home = Path::new("/Users/me");
+    assert_eq!(folder_label(home, Some(home)), "~");
+    assert_eq!(
+        folder_label(Path::new("/Users/me/code/app"), Some(home)),
+        "~/code/app"
+    );
+    assert_eq!(
+        folder_label(Path::new("/Users/meg"), Some(home)),
+        "/Users/meg"
+    );
+    assert_eq!(folder_label(Path::new("/srv/www"), None), "/srv/www");
+
+    let folder = std::env::temp_dir()
+        .join(format!("canopy-title-{}", std::process::id()))
+        .join("my repo");
+    std::fs::create_dir_all(&folder)?;
+    let folder = folder.canonicalize()?;
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: folder.clone(),
+    })?;
+    let expected = folder_label(&folder, std::env::home_dir().as_deref());
+    assert_eq!(
+        registry.titles(1)?,
+        [TitleV1 {
+            id: 1,
+            title: None,
+            cwd: Some(expected),
+        }]
+    );
+    registry.shutdown();
+    std::fs::remove_dir_all(folder.parent().unwrap())?;
+    Ok(())
+}
+
 #[test]
 fn a_new_shell_starts_at_the_size_of_the_pane_it_gets() -> Result<()> {
     #[cfg(windows)]

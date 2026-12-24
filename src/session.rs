@@ -742,13 +742,11 @@ impl Session {
     /// waits at its prompt from one that runs a program, so each live shell
     /// counts.
     pub fn busy(&self) -> bool {
-        if self.ended() {
-            return false;
-        }
         #[cfg(target_os = "macos")]
-        return self.job.busy();
+        let busy = self.job.busy();
         #[cfg(not(target_os = "macos"))]
-        true
+        let busy = true;
+        busy && !self.ended()
     }
 
     pub fn handle(&self, request: RequestV1) -> Result<ReplyV1> {

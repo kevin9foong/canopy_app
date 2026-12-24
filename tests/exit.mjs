@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+
+// On macOS a shell that exits closes its pane, as the exit command does in
+// other terminals. Other platforms keep the ended pane.
+export async function exit(page, origin) {
+  const press = (keys) => page.keyboard.press(keys);
+  const desk = () => page.evaluate(() => window.canopyDesk.state());
+  const end = (id) => page.evaluate((id) => window.canopyDesk.end(id), id);
+  const pane = (id) => page.locator(`[data-pane="${id}"]`);
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
+  const groups = (count) =>
+    page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length === count,
+      count,
+    );
+  const ids = async () => (await desk()).sessions.map((session) => session.id);
+
+  await page.goto(origin + "/index.html?platform=mac#tabs");
+  await page.reload();
+  await focused(1);
+  await press("Meta+t");
+  await focused(2);
+  await press("Meta+d");
+  await focused(3);
+
+  // The exit of one pane of a split closes that pane only, without a
+  // question, and the keyboard goes to the pane beside it.
+  await end(3);
+  await pane(3).waitFor({ state: "detached" });
+  await focused(2);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.deepEqual(await ids(), [1, 2]);
+
+  // A shell that exits in a tab that is not in view closes its tab.
+  await end(1);
+  await groups(1);
+  await strip.waitFor({ state: "detached" });
+  await focused(2);
+  assert.deepEqual(await ids(), [2]);
+
+  // A session that had ended before the window opened it stays, and says
+  // so. It closes without a question.
+  const restored = await page.evaluate(() => window.canopyDesk.restoreEnded());
+  await strip
+    .locator('[role="tab"][aria-description*="Session ended"]')
+    .waitFor();
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await ids(), [2, restored]);
+  await page
+    .getByRole("button", { name: `Close Terminal ${restored}` })
+    .click();
+  await groups(1);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await focused(2);
+
+  // The exit of the last shell leaves the window with a way to start again.
+  await end(2);
+  await page.getByText("No terminals in this window").waitFor();
+  const create = page.getByRole("button", { name: "New terminal" });
+  assert.ok(await create.evaluate((node) => node === document.activeElement));
+  await press("Enter");
+  await focused(restored + 1);
+
+  // Other platforms keep the ended pane.
+  await page.goto(origin + "/index.html#tabs");
+  await page.reload();
+  await focused(1);
+  await press("Control+Shift+t");
+  await focused(2);
+  await end(2);
+  await page.locator('[role="status"][data-state="Session ended"]').waitFor();
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await ids(), [1, 2]);
+  assert.equal(await pane(2).count(), 1);
+  console.log("Browser passed a shell exit closing its pane, tab and window");
+}

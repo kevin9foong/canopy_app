@@ -24,6 +24,7 @@ pub struct Recovery {
     dirty: AtomicBool,
     failed: AtomicBool,
     writer: Mutex<()>,
+    sealed: AtomicBool,
 }
 
 impl Recovery {
@@ -76,6 +77,7 @@ impl Recovery {
                 dirty: AtomicBool::new(true),
                 failed: AtomicBool::new(false),
                 writer: Mutex::new(()),
+                sealed: AtomicBool::new(false),
             },
             registry,
         ))
@@ -169,8 +171,19 @@ impl Recovery {
         self.failed.load(Ordering::Acquire)
     }
 
+    /// Save what is pending, then save nothing more. The shells end as the
+    /// app exits, and a window that closes their panes in answer must not
+    /// take them out of the saved workspace.
+    pub fn seal(&self, registry: &Registry) {
+        self.flush(registry, false);
+        self.sealed.store(true, Ordering::Release);
+    }
+
     pub fn flush(&self, registry: &Registry, force: bool) -> bool {
         let _guard = self.writer.lock().unwrap();
+        if self.sealed.load(Ordering::Acquire) {
+            return !self.failed();
+        }
         if !self.dirty.swap(false, Ordering::AcqRel) && !force {
             return !self.failed();
         }
@@ -254,6 +267,46 @@ fn fit(b: Bounds, areas: &[Bounds], primary: Bounds) -> Bounds {
         width,
         height,
     }
+}
+
+#[test]
+fn a_sealed_workspace_keeps_the_panes_that_close_during_exit() -> anyhow::Result<()> {
+    use crate::layout::ActionV1;
+    let profile = std::env::temp_dir().join(format!("canopy-seal-{}", std::process::id()));
+    std::fs::create_dir_all(&profile)?;
+    let recovery = Recovery {
+        profile: profile.clone(),
+        desktop: Mutex::new(Desktop {
+            focused: 1,
+            bounds: BTreeMap::new(),
+        }),
+        notice: None,
+        dirty: AtomicBool::new(false),
+        failed: AtomicBool::new(false),
+        writer: Mutex::new(()),
+        sealed: AtomicBool::new(false),
+    };
+    let registry = crate::registry::plain_workspace(&[4, 2, 6, 9]);
+    let panes = |saved: Option<Saved>| saved.map(|s| s.windows[0].groups.len());
+
+    // Before the exit a closed pane leaves the saved workspace.
+    registry.apply(1, ActionV1::Close { id: 9 })?;
+    recovery.changed();
+    assert!(recovery.flush(&registry, false));
+    assert_eq!(panes(storage::load(&profile)?), Some(3));
+
+    // The exit saves a pending change, and nothing after it.
+    registry.apply(1, ActionV1::Close { id: 2 })?;
+    recovery.changed();
+    recovery.seal(&registry);
+    assert_eq!(panes(storage::load(&profile)?), Some(2));
+    registry.apply(1, ActionV1::Close { id: 4 })?;
+    recovery.changed();
+    assert!(recovery.flush(&registry, false));
+    assert!(recovery.flush(&registry, true));
+    assert_eq!(panes(storage::load(&profile)?), Some(2));
+    std::fs::remove_dir_all(profile)?;
+    Ok(())
 }
 
 #[test]

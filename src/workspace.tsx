@@ -462,6 +462,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const closeAll = async (ids: number[]) => {
     for (const id of ids) await apply({ kind: "close", id });
   };
+  // On macOS a shell that exits while this window has it closes its pane,
+  // as Close pane does. A session that had already ended when the window
+  // opened stays, to say so. Windows keeps every ended pane for now: its
+  // desktop checks read them.
+  const watched = useRef(new Set<number>());
+  const [exited, setExited] = useState<number[]>([]);
+  const exit = (id: number) => {
+    if (watched.current.delete(id)) setExited((ids) => [...ids, id]);
+  };
+  useEffect(() => {
+    if (!native || currentPlatform() !== "mac") return;
+    for (const session of native.sessions)
+      if (session.ended) exit(session.id);
+      else watched.current.add(session.id);
+  }, [native]);
+  useEffect(() => {
+    if (switching || !exited.length) return;
+    setExited(exited.slice(1));
+    if (native?.sessions.some((session) => session.id === exited[0]))
+      void apply({ kind: "close", id: exited[0] });
+  }, [exited, switching]);
   // The pane a group last had in focus speaks for the whole group.
   const labelOf = (g: { id: number; ids: number[] }) => {
     const pane =
@@ -893,6 +914,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
                   keys={keys}
+                  ended={() => exit(id)}
                   openLink={
                     manager.open &&
                     ((url) =>

@@ -106,8 +106,8 @@ export async function tabs(page, origin) {
   await tab("vim notes.md").waitFor({ state: "detached" });
   assert.deepEqual(await names(), ["Terminal 4", "Terminal 1"]);
 
-  // A tab with two panes names how many sessions end. An ended tab closes
-  // without a question.
+  // A tab with two panes names how many sessions end. A tab whose shell
+  // exits closes by itself: tests/exit.mjs has the rest.
   await page.getByRole("button", { name: "Close Terminal 1" }).click();
   const both = page.getByRole("dialog", { name: "Close Terminal 1?" });
   assert.match(await both.innerText(), /ends 2 sessions/);
@@ -120,10 +120,6 @@ export async function tabs(page, origin) {
   await press("Meta+t");
   await focused(6);
   await page.evaluate(() => window.canopyDesk.end(6));
-  await strip
-    .locator('[role="tab"][aria-description*="Session ended"]')
-    .waitFor();
-  await page.getByRole("button", { name: "Close Terminal 6" }).click();
   await page.waitForFunction(
     () => window.canopyDesk.state().groups.length === 1,
   );

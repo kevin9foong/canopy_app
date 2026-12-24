@@ -682,6 +682,30 @@ impl Registry {
     }
 }
 
+// One window with a tab for each pane, and no shell that runs.
+#[cfg(test)]
+pub(crate) fn plain_workspace(panes: &[u32]) -> Registry {
+    let saved = Saved {
+        version: 1,
+        focused: 1,
+        windows: vec![SavedWindow {
+            id: 1,
+            active: panes[0],
+            groups: panes.iter().map(|&id| Tree::Leaf(id)).collect(),
+            bounds: None,
+        }],
+        projects: vec![],
+        bindings: vec![],
+    };
+    Registry::restore_with_launch(
+        &saved,
+        Launch {
+            shell: Default::default(),
+            cwd: Default::default(),
+        },
+    )
+}
+
 #[cfg(test)]
 fn restored_workspace() -> Registry {
     let saved = Saved {

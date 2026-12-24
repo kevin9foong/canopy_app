@@ -314,6 +314,8 @@ async function scenario(browser, files) {
   await settings(page, origin, capture);
   const { files: previewFiles } = await import("./files.mjs");
   await previewFiles(page, origin, capture);
+  const { exit } = await import("./exit.mjs");
+  await exit(page, origin);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);

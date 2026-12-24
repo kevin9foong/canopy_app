@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version, such as 1.0.0. Leave empty to choose it from the commits.
+        description: Leave empty to choose the version from the commits. Or enter major, minor, patch or a version such as 1.2.0.
         required: false
         type: string
 permissions:
@@ -22,77 +22,58 @@ jobs:
       id: ${{ steps.release.outputs.id }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      # This checkout keeps its credentials, because the next step pushes. It
-      # fetches every commit and tag, because that step reads the commits since
-      # the last release.
+      # This checkout keeps its credentials, because a later step pushes. It
+      # fetches every commit and tag, because commit-and-tag-version reads the
+      # commits since the last release.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # No install scripts run here, because this job can push to main.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Choose the version, commit it to main and tag it
         id: version
         env:
           VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Run this workflow from main"
             exit 1
           fi
-          current=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          if [ -z "$VERSION" ] && ! git rev-parse --quiet --verify "refs/tags/v$current" > /dev/null; then
-            # Cargo.toml names a version that has no tag yet. Release that one.
-            VERSION=$current
-          elif [ -z "$VERSION" ]; then
-            if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$current"; then
-              echo "::error::The last release, $current, is a pre-release. Enter the version to release."
-              exit 1
-            fi
-            # The titles of the commits since the last release choose the version.
-            subjects=$(git log --format=%s "v$current..HEAD")
-            bodies=$(git log --format=%b "v$current..HEAD")
-            IFS=. read -r major minor patch <<< "$current"
-            if grep -Eq '^[a-z]+(\([^)]*\))?!: ' <<< "$subjects" ||
-              grep -Eq '^BREAKING[ -]CHANGE: ' <<< "$bodies"; then
-              VERSION="$((major + 1)).0.0"
-            elif grep -Eq '^feat(\([^)]*\))?: ' <<< "$subjects"; then
-              VERSION="$major.$((minor + 1)).0"
-            elif grep -Eq '^fix(\([^)]*\))?: ' <<< "$subjects"; then
-              VERSION="$major.$minor.$((patch + 1))"
-            elif [ "$(gh release view "v$current" --json isDraft --jq .isDraft 2> /dev/null)" = true ]; then
-              # The last run stopped before it published. Build that release again.
-              VERSION=$current
-            else
-              echo "::error::No feat or fix since v$current, so there is nothing to release. Enter a version to release anyway."
-              exit 1
-            fi
-          fi
-          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$VERSION"; then
-            echo "::error::$VERSION is not a version such as 1.0.0 or 1.0.0-rc.21"
+          if [ -n "$VERSION" ] && ! grep -Eq '^(major|minor|patch|[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$' <<< "$VERSION"; then
+            echo "::error::$VERSION is not major, minor, patch or a version such as 1.2.0 or 1.2.0-rc.1"
             exit 1
           fi
-          echo "Releasing $VERSION. The last release was $current." >> "$GITHUB_STEP_SUMMARY"
-          tag="v$VERSION"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          # A rerun finds the tag. Build what it names and change nothing.
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+          # With no commit since the last release, build that release again. A
+          # typed version that already has a tag is a rerun of the same kind.
+          if [ -z "$VERSION" ] && tag=$(git describe --tags --exact-match --match 'v*' HEAD 2> /dev/null); then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "$current" != "$VERSION" ]; then
-            sed '/^\[package\]/,/^\[/s/^version = ".*"/version = "'"$VERSION"'"/' Cargo.toml > Cargo.toml.new
-            mv Cargo.toml.new Cargo.toml
-            awk -v version="$VERSION" '
-              previous == "name = \"canopy\"" { $0 = "version = \"" version "\"" }
-              { previous = $0; print }' Cargo.lock > Cargo.lock.new
-            mv Cargo.lock.new Cargo.lock
-            # Fails if Cargo.lock does not agree with Cargo.toml.
-            cargo metadata --locked --format-version 1 > /dev/null
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit --quiet --all --message "chore(release): $VERSION"
-            git push --quiet origin HEAD:main
+          if git rev-parse --quiet --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          git tag "$tag"
-          git push --quiet origin "$tag"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Reads the commit titles since the last tag: a breaking change raises
+          # the major version, a feat the minor version, anything else the patch
+          # version. Writes Cargo.toml, Cargo.lock and CHANGELOG.md, commits
+          # them as chore(release) and tags the commit. See .versionrc.json.
+          if [ -n "$VERSION" ]; then
+            npx commit-and-tag-version --release-as "$VERSION"
+          else
+            npx commit-and-tag-version
+          fi
+          tag=$(git describe --tags --exact-match --match 'v*' HEAD)
+          # Fails if Cargo.lock does not agree with Cargo.toml.
+          cargo metadata --locked --format-version 1 > /dev/null
+          # The commit and its tag reach GitHub together or not at all.
+          git push --quiet --atomic origin HEAD:main "refs/tags/$tag"
+          echo "Releasing ${tag#v}" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Create the draft release
         id: release
         env:

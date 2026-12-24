@@ -136,11 +136,11 @@ You start the [release workflow](.github/workflows/release.yml) by hand. The wor
    gh workflow run release.yml
    ```
 
-2. The workflow reads the titles of the commits on `main` since the last release. A title with `!` before the colon, or a `BREAKING CHANGE:` line in a commit message, raises the major version. Otherwise a `feat` raises the minor version, and otherwise a `fix` raises the patch version. With none of these, the workflow stops, because there is nothing to release. [AGENTS.md](AGENTS.md) has the rules for titles.
-3. To choose the version yourself, enter it, such as `1.2.0` or `1.2.0-rc.1`. Do this for a pre-release, and for the release after one.
-4. The workflow writes the version to `Cargo.toml` and `Cargo.lock`, commits that change to `main` as `chore(release): 1.2.0`, and tags the commit `v1.2.0`. This commit has no pull request, and the [verification workflow](.github/workflows/verify.yml) does not run on it. Pull `main` afterwards, so that your checkout has the new version.
+2. The workflow runs [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version), which reads the titles of the commits on `main` since the last tag. A title with `!` before the colon, or a `BREAKING CHANGE:` line in a commit message, raises the major version. Otherwise a `feat` raises the minor version. Otherwise the patch version rises. [AGENTS.md](AGENTS.md) has the rules for titles. To see the version it would choose, run `npm run release -- --dry-run`.
+3. To choose the version yourself, enter `major`, `minor`, `patch`, or a version such as `1.2.0` or `1.2.0-rc.1`.
+4. The tool writes the version to `Cargo.toml` and `Cargo.lock`, adds the changes to `CHANGELOG.md`, commits them to `main` as `chore(release): 1.2.0`, and tags the commit `v1.2.0`. [.versionrc.json](.versionrc.json) and [tools/release-version.cjs](tools/release-version.cjs) tell it where the version is. This commit has no pull request, and the [verification workflow](.github/workflows/verify.yml) does not run on it. Pull `main` afterwards, so that your checkout has the new version.
 5. When both builds pass, the workflow publishes the release as the latest release. Nobody tests the installers first, so merge only what you would ship. A version with a suffix, such as `1.2.0-rc.1`, is published as a pre-release for testers to download.
-6. If a build fails, the release stays a draft that no installed copy sees. Choose **Re-run failed jobs**, or run the workflow again: with no new `feat` or `fix`, it finds the draft and builds the same version.
+6. If a build fails, the release stays a draft that no installed copy sees. Choose **Re-run failed jobs**. If you run the workflow again with no commit since that release, it builds the same version. After a new commit, it makes a new version.
 
 Installed copies read `latest.json` from the latest published release that is not a pre-release. Drafts and pre-releases never reach them.
 

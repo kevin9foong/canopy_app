@@ -52,7 +52,13 @@ function fold(line: string, columns: number): Cell[][] {
   const rows: Cell[][] = [[]];
   for (const chars of line) {
     const width = /[\u1100-\uffdc\u{1f300}-\u{1faff}]/u.test(chars) ? 2 : 1;
-    if (rows.at(-1)!.length + width > columns) rows.push([]);
+    if (rows.at(-1)!.length + width > columns) {
+      // The terminal leaves an empty cell where a wide character did not
+      // fit.
+      while (rows.at(-1)!.length < columns)
+        rows.at(-1)!.push({ chars: "", width: 1 });
+      rows.push([]);
+    }
     rows.at(-1)!.push({ chars, width });
     if (width === 2) rows.at(-1)!.push({ chars: "", width: 0 });
   }
@@ -75,6 +81,16 @@ test("a path that folds over two rows is one link", () => {
   // or none.
   expect(pathRanges(fold("0123456789 docs/plan.md", 18))).toEqual([
     { path: "docs/plan.md", start: { x: 12, y: 1 }, end: { x: 5, y: 2 } },
+  ]);
+});
+
+test("a wide character that moves to the next row does not cut the path", () => {
+  // Ten columns: "/tmp/abcd" takes nine, and "文" needs two, so it starts
+  // the next row and the tenth cell stays empty.
+  const rows = fold("/tmp/abcd文档.md", 10);
+  expect(rows[0].at(-1)).toEqual({ chars: "", width: 1 });
+  expect(pathRanges(rows)).toEqual([
+    { path: "/tmp/abcd文档.md", start: { x: 1, y: 1 }, end: { x: 7, y: 2 } },
   ]);
 });
 

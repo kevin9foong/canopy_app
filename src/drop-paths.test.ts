@@ -27,6 +27,11 @@ test("Windows quotes a name that could end the command or start another", () => 
   expect(dropText(["C:\\tmp\\日本語-1_a.png"], "other")).toBe(
     "C:\\tmp\\日本語-1_a.png ",
   );
+  // The wide space of Japanese text and a no-break space are spaces.
+  for (const name of ["資料\u3000最終.md", "a\u00a0b.md"])
+    expect(dropText(["C:\\docs\\" + name], "other")).toBe(
+      `"C:\\docs\\${name}" `,
+    );
 });
 
 test("Windows quotes a path that has a space", () => {

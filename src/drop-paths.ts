@@ -20,6 +20,7 @@ const escaped = (path: string) =>
 // so any character that is not plainly part of a path gets the quotes. A
 // Windows file name cannot hold a double quote. The quotes do not stop
 // PowerShell from reading "$" inside them, and no quoting suits both it
-// and cmd.
+// and cmd. A space of another script, such as the wide space of Japanese
+// text, is a space to the shell too.
 const quoted = (path: string) =>
-  /[^A-Za-z0-9_.:\\/\-\u0080-\uffff]/.test(path) ? `"${path}"` : path;
+  /\s|[^A-Za-z0-9_.:\\/\-\u0080-\uffff]/.test(path) ? `"${path}"` : path;

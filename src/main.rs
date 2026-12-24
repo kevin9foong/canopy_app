@@ -139,6 +139,15 @@ async fn session_titles(window: tauri::WebviewWindow) -> Result<Vec<titles::Titl
 }
 
 #[tauri::command]
+async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<bool, String> {
+    let owner = authorize(&window)?;
+    window
+        .state::<Registry>()
+        .busy(owner, &ids)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn project_list(window: tauri::WebviewWindow) -> Result<ProjectsV1, String> {
     let owner = authorize(&window)?;
     window
@@ -672,6 +681,7 @@ fn run() -> anyhow::Result<()> {
             pane_action,
             project_list,
             session_titles,
+            session_busy,
             open_link,
             usage_read,
             usage_connect_claude,

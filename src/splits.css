@@ -15,10 +15,17 @@
   position: absolute;
   overflow: hidden;
 }
+/* The whole gap takes the pointer, and a thin line in its middle shows. */
 .split-divider {
+  --line: 1px;
+  --ink: var(--divider, #30353e);
   touch-action: none;
   user-select: none;
-  background: var(--divider, #30353e);
+  background: linear-gradient(var(--ink), var(--ink)) center / var(--line) 100%
+    no-repeat;
+}
+.split-divider[aria-orientation="horizontal"] {
+  background-size: 100% var(--line);
 }
 .split-divider[aria-orientation="vertical"] {
   cursor: col-resize;
@@ -27,6 +34,7 @@
   cursor: row-resize;
 }
 .split-divider:is(:hover, :focus-visible, :active) {
-  background: var(--accent);
+  --line: 3px;
+  --ink: var(--accent);
   outline: none;
 }

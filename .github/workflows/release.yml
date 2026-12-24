@@ -1,42 +1,78 @@
 name: Canopy release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as 1.0.0
+        required: true
+        type: string
 permissions:
   contents: read
+# One release at a time, so that two runs cannot both push to main.
+concurrency: release
 jobs:
-  # One job creates the draft. Two build jobs that each look for it at the same
-  # time would create two.
+  # One job sets the version and creates the draft. Two build jobs that each
+  # look for the draft at the same time would create two.
   draft:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     outputs:
       id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
+      # This checkout keeps its credentials, because the next step pushes.
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Require the tag to match the version in Cargo.toml
+      - name: Set the version, commit it to main and tag it
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml, which needs v$version"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$VERSION is not a version such as 1.0.0 or 1.0.0-rc.21"
             exit 1
           fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Run this workflow from main"
+            exit 1
+          fi
+          tag="v$VERSION"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # A rerun finds the tag. Build what it names and change nothing.
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            exit 0
+          fi
+          current=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "$current" != "$VERSION" ]; then
+            sed '/^\[package\]/,/^\[/s/^version = ".*"/version = "'"$VERSION"'"/' Cargo.toml > Cargo.toml.new
+            mv Cargo.toml.new Cargo.toml
+            awk -v version="$VERSION" '
+              previous == "name = \"canopy\"" { $0 = "version = \"" version "\"" }
+              { previous = $0; print }' Cargo.lock > Cargo.lock.new
+            mv Cargo.lock.new Cargo.lock
+            # Fails if Cargo.lock does not agree with Cargo.toml.
+            cargo metadata --locked --format-version 1 > /dev/null
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --quiet --all --message "chore(release): $VERSION"
+            git push --quiet origin HEAD:main
+          fi
+          git tag "$tag"
+          git push --quiet origin "$tag"
       - name: Create the draft release
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          view() { gh release view "$GITHUB_REF_NAME" --json databaseId,isDraft --jq "$1"; }
+          view() { gh release view "$TAG" --json databaseId,isDraft --jq "$1"; }
           if ! view .databaseId >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "Canopy ${GITHUB_REF_NAME#v}" --generate-notes
+            gh release create "$TAG" --draft --verify-tag \
+              --title "Canopy ${TAG#v}" --generate-notes
           fi
           if [ "$(view .isDraft)" != true ]; then
-            echo "::error::Release $GITHUB_REF_NAME is already published"
+            echo "::error::Release $TAG is already published"
             exit 1
           fi
           echo "id=$(view .databaseId)" >> "$GITHUB_OUTPUT"
@@ -58,6 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.draft.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

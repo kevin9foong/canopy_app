@@ -17,6 +17,8 @@ document.documentElement.dataset.platform =
   new URLSearchParams(location.search).get("platform") === "mac"
     ? "mac"
     : "other";
+if (new URLSearchParams(location.search).has("titlebar"))
+  document.documentElement.dataset.titlebar = "overlay";
 startSettings();
 const { client, sleep, controls } = createFixture();
 Object.assign(window, { canopyFixture: controls });

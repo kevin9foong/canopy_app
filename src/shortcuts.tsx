@@ -40,6 +40,7 @@ const rows: Record<string, Row[]> = {
   ],
   Terminal: [
     "terminal.find",
+    "terminal.preview",
     "terminal.prompt-previous",
     "terminal.prompt-next",
     "terminal.copy",

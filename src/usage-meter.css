@@ -1,0 +1,205 @@
+.workspace footer button.usage {
+  --usage-ok: #83d4ac;
+  --usage-warn: #efcb82;
+  --usage-low: #f0958e;
+  --usage-track: #3a414d;
+  margin-left: auto;
+  gap: 12px;
+  padding: 0 6px;
+  min-height: 24px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.workspace footer button.usage + button {
+  margin-left: 4px;
+}
+.workspace footer button.usage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.workspace footer .usage span {
+  margin-left: 0;
+}
+.usage-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.usage-chip b {
+  font-weight: 600;
+}
+.usage-chip[data-level="warn"] b {
+  color: var(--usage-warn);
+}
+.usage-chip[data-level="low"] b {
+  color: var(--usage-low);
+}
+.usage-bars {
+  display: grid;
+  gap: 2px;
+  width: 22px;
+}
+@media (max-width: 640px) {
+  .usage-bars {
+    display: none;
+  }
+}
+.usage-bars i,
+.usage-track {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--usage-track);
+  overflow: hidden;
+}
+.usage-bars i::after,
+.usage-track i {
+  content: "";
+  display: block;
+  height: 100%;
+  width: var(--left);
+  border-radius: 2px;
+  background: var(--usage-ok);
+}
+.usage-bars i:only-child {
+  height: 4px;
+}
+[data-level="warn"]:is(.usage-bars i)::after,
+.usage-row[data-level="warn"] .usage-track i {
+  background: var(--usage-warn);
+}
+[data-level="low"]:is(.usage-bars i)::after,
+.usage-row[data-level="low"] .usage-track i {
+  background: var(--usage-low);
+}
+
+.usage-panel {
+  --usage-ok: #83d4ac;
+  --usage-warn: #efcb82;
+  --usage-low: #f0958e;
+  --usage-track: #3a414d;
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 8px));
+  padding: 6px 14px 12px;
+  background: #242830;
+  border: 1px solid #48505e;
+  border-radius: 7px;
+  box-shadow: 0 6px 18px #0006;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  outline: 0;
+}
+.usage-panel section + section {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid #353c48;
+}
+.usage-panel h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 8px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+}
+.usage-panel small {
+  font-size: 12px;
+  font-weight: 400;
+  color: #98a2b3;
+}
+.usage-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 4px 0;
+}
+.usage-row strong {
+  font-weight: 600;
+  min-width: 8ch;
+  text-align: right;
+}
+.usage-row small {
+  grid-column: 2 / -1;
+  margin-top: 1px;
+}
+.usage-row .usage-track {
+  height: 5px;
+  border-radius: 3px;
+}
+.usage-panel p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+  color: #c3cad6;
+}
+.usage-panel button {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid #525a68;
+  border-radius: 4px;
+  min-height: 26px;
+  padding: 0 12px;
+}
+.usage-panel button.quiet {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+  color: #98a2b3;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.usage-panel button.quiet:hover {
+  background: transparent;
+}
+.usage-panel button:hover {
+  color: white;
+  background: #343b46;
+}
+.usage-panel button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.usage-panel [role="alert"] {
+  margin: 8px 0 0;
+  color: #efcb82;
+}
+
+:root[data-palette="light"] {
+  .workspace footer button.usage,
+  .usage-panel {
+    --usage-ok: #10603c;
+    --usage-warn: #8a5200;
+    --usage-low: #9f2434;
+    --usage-track: #cdd6e1;
+  }
+  .usage-panel {
+    color-scheme: light;
+    background: #fff;
+    color: var(--ink);
+    border-color: #c3ceda;
+  }
+  .usage-panel section + section {
+    border-color: #dde4ec;
+  }
+  .usage-panel :is(small, p, button.quiet) {
+    color: #49596f;
+  }
+  .usage-panel button {
+    border-color: #788598;
+  }
+  .usage-panel button:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+  .usage-panel button.quiet:hover {
+    background: transparent;
+  }
+  .usage-panel [role="alert"] {
+    color: var(--warning);
+  }
+}

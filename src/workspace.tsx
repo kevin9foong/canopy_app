@@ -9,6 +9,7 @@ import {
   type MenuPosition,
   type PaneAction,
 } from "./pane-menu";
+import { UsageMeter, useUsage } from "./usage-meter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
@@ -17,6 +18,7 @@ import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
+import { Preview, type PreviewSource } from "./preview";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -30,6 +32,7 @@ import { TabStrip } from "./tabs";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
+import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
@@ -55,6 +58,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setNavigation(shown ? "sidebar" : "tabs");
     saveNavigation(shown ? "sidebar" : "tabs");
   };
+  const overlay = hasOverlayTitlebar();
+  useEffect(() => {
+    if (!overlay || !manager.drag || !manager.zoom) return;
+    return watchTitlebar(
+      () => void manager.drag!().catch(() => {}),
+      () => void manager.zoom!().catch(() => {}),
+    );
+  }, [manager, overlay]);
   const [titles, setTitles] = useState<TitleV1[]>([]);
   const refreshTitles = async () => {
     const next = await manager.titles?.().catch(() => undefined);
@@ -83,6 +94,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }>();
   const [screenReader, setScreenReader] = useState(false);
   const [help, setHelp] = useState(false);
+  const [preview, setPreview] = useState<PreviewSource>();
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -159,6 +171,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
+          screen: React.RefObject<(() => string) | null>;
           focus: React.RefObject<(() => void) | null>;
         }
       >(),
@@ -170,12 +183,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       item = {
         client: manager.client(id),
         selection: createRef<() => string>(),
+        screen: createRef<() => string>(),
         focus: createRef<() => void>(),
       };
       views.set(id, item);
     }
     return item;
   };
+  const usage = useUsage(manager.usage);
   const focus = () => {
     if (!active) return;
     document
@@ -278,6 +293,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       !closing &&
       !creating &&
       !help &&
+      !preview &&
       !settings &&
       (!board || board.hidden)
     ) {
@@ -292,6 +308,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     footer,
     creating,
     help,
+    preview,
     settings,
     board,
     closing,
@@ -500,6 +517,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     switch (id) {
       case "help.shortcuts":
         return () => setHelp(true);
+      case "terminal.preview":
+        return () => {
+          const selected = view(active).selection.current?.() ?? "";
+          setPreview(
+            selected.trim()
+              ? { text: selected, origin: "Selection" }
+              : {
+                  text: view(active).screen.current?.() ?? "",
+                  origin: "Screen",
+                },
+          );
+        };
       case "settings.open":
         return () => setSettings(true);
       case "board.open":
@@ -558,6 +587,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         closing ||
         creating ||
         help ||
+        preview ||
         settings ||
         (board && !board.hidden)
       )
@@ -641,6 +671,19 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           />,
           document.body,
         )}{" "}
+      {preview && (
+        <Preview
+          source={preview}
+          onLink={
+            manager.open &&
+            ((url) =>
+              void manager.open!(url).catch(() =>
+                setError("Could not open link"),
+              ))
+          }
+          onClose={() => setPreview(undefined)}
+        />
+      )}
       {help && (
         <ShortcutHelp
           keys={keys}
@@ -651,8 +694,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         />
       )}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
-      {!expanded && groups.length > 1 && (
+      {overlay && expanded && (
+        <header className="window-title">{labelOf(group).label}</header>
+      )}
+      {!expanded && (overlay || groups.length > 1) && (
         <TabStrip
+          doubleClickCreates={!overlay}
           tabs={groups.map((g) => ({
             id: g.id,
             ...labelOf(g),
@@ -832,6 +879,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     screenReader &&
                     !menu &&
                     !help &&
+                    !preview &&
                     !settings &&
                     !creating &&
                     (!board || !!board.hidden)
@@ -839,6 +887,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   footerHost={footer}
                   switching={switching}
                   readSelection={view(id).selection}
+                  readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
                   keys={keys}
                   openLink={
@@ -847,6 +896,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       void manager.open!(url).catch(() =>
                         setError("Could not open link"),
                       ))
+                  }
+                  meters={
+                    <UsageMeter
+                      {...usage}
+                      connect={manager.connectClaude}
+                      done={focus}
+                    />
                   }
                   controls={
                     <>

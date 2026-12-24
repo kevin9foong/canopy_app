@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+
+// Terminal text opens as a document: Markdown is laid out, each code block
+// copies on its own, and nothing in the text runs as HTML.
+export async function preview(page, origin) {
+  const dialog = page.getByRole("dialog", { name: "Preview" });
+  const body = dialog.getByRole("region", { name: "Preview content" });
+  const lines = [
+    "    # Migration plan   ",
+    "",
+    "    The **scheduler** moves. See the [design note](https://example.com/design)",
+    "    and the [local file](docs/plan.md).",
+    "",
+    "    1. Add the `queue_v2` table",
+    "    2. Remove the old path",
+    "",
+    "    - [x] Schema reviewed",
+    "    - [ ] Rollback tested",
+    "",
+    "    | Step | Risk |",
+    "    | ---- | ---: |",
+    "    | 1    |  low |",
+    "",
+    "    ```sh",
+    "    cargo test --workspace",
+    "      node dev.mjs check",
+    "    ```",
+    "",
+    '    <img src=x onerror="window.pwned = 1"> <script>window.pwned = 1</script>',
+    "",
+    "    AT&amp;T &#169; 5 &lt; 6",
+  ];
+  const clipboard = () => page.evaluate(() => window.copied);
+  const terminal = () =>
+    page
+      .locator('[data-pane="1"][data-focused=true] textarea:focus')
+      .waitFor({ state: "attached" });
+
+  for (const [query, chord, select] of [
+    ["?platform=mac", "Meta+Shift+R", "Meta+a"],
+    ["", "Control+Shift+R", "Control+Shift+A"],
+  ]) {
+    await page.goto(origin + "/index.html" + query + "#tabs");
+    await page.reload();
+    await terminal();
+    await page.evaluate(
+      (text) => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async (value) => void (window.copied = value) },
+        });
+        window.canopyFixture.reset(text);
+        window.canopyFixture.advance(25);
+      },
+      lines.join("\r\n") + "\r\n",
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "Rollback" }).waitFor();
+
+    // With nothing selected the preview shows the screen.
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+    await body.getByText("AT&T © 5 < 6", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+
+    await page.keyboard.press(select);
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("h2 small").textContent(), "Selection");
+
+    // The four-space indent of the screen does not make this a code block.
+    await body.getByRole("heading", { name: "Migration plan" }).waitFor();
+    assert.equal(await body.locator("strong").textContent(), "scheduler");
+    assert.deepEqual(await body.locator("ol > li").allTextContents(), [
+      "Add the queue_v2 table",
+      "Remove the old path",
+    ]);
+    assert.deepEqual(
+      await body
+        .locator("li.md-task input")
+        .evaluateAll((boxes) => boxes.map((box) => box.checked)),
+      [true, false],
+    );
+    assert.deepEqual(await body.locator("th").allTextContents(), [
+      "Step",
+      "Risk",
+    ]);
+    const risk = body.locator("td").nth(1);
+    assert.equal(await risk.textContent(), "low");
+    assert.equal(
+      await risk.evaluate((cell) => getComputedStyle(cell).textAlign),
+      "right",
+    );
+
+    // Tags in the text stay text. Character references read as characters.
+    assert.equal(await body.locator("img, script").count(), 0);
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    await body.getByText('<img src=x onerror="window.pwned = 1">').waitFor();
+    await body.getByText("AT&T © 5 < 6", { exact: true }).waitFor();
+
+    // A code block copies its own text, with its inner indent.
+    const code = body.locator(".md-code");
+    assert.equal(await code.locator("figcaption span").textContent(), "sh");
+    await code.getByRole("button", { name: "Copy" }).click();
+    await code.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(
+      await clipboard(),
+      "cargo test --workspace\n  node dev.mjs check",
+    );
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).first().waitFor();
+    const copied = await clipboard();
+    assert.ok(copied.startsWith("# Migration plan\n\nThe **scheduler**"));
+    assert.ok(copied.endsWith("AT&amp;T &#169; 5 &lt; 6"));
+
+    // A web link opens in the browser. Any other link is plain text.
+    assert.equal(await body.locator("a").count(), 1);
+    await body.getByRole("link", { name: "design note" }).click();
+    await page.waitForFunction(() => window.canopyDesk.opened().length === 1);
+    assert.deepEqual(await page.evaluate(() => window.canopyDesk.opened()), [
+      "https://example.com/design",
+    ]);
+    assert.equal(
+      await body.locator(".md-link").getAttribute("title"),
+      "docs/plan.md",
+    );
+
+    // Workspace shortcuts wait while the preview is open.
+    await page.keyboard.press(query ? "Meta+t" : "Control+Shift+T");
+    await page.getByRole("button", { name: /Close/ }).click();
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+    assert.equal(
+      (await page.evaluate(() => window.canopyDesk.state())).groups.length,
+      1,
+    );
+  }
+  console.log("Browser passed the Markdown preview, code copy and inert HTML");
+}

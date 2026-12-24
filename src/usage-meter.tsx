@@ -214,7 +214,9 @@ export function UsageMeter({
                         ? "Connected. The limits arrive with the next reply in Claude Code."
                         : usage.claude === "custom"
                           ? "Claude Code has a status line of its own, so Canopy cannot read its limits."
-                          : "Claude Code gives its limits only to a status line command. Canopy can add one that saves them on this computer and shows nothing in Claude Code."}
+                          : usage.claude === "unreadable"
+                            ? "Canopy cannot read the Claude Code settings file, so it leaves the file as it is."
+                            : "Claude Code gives its limits only to a status line command. Canopy can add one that saves them on this computer and shows nothing in Claude Code."}
                     </p>
                   )}
                   {connect && usage.claude === "available" && (

@@ -6,6 +6,27 @@
     "nav panes" minmax(0, 1fr)
     "footer footer" auto / auto minmax(0, 1fr);
 }
+.window-title {
+  grid-area: tabs;
+  display: grid;
+  place-items: center;
+  height: var(--titlebar);
+  box-sizing: border-box;
+  padding: 0 84px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: #1c1f25;
+  border-bottom: 1px solid var(--divider);
+  color: #aab3c2;
+  font-weight: 600;
+  user-select: none;
+  cursor: default;
+}
+:root[data-palette="light"] .window-title {
+  background: var(--panel);
+  color: var(--muted);
+}
 .activity-announcement {
   position: absolute;
   width: 1px;

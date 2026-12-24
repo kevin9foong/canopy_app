@@ -16,6 +16,12 @@
   border-bottom: 1px solid var(--tab-line);
   user-select: none;
 }
+/* Leave room for the window buttons of an overlay title bar. */
+:root[data-titlebar="overlay"] .tab-strip {
+  height: var(--titlebar);
+  box-sizing: border-box;
+  padding-left: 84px;
+}
 .tab-strip [role="tablist"] {
   display: flex;
   gap: 4px;

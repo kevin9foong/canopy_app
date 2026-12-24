@@ -9,6 +9,7 @@ import {
   type MenuPosition,
   type PaneAction,
 } from "./pane-menu";
+import { UsageMeter, useUsage } from "./usage-meter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
@@ -31,6 +32,8 @@ import { TabStrip } from "./tabs";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
+import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
+import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
@@ -55,6 +58,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setNavigation(shown ? "sidebar" : "tabs");
     saveNavigation(shown ? "sidebar" : "tabs");
   };
+  const overlay = hasOverlayTitlebar();
+  useEffect(() => {
+    if (!overlay || !manager.drag || !manager.zoom) return;
+    return watchTitlebar(
+      () => void manager.drag!().catch(() => {}),
+      () => void manager.zoom!().catch(() => {}),
+    );
+  }, [manager, overlay]);
   const [titles, setTitles] = useState<TitleV1[]>([]);
   const refreshTitles = async () => {
     const next = await manager.titles?.().catch(() => undefined);
@@ -178,6 +189,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     }
     return item;
   };
+  const usage = useUsage(manager.usage);
   const focus = () => {
     if (!active) return;
     document
@@ -675,8 +687,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           onClose={() => setHelp(false)}
         />
       )}
-      {!expanded && groups.length > 1 && (
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+      {overlay && expanded && (
+        <header className="window-title">{labelOf(group).label}</header>
+      )}
+      {!expanded && (overlay || groups.length > 1) && (
         <TabStrip
+          doubleClickCreates={!overlay}
           tabs={groups.map((g) => ({
             id: g.id,
             ...labelOf(g),
@@ -873,6 +890,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         setError("Could not open link"),
                       ))
                   }
+                  meters={
+                    <UsageMeter
+                      {...usage}
+                      connect={manager.connectClaude}
+                      done={focus}
+                    />
+                  }
                   controls={
                     <>
                       <button
@@ -920,6 +944,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         }}
                       >
                         •••
+                      </button>
+                      <button
+                        aria-label="Settings"
+                        aria-keyshortcuts={aria("settings.open")}
+                        title={`Settings (${hint("settings.open")})`}
+                        aria-haspopup="dialog"
+                        disabled={switching}
+                        onClick={() => setSettings(true)}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
+                          <circle cx="10.5" cy="4.5" r="1.5" />
+                          <circle cx="5.5" cy="11.5" r="1.5" />
+                        </svg>
                       </button>
                       <button
                         aria-label="Keyboard shortcuts"

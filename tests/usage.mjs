@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+
+// The footer shows how much of each agent's limit is left. The panel above
+// it gives the windows and their reset times.
+export async function usage(page, origin, capture) {
+  const meter = page.locator("footer button.usage");
+  const panel = page.getByRole("dialog", { name: "Agent usage" });
+  const gauge = (name) => panel.getByRole("meter", { name });
+  const report = async (next) => {
+    await page.evaluate((next) => {
+      window.canopyDesk.usage(next);
+      window.dispatchEvent(new Event("focus"));
+    }, next);
+  };
+  const named = (name) =>
+    page.locator(`footer button.usage[aria-label="${name}"]`).waitFor();
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const codex = {
+    agent: "codex",
+    age: 12 * 60,
+    limits: [{ minutes: 10080, used: 9, resetsIn: 6 * 86400 + 4 * 3600 + 20 }],
+  };
+  const claude = {
+    agent: "claude",
+    age: 0,
+    limits: [
+      { minutes: 300, used: 92, resetsIn: 2 * 3600 + 14 * 60 + 20 },
+      { minutes: 10080, used: 41, resetsIn: 3 * 86400 + 20 },
+    ],
+  };
+
+  await page.goto(origin + "/index.html#tabs");
+  await page.reload();
+  await focused(1);
+
+  // No agent reports limits and Claude Code is not installed: no meter.
+  assert.equal(await meter.count(), 0);
+  const quit = page.getByRole("button", { name: "Quit", exact: true });
+  const quitAt = (await quit.boundingBox()).x;
+
+  // Codex reports one window. The chip gives what is left of it.
+  await report({ claude: "available", agents: [codex] });
+  await named("Codex 91% left (weekly)");
+  assert.equal(await meter.innerText(), "Codex\n91%");
+  assert.equal(await meter.locator(".usage-bars i").count(), 1);
+  assert.equal(
+    await meter.locator(".usage-chip").getAttribute("data-level"),
+    "ok",
+  );
+  // The meter sits beside Quit, which stays where it was at the end.
+  assert.equal((await quit.boundingBox()).x, quitAt);
+  const box = await meter.boundingBox();
+  assert.ok(box.x + box.width <= quitAt, "meter is left of Quit");
+  assert.ok(box.width < 120, `chip is ${box.width}px wide`);
+
+  // The panel names each window, what is left and when it starts again.
+  await meter.click();
+  await panel.waitFor();
+  assert.equal(await meter.getAttribute("aria-expanded"), "true");
+  assert.equal(
+    await gauge("Codex weekly limit left").getAttribute("aria-valuenow"),
+    "91",
+  );
+  assert.deepEqual(await panel.locator(".usage-row").allInnerTexts(), [
+    "Weekly\n91% left\nresets in 6d 4h",
+  ]);
+  assert.equal(await panel.locator("h2 small").first().innerText(), "12m ago");
+
+  // Claude Code is installed but does not report yet. The person connects it.
+  assert.match(await panel.innerText(), /only to a status line command/);
+  await panel.getByRole("button", { name: "Show Claude usage" }).click();
+  await panel.getByText("Connected. The limits arrive").waitFor();
+  assert.equal(
+    await page.evaluate(() => window.canopyDesk.usageState()),
+    "connected",
+  );
+
+  // Its first report arrives while the panel is open.
+  await report({ claude: "connected", agents: [codex, claude] });
+  await named("Codex 91% left (weekly), Claude 8% left (5-hour)");
+  assert.equal(await meter.innerText(), "Codex\n91%\nClaude\n8%");
+  assert.deepEqual(
+    await meter
+      .locator(".usage-chip")
+      .evaluateAll((chips) => chips.map((chip) => chip.dataset.level)),
+    ["ok", "low"],
+  );
+  assert.deepEqual(await panel.locator(".usage-row").allInnerTexts(), [
+    "Weekly\n91% left\nresets in 6d 4h",
+    "5-hour\n8% left\nresets in 2h 14m",
+    "Weekly\n59% left\nresets in 3d",
+  ]);
+  assert.equal(await panel.getByText("Connected. The limits").count(), 0);
+  if (capture) await capture("usage");
+
+  // Escape closes the panel and gives the keys back to the terminal.
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+  await focused(1);
+  assert.equal(await meter.getAttribute("aria-expanded"), "false");
+
+  // A split moves the footer to the new pane. The meter comes with it.
+  await page.keyboard.press("Control+Shift+d");
+  await focused(2);
+  await named("Codex 91% left (weekly), Claude 8% left (5-hour)");
+
+  // A click outside closes the panel too.
+  await meter.click();
+  await panel.waitFor();
+  await page.locator('[data-pane="1"]').click();
+  await panel.waitFor({ state: "detached" });
+
+  // A window that has started again since the last report is whole.
+  await report({
+    claude: "connected",
+    agents: [
+      { ...claude, limits: [{ minutes: 300, used: 92, resetsIn: -60 }] },
+    ],
+  });
+  await named("Claude 100% left (5-hour)");
+  await meter.click();
+  assert.deepEqual(await panel.locator(".usage-row").allInnerTexts(), [
+    "5-hour\n100% left\nhas reset",
+  ]);
+
+  // Disconnecting removes Claude's numbers and offers to connect again.
+  await panel
+    .getByRole("button", { name: "Stop reading Claude usage" })
+    .click();
+  await panel.getByRole("button", { name: "Show Claude usage" }).waitFor();
+  assert.equal(await panel.locator(".usage-row").count(), 0);
+  await named("Agent usage");
+  assert.equal(await meter.locator("svg").count(), 1);
+
+  // Another status line is in place: Canopy says so and offers no button.
+  await report({ claude: "custom", agents: [codex] });
+  await panel.getByText("has a status line of its own").waitFor();
+  assert.equal(await panel.getByRole("button").count(), 0);
+  await page.keyboard.press("Escape");
+  console.log("Browser passed the agent usage meter, panel and Claude connect");
+}

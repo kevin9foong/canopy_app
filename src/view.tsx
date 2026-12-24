@@ -1,4 +1,5 @@
 import { isLightPalette, lightTheme } from "./palette";
+import { loadSettings, settingsEvent, terminalOptions } from "./settings";
 import {
   useLayoutEffect,
   useRef,
@@ -19,17 +20,17 @@ import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
 import { pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
-import { defaultFontSize, macTextKey, resizeFont } from "./keys";
+import { macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
 import { promptMarks } from "./prompt-marks";
-import { terminalFont } from "./fonts";
 
 export function App({
   client,
   sleep,
   controls,
+  meters,
   switching,
   focusTerminal,
   readSelection,
@@ -43,6 +44,8 @@ export function App({
   client: Client;
   sleep?: (ms: number) => Promise<void>;
   controls?: ReactNode;
+  /** Shown at the end of the footer, before Quit. */
+  meters?: ReactNode;
   switching?: boolean;
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => string) | null>;
@@ -97,12 +100,9 @@ export function App({
       };
     };
     const term = new Terminal({
-      fontFamily: terminalFont,
-      fontSize: defaultFontSize,
+      ...terminalOptions(loadSettings()),
       lineHeight: 1.05,
-      cursorStyle: "block",
       cursorInactiveStyle: "outline",
-      cursorBlink: false,
       theme: currentTheme(),
       scrollback: 10_000,
     });
@@ -137,6 +137,11 @@ export function App({
       term.options.theme = currentTheme();
     };
     window.addEventListener("canopy-palette", applyPalette);
+    const applySettings = () => {
+      Object.assign(term.options, terminalOptions(loadSettings()));
+      resize();
+    };
+    window.addEventListener(settingsEvent, applySettings);
     if (readSelection) readSelection.current = () => term.getSelection();
     if (readScreen)
       readScreen.current = () => {
@@ -311,7 +316,7 @@ export function App({
         }
         return;
       }
-      const size = term.options.fontSize ?? defaultFontSize;
+      const size = term.options.fontSize ?? loadSettings().fontSize;
       switch (command) {
         case "terminal.prompt-previous":
         case "terminal.prompt-next":
@@ -326,7 +331,11 @@ export function App({
         case "terminal.font-smaller":
         case "terminal.font-reset":
           taken();
-          term.options.fontSize = resizeFont(command, size);
+          // Reset returns to the size chosen in Settings.
+          term.options.fontSize =
+            command === "terminal.font-reset"
+              ? loadSettings().fontSize
+              : resizeFont(command, size);
           resize();
           return;
         case "terminal.copy":
@@ -432,6 +441,7 @@ export function App({
       document.removeEventListener("keydown", focusQuit, true);
       term.textarea?.removeEventListener("blur", invalidatePaste);
       window.removeEventListener("canopy-palette", applyPalette);
+      window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
       applyReader.current = null;
       term.dispose();
@@ -451,6 +461,7 @@ export function App({
         {status}
       </span>
       {notice && <span role="alert">{notice}</span>}
+      {meters}
       <button
         ref={quit}
         aria-keyshortcuts="Control+Shift+Q"

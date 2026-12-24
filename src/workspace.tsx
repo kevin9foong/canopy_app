@@ -567,6 +567,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         setQuitting(false);
         if (confirmed) quit();
       }}
+      lost={focus}
     />
   );
   // On macOS a shell that exits while this window has it closes its pane,

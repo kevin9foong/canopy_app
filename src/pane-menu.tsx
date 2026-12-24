@@ -213,7 +213,14 @@ export function ClosePane({
 }
 
 /** The question before Quit in the menu bar ends every shell. */
-export function QuitQuestion({ answer }: { answer: (quit: boolean) => void }) {
+export function QuitQuestion({
+  answer,
+  lost,
+}: {
+  answer: (quit: boolean) => void;
+  // The person stays, and nothing had the keyboard before the question.
+  lost: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   // Quit can come at any time, over a terminal or over another dialog.
@@ -228,8 +235,16 @@ export function QuitQuestion({ answer }: { answer: (quit: boolean) => void }) {
   const stay = () => {
     // The rest of the page takes no focus while the dialog is open.
     dialog.current?.close();
-    if (before.current instanceof HTMLElement) before.current.focus();
+    const held =
+      before.current instanceof HTMLElement && before.current !== document.body
+        ? before.current
+        : undefined;
+    held?.focus();
     answer(false);
+    // In a window that opens to ask, the question comes before the
+    // terminal has the keyboard. The focus stays on the closed dialog for
+    // a moment in WebKit, so the focused element does not tell.
+    if (document.activeElement !== held) lost();
   };
   return (
     <dialog

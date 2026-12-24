@@ -127,6 +127,13 @@ export async function exit(page, origin) {
   await press("Meta+w");
   await question.waitFor({ state: "detached" });
   await focused(restored + 3);
+  // A question that comes before anything has the keyboard, as in a
+  // window that opens to ask, gives the keyboard to the terminal.
+  await page.evaluate(() => document.activeElement.blur());
+  await askQuit();
+  await question.waitFor();
+  await press("Escape");
+  await focused(restored + 3);
   // A key for the terminal does not get past the question.
   await askQuit();
   await question.waitFor();

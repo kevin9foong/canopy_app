@@ -57,12 +57,16 @@ export function TabStrip({
   const drag = useRef<Drag>(undefined);
   const dragged = useRef(false);
   const [offset, setOffset] = useState<{ id: number; x: number }>();
-  const steps = (x: number) => {
-    const { index, width } = drag.current!;
-    return dragSteps(tabs, index, Math.round(x / width));
-  };
-  const shift = offset ? steps(offset.x) : 0;
-  const from = drag.current?.index ?? 0;
+  // The tab in the hand. It can go while it is held: its shell can exit.
+  const held =
+    drag.current && tabs[drag.current.index]?.id === drag.current.id
+      ? drag.current
+      : undefined;
+  const lifted = held ? offset : undefined;
+  const steps = (x: number) =>
+    held ? dragSteps(tabs, held.index, Math.round(x / held.width)) : 0;
+  const shift = lifted ? steps(lifted.x) : 0;
+  const from = held?.index ?? 0;
 
   return (
     <div
@@ -79,10 +83,10 @@ export function TabStrip({
     >
       <div role="tablist" aria-label="Terminal tabs">
         {tabs.map((tab, index) => {
-          const moving = offset?.id === tab.id;
+          const moving = lifted?.id === tab.id;
           // Tabs between the old and the new place make room.
           const displaced =
-            offset && !moving
+            lifted && !moving
               ? shift > 0 && index > from && index <= from + shift
                 ? -1
                 : shift < 0 && index < from && index >= from + shift
@@ -99,10 +103,10 @@ export function TabStrip({
               data-moving={moving || undefined}
               style={
                 moving
-                  ? { transform: `translateX(${offset.x}px)` }
+                  ? { transform: `translateX(${lifted.x}px)` }
                   : displaced
                     ? {
-                        transform: `translateX(${displaced * drag.current!.width}px)`,
+                        transform: `translateX(${displaced * held!.width}px)`,
                       }
                     : undefined
               }
@@ -142,6 +146,9 @@ export function TabStrip({
                   select(next.id);
                 }}
                 onPointerDown={(event) => {
+                  // A drag swallows only the click that ends it. That click
+                  // does not come when the move turns the tabs off first.
+                  dragged.current = false;
                   if (event.button !== 0 || !move || disabled) return;
                   const box =
                     event.currentTarget.parentElement!.getBoundingClientRect();
@@ -162,9 +169,9 @@ export function TabStrip({
                   setOffset({ id: tab.id, x });
                 }}
                 onPointerUp={() => {
-                  if (offset && drag.current) {
+                  if (lifted) {
                     dragged.current = true;
-                    const by = steps(offset.x);
+                    const by = steps(lifted.x);
                     if (by) move!(tab.id, by);
                   }
                   drag.current = undefined;

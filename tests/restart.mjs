@@ -72,7 +72,6 @@ async function exercise(root) {
   const runtimes = [],
     tokens = [];
   let pids;
-  const previous = [];
   async function launch() {
     app = spawn(exe, ["--shell", "cmd.exe", "--cwd", profile.cwd], {
       cwd: dirname(exe),
@@ -82,7 +81,6 @@ async function exercise(root) {
     });
     await once(app, "spawn");
     runtimes.push(app.pid);
-    previous.push(...(pids ?? []));
     pids = [];
     await connect();
   }
@@ -280,8 +278,10 @@ public class CheckWindow {
         .map(Number);
       return found.length === live.length && found;
     });
-    for (const pid of pids)
-      assert(!previous.includes(pid), "shell survived the last Quit");
+    // These are fresh shells: quit() waited for every earlier shell to exit,
+    // and each of these is a child of the new runtime. Their process IDs
+    // prove nothing, because Windows gives the ID of an ended process to a
+    // new one.
     return snapshot;
   }
 

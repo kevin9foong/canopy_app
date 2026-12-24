@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { currentPlatform } from "./commands";
 import {
   cursors,
   defaultSettings,
   fontSizes,
   loadSettings,
+  settingsEvent,
   saveSettings,
   themes,
   type Settings,
@@ -24,9 +25,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [resets, setResets] = useState(0);
   const mac = currentPlatform() === "mac";
   const change = (patch: Partial<Settings>) => {
-    setFailed(!saveSettings({ ...settings, ...patch }));
-    setSettings(loadSettings());
+    setFailed(!saveSettings({ ...loadSettings(), ...patch }));
   };
+  // The settings can change under an open dialog, from another window.
+  useEffect(() => {
+    const update = () => setSettings(loadSettings());
+    window.addEventListener(settingsEvent, update);
+    return () => window.removeEventListener(settingsEvent, update);
+  }, []);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();

@@ -95,6 +95,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [screenReader, setScreenReader] = useState(false);
   const [help, setHelp] = useState(false);
   const [preview, setPreview] = useState<PreviewSource>();
+  const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
     const update = (event: StorageEvent) => {
@@ -293,6 +294,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       !creating &&
       !help &&
       !preview &&
+      !settings &&
       (!board || board.hidden)
     ) {
       selected.current?.scrollIntoView({ block: "nearest" });
@@ -307,6 +309,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     creating,
     help,
     preview,
+    settings,
     board,
     closing,
   ]);
@@ -526,6 +529,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 },
           );
         };
+      case "settings.open":
+        return () => setSettings(true);
       case "board.open":
         return manager.board && (() => setBoard({}));
       case "board.draft":
@@ -583,6 +588,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         creating ||
         help ||
         preview ||
+        settings ||
         (board && !board.hidden)
       )
         return;
@@ -874,6 +880,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     !menu &&
                     !help &&
                     !preview &&
+                    !settings &&
                     !creating &&
                     (!board || !!board.hidden)
                   }

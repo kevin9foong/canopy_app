@@ -294,7 +294,26 @@ impl Registry {
     }
 
     // Storage has already checked tree membership, IDs and bindings.
+    // The saved shells ended with the last run, so each pane gets a fresh
+    // one. A pane whose shell cannot start, such as one in a missing project
+    // folder, stays ended.
     fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
+        let start = |repository: Option<(u32, u32)>| {
+            let cwd = match repository {
+                Some((project, folder)) => saved
+                    .projects
+                    .iter()
+                    .find(|p| p.id == project)?
+                    .cwd(folder)
+                    .ok()?,
+                None => launch.cwd.clone(),
+            };
+            Session::start(&Launch {
+                shell: launch.shell.clone(),
+                cwd,
+            })
+            .ok()
+        };
         let mut windows = BTreeMap::new();
         let mut sessions = BTreeMap::new();
         for window in &saved.windows {
@@ -319,7 +338,7 @@ impl Registry {
                     sessions.insert(
                         id,
                         Arc::new(Entry {
-                            session: None,
+                            session: start(repository),
                             repository,
                             access: RwLock::new(()),
                         }),
@@ -694,6 +713,78 @@ fn retiring_secondary_window_on_restart() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn restore_starts_fresh_shells_in_saved_layout() -> Result<()> {
+    let saved = Saved {
+        version: 1,
+        focused: 1,
+        windows: vec![SavedWindow {
+            id: 1,
+            active: 5,
+            groups: vec![
+                Tree::Branch {
+                    axis: "x".into(),
+                    ratio: 0.5,
+                    first: Box::new(Tree::Leaf(3)),
+                    second: Box::new(Tree::Leaf(5)),
+                },
+                Tree::Leaf(9),
+            ],
+            bounds: None,
+        }],
+        projects: vec![ProjectV1 {
+            id: 1,
+            name: "Gone".into(),
+            folders: vec!["missing".into()],
+        }],
+        bindings: vec![BindingV1 {
+            id: 9,
+            project: 1,
+            folder: 0,
+        }],
+    };
+    #[cfg(windows)]
+    let shell =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+    #[cfg(not(windows))]
+    let shell = std::path::PathBuf::from("/bin/sh");
+    let registry = Registry::restore_with_launch(
+        &saved,
+        Launch {
+            shell,
+            cwd: std::env::temp_dir(),
+        },
+    );
+    let state = registry.list(1)?;
+    assert_eq!(state.active, 5);
+    assert_eq!(state.groups, saved.windows[0].groups);
+    // Scratch panes run again. The pane in the missing folder stays ended.
+    let ended: Vec<_> = state.sessions.iter().map(|s| (s.id, s.ended)).collect();
+    assert_eq!(ended, [(3, false), (5, false), (9, true)]);
+    for id in [3, 5] {
+        assert!(matches!(
+            registry.route(1, id, RequestV1::Read { after: None })?,
+            ReplyV1::Frame { .. }
+        ));
+        registry.route(1, id, RequestV1::Resize { rows: 20, cols: 70 })?;
+    }
+    assert!(matches!(
+        registry.route(1, 9, RequestV1::Read { after: None })?,
+        ReplyV1::Ended
+    ));
+    // New panes continue after the highest saved ID.
+    let next = registry.apply(
+        1,
+        ActionV1::Create {
+            target: None,
+            axis: None,
+        },
+    )?;
+    assert_eq!(next.active, 10);
+    Ok(())
+}
+
+// This launch has no shell, so every pane stays ended.
 #[test]
 fn restore_preserves_ended_panes_and_window_ownership() -> Result<()> {
     let registry = restored_workspace();

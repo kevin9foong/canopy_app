@@ -101,7 +101,7 @@ For an upgrade, check the new installer and run it with `install`. For removal, 
 
 ## Recover and troubleshoot
 
-- **Ended panes after restart** — After Quit or runtime loss, saved layouts can return with ended panes. Restore missing project folders and start new terminals. An invalid workspace is set aside in the profile.
+- **Ended panes after restart** — After Quit, Canopy restores the saved layout and starts a fresh shell in each pane. A pane whose project folder is missing returns ended. Restore the folder, then close the pane and open a new terminal. An invalid workspace is set aside in the profile.
 - **Unusable working directory** — Use the full path to an existing local folder. Avoid parent traversal, symbolic links and directory junctions. Close the preview, remove the affected revision from the queue, edit the task and add the corrected revision again. Review the order before starting.
 - **Uncertain command** — Check **Details**, Task Manager, files and external effects before retrying. A held lease reserves work to prevent conflicting execution. Only after verifying the old process stopped, choose **Review held lease**, then **I verified it stopped · Mark interrupted**. This releases the lease without replaying the command. Review partial effects before authorizing another run.
 - **Lost edits** — Choose **Recover draft** on the board and save the recovered draft. Cancel discards those edits. Terminal selections stay out of draft backups until you edit the instruction or choose **Include in backup**.

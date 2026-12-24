@@ -72,6 +72,7 @@ async function exercise(root) {
   const runtimes = [],
     tokens = [];
   let pids;
+  const previous = [];
   async function launch() {
     app = spawn(exe, ["--shell", "cmd.exe", "--cwd", profile.cwd], {
       cwd: dirname(exe),
@@ -81,6 +82,7 @@ async function exercise(root) {
     });
     await once(app, "spawn");
     runtimes.push(app.pid);
+    previous.push(...(pids ?? []));
     pids = [];
     await connect();
   }
@@ -223,15 +225,34 @@ public class CheckWindow {
     assert(left.x + left.width <= right.x && left.y === right.y);
     return [left, right];
   }
-  async function ended(active, ids) {
-    await page.locator('[data-state="Session ended"]').waitFor();
-    await pane(active)
-      .locator(".xterm-helper-textarea:focus")
-      .waitFor({ state: "attached" });
+  // A relaunch starts a fresh shell in each saved pane. A pane whose project
+  // folder is missing stays ended.
+  async function restored(active, ids, missing = []) {
+    const live = ids.filter((id) => !missing.includes(id));
+    await page.waitForFunction(
+      ([id, ended]) => {
+        const node = document.querySelector(
+          `[data-pane="${id}"][data-focused=true]`,
+        );
+        if (!node?.querySelector(".xterm-helper-textarea:focus")) return false;
+        return ended
+          ? !!document.querySelector('[data-state="Session ended"]')
+          : node
+              .querySelector(".xterm-cursor")
+              ?.parentElement?.textContent.trimEnd() === "CNP>";
+      },
+      [active, missing.includes(active)],
+    );
     const snapshot = await state();
     assert.equal(snapshot.active, active);
     assert.deepEqual(snapshot.sessions.map((s) => s.id).sort(), ids);
-    assert(snapshot.sessions.every((s) => s.ended));
+    assert.deepEqual(
+      snapshot.sessions
+        .filter((s) => s.ended)
+        .map((s) => s.id)
+        .sort(),
+      missing,
+    );
     for (const id of ids) {
       const reply = await page.evaluate(
         (id) =>
@@ -241,12 +262,26 @@ public class CheckWindow {
           }),
         id,
       );
-      assert.deepEqual(reply, { kind: "ended" });
+      assert.equal(reply.kind, missing.includes(id) ? "ended" : "frame");
     }
-    assert.equal(
-      (await page.locator(".xterm-rows").allTextContents()).join("").trim(),
-      "",
-    );
+    // Track the fresh shells, so native() and quit() account for each one.
+    pids = await until("restored shells", () => {
+      const found = execFileSync(
+        "pwsh.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          `$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} AND Name='cmd.exe'" | ForEach-Object { $_.ProcessId }`,
+        ],
+        { windowsHide: true, timeout: 15000, encoding: "utf8" },
+      )
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(Number);
+      return found.length === live.length && found;
+    });
+    for (const pid of pids)
+      assert(!previous.includes(pid), "shell survived the last Quit");
     return snapshot;
   }
 
@@ -285,15 +320,15 @@ public class CheckWindow {
     assert.deepEqual(saved.windows[0].bounds, bounds);
 
     await launch();
-    const restored = await ended(3, [1, 2, 3]);
-    assert.deepEqual(restored.groups, groups);
+    const relaunched = await restored(3, [1, 2, 3]);
+    assert.deepEqual(relaunched.groups, groups);
     assert.deepEqual(native(), bounds);
     await sidebar([2, 1]);
     assert.deepEqual(await split(), boxes);
     await capture("restored");
     await button("Terminal 1").click();
     await pane(1).waitFor();
-    await ended(1, [1, 2, 3]);
+    await restored(1, [1, 2, 3]);
     await button("New terminal").click();
     const fresh = await probe(4);
     native();
@@ -316,7 +351,7 @@ public class CheckWindow {
     };
     fs.writeFileSync(workspace, JSON.stringify(offline));
     await launch();
-    const moved = await ended(4, [1, 2, 3, 4]);
+    const moved = await restored(4, [1, 2, 3, 4], [4]);
     await page
       .getByRole("alert")
       .filter({ hasText: "folder is missing" })
@@ -326,13 +361,20 @@ public class CheckWindow {
       .getByRole("alert")
       .filter({ hasText: "missing-repository" })
       .waitFor();
-    assert.deepEqual((await state()).sessions, moved.sessions);
+    // Reading a pane clears its unread mark, so compare what a failed
+    // folder launch could change.
+    const lifecycle = (sessions) =>
+      sessions.map(({ id, ended }) => [id, ended]);
+    assert.deepEqual(
+      lifecycle((await state()).sessions),
+      lifecycle(moved.sessions),
+    );
     await button("Terminal 4").click();
     assert.deepEqual(moved.groups, offline.windows[0].groups);
     const relocated = native();
     // Do not capture the path-specific error in the screenshot.
     await button("Terminal 1").click();
-    await ended(1, [1, 2, 3, 4]);
+    await restored(1, [1, 2, 3, 4], [4]);
     await capture("relocated");
     await quit();
     assert.deepEqual(readWorkspace().windows[0].bounds, relocated);
@@ -380,9 +422,9 @@ public class CheckWindow {
       shells,
       bounds,
       groups,
-      active: restored.active,
-      ended: restored.sessions,
-      replacementShells: 0,
+      active: relaunched.active,
+      restored: relaunched.sessions,
+      freshShells: true,
       fresh,
       relocated,
       quarantined: true,

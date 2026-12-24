@@ -61,13 +61,16 @@
   padding: 5px 10px;
 }
 .board-tools input {
-  flex: 1 1 14em;
+  flex: 1 1 12em;
   width: 100%;
 }
+/* Each filter is as wide as its text, so the search and the five filters
+   stay on one row in a window of ordinary width. */
 .board-tools select {
-  flex: 0 1 14em;
+  flex: 0 1 auto;
+  max-width: 14em;
 }
-.board-tools [role="status"],
+.board-tools span,
 .board-lanes p,
 .board-lanes h2 span {
   color: var(--muted);

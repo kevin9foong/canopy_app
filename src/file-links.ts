@@ -86,11 +86,12 @@ export function pathRanges(
 }
 
 /**
- * The image file that a document names, as a path that the pane can open.
- * A path that is not whole starts at the folder of the document. A web
- * address, or any other address with a scheme, is not a file.
+ * The file that a document names, as a path that the pane can open, if
+ * Preview shows that kind of file. A path that is not whole starts at the
+ * folder of the document. A web address, or any other address with a
+ * scheme, is not a file.
  */
-export function imageBeside(
+export function fileBeside(
   document: string | undefined,
   href: string,
 ): string | undefined {
@@ -103,7 +104,7 @@ export function imageBeside(
   } catch {
     return;
   }
-  if (fileKind(path) !== "image") return;
+  if (!fileKind(path)) return;
   if (drive || /^~?\//.test(path) || !document) return path;
   return document.slice(0, document.search(/[^\\/]*$/)) + path;
 }

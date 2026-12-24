@@ -608,6 +608,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       last && groups.find((g) => g.id === id)?.ids.includes(last) ? last : id,
     );
   };
+  // A document or an image, read through the pane that named it.
+  const showFile = (pane: number, path: string) =>
+    manager.readFile!(pane, path).then((data) =>
+      setPreview({ pane, file: { path, kind: fileKind(path)!, data } }),
+    );
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
@@ -833,6 +838,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           readFile={
             manager.readFile &&
             ((path) => manager.readFile!(preview.pane, path))
+          }
+          openFile={
+            manager.readFile && ((path) => showFile(preview.pane, path))
           }
           onLink={
             manager.open &&
@@ -1064,13 +1072,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   openFile={
                     manager.readFile &&
                     ((path) =>
-                      void manager.readFile!(id, path).then(
-                        (data) =>
-                          setPreview({
-                            pane: id,
-                            file: { path, kind: fileKind(path)!, data },
-                          }),
-                        () => setError("Could not open " + fileName(path)),
+                      void showFile(id, path).catch(() =>
+                        setError("Could not open " + fileName(path)),
                       ))
                   }
                   meters={

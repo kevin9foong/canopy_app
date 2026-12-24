@@ -1,0 +1,21 @@
+name: Pull request title
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions: {}
+jobs:
+  # A pull request is squash merged, so its title becomes the commit on main.
+  # The release workflow reads those commits to choose the next version.
+  conventional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require a conventional commit title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test'
+          if ! grep -Eq -e "^($types)(\([a-z0-9][a-z0-9-]*\))?!?: [^ ]" <<< "$TITLE"; then
+            echo "::error::Write the title as type(scope): subject, such as fix(terminal): keep scrollback after a reset. The types are ${types//|/, }."
+            exit 1
+          fi

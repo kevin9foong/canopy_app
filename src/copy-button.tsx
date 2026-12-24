@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
-// A button that copies text and says so for a moment.
-export function CopyButton({ label, text }: { label: string; text: string }) {
+// A button that copies and says so for a moment.
+export function CopyButton({
+  label,
+  text,
+  copy = () => navigator.clipboard.writeText(text),
+}: {
+  label: string;
+  text: string;
+  /** How to copy. The default copies the text. */
+  copy?: () => Promise<void>;
+}) {
   const [state, setState] = useState<"" | "Copied" | "Copy failed">("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -16,7 +25,7 @@ export function CopyButton({ label, text }: { label: string; text: string }) {
       disabled={!text}
       aria-live="polite"
       onClick={() =>
-        navigator.clipboard.writeText(text).then(
+        copy().then(
           () => show("Copied"),
           () => show("Copy failed"),
         )

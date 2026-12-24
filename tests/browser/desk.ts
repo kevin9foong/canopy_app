@@ -20,6 +20,8 @@ export function createDesk(shell: () => Client) {
   const shells = new Map<number, Shell>();
   const titles = new Map<number, TitleV1>();
   const opened: string[] = [];
+  const files = new Map<string, Uint8Array>();
+  const read: string[] = [];
   let groups: Tree[] = [];
   let active = 0;
   let last = 0;
@@ -49,6 +51,12 @@ export function createDesk(shell: () => Client) {
     client: (id) => shells.get(id)!.client,
     titles: async () => [...titles.values()],
     open: async (url) => void opened.push(url),
+    async readFile(id, path) {
+      read.push(id + " " + path);
+      const data = files.get(path);
+      if (!data) throw Error("not found");
+      return data.slice().buffer;
+    },
     async reorder(id, step) {
       const from = index(id);
       const to = from + step;
@@ -105,6 +113,16 @@ export function createDesk(shell: () => Client) {
   const controls = {
     state,
     opened: () => [...opened],
+    /** Give the fixture a file. The content is text, or base64 with a flag. */
+    file(path: string, content: string, base64 = false) {
+      files.set(
+        path,
+        base64
+          ? Uint8Array.from(atob(content), (c) => c.charCodeAt(0))
+          : new TextEncoder().encode(content),
+      );
+    },
+    read: () => [...read],
     title(id: number, title?: string, cwd?: string) {
       titles.set(id, { id, title, cwd });
     },

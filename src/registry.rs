@@ -485,6 +485,17 @@ impl Registry {
     }
 
     /// Titles of this window's sessions that report one.
+    /// The folder a pane of this window is in, if it is known.
+    pub fn folder(&self, window: u32, id: u32) -> Result<Option<std::path::PathBuf>> {
+        let entry = {
+            let state = self.state.lock().unwrap();
+            ensure!(state.window(window)?.owns(id), "pane is not in this window");
+            state.sessions.get(&id).cloned()
+        };
+        // Read the session only after releasing the registry lock.
+        Ok(entry.and_then(|entry| entry.session.as_ref()?.cwd()))
+    }
+
     pub fn titles(&self, window: u32) -> Result<Vec<TitleV1>> {
         let sessions: Vec<_> = {
             let state = self.state.lock().unwrap();

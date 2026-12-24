@@ -1,15 +1,36 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
+import { fileName, imageType, type FileKind } from "./file-links";
 import { Markdown } from "./markdown";
 import { fenceDiagrams, isDiagram, tidy } from "./preview-text";
 import "./preview.css";
 
-export type PreviewSource = {
-  text: string;
-  /** Where the text came from, shown beside the title. */
-  origin: "Selection" | "Screen";
-};
+export type PreviewSource =
+  | {
+      text: string;
+      /** Where the text came from, shown beside the title. */
+      origin: "Selection" | "Screen";
+    }
+  | {
+      /** A file opened from a path in the terminal. */
+      file: { path: string; kind: FileKind; data: ArrayBuffer };
+    };
+
+/** An image as a PNG, which every app accepts from the clipboard. */
+async function pngOf(url: string, type: string): Promise<Blob> {
+  if (type === "image/png") return (await fetch(url)).blob();
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth || 1024;
+  canvas.height = image.naturalHeight || 1024;
+  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject()), "image/png"),
+  );
+}
 
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
@@ -24,9 +45,29 @@ export function Preview({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const text = useMemo(() => tidy(source.text), [source.text]);
+  const file = "file" in source ? source.file : undefined;
+  const text = useMemo(
+    () =>
+      "file" in source
+        ? source.file.kind === "image"
+          ? ""
+          : new TextDecoder().decode(source.file.data)
+        : tidy(source.text),
+    [source],
+  );
   // A selection that is only a diagram needs no Markdown around it.
-  const diagram = isDiagram(text);
+  const diagram = file ? file.kind === "diagram" : isDiagram(text);
+  // The image as a blob address: it can run no script and load nothing.
+  const image = useMemo(
+    () =>
+      file?.kind === "image"
+        ? URL.createObjectURL(
+            new Blob([file.data], { type: imageType(file.path) }),
+          )
+        : undefined,
+    [file],
+  );
+  useEffect(() => () => void (image && URL.revokeObjectURL(image)), [image]);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -46,13 +87,30 @@ export function Preview({
     >
       <header>
         <h2 id="preview-title">
-          Preview <small>{source.origin}</small>
+          Preview{" "}
+          <small title={file?.path}>
+            {file ? fileName(file.path) : (source as { origin: string }).origin}
+          </small>
         </h2>
         <div>
-          <CopyButton
-            label={diagram ? "Copy source" : "Copy Markdown"}
-            text={text}
-          />
+          {image ? (
+            <CopyButton
+              label="Copy image"
+              text={image}
+              copy={() =>
+                navigator.clipboard.write([
+                  new ClipboardItem({
+                    "image/png": pngOf(image, imageType(file!.path)),
+                  }),
+                ])
+              }
+            />
+          ) : (
+            <CopyButton
+              label={diagram ? "Copy source" : "Copy Markdown"}
+              text={text}
+            />
+          )}
           <button type="button" onClick={onClose} aria-keyshortcuts="Escape">
             Close <kbd>Esc</kbd>
           </button>
@@ -65,13 +123,21 @@ export function Preview({
         aria-label="Preview content"
         tabIndex={0}
       >
-        {diagram ? (
-          <Diagram source={text} bare />
+        {image ? (
+          <img
+            className="preview-image"
+            src={image}
+            alt={fileName(file!.path)}
+          />
+        ) : diagram ? (
+          <Diagram source={text} bare={!file} />
         ) : text ? (
           <Markdown source={fenceDiagrams(text)} onLink={onLink} />
         ) : (
           <p className="preview-empty">
-            Nothing to preview. Select text in the terminal first.
+            {file
+              ? "This file is empty."
+              : "Nothing to preview. Select text in the terminal first."}
           </p>
         )}
       </div>

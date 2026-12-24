@@ -25,6 +25,8 @@ export interface SessionManager {
   reorder?(id: number, step: number): Promise<WindowStateV1>;
   titles?(): Promise<TitleV1[]>;
   open?(url: string): Promise<void>;
+  /** A document or image at a path, as a pane of the terminal sees it. */
+  readFile?(id: number, path: string): Promise<ArrayBuffer>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
   ready?(id: number): Promise<void>;
@@ -48,6 +50,7 @@ export const sessions: SessionManager = {
   reorder: (id, step) => invoke("reorder_group", { id, step }),
   titles: () => invoke("session_titles"),
   open: (url) => invoke("open_link", { url }),
+  readFile: (id, path) => invoke("preview_file", { id, path }),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   ready: (id) => invoke("pane_ready", { id }),

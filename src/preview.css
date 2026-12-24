@@ -224,3 +224,14 @@
 :root[data-palette="light"] .md-diagram [role="alert"] {
   color: var(--danger);
 }
+
+.preview-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px auto;
+  border-radius: 4px;
+  /* A pattern behind transparent images, so that light and dark art shows. */
+  background: repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% /
+    16px 16px;
+}

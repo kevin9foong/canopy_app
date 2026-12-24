@@ -17,9 +17,14 @@ export type PreviewSource =
       file: { path: string; kind: FileKind; data: ArrayBuffer };
     };
 
-/** An image as a PNG, which every app accepts from the clipboard. */
-async function pngOf(url: string, type: string): Promise<Blob> {
-  if (type === "image/png") return (await fetch(url)).blob();
+/**
+ * An image as a PNG, which every app accepts from the clipboard. A PNG file
+ * goes as it is. The app may not fetch, so the bytes come from the file and
+ * not from its address.
+ */
+async function pngOf(data: ArrayBuffer, url: string): Promise<Blob> {
+  const type = "image/png";
+  if (isPng(data)) return new Blob([data], { type });
   const image = new Image();
   image.src = url;
   await image.decode();
@@ -28,9 +33,14 @@ async function pngOf(url: string, type: string): Promise<Blob> {
   canvas.height = image.naturalHeight || 1024;
   canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject()), "image/png"),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject()), type),
   );
 }
+
+const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const isPng = (data: ArrayBuffer) =>
+  data.byteLength >= signature.length &&
+  signature.every((byte, at) => new Uint8Array(data)[at] === byte);
 
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
@@ -100,7 +110,7 @@ export function Preview({
               copy={() =>
                 navigator.clipboard.write([
                   new ClipboardItem({
-                    "image/png": pngOf(image, imageType(file!.path)),
+                    "image/png": pngOf(file!.data, image),
                   }),
                 ])
               }

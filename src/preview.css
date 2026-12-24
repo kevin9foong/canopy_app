@@ -167,6 +167,11 @@
   overflow: auto;
   line-height: 1.45;
 }
+/* Text shown as written has no columns to keep, so a long line folds. */
+.preview-body pre.md-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .md-code {
   border: 1px solid var(--line);
   border-radius: 7px;

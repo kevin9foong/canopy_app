@@ -70,6 +70,7 @@ export async function files(page, origin, capture) {
         "# Release plan\n\n- [x] Build\n- [ ] Ship\n\n```sh\nnpm test\n```\n",
       );
       desk.file("flow.mmd", "flowchart LR\n  A[Plan] --> B[Ship]\n");
+      desk.file("deep.md", ">".repeat(5000) + " the last word\n");
       desk.file("out/chart.png", png, true);
       desk.file(
         "report/trend.svg",
@@ -82,7 +83,7 @@ export async function files(page, origin, capture) {
       );
       window.canopyFixture.output(
         "\r\nWrote docs/plan.md, flow.mmd and out/chart.png. Not gone.md\r\n" +
-          "Chart saved to report/trend.svg\r\n",
+          "Chart saved to report/trend.svg and notes to deep.md\r\n",
       );
       window.canopyFixture.advance(25);
     }, png);
@@ -149,6 +150,15 @@ export async function files(page, origin, capture) {
       .filter({ hasText: "Could not open gone.md" })
       .waitFor();
     assert.equal(await dialog.count(), 0);
+
+    // Text that nests too deep to lay out shows as it was written.
+    await click("deep.md", modifier);
+    await dialog.locator("pre.md-plain").waitFor();
+    assert.match(
+      (await dialog.locator("pre.md-plain").innerText()).trim(),
+      /^>{5000} the last word$/,
+    );
+    await close();
   }
   console.log("Browser passed Markdown, Mermaid and image files in Preview");
 }

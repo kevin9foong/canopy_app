@@ -66,6 +66,8 @@ export function createDesk(shell: () => Fixture) {
   let dropped: ((drop: DropV1) => void) | undefined;
   let quitAsked: (() => void) | undefined;
   let quits = 0;
+  // The shells that wait at a prompt. Each other shell runs a program.
+  const idle = new Set<number>();
   let moveFails = false;
   const moves: string[] = [];
   // The panes that moved out to windows of their own.
@@ -108,6 +110,7 @@ export function createDesk(shell: () => Fixture) {
       return shell ? shell.client(request) : Promise.resolve({ kind: "ok" });
     },
     titles: async () => [...titles.values()],
+    busy: async (ids) => ids.some((id) => shells.has(id) && !idle.has(id)),
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
     drops(handler) {
@@ -262,6 +265,11 @@ export function createDesk(shell: () => Fixture) {
     installs: () => [...installs],
     unread(id: number) {
       shells.get(id)!.unread = true;
+    },
+    /** The shell waits at its prompt, or runs a program again. */
+    idle(id: number, yes = true) {
+      if (yes) idle.add(id);
+      else idle.delete(id);
     },
     /** The person chooses Quit in the menu bar, or presses its key. */
     askQuit() {

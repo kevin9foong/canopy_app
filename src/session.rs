@@ -667,12 +667,16 @@ impl Session {
         let output_watch = Arc::new(OutputWatch::default());
         let pushed = output_watch.clone();
         let output = grid.clone();
+        #[cfg(target_os = "macos")]
+        let shell = job.clone();
         thread::spawn(move || {
             let mut buf = [0; 8192];
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 {
                     break;
                 }
+                #[cfg(target_os = "macos")]
+                shell.shown();
                 let mut g = output.lock().unwrap();
                 g.receive(&buf[..n]);
                 publish_output(g, &pushed);
@@ -745,6 +749,18 @@ impl Session {
     /// Output since the last frame read by any view of this live session.
     pub fn has_unread(&self) -> bool {
         self.grid.lock().unwrap().has_unread()
+    }
+
+    /// True when the end of this session can lose work. On macOS that is a
+    /// shell that runs a program. Elsewhere Canopy cannot tell a shell that
+    /// waits at its prompt from one that runs a program, so each live shell
+    /// counts.
+    pub fn busy(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        let busy = self.job.busy();
+        #[cfg(not(target_os = "macos"))]
+        let busy = true;
+        busy && !self.ended()
     }
 
     pub fn handle(&self, request: RequestV1) -> Result<ReplyV1> {
@@ -899,6 +915,50 @@ fn a_shell_with_no_input_yet_has_nothing_unread() {
     // The output is not lost: it is unread from the first input.
     g.used = true;
     assert!(g.has_unread());
+}
+
+// A real shell: it is busy while it runs a program, in front or behind the
+// prompt, and after `exec` gives its process to another program.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
+    let session = Session::start(&crate::launch::Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(start.elapsed().as_secs() < 10, "{what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let send = |data: &str| session.handle(RequestV1::Input { data: data.into() });
+    // The shell at its first prompt.
+    wait("the shell at its prompt stayed busy", &|| !session.busy());
+    send("sleep 30\n")?;
+    wait("a program in front did not count", &|| session.busy());
+    send("\x03")?;
+    wait("the shell stayed busy after the program ended", &|| {
+        !session.busy()
+    });
+    send("sleep 30 &\n")?;
+    wait("a program behind the prompt did not count", &|| {
+        session.busy()
+    });
+    send("kill %1; wait\n")?;
+    wait("the shell stayed busy after the job ended", &|| {
+        !session.busy()
+    });
+    send("exec sleep 30\n")?;
+    wait(
+        "a program that took the place of the shell did not count",
+        &|| session.busy(),
+    );
+    send("\x03")?;
+    wait("the shell did not end", &|| session.ended());
+    assert!(!session.busy());
+    Ok(())
 }
 
 // A real shell: its prompt is not unread, and the output of a command is.

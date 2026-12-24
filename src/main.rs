@@ -139,6 +139,15 @@ async fn session_titles(window: tauri::WebviewWindow) -> Result<Vec<titles::Titl
 }
 
 #[tauri::command]
+async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<bool, String> {
+    let owner = authorize(&window)?;
+    window
+        .state::<Registry>()
+        .busy(owner, &ids)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn project_list(window: tauri::WebviewWindow) -> Result<ProjectsV1, String> {
     let owner = authorize(&window)?;
     window
@@ -350,17 +359,20 @@ fn watch_quit(window: tauri::WebviewWindow, sink: tauri::ipc::Channel<bool>) -> 
     Ok(())
 }
 
-/// Quit in the menu bar. With no shell that runs there is nothing to
-/// lose, so Canopy quits. Otherwise the window in use asks the person, and
-/// with no window open, the windows come back and the first one asks.
+/// Quit in the menu bar. When no shell runs a program and the queue runs
+/// no task, there is nothing to lose, so Canopy quits. Otherwise the window
+/// in use asks the person, and with no window open, the windows come back
+/// and the first one asks. A window that cannot be read counts as busy.
 #[cfg(target_os = "macos")]
 fn quit_asked(app: &tauri::AppHandle) {
     let registry = app.state::<Registry>();
-    let running = registry.windows().into_iter().any(|window| {
-        registry
-            .list(window)
-            .is_ok_and(|state| state.sessions.iter().any(|session| !session.ended))
-    });
+    let running = app.state::<queue::Runner>().active()
+        || registry.windows().into_iter().any(|window| {
+            registry.list(window).map_or(true, |state| {
+                let ids: Vec<u32> = state.sessions.iter().map(|session| session.id).collect();
+                registry.busy(window, &ids).unwrap_or(true)
+            })
+        });
     let mut windows: Vec<_> = app.webview_windows().into_values().collect();
     windows.sort_by_key(|window| !window.is_focused().unwrap_or(false));
     let ids = windows
@@ -672,6 +684,7 @@ fn run() -> anyhow::Result<()> {
             pane_action,
             project_list,
             session_titles,
+            session_busy,
             open_link,
             usage_read,
             usage_connect_claude,

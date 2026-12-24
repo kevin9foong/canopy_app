@@ -510,10 +510,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         void apply({ kind: "close", id: target });
       // The only pane of a tab takes the tab with it.
       else
-        setClosing({
-          ids: [target],
-          tab: group.ids.length === 1 ? labelOf(group).label : undefined,
-        });
+        close(
+          [target],
+          group.ids.length === 1 ? labelOf(group).label : undefined,
+        );
     } else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
@@ -523,6 +523,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   const closeAll = async (ids: number[]) => {
     for (const id of ids) await apply({ kind: "close", id });
+  };
+  // A shell that waits at its prompt has nothing to lose, so its pane closes
+  // with no question. A shell that runs a program asks first, and so does
+  // one that the app cannot read. A second request waits for the first.
+  const checking = useRef(false);
+  const close = (ids: number[], tab?: string) => {
+    const ask = () => setClosing({ ids, tab });
+    if (!manager.busy) return ask();
+    if (checking.current) return;
+    checking.current = true;
+    void manager
+      .busy(ids)
+      .then((busy) => (busy ? ask() : void closeAll(ids)), ask)
+      .finally(() => (checking.current = false));
   };
   // A file dropped on a pane types its path there, and that pane takes the
   // keyboard. A drop anywhere else goes to the pane that has it.
@@ -614,7 +628,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const live = target.ids.some(
       (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
     );
-    if (live) setClosing({ ids: target.ids, tab: labelOf(target).label });
+    if (live) close(target.ids, labelOf(target).label);
     else void closeAll(target.ids);
   };
   const moveGroup = async (id: number, steps: number) => {

@@ -1,13 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import {
-  fileBeside,
-  fileKind,
-  fileName,
-  imageType,
-  type FileKind,
-} from "./file-links";
+import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
   Files,
   Images,
@@ -16,10 +10,8 @@ import {
   type ImageLoader,
 } from "./markdown";
 import { fenceDiagrams, isDiagram, tidy } from "./preview-text";
+import { imageLoader } from "./image-loader";
 import "./preview.css";
-
-// The most images that one document reads.
-const mostImages = 24;
 
 export type PreviewSource = {
   /** The pane that the text or the file came from. */
@@ -107,25 +99,12 @@ export function Preview({
   const reader = useRef(readFile);
   reader.current = readFile;
   const images = useMemo<ImageLoader>(() => {
-    const read = new Map<string, Promise<Blob>>();
-    return (href) => {
-      const path = fileBeside(file?.path, href);
-      if (!path || fileKind(path) !== "image" || !reader.current) return;
-      if (!read.has(path)) {
-        if (read.size >= mostImages) return;
-        read.set(
-          path,
-          reader
-            .current(path)
-            .then((data) => new Blob([data], { type: imageType(path) })),
-        );
-      }
-      return read.get(path);
-    };
+    const load = imageLoader(file?.path, (path) => reader.current!(path));
+    return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
-  // Another file in the same dialog starts at its top.
   // The name of a linked file that could not be read.
   const [lost, setLost] = useState("");
+  // Another file in the same dialog starts at its top.
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     setLost("");

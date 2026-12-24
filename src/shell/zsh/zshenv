@@ -1,0 +1,23 @@
+# Canopy starts zsh with ZDOTDIR set to the folder of this file, so that zsh
+# reads this file first. The file gives ZDOTDIR back, reads your own .zshenv,
+# and loads the prompt marks in an interactive shell. zsh then reads your
+# other startup files from your own folder, as it does in any terminal.
+#
+# The words are quoted because an alias from /etc/zshenv can apply here.
+'builtin' 'typeset' _canopy_marks="${ZDOTDIR}/marks.zsh"
+if [[ -n "${CANOPY_ZSH_ZDOTDIR+set}" ]]; then
+  'builtin' 'export' ZDOTDIR="${CANOPY_ZSH_ZDOTDIR}"
+  'builtin' 'unset' 'CANOPY_ZSH_ZDOTDIR'
+else
+  'builtin' 'unset' 'ZDOTDIR'
+fi
+{
+  if [[ -r "${ZDOTDIR-$HOME}/.zshenv" ]]; then
+    'builtin' 'source' '--' "${ZDOTDIR-$HOME}/.zshenv"
+  fi
+} always {
+  if [[ -o 'interactive' && -r "${_canopy_marks}" ]]; then
+    'builtin' 'source' '--' "${_canopy_marks}"
+  fi
+  'builtin' 'unset' '_canopy_marks'
+}

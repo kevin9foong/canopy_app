@@ -10,6 +10,7 @@ import {
   type PaneAction,
 } from "./pane-menu";
 import { UsageMeter, useUsage } from "./usage-meter";
+import { UpdateNotice, useUpdate } from "./update-banner";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
@@ -204,6 +205,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return item;
   };
   const usage = useUsage(manager.usage);
+  const update = useUpdate(manager.update);
   const focus = () => {
     if (!active) return;
     document
@@ -706,6 +708,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         </button>
         {error && <p role="alert">{error}</p>}
         {recovery}
+        <UpdateNotice {...update} done={() => {}} />
       </div>
     );
   if (!catalog || !active || !group)
@@ -1113,6 +1116,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           />
         )}
       </div>
+      <UpdateNotice {...update} done={focus} />
       <div className="workspace-footer" ref={setFooter} />
       {closing && (
         <ClosePane

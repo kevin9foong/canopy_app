@@ -268,7 +268,7 @@ async function exercise(fresh) {
           };
         }
       } else {
-        await page.locator('[data-state="Session ended"]').waitFor();
+        await page.locator('[data-state="Live"]').waitFor();
         assert.deepEqual(await board({ kind: "list" }), saved);
         await button("Board").click();
         await button("Edit " + draft.title).waitFor();

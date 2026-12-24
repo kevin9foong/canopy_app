@@ -315,12 +315,16 @@ async function exercise(root, scale) {
     await quit();
 
     await launch();
-    await page.locator('[data-state="Session ended"]').waitFor();
+    // The saved pane returns with a fresh shell.
+    await page.locator('[data-state="Live"]').waitFor();
+    const before = shell;
+    shell = await probe("restored");
+    assert.notEqual(shell, before);
     await button("Board").click();
     await board().waitFor();
     await checkDraft(research, revised, "FormSG", "codex");
     await checkDraft(review, critique, "Highway", "claude");
-    await checkSessions(true);
+    await checkSessions(false);
     await button("Terminal").click();
     await hidden(board());
     await quit();
@@ -334,7 +338,7 @@ async function exercise(root, scale) {
       crossProjectInput: "proposal",
       keyboardEdit: true,
       focusAndPidRestored: true,
-      replacementShells: 0,
+      freshShellAfterRestart: true,
     };
   } finally {
     if (app?.pid && app.exitCode === null && app.signalCode === null)

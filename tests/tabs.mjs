@@ -175,6 +175,37 @@ export async function tabs(page, origin) {
   await one.waitFor({ state: "detached" });
   await focused(only);
 
+  // Command+W with a dialog open closes the dialog. The page takes the
+  // key, so it never reaches the menu bar, which would close the window.
+  await page.evaluate(() => {
+    window.taken = [];
+    window.addEventListener("keydown", (event) => {
+      if (event.metaKey && event.key === "w")
+        window.taken.push(event.defaultPrevented);
+    });
+  });
+  const sessions = (await desk()).sessions.length;
+  for (const [keys, name] of [
+    ["Meta+Comma", "Settings"],
+    ["Meta+Slash", "Keyboard shortcuts"],
+    ["Meta+Shift+R", /^Preview/],
+    ["Meta+w", /^Close Terminal \d+\?$/],
+  ]) {
+    await press(keys);
+    const open = page.getByRole("dialog", { name });
+    await open.waitFor();
+    await press("Meta+w");
+    await open.waitFor({ state: "detached" });
+    await focused(only);
+  }
+  assert.deepEqual(await page.evaluate(() => window.taken), [
+    true,
+    true,
+    true,
+    true,
+  ]);
+  assert.equal((await desk()).sessions.length, sessions);
+
   // On macOS the footer does not repeat what the tab strip and the menu
   // bar already give: New tab and Quit.
   const create = page.getByRole("button", { name: "New terminal" });

@@ -219,6 +219,38 @@ test("zoom keys follow the printed character on other layouts and keypads", () =
   ).toBeUndefined();
 });
 
+test("a punctuation key is the character it prints, on any layout", () => {
+  const event = (key: string, code: string, shiftKey = false) => ({
+    key,
+    code,
+    shiftKey,
+    metaKey: true,
+    ctrlKey: false,
+    altKey: false,
+    isComposing: false,
+  });
+  const mac = (key: string, code: string, shift = false) =>
+    matchCommand(event(key, code, shift), "mac", defaults);
+  // German: "-" is where a US keyboard has "/", and "+" where it has "]".
+  expect(mac("-", "Slash")).toBe("terminal.font-smaller");
+  expect(mac("+", "BracketRight")).toBe("terminal.font-bigger");
+  // Dvorak: "=" is where a US keyboard has "]", and "[" where it has "-".
+  expect(mac("=", "BracketRight")).toBe("terminal.font-bigger");
+  expect(mac("[", "Minus")).toBe("pane.previous");
+  expect(mac("]", "Equal")).toBe("pane.next");
+  expect(mac("/", "BracketLeft")).toBe("help.shortcuts");
+  // A US keyboard, with and without Shift.
+  expect(mac("/", "Slash")).toBe("help.shortcuts");
+  expect(mac("?", "Slash", true)).toBe("help.shortcuts");
+  expect(mac("{", "BracketLeft", true)).toBe("group.previous");
+  expect(mac(",", "Comma")).toBe("settings.open");
+  // A key that prints none of these characters counts by its place: "ü"
+  // on a German keyboard and "х" on a Russian one are where "[" is.
+  expect(mac("ü", "BracketLeft")).toBe("pane.previous");
+  expect(mac("Ü", "BracketLeft", true)).toBe("group.previous");
+  expect(mac("х", "BracketLeft")).toBe("pane.previous");
+});
+
 test("nothing matches while an input method is composing", () => {
   expect(
     matchCommand({ ...press("Cmd+T"), isComposing: true }, "mac", defaults),

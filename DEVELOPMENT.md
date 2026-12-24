@@ -6,7 +6,7 @@ Run these commands at the repository root on an interactive Windows desktop for 
 | --- | --- |
 | `node dev.mjs doctor` | Check Node, npm, Rust, formatting and lint tools, linker, PowerShell 7, WebView2 and direct packages. Failures stop bootstrap. Warnings identify missing dependencies or a missing debug build. |
 | `node dev.mjs bootstrap` | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies. |
-| `node dev.mjs run-isolated` | Launch an interactive debug cmd session with disposable state and no browser debugging port. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
+| `node dev.mjs run-isolated` | Launch an interactive debug cmd session, or on macOS a bash session with the prompt `CNP>`, with disposable state and no browser debugging port. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
 | `node dev.mjs scenario concurrent` | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`. |
 | `node dev.mjs check` | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies. |
 | `node dev.mjs benchmark` | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display. |
@@ -125,3 +125,46 @@ Run `node tools/package.mjs` on Windows. Only the release workspace has the priv
 Run `node acceptance/candidate.mjs SETUP NEW_OUTPUT SHA256 input` on an interactive Windows desktop. Replace SETUP with the local setup path, NEW_OUTPUT with an unused directory and SHA256 with the trusted setup digest. Keep the original package.json and source.sha256 beside the setup. The test verifies the package and installed payload, exercises search, cancels pending reads from a synthetic clipboard, checks fresh input, then runs the split, reconnect and killed-shell controls before uninstalling.
 
 For a supplemental input check against an earlier build, run the same command from the exact build source snapshot using an absolute path to the newer candidate.mjs. Every original file must match the build manifest byte for byte, including line endings. The installed.json report records the build identity and the actual test files separately. This scenario does not exercise system clipboard permissions.
+
+## Releasing
+
+You start the [release workflow](.github/workflows/release.yml) by hand and give it a version. The workflow sets the version, builds a universal macOS app and a Windows x64 installer, and uploads them to a draft GitHub release. Installed copies offer the new version after you publish the draft.
+
+1. On GitHub, open **Actions**, choose **Canopy release**, then choose **Run workflow**. Keep the `main` branch and enter the version, such as `1.0.0`. From a terminal, the same run is:
+
+   ```
+   gh workflow run release.yml -f version=1.0.0
+   ```
+
+2. The workflow writes the version to `Cargo.toml` and `Cargo.lock`, commits that change to `main` as `chore(release): 1.0.0`, and tags the commit `v1.0.0`. This commit has no pull request, and the [verification workflow](.github/workflows/verify.yml) does not run on it.
+3. Pull `main` afterwards, so that your checkout has the new version.
+4. Wait for both build jobs to pass. If one fails, choose **Re-run failed jobs**. To start again from the beginning, run the workflow with the same version: it finds the tag and builds the same commit. Do not publish a draft that lacks a platform.
+5. Install the `.dmg` and the `-setup.exe` from the draft and test them.
+6. Publish the release with **Set as a pre-release** cleared and **Set as the latest release** selected.
+
+Installed copies read `latest.json` from the latest published release that is not a pre-release. Drafts and pre-releases never reach them. The pre-release setting on GitHub decides this, not the version number. Publish a version such as `1.0.0-rc.21` as a full release if users must receive it.
+
+A copy looks for an update when a window opens and every six hours. It offers only a higher version.
+
+Only builds made with `tauri.release.conf.json` update themselves. Other builds, including those from `node tools/package.mjs`, never look for an update.
+
+The first install shows a warning because the builds have no paid certificate. On macOS, open the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**. On Windows, choose **More info**, then **Run anyway**. macOS can ask for privacy permissions again after each update, because an ad hoc signature changes with every build.
+
+### Signing secrets
+
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` are repository secrets that sign the update packages. The public key is in `tauri.release.conf.json`. Keep a copy of the private key and its password outside GitHub, which cannot show them again. Installed copies accept only updates signed with this key. If you lose it, users must install a new version by hand.
+
+### Add Apple signing
+
+Join the Apple Developer Program and create a Developer ID Application certificate. Then add these repository secrets:
+
+- `APPLE_CERTIFICATE`: the certificate and its key, exported as a `.p12` file and encoded in base64.
+- `APPLE_CERTIFICATE_PASSWORD`: the password of the `.p12` file.
+- `APPLE_SIGNING_IDENTITY`: the full certificate name, which starts with `Developer ID Application:`.
+- `APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID`: the account, an app-specific password, and the team that notarize the app.
+
+From the next release, the workflow signs and notarizes the macOS app with them. It also turns on the hardened runtime that notarization needs. The hardened runtime blocks programs in a Canopy shell from sending Apple Events or using the camera or microphone. If you need those, add an entitlements file and name it in `bundle.macOS.entitlements` before the first signed release. Windows signing is not set up.
+
+### Build a release on your computer
+
+Put `cargo` on your `PATH`. Create a key for testing with `npm run tauri signer generate`. Set `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its values. On macOS, set `APPLE_SIGNING_IDENTITY` to `-`. Then run `npm run tauri build -- --config tauri.release.conf.json --config FILE`, where `FILE` is a JSON file that sets `plugins.updater.pubkey` to the test public key. The command reformats `Cargo.toml`, so restore that file afterwards.

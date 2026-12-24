@@ -55,8 +55,19 @@ export function createDesk(shell: () => Fixture) {
       })),
     };
   };
+  // The release the updater finds. ?update=VERSION sets it before the first
+  // check. An Error stands for a check that cannot reach the release list.
+  let release: string | Error | null = new URLSearchParams(location.search).get(
+    "update",
+  );
+  let refusal: string | null = null;
+  let checks = 0;
+  const installs: string[] = [];
   let dropped: ((drop: DropV1) => void) | undefined;
+  let moveFails = false;
   const moves: string[] = [];
+  // The panes that moved out to windows of their own.
+  const away: number[] = [];
   const files = new Map<string, Uint8Array>();
   const read: string[] = [];
   let groups: Tree[] = [];
@@ -74,11 +85,13 @@ export function createDesk(shell: () => Fixture) {
     active,
     windows: [1],
     groups: structuredClone(groups),
-    sessions: [...shells].map(([id, { ended, unread }]) => ({
-      id,
-      ended,
-      ...(unread && { unread }),
-    })),
+    sessions: [...shells]
+      .filter(([id]) => !away.includes(id))
+      .map(([id, { ended, unread }]) => ({
+        id,
+        ended,
+        ...(unread && { unread }),
+      })),
   });
   const manager: SessionManager = {
     list: async () => state(),
@@ -102,6 +115,18 @@ export function createDesk(shell: () => Fixture) {
             agents: report.agents.filter((a) => a.agent !== "claude"),
           };
       return usage();
+    },
+    update: {
+      async check() {
+        checks++;
+        if (release instanceof Error) throw release;
+        return release === null ? null : { version: release };
+      },
+      async install() {
+        installs.push(String(release));
+        // A failed command rejects with its message.
+        if (refusal) throw refusal;
+      },
     },
     drag: async () => void moves.push("drag"),
     zoom: async () => void moves.push("zoom"),
@@ -155,6 +180,19 @@ export function createDesk(shell: () => Fixture) {
                   0);
           break;
         }
+        case "move": {
+          // Only a move to a new window. As on the desktop, the pane goes
+          // with its shell, and this window falls back to its first tab.
+          if (action.window !== 0) throw Error("unsupported fixture move");
+          if (moveFails) throw Error("window unavailable");
+          const at = index(action.id);
+          const rest = without(groups[at], action.id);
+          if (rest === undefined) groups.splice(at, 1);
+          else groups[at] = rest;
+          away.push(action.id);
+          if (active === action.id) active = leaves(groups[0] ?? 0)[0] ?? 0;
+          break;
+        }
         case "resize":
           groups[index(leaves(action.tree)[0])] = action.tree;
           break;
@@ -168,6 +206,11 @@ export function createDesk(shell: () => Fixture) {
     state,
     opened: () => [...opened],
     moves: () => [...moves],
+    away: () => [...away],
+    /** The next moves fail, as when a window cannot open. */
+    failMoves(fail: boolean) {
+      moveFails = fail;
+    },
     /** Give the fixture a file. The content is text, or base64 with a flag. */
     file(path: string, content: string, base64 = false) {
       files.set(
@@ -185,6 +228,17 @@ export function createDesk(shell: () => Fixture) {
       report = next;
     },
     usageState: () => report.claude,
+    release(version: string) {
+      release = version;
+    },
+    offline() {
+      release = Error("offline");
+    },
+    refuseInstall(message: string | null) {
+      refusal = message;
+    },
+    checks: () => checks,
+    installs: () => [...installs],
     unread(id: number) {
       shells.get(id)!.unread = true;
     },

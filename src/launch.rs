@@ -193,6 +193,9 @@ impl Launch {
                     cmd.env("PS1", "CNP>");
                     cmd.env("HISTFILE", "/dev/null");
                     cmd.env("HISTSIZE", "0");
+                    // Apple's bash says at each start that zsh is now the
+                    // default shell.
+                    cmd.env("BASH_SILENCE_DEPRECATION_WARNING", "1");
                     cmd.env_remove("PROMPT_COMMAND");
                 }
             }

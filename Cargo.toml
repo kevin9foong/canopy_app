@@ -1,6 +1,6 @@
 [package]
 name = "canopy"
-version = "1.0.0-rc.20"
+version = "1.0.0"
 edition = "2021"
 
 [build-dependencies]
@@ -10,6 +10,7 @@ tauri-build = "2"
 canopy-orchestration = {path="orchestration"}
 canopy-scheduler = {path="scheduler"}
 tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-updater = "2"
 portable-pty = "0.9"
 vt100 = "0.16"
 serde = { version = "1", features = ["derive"] }

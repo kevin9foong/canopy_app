@@ -5,8 +5,8 @@ mod catalog;
 mod codex_process;
 #[cfg(windows)]
 mod codex_rpc;
-#[cfg(debug_assertions)]
 mod files;
+#[cfg(debug_assertions)]
 mod fixture;
 mod launch;
 mod layout;

@@ -23,9 +23,11 @@
   box-shadow: 0 24px 60px #0003;
   color: var(--ink);
 }
+/* A column that is as tall as its text. In WebKit a grid row of 1fr fills
+   the dialog to its maximum height. */
 .preview[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
 }
 .preview::backdrop {
   background: #0008;
@@ -78,6 +80,7 @@
   outline-offset: -2px;
 }
 .preview-body {
+  min-height: 0;
   overflow: auto;
   padding: 6px 28px 24px;
   font-size: 14px;
@@ -111,13 +114,14 @@
   font-size: 1em;
   color: var(--soft);
 }
-.preview-body :is(p, ul, ol, blockquote, hr, .md-table, .md-code, .md-plain) {
+.preview-body :is(p, ul, ol, blockquote, hr),
+.preview-body :is(.md-table, .md-code, .md-plain) {
   margin: 0.7em 0;
 }
 .preview-body :is(ul, ol) {
   padding-left: 1.6em;
 }
-.preview-body li > :is(ul, ol) {
+.preview-body li > :is(ul, ol, p) {
   margin: 0.2em 0;
 }
 .preview-body li.md-task {
@@ -147,8 +151,10 @@
   border-top: 1px solid var(--line);
 }
 .preview-body :is(code, pre) {
-  font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-family:
+    "JetBrains Mono", "Symbols Nerd Font Mono", "Canopy Symbols", monospace;
   font-size: 0.9em;
+  font-variant-ligatures: none;
 }
 .preview-body :not(pre) > code {
   padding: 1px 5px;
@@ -160,9 +166,6 @@
   margin: 0;
   overflow: auto;
   line-height: 1.45;
-}
-.preview-body .md-plain {
-  margin: 0.7em 0;
 }
 .md-code {
   border: 1px solid var(--line);

@@ -55,6 +55,54 @@ If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. On macOS, a shell that exits closes its pane: type `exit` or press Ctrl+D at an empty prompt. A session that had ended before the window opened stays, and shows **Session ended**. On Windows, the pane of a shell that exits stays until you close it. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
 
+## Use Canopy on macOS
+
+To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab.
+
+<!-- mac-keys -->
+| Action | Keys |
+| --- | --- |
+| Task board | ⇧⌘B |
+| Draft from selection | ⇧⌘N |
+| New tab | ⌘T |
+| New window | ⌘N |
+| Previous tab | ⇧⌘[ |
+| Next tab | ⇧⌘] |
+| Move tab back | ⌃⇧Page Up |
+| Move tab forward | ⌃⇧Page Down |
+| Go to tab 1 to 8 | ⌘1 – ⌘8 |
+| Last tab | ⌘9 |
+| Show or hide sidebar | ⌘B |
+| Settings | ⌘, |
+| Show shortcuts | ⌘/ |
+| Pane actions | ⌃⇧P |
+| Split right | ⌘D |
+| Split down | ⇧⌘D |
+| Focus adjacent pane | ⌥⌘Arrow |
+| Previous pane | ⌘[ |
+| Next pane | ⌘] |
+| Zoom or restore | ⇧⌘↩ |
+| Close pane | ⌘W |
+| Resize focused divider | Arrow keys |
+| Find terminal | ⌘F |
+| Preview selection | ⇧⌘R |
+| Previous marked prompt | ⌘↑ |
+| Next marked prompt | ⌘↓ |
+| Copy selection | ⌘C |
+| Paste | ⌘V |
+| Select all | ⌘A |
+| Clear scrollback | ⌘K |
+| Scroll to top | ⌘Home |
+| Scroll to bottom | ⌘End |
+| Increase font size | ⌘= |
+| Decrease font size | ⌘- |
+| Reset font size | ⌘0 |
+| Start or end of line | ⌘← / ⌘→ |
+| Delete to start of line | ⌘⌫ |
+<!-- /mac-keys -->
+
+A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
+
 ## See how much agent usage is left
 
 The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. The footer has no meter when no agent has reported a limit on this computer.

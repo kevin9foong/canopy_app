@@ -1,12 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import { fileName, imageType, type FileKind } from "./file-links";
-import { Markdown } from "./markdown";
+import { fileName, imageBeside, imageType, type FileKind } from "./file-links";
+import { Images, Markdown, type ImageLoader } from "./markdown";
 import { fenceDiagrams, isDiagram, tidy } from "./preview-text";
 import "./preview.css";
 
-export type PreviewSource =
+// The most images that one document reads.
+const mostImages = 24;
+
+export type PreviewSource = {
+  /** The pane that the text or the file came from. */
+  pane: number;
+} & (
   | {
       text: string;
       /** Where the text came from, shown beside the title. */
@@ -15,7 +21,8 @@ export type PreviewSource =
   | {
       /** A file opened from a path in the terminal. */
       file: { path: string; kind: FileKind; data: ArrayBuffer };
-    };
+    }
+);
 
 /**
  * An image as a PNG, which every app accepts from the clipboard. A PNG file
@@ -46,10 +53,13 @@ const isPng = (data: ArrayBuffer) =>
 // with a Copy button each.
 export function Preview({
   source,
+  readFile,
   onLink,
   onClose,
 }: {
   source: PreviewSource;
+  /** Reads a file by a path as the pane of the source understands it. */
+  readFile?: (path: string) => Promise<ArrayBuffer>;
   onLink?: (url: string) => void;
   onClose: () => void;
 }) {
@@ -78,6 +88,26 @@ export function Preview({
     [file],
   );
   useEffect(() => () => void (image && URL.revokeObjectURL(image)), [image]);
+  // The images that the document names, each read one time.
+  const reader = useRef(readFile);
+  reader.current = readFile;
+  const images = useMemo<ImageLoader>(() => {
+    const read = new Map<string, Promise<Blob>>();
+    return (href) => {
+      const path = imageBeside(file?.path, href);
+      if (!path || !reader.current) return;
+      if (!read.has(path)) {
+        if (read.size >= mostImages) return;
+        read.set(
+          path,
+          reader
+            .current(path)
+            .then((data) => new Blob([data], { type: imageType(path) })),
+        );
+      }
+      return read.get(path);
+    };
+  }, [file]);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -142,7 +172,9 @@ export function Preview({
         ) : diagram ? (
           <Diagram source={text} bare={!file} />
         ) : text ? (
-          <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+          <Images value={images}>
+            <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+          </Images>
         ) : (
           <p className="preview-empty">
             {file

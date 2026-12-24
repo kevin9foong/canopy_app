@@ -3,6 +3,7 @@ import {
   fileKind,
   fileName,
   findPaths,
+  imageBeside,
   imageType,
   pathRanges,
   type Cell,
@@ -90,4 +91,37 @@ test("a wide character before a path moves the link by two columns", () => {
     { path: "図.md", start: { x: 3, y: 1 }, end: { x: 7, y: 1 } },
     { path: "図/a.png", start: { x: 9, y: 1 }, end: { x: 16, y: 1 } },
   ]);
+});
+
+test("an image that a document names starts at the folder of the document", () => {
+  expect(imageBeside("docs/plan.md", "img/chart.png")).toBe(
+    "docs/img/chart.png",
+  );
+  expect(
+    imageBeside("/work/docs/plan.md", "../shots/a%20b.PNG?raw=1#top"),
+  ).toBe("/work/docs/../shots/a b.PNG");
+  expect(imageBeside("C:\\work\\plan.md", "img\\chart.png")).toBe(
+    "C:\\work\\img\\chart.png",
+  );
+  expect(imageBeside("plan.md", "chart.svg")).toBe("chart.svg");
+  // Text from the terminal has no document: the path starts at the pane.
+  expect(imageBeside(undefined, "out/chart.png")).toBe("out/chart.png");
+  // A whole path stays as it is.
+  for (const whole of ["/tmp/a.png", "~/shots/a.png", "C:/tmp/a.png"])
+    expect(imageBeside("docs/plan.md", whole)).toBe(whole);
+});
+
+test("an address that is not an image file on this computer is not read", () => {
+  for (const href of [
+    "https://example.com/logo.png",
+    "file:///etc/logo.png",
+    "data:image/png;base64,AAAA",
+    "//server/share/logo.png",
+    "\\\\server\\share\\logo.png",
+    "notes.md",
+    "script.js",
+    "%E0%A4%A.png",
+    "",
+  ])
+    expect(imageBeside("docs/plan.md", href)).toBeUndefined();
 });

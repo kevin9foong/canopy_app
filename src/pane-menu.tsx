@@ -1,5 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Keymap } from "./keymap";
+import {
+  ariaShortcut,
+  currentPlatform,
+  shortcutLabel,
+  type CommandId,
+} from "./commands";
 
 export type PaneAction =
   | "right"
@@ -31,8 +37,11 @@ export function PaneMenu({
   close: (focus: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [confirming, setConfirming] = useState(false);
+  const platform = currentPlatform();
+  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
+  // Windows menus keep their compact form: "Ctrl ⇧ D".
+  const hint = (id: CommandId) =>
+    shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -41,10 +50,6 @@ export function PaneMenu({
       "px";
   });
   useLayoutEffect(() => {
-    if (confirming) {
-      dialog.current!.showModal();
-      return;
-    }
     const menu = ref.current!;
     menu.querySelector("button")?.focus();
     const dismiss = (event: PointerEvent) => {
@@ -52,24 +57,7 @@ export function PaneMenu({
     };
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [position, confirming]);
-  if (confirming)
-    return (
-      <dialog
-        className="pane-confirm"
-        ref={dialog}
-        aria-labelledby="close-title"
-        aria-describedby="close-note"
-        onClose={() => close(true)}
-      >
-        <strong id="close-title">Close pane {position.id}?</strong>
-        <p id="close-note">
-          This ends the session and stops its running processes.
-        </p>
-        <button onClick={() => dialog.current?.close()}>Cancel</button>
-        <button onClick={() => choose("close")}>End session</button>
-      </dialog>
-    );
+  }, [position]);
   return (
     <div
       role="menu"
@@ -102,27 +90,27 @@ export function PaneMenu({
       <button
         role="menuitem"
         aria-label="Split right"
-        aria-keyshortcuts={`Control+Shift+${keys.right}`}
+        aria-keyshortcuts={aria("pane.split-right")}
         onClick={() => choose("right")}
       >
-        Split right <kbd>Ctrl ⇧ {keys.right}</kbd>
+        Split right <kbd>{hint("pane.split-right")}</kbd>
       </button>
       <button
         role="menuitem"
         aria-label="Split down"
-        aria-keyshortcuts={`Control+Shift+${keys.down}`}
+        aria-keyshortcuts={aria("pane.split-down")}
         onClick={() => choose("down")}
       >
-        Split down <kbd>Ctrl ⇧ {keys.down}</kbd>
+        Split down <kbd>{hint("pane.split-down")}</kbd>
       </button>
       <button
         role="menuitem"
         aria-label={zoom ? "Restore panes" : "Zoom pane"}
-        aria-keyshortcuts={`Control+Shift+${keys.zoom}`}
+        aria-keyshortcuts={aria("pane.zoom")}
         disabled={!canZoom}
         onClick={() => choose("zoom")}
       >
-        {zoom ? "Restore panes" : "Zoom pane"} <kbd>Ctrl ⇧ {keys.zoom}</kbd>
+        {zoom ? "Restore panes" : "Zoom pane"} <kbd>{hint("pane.zoom")}</kbd>
       </button>
       {destinations && (
         <>
@@ -162,12 +150,51 @@ export function PaneMenu({
             </button>
           ))}
           <hr />
-          <button role="menuitem" onClick={() => setConfirming(true)}>
-            Close pane
+          <button
+            role="menuitem"
+            aria-label="Close pane"
+            aria-keyshortcuts={aria("pane.close")}
+            onClick={() => choose("close")}
+          >
+            Close pane <kbd>{hint("pane.close")}</kbd>
           </button>
         </>
       )}
     </div>
+  );
+}
+
+export function ClosePane({
+  id,
+  close,
+}: {
+  id: number;
+  close: (confirmed: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    dialog.current!.showModal();
+    // The person asked to close, so Enter confirms and Escape backs out.
+    confirm.current!.focus();
+  }, []);
+  return (
+    <dialog
+      className="pane-confirm"
+      ref={dialog}
+      aria-labelledby="close-title"
+      aria-describedby="close-note"
+      onClose={() => close(false)}
+    >
+      <strong id="close-title">Close pane {id}?</strong>
+      <p id="close-note">
+        This ends the session and stops its running processes.
+      </p>
+      <button onClick={() => dialog.current?.close()}>Cancel</button>
+      <button ref={confirm} onClick={() => close(true)}>
+        End session
+      </button>
+    </dialog>
   );
 }
 

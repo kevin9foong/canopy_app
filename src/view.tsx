@@ -17,7 +17,9 @@ import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
 import { pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
-import { defaultFontSize, shortcut } from "./keys";
+import { defaultFontSize, macTextKey, resizeFont } from "./keys";
+import { currentPlatform, matchCommand } from "./commands";
+import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
 import { promptMarks } from "./prompt-marks";
 
@@ -31,6 +33,7 @@ export function App({
   focused = true,
   screenReader = false,
   footerHost,
+  keys = defaults,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -41,7 +44,10 @@ export function App({
   focused?: boolean;
   screenReader?: boolean;
   footerHost?: HTMLElement;
+  keys?: Keymap;
 }) {
+  const keymap = useRef(keys);
+  keymap.current = keys;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -108,14 +114,7 @@ export function App({
       const button = quit.current;
       if (!button) return;
       if (event.target === button && event.key === "Escape") term.focus();
-      // Keep Tab available to shells and full-screen applications.
-      if (
-        !event.ctrlKey ||
-        !event.shiftKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.key.toLowerCase() !== "q"
-      )
+      if (matchCommand(event, currentPlatform(), keymap.current) !== "app.quit")
         return;
       event.preventDefault();
       event.stopPropagation();
@@ -239,15 +238,14 @@ export function App({
     field.addEventListener("input", search);
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
-      if (
-        event.ctrlKey &&
-        event.shiftKey &&
-        !event.altKey &&
-        !event.metaKey &&
-        event.key.toLowerCase() === "f"
-      ) {
+      const platform = currentPlatform();
+      const command = matchCommand(event, platform, keymap.current);
+      const taken = () => {
         event.preventDefault();
         event.stopPropagation();
+      };
+      if (command === "terminal.find") {
+        taken();
         if (quit.current && !node.inert) {
           if (event.target === field) field.select();
           else {
@@ -260,8 +258,7 @@ export function App({
       }
       if (event.target === field) {
         if (event.key === "Escape" || event.key === "Enter") {
-          event.preventDefault();
-          event.stopPropagation();
+          taken();
           if (event.key === "Escape") {
             setFinding(false);
             term.focus();
@@ -269,29 +266,56 @@ export function App({
         }
         return;
       }
-      if (
-        event.target === term.textarea &&
-        event.ctrlKey &&
-        event.shiftKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
-        prompts.jump(event.key === "ArrowUp" ? -1 : 1)
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
+      const size = term.options.fontSize ?? defaultFontSize;
+      switch (command) {
+        case "terminal.prompt-previous":
+        case "terminal.prompt-next":
+          // Without a mark to jump to, the keys belong to the program.
+          if (
+            event.target === term.textarea &&
+            prompts.jump(command === "terminal.prompt-previous" ? -1 : 1)
+          )
+            taken();
+          return;
+        case "terminal.font-bigger":
+        case "terminal.font-smaller":
+        case "terminal.font-reset":
+          taken();
+          term.options.fontSize = resizeFont(command, size);
+          resize();
+          return;
+        case "terminal.copy":
+        case "terminal.paste":
+          // Leave Cmd+C and Cmd+V to the webview. They reach xterm as
+          // clipboard events, and WebKit asks before a script may read
+          // the clipboard.
+          if (event.metaKey) return;
+          taken();
+          if (event.repeat) return;
+          if (command === "terminal.copy") void clipboard("copy");
+          else enqueue(clipboard("paste"));
+          return;
+        case "terminal.select-all":
+          taken();
+          term.selectAll();
+          return;
+        case "terminal.clear":
+          taken();
+          term.clear();
+          return;
+        case "terminal.scroll-top":
+          taken();
+          term.scrollToTop();
+          return;
+        case "terminal.scroll-bottom":
+          taken();
+          term.scrollToBottom();
+          return;
       }
-      const action = shortcut(event, term.options.fontSize ?? defaultFontSize);
-      if (action === undefined) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (typeof action === "number") {
-        term.options.fontSize = action;
-        resize();
-      } else if (!event.repeat) {
-        if (action === "paste") enqueue(clipboard(action));
-        else void clipboard(action);
+      const text = platform === "mac" ? macTextKey(event) : undefined;
+      if (text && event.target === term.textarea) {
+        taken();
+        enqueue(text);
       }
     };
     node.addEventListener("keydown", onShortcut, true);

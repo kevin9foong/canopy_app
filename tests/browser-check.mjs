@@ -33,7 +33,7 @@ async function scenario(browser, files) {
   // Only serve exact build outputs. No listener, dev server or network fallback.
   await page.context().route("**/*", (route) => {
     const url = route.request().url();
-    const path = files.get(url);
+    const path = files.get(url.split("?")[0]);
     if (path) return route.fulfill({ path });
     errors.push("Unexpected request " + url);
     return route.abort();
@@ -296,6 +296,8 @@ async function scenario(browser, files) {
   console.log(
     "Browser passed pane focus, key resizing, group restoration and isolation",
   );
+  const { macKeys } = await import("./mac-keys.mjs");
+  await macKeys(page, origin);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);

@@ -1,0 +1,345 @@
+import type { Action, Keymap } from "./keymap";
+
+export type Platform = "mac" | "other";
+
+export function detectPlatform(nav: Pick<Navigator, "platform">): Platform {
+  return /^(Mac|iPhone|iPad)/.test(nav.platform) ? "mac" : "other";
+}
+
+export function currentPlatform(): Platform {
+  return document.documentElement.dataset.platform === "mac" ? "mac" : "other";
+}
+
+type Spec = {
+  label: string;
+  group: "Workspace" | "Panes" | "Terminal";
+  /** Chords for macOS only, most familiar first. */
+  mac?: readonly string[];
+  /** Chords for Windows only. */
+  other?: readonly string[];
+  /** Chords that work on every platform. */
+  shared?: readonly string[];
+  /** A Ctrl+Shift letter the user can change in Keyboard shortcuts. */
+  custom?: Action;
+};
+
+// A chord is modifiers then one key: "Cmd+Shift+D". A single letter matches
+// the typed character. Any other name matches the physical key or its value.
+const specs = {
+  "board.open": {
+    label: "Task board",
+    group: "Workspace",
+    mac: ["Cmd+Shift+B"],
+    shared: ["Ctrl+Shift+B"],
+  },
+  "board.draft": {
+    label: "Draft from selection",
+    group: "Workspace",
+    mac: ["Cmd+Shift+N"],
+    shared: ["Ctrl+Shift+N"],
+  },
+  "terminal.new": {
+    label: "New scratch terminal",
+    group: "Workspace",
+    mac: ["Cmd+T"],
+    custom: "new",
+  },
+  "group.previous": {
+    label: "Previous group",
+    group: "Workspace",
+    mac: ["Cmd+Shift+BracketLeft"],
+    shared: ["Ctrl+PageUp", "Ctrl+Shift+Tab"],
+  },
+  "group.next": {
+    label: "Next group",
+    group: "Workspace",
+    mac: ["Cmd+Shift+BracketRight"],
+    shared: ["Ctrl+PageDown", "Ctrl+Tab"],
+  },
+  "group.move-up": {
+    label: "Move group up",
+    group: "Workspace",
+    shared: ["Ctrl+Shift+PageUp"],
+  },
+  "group.move-down": {
+    label: "Move group down",
+    group: "Workspace",
+    shared: ["Ctrl+Shift+PageDown"],
+  },
+  "group.select-1": digit(1),
+  "group.select-2": digit(2),
+  "group.select-3": digit(3),
+  "group.select-4": digit(4),
+  "group.select-5": digit(5),
+  "group.select-6": digit(6),
+  "group.select-7": digit(7),
+  "group.select-8": digit(8),
+  "group.select-last": {
+    label: "Last group",
+    group: "Workspace",
+    mac: ["Cmd+Digit9"],
+  },
+  "sidebar.toggle": {
+    label: "Show or hide sidebar",
+    group: "Workspace",
+    mac: ["Cmd+B"],
+  },
+  "app.quit": {
+    label: "Focus Quit",
+    group: "Workspace",
+    shared: ["Ctrl+Shift+Q"],
+  },
+  "help.shortcuts": {
+    label: "Show shortcuts",
+    group: "Workspace",
+    mac: ["Cmd+Slash", "Cmd+Shift+Slash"],
+    shared: ["Ctrl+Shift+Slash"],
+  },
+  "pane.menu": { label: "Pane actions", group: "Panes", custom: "menu" },
+  "pane.split-right": {
+    label: "Split right",
+    group: "Panes",
+    mac: ["Cmd+D"],
+    custom: "right",
+  },
+  "pane.split-down": {
+    label: "Split down",
+    group: "Panes",
+    mac: ["Cmd+Shift+D"],
+    custom: "down",
+  },
+  "pane.focus-left": focus("Left"),
+  "pane.focus-right": focus("Right"),
+  "pane.focus-up": focus("Up"),
+  "pane.focus-down": focus("Down"),
+  "pane.previous": {
+    label: "Previous pane",
+    group: "Panes",
+    mac: ["Cmd+BracketLeft"],
+  },
+  "pane.next": {
+    label: "Next pane",
+    group: "Panes",
+    mac: ["Cmd+BracketRight"],
+  },
+  "pane.zoom": {
+    label: "Zoom or restore",
+    group: "Panes",
+    mac: ["Cmd+Shift+Enter"],
+    custom: "zoom",
+  },
+  "pane.close": {
+    label: "Close pane",
+    group: "Panes",
+    mac: ["Cmd+W"],
+    other: ["Ctrl+Shift+W"],
+  },
+  "terminal.find": {
+    label: "Find terminal",
+    group: "Terminal",
+    mac: ["Cmd+F"],
+    shared: ["Ctrl+Shift+F"],
+  },
+  "terminal.prompt-previous": {
+    label: "Previous marked prompt",
+    group: "Terminal",
+    mac: ["Cmd+ArrowUp"],
+    shared: ["Ctrl+Shift+ArrowUp"],
+  },
+  "terminal.prompt-next": {
+    label: "Next marked prompt",
+    group: "Terminal",
+    mac: ["Cmd+ArrowDown"],
+    shared: ["Ctrl+Shift+ArrowDown"],
+  },
+  "terminal.copy": {
+    label: "Copy selection",
+    group: "Terminal",
+    mac: ["Cmd+C"],
+    shared: ["Ctrl+Shift+C"],
+  },
+  "terminal.paste": {
+    label: "Paste",
+    group: "Terminal",
+    mac: ["Cmd+V"],
+    shared: ["Ctrl+Shift+V"],
+  },
+  "terminal.select-all": {
+    label: "Select all",
+    group: "Terminal",
+    mac: ["Cmd+A"],
+    other: ["Ctrl+Shift+A"],
+  },
+  "terminal.clear": {
+    label: "Clear scrollback",
+    group: "Terminal",
+    mac: ["Cmd+K"],
+  },
+  "terminal.scroll-top": {
+    label: "Scroll to top",
+    group: "Terminal",
+    mac: ["Cmd+Home"],
+    other: ["Ctrl+Shift+Home"],
+  },
+  "terminal.scroll-bottom": {
+    label: "Scroll to bottom",
+    group: "Terminal",
+    mac: ["Cmd+End"],
+    other: ["Ctrl+Shift+End"],
+  },
+  "terminal.font-bigger": {
+    label: "Increase font size",
+    group: "Terminal",
+    mac: ["Cmd+Equal", "Cmd+Shift+Equal", "Cmd+NumpadAdd"],
+    shared: ["Ctrl+Equal", "Ctrl+Shift+Equal", "Ctrl+NumpadAdd"],
+  },
+  "terminal.font-smaller": {
+    label: "Decrease font size",
+    group: "Terminal",
+    mac: ["Cmd+Minus", "Cmd+NumpadSubtract"],
+    shared: ["Ctrl+Minus", "Ctrl+NumpadSubtract"],
+  },
+  "terminal.font-reset": {
+    label: "Reset font size",
+    group: "Terminal",
+    mac: ["Cmd+Digit0"],
+    shared: ["Ctrl+Digit0"],
+  },
+} as const satisfies Record<string, Spec>;
+
+function digit(n: number): Spec {
+  return {
+    label: "Group " + n,
+    group: "Workspace",
+    mac: ["Cmd+Digit" + n],
+  };
+}
+
+// Option+Arrow moves by word in macOS shells, so pane focus adds Cmd there.
+function focus(side: "Left" | "Right" | "Up" | "Down"): Spec {
+  return {
+    label: "Focus pane " + side.toLowerCase(),
+    group: "Panes",
+    mac: ["Cmd+Alt+Arrow" + side],
+    other: ["Alt+Arrow" + side],
+  };
+}
+
+export type CommandId = keyof typeof specs;
+export const commands: Readonly<Record<CommandId, Spec>> = specs;
+
+type KeyEvent = Pick<
+  KeyboardEvent,
+  "key" | "code" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "isComposing"
+>;
+
+/** Every chord for a command on this platform, primary first. */
+export function bindings(
+  id: CommandId,
+  platform: Platform,
+  keys: Keymap,
+): string[] {
+  const spec = commands[id];
+  const custom = spec.custom ? ["Ctrl+Shift+" + keys[spec.custom]] : [];
+  return [...(spec[platform] ?? []), ...custom, ...(spec.shared ?? [])];
+}
+
+// Keys people choose by the character printed on them, on any layout.
+const printed: Record<string, readonly string[]> = {
+  Equal: ["=", "+"],
+  Minus: ["-"],
+  NumpadAdd: ["+"],
+  NumpadSubtract: ["-"],
+};
+
+function pressed(chord: string, event: KeyEvent) {
+  const parts = chord.split("+");
+  const key = parts.pop()!;
+  if (
+    event.metaKey !== parts.includes("Cmd") ||
+    event.ctrlKey !== parts.includes("Ctrl") ||
+    event.altKey !== parts.includes("Alt") ||
+    event.shiftKey !== parts.includes("Shift")
+  )
+    return false;
+  if (key.length === 1) return event.key.toUpperCase() === key;
+  if (event.code === key || event.key === key) return true;
+  const characters = key.startsWith("Digit") ? [key.slice(5)] : printed[key];
+  return !!characters?.includes(event.key);
+}
+
+export function matchCommand(
+  event: KeyEvent,
+  platform: Platform,
+  keys: Keymap,
+): CommandId | undefined {
+  if (event.isComposing) return;
+  const ids = Object.keys(commands) as CommandId[];
+  // A letter the user chose wins over a fixed chord that uses the same key.
+  return (
+    ids.find((id) => {
+      const { custom } = commands[id];
+      return custom && pressed("Ctrl+Shift+" + keys[custom], event);
+    }) ??
+    ids.find((id) =>
+      bindings(id, platform, keys).some((chord) => pressed(chord, event)),
+    )
+  );
+}
+
+const glyphs: Record<string, string> = {
+  Cmd: "⌘",
+  Shift: "⇧",
+  Alt: "⌥",
+  Ctrl: "⌃",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  Enter: "↩",
+  PageUp: "Page Up",
+  PageDown: "Page Down",
+};
+const characters: Record<string, string> = {
+  Slash: "/",
+  Equal: "=",
+  Minus: "-",
+  BracketLeft: "[",
+  BracketRight: "]",
+};
+const character = (key: string) =>
+  characters[key] ?? (key.startsWith("Digit") ? key.slice(5) : key);
+
+/** The primary chord as people read it: "⇧⌘D" on macOS, "Ctrl+Shift+E" elsewhere. */
+export function shortcutLabel(
+  id: CommandId,
+  platform: Platform,
+  keys: Keymap,
+): string {
+  const chord = bindings(id, platform, keys)[0];
+  if (!chord) return "";
+  const parts = chord.split("+");
+  const key = parts.pop()!;
+  const name = glyphs[key] ?? character(key);
+  if (platform === "other") return [...parts, name].join("+");
+  // Apple's order for modifier glyphs.
+  return (
+    ["Ctrl", "Alt", "Shift", "Cmd"]
+      .filter((modifier) => parts.includes(modifier))
+      .map((modifier) => glyphs[modifier])
+      .join("") + name
+  );
+}
+
+/** The primary chord in the form `aria-keyshortcuts` expects. */
+export function ariaShortcut(
+  id: CommandId,
+  platform: Platform,
+  keys: Keymap,
+): string | undefined {
+  const names: Record<string, string> = { Cmd: "Meta", Ctrl: "Control" };
+  return bindings(id, platform, keys)[0]
+    ?.split("+")
+    .map((part) => names[part] ?? character(part))
+    .join("+");
+}

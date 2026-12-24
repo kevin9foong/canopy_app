@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+
+// The fixture uses Windows keys unless its URL asks for macOS, so these
+// steps press the same keys on every host.
+export async function macKeys(page, origin) {
+  await page.goto(origin + "/index.html?platform=mac#splits");
+  await page.reload();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const press = (keys) => page.keyboard.press(keys);
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const current = (name) =>
+    page.locator(`nav button[aria-current][aria-label="${name}"]`).waitFor();
+
+  // Split, then walk the panes in order and by direction.
+  await focused(1);
+  await press("Meta+d");
+  await focused(2);
+  await press("Meta+Shift+d");
+  await focused(3);
+  await press("Meta+BracketLeft");
+  await focused(2);
+  await press("Meta+BracketLeft");
+  await focused(1);
+  await press("Meta+BracketLeft");
+  await focused(3);
+  await press("Meta+BracketRight");
+  await focused(1);
+  await press("Meta+Alt+ArrowRight");
+  await focused(2);
+  await press("Meta+Alt+ArrowLeft");
+  await focused(1);
+
+  // Option+Arrow and the Cmd editing keys reach the shell.
+  const inputs = () =>
+    page.evaluate(() =>
+      window.canopyFixture
+        .inspect()
+        .requests.filter((request) => request.kind === "input")
+        .map((request) => request.data),
+    );
+  const sent = async (keys, expected) => {
+    const before = (await inputs()).length;
+    await press(keys);
+    await page.waitForFunction(
+      (count) =>
+        window.canopyFixture
+          .inspect()
+          .requests.filter((request) => request.kind === "input").length >
+        count,
+      before,
+    );
+    const data = (await inputs()).slice(before).join("");
+    if (expected !== undefined) assert.equal(data, expected, keys);
+    await focused(1);
+  };
+  await sent("Alt+ArrowLeft");
+  await sent("Meta+ArrowLeft", "\x01");
+  await sent("Meta+ArrowRight", "\x05");
+  await sent("Meta+Backspace", "\x15");
+
+  await press("Meta+Shift+Enter");
+  await button("Restore panes").waitFor();
+  assert.equal(await page.locator(".xterm").count(), 1);
+  await press("Meta+Shift+Enter");
+  await button("Zoom pane").waitFor();
+
+  // Groups: new, by number, last and neighbours.
+  await press("Meta+t");
+  await focused(4);
+  await current("Terminal 4");
+  await press("Meta+1");
+  await current("Terminal 1");
+  await press("Meta+9");
+  await current("Terminal 4");
+  await press("Meta+Shift+BracketLeft");
+  await current("Terminal 1");
+  await press("Meta+Shift+BracketRight");
+  await current("Terminal 4");
+  await press("Meta+2");
+  await current("Terminal 4");
+  await focused(4);
+
+  const sidebar = page.getByRole("navigation");
+  await press("Meta+b");
+  await sidebar.waitFor({ state: "detached" });
+  await press("Meta+b");
+  await sidebar.waitFor();
+
+  // Terminal keys act on the focused pane.
+  await press("Meta+1");
+  await focused(1);
+  const rows = page.locator('[data-pane="1"] .xterm-rows');
+  const fontSize = () =>
+    rows.evaluate((element) => getComputedStyle(element).fontSize);
+  assert.equal(await fontSize(), "14px");
+  await press("Meta+Equal");
+  assert.equal(await fontSize(), "15px");
+  await press("Meta+Minus");
+  await press("Meta+Minus");
+  assert.equal(await fontSize(), "13px");
+  await press("Meta+0");
+  assert.equal(await fontSize(), "14px");
+
+  const lines = Array.from({ length: 80 }, (_, i) => `row-${i}-end`);
+  await page.evaluate(
+    (text) => window.canopyFixture.output(text),
+    "\r\n" + lines.join("\r\n") + "\r\n",
+  );
+  await page.evaluate(() => window.canopyFixture.advance(25));
+  await rows.filter({ hasText: "row-79-end" }).waitFor();
+  assert.equal(await rows.filter({ hasText: "row-0-end" }).count(), 0);
+  await press("Meta+Home");
+  await rows.filter({ hasText: "row-0-end" }).waitFor();
+  await press("Meta+End");
+  await rows.filter({ hasText: "row-79-end" }).waitFor();
+  await press("Meta+k");
+  await rows.filter({ hasText: "row-79-end" }).waitFor({ state: "hidden" });
+  await press("Meta+Home");
+  assert.equal(await rows.filter({ hasText: "row-0-end" }).count(), 0);
+
+  await press("Meta+f");
+  const find = page.locator('[data-pane="1"]').getByLabel("Find terminal");
+  await find.waitFor();
+  assert(await find.evaluate((field) => field === document.activeElement));
+  await press("Escape");
+  await focused(1);
+
+  // Hints show the macOS chords, and the Windows letter pickers are gone.
+  await button("Pane actions").click();
+  const menu = page.getByRole("menu", { name: "Pane actions" });
+  const item = (name) => menu.getByRole("menuitem", { name, exact: true });
+  assert.equal(await item("Split right").locator("kbd").textContent(), "⌘D");
+  assert.equal(await item("Split down").locator("kbd").textContent(), "⇧⌘D");
+  assert.equal(
+    await item("Split right").getAttribute("aria-keyshortcuts"),
+    "Meta+D",
+  );
+  await press("Escape");
+  await focused(1);
+  await press("Meta+Slash");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await help.waitFor();
+  const text = await help.innerText();
+  for (const chord of ["⌘T", "⇧⌘D", "⌘W", "⌘K", "⌥⌘Arrow", "⌘1 – ⌘8"])
+    assert(text.includes(chord), "Shortcut list shows " + chord);
+  assert.equal(await help.getByRole("combobox").count(), 0);
+  assert.equal(
+    await help.getByRole("button", { name: "Reset shortcuts" }).count(),
+    0,
+  );
+  await press("Escape");
+  await focused(1);
+  console.log(
+    "Browser passed macOS pane, group, terminal and editing shortcuts",
+  );
+}

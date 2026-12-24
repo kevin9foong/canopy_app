@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { createRef } from "react";
 import { Splits, leaves, split, type Tree } from "./splits";
 import {
+  ClosePane,
   PaneMenu,
   neighbor,
   type MenuPosition,
@@ -16,7 +17,14 @@ import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
-import { loadKeymap, mappedAction, storageKey } from "./keymap";
+import { loadKeymap, storageKey } from "./keymap";
+import {
+  ariaShortcut,
+  currentPlatform,
+  matchCommand,
+  shortcutLabel,
+  type CommandId,
+} from "./commands";
 import { hasPendingInput } from "./input";
 import "./workspace.css";
 
@@ -68,6 +76,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [layouts, setLayouts] = useState<Record<number, Tree>>({});
   const [zoom, setZoom] = useState(false);
   const [menu, setMenu] = useState<MenuPosition>();
+  const [closing, setClosing] = useState<number>();
   const recent = useRef(new Map<number, number>());
   const active = catalog?.active;
   const rawGroups = useMemo(() => {
@@ -232,11 +241,28 @@ export function Workspace({ manager }: { manager: SessionManager }) {
 
   useLayoutEffect(() => {
     if (group && active) recent.current.set(group.id, active);
-    if (!switching && !menu && !creating && !help && (!board || board.hidden)) {
+    if (
+      !switching &&
+      !menu &&
+      !closing &&
+      !creating &&
+      !help &&
+      (!board || board.hidden)
+    ) {
       selected.current?.scrollIntoView({ block: "nearest" });
       focus();
     }
-  }, [active, expanded, switching, zoom, footer, creating, help, board]);
+  }, [
+    active,
+    expanded,
+    switching,
+    zoom,
+    footer,
+    creating,
+    help,
+    board,
+    closing,
+  ]);
 
   // Show drag updates immediately. Coalesce queued resize events and send the
   // final tree before any subsequent operation that changes group membership.
@@ -369,8 +395,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!group || !target || !group.ids.includes(target) || switching) return;
     if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
-    else if (action === "close") void apply({ kind: "close", id: target });
-    else if (action === "zoom") {
+    else if (action === "close") {
+      // Nothing is running in an ended session, so there is nothing to confirm.
+      if (catalog?.sessions.find((s) => s.id === target)?.ended)
+        void apply({ kind: "close", id: target });
+      else setClosing(target);
+    } else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
         void change(target, undefined, active, true);
@@ -383,76 +413,91 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       last && groups.find((g) => g.id === id)?.ids.includes(last) ? last : id,
     );
   };
+  // A command that does not apply here returns nothing, and its keys go on
+  // to the terminal.
+  const command = (id: CommandId): (() => void) | undefined => {
+    if (!active || !group) return;
+    const panes = group.ids;
+    const several = !zoom && panes.length > 1;
+    const cycle = <T,>(items: T[], current: T, step: number) =>
+      items[(items.indexOf(current) + step + items.length) % items.length];
+    const side = /^pane\.focus-(left|right|up|down)$/.exec(id)?.[1];
+    if (side)
+      return several
+        ? () => {
+            const key = "Arrow" + side[0].toUpperCase() + side.slice(1);
+            const next = neighbor(active, key);
+            if (next) void change(next);
+          }
+        : undefined;
+    const index = /^group\.select-(\d)$/.exec(id)?.[1];
+    if (index)
+      return () => {
+        const target = groups[Number(index) - 1];
+        if (target) showGroup(target.id);
+      };
+    switch (id) {
+      case "help.shortcuts":
+        return () => setHelp(true);
+      case "board.open":
+        return manager.board && (() => setBoard({}));
+      case "board.draft":
+        return (
+          manager.board &&
+          (() =>
+            setBoard({
+              initialText: view(active).selection.current?.() ?? "",
+            }))
+        );
+      case "terminal.new":
+        return () => void change();
+      case "sidebar.toggle":
+        return () => setExpanded((shown) => !shown);
+      case "group.previous":
+        return () => showGroup(cycle(groups, group, -1).id);
+      case "group.next":
+        return () => showGroup(cycle(groups, group, 1).id);
+      case "group.select-last":
+        return () => showGroup(groups[groups.length - 1].id);
+      case "group.move-up":
+      case "group.move-down":
+        return (
+          manager.reorder &&
+          (() =>
+            void apply({
+              kind: "reorder",
+              id: active,
+              step: id === "group.move-up" ? -1 : 1,
+            }))
+        );
+      case "pane.previous":
+        return several
+          ? () => void change(cycle(panes, active, -1))
+          : undefined;
+      case "pane.next":
+        return several ? () => void change(cycle(panes, active, 1)) : undefined;
+      case "pane.menu":
+        return () => setMenu({ id: active, x: 8, y: innerHeight });
+      case "pane.split-right":
+        return () => choose("right");
+      case "pane.split-down":
+        return () => choose("down");
+      case "pane.zoom":
+        return () => choose("zoom");
+      case "pane.close":
+        return native && (() => choose("close"));
+    }
+  };
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
-      if (
-        !active ||
-        !group ||
-        event.metaKey ||
-        menu ||
-        creating ||
-        help ||
-        (board && !board.hidden)
-      )
+      if (menu || closing || creating || help || (board && !board.hidden))
         return;
-      if (
-        event.ctrlKey &&
-        event.shiftKey &&
-        !event.altKey &&
-        event.code === "Slash"
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat && !switching) setHelp(true);
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (
-        manager.board &&
-        event.ctrlKey &&
-        event.shiftKey &&
-        !event.altKey &&
-        (key === "b" || key === "n")
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat && !switching)
-          setBoard(
-            key === "b"
-              ? {}
-              : { initialText: view(active).selection.current?.() ?? "" },
-          );
-        return;
-      }
-      const step =
-        event.key === "PageDown" ? 1 : event.key === "PageUp" ? -1 : 0;
-      const move =
-        event.altKey &&
-        !event.ctrlKey &&
-        !event.shiftKey &&
-        key.startsWith("arrow") &&
-        !zoom &&
-        group.ids.length > 1;
-      const action = mappedAction(keys, event);
-      const command =
-        event.ctrlKey &&
-        !event.altKey &&
-        (event.shiftKey ? !!action || (!!step && !!manager.reorder) : !!step);
-      if (!move && !command) return;
+      const id = matchCommand(event, currentPlatform(), keys);
+      const run = id && command(id);
+      if (!run) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat || switching) return;
-      if (move) {
-        const next = neighbor(active, event.key);
-        if (next) void change(next);
-      } else if (step && event.shiftKey) {
-        void apply({ kind: "reorder", id: active, step });
-      } else if (step) {
-        const index = groups.indexOf(group);
-        showGroup(groups[(index + step + groups.length) % groups.length].id);
-      } else if (action === "new") void change();
-      else if (action === "menu") setMenu({ id: active, x: 8, y: innerHeight });
-      else if (action) choose(action);
+      if (!event.repeat && !switching) run();
     };
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);
@@ -496,6 +541,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   if (!catalog || !active || !group)
     return error ? <p role="alert">{error}</p> : null;
   const multiple = group.ids.length > 1;
+  const platform = currentPlatform();
+  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
+  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   return (
     <div className="workspace">
       <div
@@ -686,6 +734,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   switching={switching}
                   readSelection={view(id).selection}
                   focusTerminal={view(id).focus}
+                  keys={keys}
                   controls={
                     <>
                       <button
@@ -707,8 +756,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       </button>
                       <button
                         aria-label="New terminal"
-                        aria-keyshortcuts={`Control+Shift+${keys.new}`}
-                        title={`New scratch terminal (Ctrl+Shift+${keys.new})`}
+                        aria-keyshortcuts={aria("terminal.new")}
+                        title={`New scratch terminal (${hint("terminal.new")})`}
                         disabled={switching}
                         onClick={() => void change()}
                       >
@@ -719,8 +768,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <button
                         aria-label="Pane actions"
                         disabled={switching}
-                        title={`Pane actions (Ctrl+Shift+${keys.menu})`}
-                        aria-keyshortcuts={`Control+Shift+${keys.menu}`}
+                        title={`Pane actions (${hint("pane.menu")})`}
+                        aria-keyshortcuts={aria("pane.menu")}
                         aria-haspopup="menu"
                         onClick={(event) => {
                           const box =
@@ -736,8 +785,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       </button>
                       <button
                         aria-label="Keyboard shortcuts"
-                        aria-keyshortcuts="Control+Shift+/"
-                        title="Keyboard shortcuts (Ctrl+Shift+/)"
+                        aria-keyshortcuts={aria("help.shortcuts")}
+                        title={`Keyboard shortcuts (${hint("help.shortcuts")})`}
                         aria-haspopup="dialog"
                         disabled={switching}
                         onClick={() => setHelp(true)}
@@ -746,8 +795,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       </button>
                       {manager.board && (
                         <button
-                          aria-keyshortcuts="Control+Shift+B"
-                          title="Task board (Ctrl+Shift+B)"
+                          aria-keyshortcuts={aria("board.open")}
+                          title={`Task board (${hint("board.open")})`}
                           aria-haspopup="dialog"
                           disabled={switching}
                           onClick={() => setBoard({})}
@@ -793,6 +842,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         )}
       </div>
       <div className="workspace-footer" ref={setFooter} />
+      {closing && (
+        <ClosePane
+          id={closing}
+          close={(confirmed) => {
+            setClosing(undefined);
+            if (confirmed) void apply({ kind: "close", id: closing });
+          }}
+        />
+      )}
       {menu && (
         <PaneMenu
           keys={keys}

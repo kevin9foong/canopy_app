@@ -101,7 +101,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Delete to start of line | ⌘⌫ |
 <!-- /mac-keys -->
 
-A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
+A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
 
 ## See how much agent usage is left
 

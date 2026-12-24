@@ -251,6 +251,64 @@ test("a punctuation key is the character it prints, on any layout", () => {
   expect(mac("х", "BracketLeft")).toBe("pane.previous");
 });
 
+test("a key that prints a letter is that letter, wherever it is", () => {
+  const event = (
+    key: string,
+    code: string,
+    held: "metaKey" | "ctrlKey",
+    shiftKey = false,
+  ) => ({
+    key,
+    code,
+    shiftKey,
+    metaKey: held === "metaKey",
+    ctrlKey: held === "ctrlKey",
+    altKey: false,
+    isComposing: false,
+  });
+  // Dvorak prints "w" where a US keyboard has ",", and "z" where it has "/".
+  expect(matchCommand(event("w", "Comma", "metaKey"), "mac", defaults)).toBe(
+    "pane.close",
+  );
+  expect(
+    matchCommand(event("z", "Slash", "metaKey"), "mac", defaults),
+  ).toBeUndefined();
+  // The shell keeps Ctrl+W on both platforms.
+  for (const platform of ["mac", "other"] as const)
+    expect(
+      matchCommand(event("w", "Comma", "ctrlKey"), platform, defaults),
+    ).toBeUndefined();
+});
+
+test("a mark that needs Shift on a US keyboard does not count without it", () => {
+  const event = (key: string, code: string, held: "metaKey" | "ctrlKey") => ({
+    key,
+    code,
+    shiftKey: false,
+    metaKey: held === "metaKey",
+    ctrlKey: held === "ctrlKey",
+    altKey: false,
+    isComposing: false,
+  });
+  // A German keyboard has a key for "<" alone. On macOS, Command with it
+  // moves between windows.
+  for (const [platform, held] of [
+    ["mac", "metaKey"],
+    ["other", "ctrlKey"],
+  ] as const)
+    expect(
+      matchCommand(event("<", "IntlBackslash", held), platform, defaults),
+    ).toBeUndefined();
+  // A French keyboard prints "_" alone on the 8 key.
+  expect(
+    matchCommand(event("_", "Digit8", "ctrlKey"), "other", defaults),
+  ).toBeUndefined();
+  // "+" alone still makes the text bigger.
+  expect(
+    matchCommand(event("+", "BracketRight", "ctrlKey"), "other", defaults),
+  ).toBe("terminal.font-bigger");
+});
+
 test("nothing matches while an input method is composing", () => {
   expect(
     matchCommand({ ...press("Cmd+T"), isComposing: true }, "mac", defaults),

@@ -24,6 +24,16 @@ pub struct Saved {
     pub windows: Vec<SavedWindow>,
     pub projects: Vec<ProjectV1>,
     pub bindings: Vec<BindingV1>,
+    /// The folder of each pane whose shell could tell it at the last save.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<SavedFolder>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedFolder {
+    pub id: u32,
+    pub cwd: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -44,7 +54,7 @@ pub struct Bounds {
     pub height: u32,
 }
 
-fn valid_folder(raw: &str) -> bool {
+pub fn valid_folder(raw: &str) -> bool {
     use std::path::Component;
     let path = Path::new(raw);
     #[cfg(windows)]
@@ -137,6 +147,11 @@ fn validate(saved: &Saved) -> Result<()> {
     }
     ensure!(windows.contains(&1) && windows.contains(&saved.focused));
     ensure!(bindings.keys().all(|id| panes.contains_key(id)));
+    let mut folders = HashSet::new();
+    for folder in &saved.folders {
+        ensure!(panes.contains_key(&folder.id) && folders.insert(folder.id));
+        ensure!(valid_folder(&folder.cwd));
+    }
     Ok(())
 }
 
@@ -285,6 +300,7 @@ mod tests {
                 project: 1,
                 folder: 0,
             }],
+            folders: vec![],
         }
     }
 
@@ -347,6 +363,39 @@ mod tests {
         backups.sort();
         invalid.sort();
         assert_eq!(backups, invalid);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn pane_folders_are_saved_and_checked() -> Result<()> {
+        let root = profile("folders")?;
+        let mut saved = fixture(&root);
+        // A workspace with no folder to keep reads as it did before panes
+        // kept their folders.
+        save(&root, &saved)?;
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(root.join(FILE))?)?;
+        assert!(written.get("folders").is_none());
+        assert!(load(&root)?.unwrap().folders.is_empty());
+        saved.folders = vec![SavedFolder {
+            id: 2,
+            cwd: root.join("a b").display().to_string(),
+        }];
+        save(&root, &saved)?;
+        assert_eq!(load(&root)?.unwrap().folders, saved.folders);
+        let changes: &[fn(&mut Saved)] = &[
+            |s| s.folders[0].id = 3,
+            |s| s.folders.push(s.folders[0].clone()),
+            |s| s.folders[0].cwd = "relative/dir".into(),
+            |s| s.folders[0].cwd.push('\n'),
+        ];
+        for change in changes {
+            let mut bad = saved.clone();
+            change(&mut bad);
+            assert!(save(&root, &bad).is_err());
+            fs::write(root.join(FILE), serde_json::to_vec(&bad)?)?;
+            assert!(malformed(&load(&root).unwrap_err()));
+        }
         fs::remove_dir_all(root)?;
         Ok(())
     }

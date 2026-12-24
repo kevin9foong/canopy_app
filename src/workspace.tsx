@@ -459,7 +459,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
         void apply({ kind: "close", id: target });
-      else setClosing({ ids: [target] });
+      // The only pane of a tab takes the tab with it.
+      else
+        setClosing({
+          ids: [target],
+          tab: group.ids.length === 1 ? labelOf(group).label : undefined,
+        });
     } else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
@@ -1046,14 +1051,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       )}
                       {multiple && (
                         <button
+                          className="zoom"
                           disabled={switching}
                           aria-label={zoom ? "Restore panes" : "Zoom pane"}
+                          aria-pressed={zoom}
+                          aria-keyshortcuts={aria("pane.zoom")}
+                          title={`${zoom ? "Restore panes" : "Zoom pane"} (${hint("pane.zoom")})`}
                           onClick={() => choose("zoom")}
                         >
-                          {zoom ? "Restore" : "Zoom"}
+                          <svg aria-hidden="true" viewBox="0 0 16 16">
+                            {zoom ? (
+                              <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
+                            ) : (
+                              <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
+                            )}
+                          </svg>
                         </button>
                       )}
-                      {multiple && <span>Pane {active}</span>}
                       {error && !creating && <span role="alert">{error}</span>}
                       {recovery}
                     </>

@@ -188,10 +188,16 @@ export function ClosePane({
       ref={dialog}
       aria-labelledby="close-title"
       aria-describedby="close-note"
+      // Escape answers at once. The close event comes a moment after the
+      // dialog shuts, and a key pressed in between would be lost.
+      onCancel={(event) => {
+        event.preventDefault();
+        close(false);
+      }}
       onClose={() => close(false)}
     >
       <strong id="close-title">
-        {tab === undefined ? `Close pane ${ids[0]}?` : `Close ${tab}?`}
+        {tab === undefined ? "Close this pane?" : `Close ${tab}?`}
       </strong>
       <p id="close-note">
         {several

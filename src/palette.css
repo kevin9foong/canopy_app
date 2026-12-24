@@ -87,6 +87,10 @@
   .workspace nav .new-output {
     color: var(--success);
   }
+  .workspace footer button.zoom[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--hover);
+  }
   footer [data-state="Live"]::before {
     background: var(--success);
   }

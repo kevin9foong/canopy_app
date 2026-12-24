@@ -35,6 +35,8 @@ import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, saveSettings, settingsEvent } from "./settings";
+import { dropText } from "./drop-paths";
+import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
@@ -182,6 +184,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           selection: React.RefObject<(() => string) | null>;
           screen: React.RefObject<(() => string) | null>;
           focus: React.RefObject<(() => void) | null>;
+          paste: React.RefObject<((text: string) => void) | null>;
         }
       >(),
     [manager],
@@ -194,6 +197,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         selection: createRef<() => string>(),
         screen: createRef<() => string>(),
         focus: createRef<() => void>(),
+        paste: createRef<(text: string) => void>(),
       };
       views.set(id, item);
     }
@@ -475,6 +479,36 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const closeAll = async (ids: number[]) => {
     for (const id of ids) await apply({ kind: "close", id });
   };
+  // A file dropped on a pane types its path there, and that pane takes the
+  // keyboard. A drop anywhere else goes to the pane that has it.
+  const dropped = useRef<(drop: DropV1) => void>(undefined);
+  dropped.current = ({ paths, x, y }) => {
+    if (
+      !active ||
+      !group ||
+      switching ||
+      menu ||
+      closing ||
+      creating ||
+      help ||
+      preview ||
+      settings ||
+      (board && !board.hidden)
+    )
+      return;
+    const under = Number(
+      document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-pane]")
+        ?.dataset.pane,
+    );
+    const target = group.ids.includes(under) ? under : active;
+    view(target).paste.current?.(dropText(paths, currentPlatform()));
+    if (target === active) focus();
+    else void change(target);
+  };
+  useEffect(
+    () => manager.drops?.((drop) => dropped.current?.(drop)),
+    [manager],
+  );
   // On macOS a shell that exits while this window has it closes its pane,
   // as Close pane does. A session that had already ended when the window
   // opened stays, to say so. Windows keeps every ended pane for now: its
@@ -929,6 +963,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
+                  pasteText={view(id).paste}
                   keys={keys}
                   ended={() => exit(id)}
                   openLink={

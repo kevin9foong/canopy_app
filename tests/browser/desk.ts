@@ -3,8 +3,15 @@ import type { ActionV1, WindowStateV1 } from "../../src/layout";
 import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
 import type { UsageV1 } from "../../src/usage";
+import type { DropV1 } from "../../src/drops";
 
-type Fixture = { client: Client; controls: { end(): void } };
+type Fixture = {
+  client: Client;
+  controls: {
+    end(): void;
+    inspect(): { requests: { kind: string; data?: string }[] };
+  };
+};
 type Shell = Fixture & { ended: boolean; unread: boolean };
 
 function without(tree: Tree, id: number): Tree | undefined {
@@ -48,6 +55,7 @@ export function createDesk(shell: () => Fixture) {
       })),
     };
   };
+  let dropped: ((drop: DropV1) => void) | undefined;
   const moves: string[] = [];
   const files = new Map<string, Uint8Array>();
   const read: string[] = [];
@@ -81,6 +89,9 @@ export function createDesk(shell: () => Fixture) {
     titles: async () => [...titles.values()],
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
+    drops(handler) {
+      dropped = handler;
+    },
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))
         throw Error("cannot change");
@@ -177,6 +188,18 @@ export function createDesk(shell: () => Fixture) {
     unread(id: number) {
       shells.get(id)!.unread = true;
     },
+    /** Files from another app are dropped at a point of the page. */
+    drop(paths: string[], x: number, y: number) {
+      dropped?.({ paths, x, y });
+    },
+    /** Everything typed into a shell so far. */
+    typed: (id: number) =>
+      shells
+        .get(id)!
+        .controls.inspect()
+        .requests.filter((request) => request.kind === "input")
+        .map((request) => request.data)
+        .join(""),
     /** The shell exits, as it does after the exit command. */
     end(id: number) {
       shells.get(id)!.ended = true;

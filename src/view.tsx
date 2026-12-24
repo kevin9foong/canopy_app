@@ -34,6 +34,7 @@ export function App({
   meters,
   switching,
   focusTerminal,
+  pasteText,
   readSelection,
   readScreen,
   focused = true,
@@ -53,6 +54,8 @@ export function App({
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => string) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
+  /** Type text as a paste does, such as the path of a dropped file. */
+  pasteText?: RefObject<((text: string) => void) | null>;
   focused?: boolean;
   screenReader?: boolean;
   footerHost?: HTMLElement;
@@ -219,6 +222,7 @@ export function App({
       focusTerminal.current = () => {
         if (quit.current && !node.inert) term.focus();
       };
+    if (pasteText) pasteText.current = (text) => term.paste(text);
     const reads = pasteReads();
     let focusGeneration = 0;
     const invalidatePaste = () => {
@@ -466,6 +470,7 @@ export function App({
       if (readSelection) readSelection.current = null;
       if (readScreen) readScreen.current = null;
       if (focusTerminal) focusTerminal.current = null;
+      if (pasteText) pasteText.current = null;
       observer.disconnect();
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
@@ -480,7 +485,7 @@ export function App({
       applyReader.current = null;
       term.dispose();
     };
-  }, [client, sleep, focusTerminal, readSelection, readScreen]);
+  }, [client, sleep, focusTerminal, pasteText, readSelection, readScreen]);
   // Change only the accessibility tree. Restarting the pump would lose
   // selection and reset the scroll position on every pane switch.
   useLayoutEffect(() => {

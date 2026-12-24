@@ -109,6 +109,35 @@ fn select_shell(
     resolve_shell(Path::new("/bin/zsh"), dirs, executable)
 }
 
+#[cfg(target_os = "macos")]
+fn accepts_login_flag(shell: &Path) -> bool {
+    shell
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            matches!(
+                name,
+                "zsh" | "bash" | "sh" | "dash" | "ksh" | "fish" | "tcsh" | "csh" | "nu"
+            )
+        })
+}
+
+#[cfg(target_os = "macos")]
+fn terminal_env(current: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str, OsString)> {
+    let mut vars: Vec<(&'static str, OsString)> = vec![
+        ("TERM", "xterm-256color".into()),
+        ("COLORTERM", "truecolor".into()),
+        ("TERM_PROGRAM", "Canopy".into()),
+        ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION").into()),
+    ];
+    // Finder sets no locale, and shells then treat UTF-8 input as bytes.
+    let unset = |name: &str| current(name).is_none_or(|value| value.is_empty());
+    if ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().all(unset) {
+        vars.push(("LANG", "en_US.UTF-8".into()));
+    }
+    vars
+}
+
 fn directory(request: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf> {
     let dir = match request {
         Some(dir) => path::absolute(dir)?,
@@ -171,7 +200,14 @@ impl Launch {
         #[cfg(target_os = "macos")]
         {
             cmd.env("SHELL", &self.shell);
-            cmd.env("TERM", "xterm-256color");
+            for (name, value) in terminal_env(|name| env::var_os(name)) {
+                cmd.env(name, value);
+            }
+            // An app opened from Finder inherits no shell profile. Start a
+            // login shell, as Terminal does, so PATH matches the user's setup.
+            if cmd.get_argv().len() == 1 && accepts_login_flag(&self.shell) {
+                cmd.arg("-l");
+            }
         }
         #[cfg(windows)]
         if self
@@ -253,6 +289,42 @@ mod tests {
         assert_eq!(select_shell(Some(bash.clone()), None, &[]).unwrap(), bash);
         assert!(select_shell(Some("missing".into()), Some(zsh), &dirs).is_err());
         assert!(parse(["-psn_0_12345".into()].into_iter()).is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_shell_starts_as_a_login_shell_with_terminal_env() {
+        let launch = |shell: &str| Launch {
+            shell: shell.into(),
+            cwd: env::temp_dir(),
+        };
+        let zsh = launch("/bin/zsh").command();
+        assert_eq!(zsh.get_argv(), &["/bin/zsh", "-l"]);
+        assert_eq!(zsh.get_env("COLORTERM"), Some("truecolor".as_ref()));
+        assert_eq!(zsh.get_env("TERM_PROGRAM"), Some("Canopy".as_ref()));
+        assert_eq!(zsh.get_env("TERM"), Some("xterm-256color".as_ref()));
+        let custom = launch("/opt/tools/my-repl").command();
+        assert_eq!(custom.get_argv(), &["/opt/tools/my-repl"]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_locale_defaults_to_utf8_only_when_unset() {
+        let lang = |vars: &[(&str, &str)]| {
+            terminal_env(|name| {
+                vars.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(value))
+            })
+            .into_iter()
+            .find(|(name, _)| *name == "LANG")
+            .map(|(_, value)| value)
+        };
+        assert_eq!(lang(&[]), Some("en_US.UTF-8".into()));
+        assert_eq!(lang(&[("LANG", "")]), Some("en_US.UTF-8".into()));
+        assert_eq!(lang(&[("LANG", "ja_JP.UTF-8")]), None);
+        assert_eq!(lang(&[("LC_ALL", "en_SG.UTF-8")]), None);
+        assert_eq!(lang(&[("LC_CTYPE", "UTF-8")]), None);
     }
 
     #[test]

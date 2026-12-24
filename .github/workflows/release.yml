@@ -1,0 +1,102 @@
+name: Canopy release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  # One job creates the draft. Two build jobs that each look for it at the same
+  # time would create two.
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the tag to match the version in Cargo.toml
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml, which needs v$version"
+            exit 1
+          fi
+      - name: Create the draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          view() { gh release view "$GITHUB_REF_NAME" --json databaseId,isDraft --jq "$1"; }
+          if ! view .databaseId >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "Canopy ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+          if [ "$(view .isDraft)" != true ]; then
+            echo "::error::Release $GITHUB_REF_NAME is already published"
+            exit 1
+          fi
+          echo "id=$(view .databaseId)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target universal-apple-darwin
+          - os: windows-2022
+            args: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Add the targets of the universal build
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      # An empty certificate variable breaks the build, so export only the
+      # secrets that are set. Without a certificate, sign ad hoc.
+      - name: Choose the macOS signature
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            exit
+          fi
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD \
+            APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!name}" ]; then
+              printf '%s<<END_OF_VALUE\n%s\nEND_OF_VALUE\n' "$name" "${!name}" >> "$GITHUB_ENV"
+            fi
+          done
+          # Notarization needs the hardened runtime.
+          echo '{"bundle":{"macOS":{"hardenedRuntime":true}}}' > "$RUNNER_TEMP/signed.json"
+          echo "SIGNED_CONFIG=--config $RUNNER_TEMP/signed.json" >> "$GITHUB_ENV"
+      # Pinned to a commit, because this step holds the signing key. This is v1.0.1.
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.draft.outputs.id }}
+          args: --config tauri.release.conf.json ${{ matrix.args }} ${{ env.SIGNED_CONFIG }} -- --locked

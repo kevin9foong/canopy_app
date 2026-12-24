@@ -19,6 +19,7 @@ function without(tree: Tree, id: number): Tree | undefined {
 export function createDesk(shell: () => Client) {
   const shells = new Map<number, Shell>();
   const titles = new Map<number, TitleV1>();
+  const opened: string[] = [];
   const moves: string[] = [];
   let groups: Tree[] = [];
   let active = 0;
@@ -48,6 +49,7 @@ export function createDesk(shell: () => Client) {
     select: async (id) => manager.apply!({ kind: "select", id }),
     client: (id) => shells.get(id)!.client,
     titles: async () => [...titles.values()],
+    open: async (url) => void opened.push(url),
     drag: async () => void moves.push("drag"),
     zoom: async () => void moves.push("zoom"),
     async reorder(id, step) {
@@ -105,6 +107,7 @@ export function createDesk(shell: () => Client) {
   };
   const controls = {
     state,
+    opened: () => [...opened],
     moves: () => [...moves],
     title(id: number, title?: string, cwd?: string) {
       titles.set(id, { id, title, cwd });

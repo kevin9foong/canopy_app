@@ -66,8 +66,8 @@ fn bindings_match() {
 }
 
 const LIMIT: usize = 65536;
-const HISTORY_ROWS: usize = 1000;
-const HISTORY_BYTES: usize = 256 * 1024;
+const HISTORY_ROWS: usize = 10_000;
+const HISTORY_BYTES: usize = 1024 * 1024;
 
 fn underlying_screen(screen: &vt100::Screen) -> vt100::Parser {
     let mut copy = vt100::Parser::default();
@@ -710,6 +710,16 @@ impl Session {
         self.grid.lock().unwrap().title()
     }
 
+    /// The folder the shell is in, if it still exists: the one the shell
+    /// last reported, or on macOS the one its process is in.
+    pub fn cwd(&self) -> Option<std::path::PathBuf> {
+        let is_dir = |path: &std::path::PathBuf| path.is_absolute() && path.is_dir();
+        let reported = self.title().1.map(std::path::PathBuf::from).filter(is_dir);
+        #[cfg(target_os = "macos")]
+        let reported = reported.or_else(|| self.job.cwd().filter(is_dir));
+        reported
+    }
+
     /// Output since the last frame read by any view of this live session.
     pub fn has_unread(&self) -> bool {
         self.grid.lock().unwrap().has_unread()
@@ -808,6 +818,11 @@ fn shell_reported_title_and_folder_are_kept() {
     assert_eq!(g.title(), (None, Some("/Users/me/my repo".into())));
     g.receive(b"\x1b]7;not-a-file-uri\x07");
     assert_eq!(g.title().1, None);
+    // Windows shells use OSC 9;9 with an optional quoted path.
+    g.receive(b"\x1b]9;9;\"C:\\Users\\me\\my repo\"\x1b\\");
+    assert_eq!(g.title().1.as_deref(), Some("C:\\Users\\me\\my repo"));
+    g.receive(b"\x1b]9;4;1;50\x07");
+    assert_eq!(g.title().1.as_deref(), Some("C:\\Users\\me\\my repo"));
 }
 
 #[test]

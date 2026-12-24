@@ -18,6 +18,7 @@ import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
+import { Preview, type PreviewSource } from "./preview";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -83,6 +84,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }>();
   const [screenReader, setScreenReader] = useState(false);
   const [help, setHelp] = useState(false);
+  const [preview, setPreview] = useState<PreviewSource>();
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
     const update = (event: StorageEvent) => {
@@ -158,6 +160,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
+          screen: React.RefObject<(() => string) | null>;
           focus: React.RefObject<(() => void) | null>;
         }
       >(),
@@ -169,6 +172,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       item = {
         client: manager.client(id),
         selection: createRef<() => string>(),
+        screen: createRef<() => string>(),
         focus: createRef<() => void>(),
       };
       views.set(id, item);
@@ -278,6 +282,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       !closing &&
       !creating &&
       !help &&
+      !preview &&
       (!board || board.hidden)
     ) {
       selected.current?.scrollIntoView({ block: "nearest" });
@@ -291,6 +296,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     footer,
     creating,
     help,
+    preview,
     board,
     closing,
   ]);
@@ -498,6 +504,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     switch (id) {
       case "help.shortcuts":
         return () => setHelp(true);
+      case "terminal.preview":
+        return () => {
+          const selected = view(active).selection.current?.() ?? "";
+          setPreview(
+            selected.trim()
+              ? { text: selected, origin: "Selection" }
+              : {
+                  text: view(active).screen.current?.() ?? "",
+                  origin: "Screen",
+                },
+          );
+        };
       case "board.open":
         return manager.board && (() => setBoard({}));
       case "board.draft":
@@ -549,7 +567,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
-      if (menu || closing || creating || help || (board && !board.hidden))
+      if (
+        menu ||
+        closing ||
+        creating ||
+        help ||
+        preview ||
+        (board && !board.hidden)
+      )
         return;
       const id = matchCommand(event, currentPlatform(), keys);
       const run = id && command(id);
@@ -630,6 +655,19 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           />,
           document.body,
         )}{" "}
+      {preview && (
+        <Preview
+          source={preview}
+          onLink={
+            manager.open &&
+            ((url) =>
+              void manager.open!(url).catch(() =>
+                setError("Could not open link"),
+              ))
+          }
+          onClose={() => setPreview(undefined)}
+        />
+      )}
       {help && (
         <ShortcutHelp
           keys={keys}
@@ -820,12 +858,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     screenReader &&
                     !menu &&
                     !help &&
+                    !preview &&
                     !creating &&
                     (!board || !!board.hidden)
                   }
                   footerHost={footer}
                   switching={switching}
                   readSelection={view(id).selection}
+                  readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
                   keys={keys}
                   openLink={

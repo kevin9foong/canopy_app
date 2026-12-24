@@ -110,20 +110,22 @@ export async function macKeys(page, origin) {
   await press("Meta+0");
   assert.equal(await fontSize(), "14px");
 
-  const lines = Array.from({ length: 80 }, (_, i) => `row-${i}-end`);
+  // More rows than the old 1,000-row scrollback, so the first one must
+  // still be there after scrolling to the top.
+  const lines = Array.from({ length: 3000 }, (_, i) => `row-${i}-end`);
   await page.evaluate(
     (text) => window.canopyFixture.output(text),
     "\r\n" + lines.join("\r\n") + "\r\n",
   );
   await page.evaluate(() => window.canopyFixture.advance(25));
-  await rows.filter({ hasText: "row-79-end" }).waitFor();
+  await rows.filter({ hasText: "row-2999-end" }).waitFor();
   assert.equal(await rows.filter({ hasText: "row-0-end" }).count(), 0);
   await press("Meta+Home");
   await rows.filter({ hasText: "row-0-end" }).waitFor();
   await press("Meta+End");
-  await rows.filter({ hasText: "row-79-end" }).waitFor();
+  await rows.filter({ hasText: "row-2999-end" }).waitFor();
   await press("Meta+k");
-  await rows.filter({ hasText: "row-79-end" }).waitFor({ state: "hidden" });
+  await rows.filter({ hasText: "row-2999-end" }).waitFor({ state: "hidden" });
   await press("Meta+Home");
   assert.equal(await rows.filter({ hasText: "row-0-end" }).count(), 0);
 

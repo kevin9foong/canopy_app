@@ -32,6 +32,37 @@ impl Job {
         false
     }
 
+    /// The folder the shell process is in. A shell that never reports its
+    /// folder still has one.
+    pub(super) fn cwd(&self) -> Option<std::path::PathBuf> {
+        use std::os::unix::ffi::OsStrExt;
+        let pid = self.0.lock().unwrap().as_ref()?.process_id()?;
+        // SAFETY: proc_vnodepathinfo is plain data, so zeroes are valid.
+        let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_vnodepathinfo>();
+        // SAFETY: info is writable for the size passed, and the kernel
+        // writes no more than that.
+        let written = unsafe {
+            libc::proc_pidinfo(
+                pid as libc::c_int,
+                libc::PROC_PIDVNODEPATHINFO,
+                0,
+                std::ptr::from_mut(&mut info).cast(),
+                size as libc::c_int,
+            )
+        };
+        if written as usize != size {
+            return None;
+        }
+        let path = &info.pvi_cdir.vip_path;
+        // SAFETY: vip_path is MAXPATHLEN bytes in one allocation. libc
+        // declares it as nested arrays only to derive traits.
+        let bytes: &[u8] =
+            unsafe { std::slice::from_raw_parts(path.as_ptr().cast(), size_of_val(path)) };
+        let end = bytes.iter().position(|b| *b == 0)?;
+        (end > 0).then(|| std::ffi::OsStr::from_bytes(&bytes[..end]).into())
+    }
+
     pub(super) fn wait(&self) {
         while Self::running(&mut self.0.lock().unwrap()) {
             thread::sleep(Duration::from_millis(100));

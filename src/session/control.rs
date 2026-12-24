@@ -180,6 +180,12 @@ impl Control {
             match (parts.next(), parts.next().unwrap_or_default()) {
                 (Some(b"0" | b"2"), text) => self.title = label(text),
                 (Some(b"7"), uri) => self.cwd = osc7_path(uri),
+                // Windows shells report their folder as OSC 9;9;"path".
+                (Some(b"9"), rest) => {
+                    if let Some(path) = rest.strip_prefix(b"9;") {
+                        self.cwd = label(path).map(|p| p.trim_matches('"').to_owned());
+                    }
+                }
                 _ => {}
             }
         }

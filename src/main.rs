@@ -5,6 +5,7 @@ mod catalog;
 mod codex_process;
 #[cfg(windows)]
 mod codex_rpc;
+mod drops;
 mod files;
 #[cfg(debug_assertions)]
 mod fixture;
@@ -340,6 +341,17 @@ async fn create_session(window: tauri::WebviewWindow) -> Result<CatalogV1, Strin
     .await
     .map(Into::into)
 }
+/// Tell the page of this window about the files dropped on it.
+#[tauri::command]
+fn watch_drops(
+    window: tauri::WebviewWindow,
+    sink: tauri::ipc::Channel<drops::DropV1>,
+) -> Result<(), String> {
+    let owner = authorize(&window)?;
+    window.state::<drops::Drops>().watch(owner, sink);
+    Ok(())
+}
+
 #[tauri::command]
 fn wait_output(
     window: tauri::WebviewWindow,
@@ -564,6 +576,7 @@ fn run() -> anyhow::Result<()> {
     let (recovery, registry) = Recovery::load(&profile)?;
     tauri::Builder::default()
         .manage(queue::Runner::default())
+        .manage(drops::Drops::default())
         .manage(profile)
         .manage(lock)
         .manage(registry)
@@ -572,6 +585,7 @@ fn run() -> anyhow::Result<()> {
             terminal,
             session_terminal,
             wait_output,
+            watch_drops,
             window_state,
             pane_ready,
             pane_action,
@@ -645,9 +659,32 @@ fn run() -> anyhow::Result<()> {
                         .unwrap()
                         .retain(|_, owner| *owner != id);
                     _app.state::<Registry>().destroyed(id);
+                    _app.state::<drops::Drops>().forget(id);
                     _app.state::<Recovery>().changed();
                     #[cfg(debug_assertions)]
                     notify("destroyed");
+                }
+            }
+            RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }),
+                ..
+            } => {
+                if let (Ok(id), Some(window)) = (window_id(&label), _app.get_webview_window(&label))
+                {
+                    // macOS gives the point in the pixels of the page.
+                    // Windows gives it in the pixels of the display.
+                    let scale = if cfg!(target_os = "macos") {
+                        1.0
+                    } else {
+                        window.scale_factor().unwrap_or(1.0)
+                    };
+                    _app.state::<drops::Drops>().dropped(
+                        id,
+                        &paths,
+                        position.x / scale,
+                        position.y / scale,
+                    );
                 }
             }
             RunEvent::WindowEvent { label, event, .. }

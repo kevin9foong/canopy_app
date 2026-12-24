@@ -36,6 +36,8 @@ import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, saveSettings, settingsEvent } from "./settings";
+import { dropText } from "./drop-paths";
+import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 
@@ -183,6 +185,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           selection: React.RefObject<(() => string) | null>;
           screen: React.RefObject<(() => string) | null>;
           focus: React.RefObject<(() => void) | null>;
+          paste: React.RefObject<((text: string) => void) | null>;
         }
       >(),
     [manager],
@@ -195,6 +198,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         selection: createRef<() => string>(),
         screen: createRef<() => string>(),
         focus: createRef<() => void>(),
+        paste: createRef<(text: string) => void>(),
       };
       views.set(id, item);
     }
@@ -461,7 +465,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
         void apply({ kind: "close", id: target });
-      else setClosing({ ids: [target] });
+      // The only pane of a tab takes the tab with it.
+      else
+        setClosing({
+          ids: [target],
+          tab: group.ids.length === 1 ? labelOf(group).label : undefined,
+        });
     } else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
@@ -472,6 +481,36 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const closeAll = async (ids: number[]) => {
     for (const id of ids) await apply({ kind: "close", id });
   };
+  // A file dropped on a pane types its path there, and that pane takes the
+  // keyboard. A drop anywhere else goes to the pane that has it.
+  const dropped = useRef<(drop: DropV1) => void>(undefined);
+  dropped.current = ({ paths, x, y }) => {
+    if (
+      !active ||
+      !group ||
+      switching ||
+      menu ||
+      closing ||
+      creating ||
+      help ||
+      preview ||
+      settings ||
+      (board && !board.hidden)
+    )
+      return;
+    const under = Number(
+      document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-pane]")
+        ?.dataset.pane,
+    );
+    const target = group.ids.includes(under) ? under : active;
+    view(target).paste.current?.(dropText(paths, currentPlatform()));
+    if (target === active) focus();
+    else void change(target);
+  };
+  useEffect(
+    () => manager.drops?.((drop) => dropped.current?.(drop)),
+    [manager],
+  );
   // On macOS a shell that exits while this window has it closes its pane,
   // as Close pane does. A session that had already ended when the window
   // opened stays, to say so. Windows keeps every ended pane for now: its
@@ -927,6 +966,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
+                  pasteText={view(id).paste}
                   keys={keys}
                   ended={() => exit(id)}
                   openLink={
@@ -1049,14 +1089,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       )}
                       {multiple && (
                         <button
+                          className="zoom"
                           disabled={switching}
                           aria-label={zoom ? "Restore panes" : "Zoom pane"}
+                          aria-pressed={zoom}
+                          aria-keyshortcuts={aria("pane.zoom")}
+                          title={`${zoom ? "Restore panes" : "Zoom pane"} (${hint("pane.zoom")})`}
                           onClick={() => choose("zoom")}
                         >
-                          {zoom ? "Restore" : "Zoom"}
+                          <svg aria-hidden="true" viewBox="0 0 16 16">
+                            {zoom ? (
+                              <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
+                            ) : (
+                              <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
+                            )}
+                          </svg>
                         </button>
                       )}
-                      {multiple && <span>Pane {active}</span>}
                       {error && !creating && <span role="alert">{error}</span>}
                       {recovery}
                     </>

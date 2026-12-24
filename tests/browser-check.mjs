@@ -320,6 +320,8 @@ async function scenario(browser, files) {
   await previewFiles(page, origin, capture);
   const { exit } = await import("./exit.mjs");
   await exit(page, origin);
+  const { drop } = await import("./drop.mjs");
+  await drop(page, origin);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);

@@ -11,6 +11,7 @@ import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { UsageV1 } from "./usage";
 import type { UpdateV1 } from "./update";
+import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
 import type { ManagedActionV1 } from "./managed-api";
 import type { QueueActionV1, QueueV1, LimitsV1 } from "./queue-api";
@@ -36,6 +37,8 @@ export interface SessionManager {
   };
   drag?(): Promise<void>;
   zoom?(): Promise<void>;
+  /** Hear of each drop of files on this window, from now on. */
+  drops?(dropped: (drop: DropV1) => void): void;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
   projects?(): Promise<ProjectsV1>;
@@ -70,6 +73,10 @@ export const sessions: SessionManager = {
   drag: () => invoke("window_drag"),
   zoom: () => invoke("window_zoom"),
   readFile: (id, path) => invoke("preview_file", { id, path }),
+  drops: (dropped) =>
+    void invoke("watch_drops", { sink: new Channel<DropV1>(dropped) }).catch(
+      () => {},
+    ),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   ready: (id) => invoke("pane_ready", { id }),

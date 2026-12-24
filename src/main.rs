@@ -230,6 +230,24 @@ async fn pane_ready(window: tauri::WebviewWindow, id: u32) -> Result<(), String>
     Ok(())
 }
 
+// The macOS title bar is an overlay, so the page reports a press on it.
+#[tauri::command]
+async fn window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    authorize(&window)?;
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn window_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
+    authorize(&window)?;
+    if window.is_maximized().map_err(|e| e.to_string())? {
+        window.unmaximize()
+    } else {
+        window.maximize()
+    }
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn list_sessions(window: tauri::WebviewWindow) -> Result<CatalogV1, String> {
     window_state(window).await.map(Into::into)
@@ -373,6 +391,13 @@ fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()
         });
     #[cfg(windows)]
     let builder = builder.data_directory(app.state::<PathBuf>().join("webview"));
+    // Draw the page under the title bar, so tabs sit beside the window
+    // buttons. src/titlebar.ts reserves the strip that this leaves.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
     #[cfg(all(target_os = "macos", debug_assertions))]
     let builder = builder.incognito(std::env::var_os("CANOPY_TEST").is_some());
     let window = builder.build()?;
@@ -469,6 +494,8 @@ fn run() -> anyhow::Result<()> {
             pane_action,
             project_list,
             session_titles,
+            window_drag,
+            window_zoom,
             project_action,
             board_action,
             queue_action,

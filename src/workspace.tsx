@@ -30,6 +30,7 @@ import { TabStrip } from "./tabs";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
+import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import "./workspace.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
@@ -54,6 +55,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setNavigation(shown ? "sidebar" : "tabs");
     saveNavigation(shown ? "sidebar" : "tabs");
   };
+  const overlay = hasOverlayTitlebar();
+  useEffect(() => {
+    if (!overlay || !manager.drag || !manager.zoom) return;
+    return watchTitlebar(
+      () => void manager.drag!().catch(() => {}),
+      () => void manager.zoom!().catch(() => {}),
+    );
+  }, [manager, overlay]);
   const [titles, setTitles] = useState<TitleV1[]>([]);
   const refreshTitles = async () => {
     const next = await manager.titles?.().catch(() => undefined);
@@ -637,8 +646,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           onClose={() => setHelp(false)}
         />
       )}
-      {!expanded && groups.length > 1 && (
+      {overlay && expanded && (
+        <header className="window-title">{labelOf(group).label}</header>
+      )}
+      {!expanded && (overlay || groups.length > 1) && (
         <TabStrip
+          doubleClickCreates={!overlay}
           tabs={groups.map((g) => ({
             id: g.id,
             ...labelOf(g),

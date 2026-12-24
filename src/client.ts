@@ -24,6 +24,8 @@ export interface SessionManager {
   notice?(): Promise<string | null>;
   reorder?(id: number, step: number): Promise<WindowStateV1>;
   titles?(): Promise<TitleV1[]>;
+  drag?(): Promise<void>;
+  zoom?(): Promise<void>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
   ready?(id: number): Promise<void>;
@@ -46,6 +48,8 @@ export const sessions: SessionManager = {
   notice: () => invoke("recovery_notice"),
   reorder: (id, step) => invoke("reorder_group", { id, step }),
   titles: () => invoke("session_titles"),
+  drag: () => invoke("window_drag"),
+  zoom: () => invoke("window_zoom"),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   ready: (id) => invoke("pane_ready", { id }),

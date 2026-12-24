@@ -7,7 +7,8 @@ pub(super) struct Control {
     // terminator has started with ESC.
     osc: Vec<u8>,
     osc_ending: bool,
-    // What the shell last reported about itself: OSC 0 or 2, and OSC 7.
+    // What the shell last reported about itself: its title in OSC 0 or 2,
+    // and its folder in OSC 7 or OSC 9;9.
     pub(super) title: Option<String>,
     pub(super) cwd: Option<String>,
 }
@@ -26,10 +27,67 @@ fn label(bytes: &[u8]) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+// A folder comes from the program in the terminal too, and new shells
+// start in it. It is a path, so it is kept whole or not at all: a shorter
+// or trimmed path names another folder. A network path is refused, because
+// a look at it sends this computer to a server that the output chose.
+fn folder(bytes: &[u8]) -> Option<String> {
+    let path = std::str::from_utf8(bytes).ok()?;
+    let network = path.starts_with("\\\\") || path.starts_with("//");
+    (!path.is_empty() && !network && !path.contains(char::is_control)).then(|| path.to_owned())
+}
+
+// The name of this computer, as shells write it in OSC 7.
+fn local_name() -> Option<&'static str> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let mut name = [0u8; 256];
+            // SAFETY: the buffer is writable for the length passed, less
+            // one byte so that the name always ends inside it.
+            let failed =
+                unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len() - 1) } != 0;
+            let end = name.iter().position(|b| *b == 0)?;
+            (!failed && end > 0).then(|| String::from_utf8_lossy(&name[..end]).into_owned())
+        }
+        #[cfg(windows)]
+        {
+            std::env::var("COMPUTERNAME").ok()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            None
+        }
+    })
+    .as_deref()
+}
+
+// A folder on another computer, such as the one at the far end of ssh, is
+// not a folder here, even when this computer has one with the same path.
+pub(super) fn same_computer(host: &[u8], local: Option<&str>) -> bool {
+    let short = |name: &str| {
+        name.split('.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
+    let Ok(host) = std::str::from_utf8(host) else {
+        return false;
+    };
+    host.is_empty()
+        || host.eq_ignore_ascii_case("localhost")
+        || local.is_some_and(|local| short(host) == short(local))
+}
+
 // OSC 7 carries file://host/path with percent-encoded bytes.
-fn osc7_path(uri: &[u8]) -> Option<String> {
+fn osc7_path(uri: &[u8], local: Option<&str>) -> Option<String> {
     let rest = uri.strip_prefix(b"file://")?;
-    let path = &rest[rest.iter().position(|b| *b == b'/')?..];
+    let slash = rest.iter().position(|b| *b == b'/')?;
+    if !same_computer(&rest[..slash], local) {
+        return None;
+    }
+    let path = &rest[slash..];
     let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
     let mut bytes = Vec::with_capacity(path.len());
     let mut i = 0;
@@ -45,7 +103,7 @@ fn osc7_path(uri: &[u8]) -> Option<String> {
             }
         }
     }
-    label(&bytes)
+    folder(&bytes)
 }
 
 #[derive(Default)]
@@ -179,11 +237,14 @@ impl Control {
             let mut parts = self.osc.splitn(2, |b| *b == b';');
             match (parts.next(), parts.next().unwrap_or_default()) {
                 (Some(b"0" | b"2"), text) => self.title = label(text),
-                (Some(b"7"), uri) => self.cwd = osc7_path(uri),
+                (Some(b"7"), uri) => self.cwd = osc7_path(uri, local_name()),
                 // Windows shells report their folder as OSC 9;9;"path".
                 (Some(b"9"), rest) => {
                     if let Some(path) = rest.strip_prefix(b"9;") {
-                        self.cwd = label(path).map(|p| p.trim_matches('"').to_owned());
+                        let quoted = path
+                            .strip_prefix(b"\"")
+                            .and_then(|path| path.strip_suffix(b"\""));
+                        self.cwd = folder(quoted.unwrap_or(path));
                     }
                 }
                 _ => {}

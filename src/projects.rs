@@ -63,7 +63,9 @@ fn ordinary_path(path: &Path) -> bool {
     matches!(prefix.kind(), Prefix::Disk(_))
 }
 
-fn directory(raw: &str) -> Result<String> {
+/// The real path of a folder, with links and `..` resolved, in the form
+/// that shells take.
+pub fn directory(raw: &str) -> Result<String> {
     ensure!(
         raw.len() <= 32_767 && !raw.contains(char::is_control),
         "Invalid folder path"

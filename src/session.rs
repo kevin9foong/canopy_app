@@ -710,14 +710,18 @@ impl Session {
         self.grid.lock().unwrap().title()
     }
 
-    /// The folder the shell is in, if it still exists: the one the shell
-    /// last reported, or on macOS the one its process is in.
+    /// The folder the shell is in, if it still exists. On macOS it is the
+    /// folder of the shell process. A report can be out of date there: a
+    /// program that the shell ran can send one, and the shell then changes
+    /// folder and sends none. Elsewhere, and for a shell that has gone, it
+    /// is the folder the shell last reported.
     pub fn cwd(&self) -> Option<std::path::PathBuf> {
         let is_dir = |path: &std::path::PathBuf| path.is_absolute() && path.is_dir();
-        let reported = self.title().1.map(std::path::PathBuf::from).filter(is_dir);
         #[cfg(target_os = "macos")]
-        let reported = reported.or_else(|| self.job.cwd().filter(is_dir));
-        reported
+        if let Some(process) = self.job.cwd().filter(is_dir) {
+            return Some(process);
+        }
+        self.title().1.map(std::path::PathBuf::from).filter(is_dir)
     }
 
     /// Output since the last frame read by any view of this live session.
@@ -790,7 +794,7 @@ fn shell_reported_title_and_folder_are_kept() {
     let mut g = Grid::new(4, 20);
     assert_eq!(g.title(), (None, None));
     g.receive(b"\x1b]0;vim notes.md\x07");
-    g.receive(b"\x1b]7;file://host/Users/me/my%20repo\x1b\\");
+    g.receive(b"\x1b]7;file://localhost/Users/me/my%20repo\x1b\\");
     assert_eq!(
         g.title(),
         (
@@ -823,6 +827,48 @@ fn shell_reported_title_and_folder_are_kept() {
     assert_eq!(g.title().1.as_deref(), Some("C:\\Users\\me\\my repo"));
     g.receive(b"\x1b]9;4;1;50\x07");
     assert_eq!(g.title().1.as_deref(), Some("C:\\Users\\me\\my repo"));
+}
+
+#[test]
+fn a_reported_folder_is_a_whole_path_on_this_computer() {
+    let mut g = Grid::new(4, 20);
+    let mut folder = |report: &[u8]| {
+        g.receive(b"\x1b]7;file:///known\x07");
+        g.receive(report);
+        g.title().1
+    };
+    // A path is kept whole. A title is cut at 256 characters and trimmed.
+    let long = format!("/{}/ends in a space ", "d".repeat(400));
+    let report = format!("\x1b]7;file://{}\x07", long.replace(' ', "%20"));
+    assert_eq!(folder(report.as_bytes()), Some(long));
+    // A path with a control character, or one that is not text, names no
+    // folder. A shorter path would name another folder.
+    assert_eq!(folder(b"\x1b]7;file:///tmp/a%0Ab\x07"), None);
+    assert_eq!(folder(b"\x1b]7;file:///tmp/%FF\x07"), None);
+    assert_eq!(folder(b"\x1b]9;9;C:\\a\tb\x1b\\"), None);
+    // A network path is refused: a look at it would call the server.
+    assert_eq!(folder(b"\x1b]9;9;\"\\\\server\\share\"\x1b\\"), None);
+    assert_eq!(folder(b"\x1b]9;9;//server/share\x1b\\"), None);
+    assert_eq!(folder(b"\x1b]7;file:////server/share\x07"), None);
+    // A folder at the far end of ssh is not a folder here.
+    assert_eq!(folder(b"\x1b]7;file://devbox/tmp\x07"), None);
+    assert_eq!(
+        folder(b"\x1b]7;file://LOCALHOST/tmp\x07").as_deref(),
+        Some("/tmp")
+    );
+    assert_eq!(folder(b"\x1b]7;file:///tmp\x07").as_deref(), Some("/tmp"));
+}
+
+#[test]
+fn only_this_computer_is_local() {
+    use control::same_computer;
+    assert!(same_computer(b"", None));
+    assert!(same_computer(b"localhost", None));
+    assert!(same_computer(b"Kite.local", Some("kite")));
+    assert!(same_computer(b"kite", Some("Kite.local")));
+    assert!(!same_computer(b"devbox", Some("kite.local")));
+    assert!(!same_computer(b"devbox", None));
+    assert!(!same_computer(b"\xff", Some("kite")));
 }
 
 #[test]

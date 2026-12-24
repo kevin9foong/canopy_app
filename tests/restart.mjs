@@ -361,7 +361,14 @@ public class CheckWindow {
       .getByRole("alert")
       .filter({ hasText: "missing-repository" })
       .waitFor();
-    assert.deepEqual((await state()).sessions, moved.sessions);
+    // Reading a pane clears its unread mark, so compare what a failed
+    // folder launch could change.
+    const lifecycle = (sessions) =>
+      sessions.map(({ id, ended }) => [id, ended]);
+    assert.deepEqual(
+      lifecycle((await state()).sessions),
+      lifecycle(moved.sessions),
+    );
     await button("Terminal 4").click();
     assert.deepEqual(moved.groups, offline.windows[0].groups);
     const relocated = native();

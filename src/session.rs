@@ -312,6 +312,9 @@ struct Grid {
     tail: VecDeque<u8>,
     seq: u32,
     unread: bool,
+    // The shell has had input. Until then it prints only its own start,
+    // such as a prompt, and that is not news in a tab that is not in view.
+    used: bool,
     ended: bool,
 }
 
@@ -325,6 +328,7 @@ impl Grid {
             tail: VecDeque::new(),
             seq: 0,
             unread: false,
+            used: false,
             ended: false,
         }
     }
@@ -394,7 +398,7 @@ impl Grid {
         self.tail.drain(..self.tail.len().saturating_sub(LIMIT));
     }
     fn has_unread(&self) -> bool {
-        self.unread && !self.ended
+        self.unread && self.used && !self.ended
     }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
@@ -733,6 +737,7 @@ impl Session {
         match request {
             RequestV1::Read { after } => return Ok(self.grid.lock().unwrap().read(after)),
             RequestV1::Input { data } if data.len() <= LIMIT => {
+                self.grid.lock().unwrap().used = true;
                 let mut w = self.writer.lock().unwrap();
                 w.write_all(data.as_bytes())?;
                 w.flush()?;
@@ -760,6 +765,7 @@ fn output_wait_handles_changes_before_and_during_registration() {
     for exit in [false, true] {
         let watch = OutputWatch::default();
         let mut grid = Grid::new(5, 20);
+        grid.used = true;
         let (ready, registered) = std::sync::mpsc::channel();
         thread::scope(|scope| {
             let waiter = scope
@@ -872,8 +878,49 @@ fn only_this_computer_is_local() {
 }
 
 #[test]
+fn a_shell_with_no_input_yet_has_nothing_unread() {
+    let mut g = Grid::new(10, 40);
+    g.push(b"prompt % ");
+    assert!(!g.has_unread());
+    // The output is not lost: it is unread from the first input.
+    g.used = true;
+    assert!(g.has_unread());
+}
+
+// A real shell: its prompt is not unread, and the output of a command is.
+#[cfg(unix)]
+#[test]
+fn the_start_of_a_shell_is_not_unread_and_the_output_of_a_command_is() -> Result<()> {
+    let session = Session::start(&crate::launch::Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(start.elapsed().as_secs() < 10, "{what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait("no prompt arrived", &|| {
+        session.grid.lock().unwrap().seq > 0
+    });
+    assert!(!session.has_unread());
+    session.handle(RequestV1::Input {
+        data: "echo used\n".into(),
+    })?;
+    wait("the command printed nothing", &|| session.has_unread());
+    session.handle(RequestV1::Input {
+        data: "exit\n".into(),
+    })?;
+    wait("the shell did not end", &|| session.ended());
+    Ok(())
+}
+
+#[test]
 fn unread_tracks_nonempty_output_until_a_frame_is_read() {
     let mut g = Grid::new(10, 40);
+    g.used = true;
     g.push(b"");
     assert!(!g.has_unread());
     g.push(b"hello");
@@ -904,6 +951,7 @@ fn ended_grid_hides_unread_even_if_output_arrives_late() {
 #[test]
 fn snapshot_then_deltas_and_overflow() {
     let mut g = Grid::new(10, 40);
+    g.used = true;
     g.push(b"one\r\ntwo");
     let ReplyV1::Frame { seq, bytes, .. } = g.read(None) else {
         panic!()

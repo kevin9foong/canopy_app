@@ -39,6 +39,10 @@ export async function macPackage({ exe, out, version }) {
     await mkdir(join(contents, "Resources"));
     await copyFile(exe, join(bin, "canopy"));
     await chmod(join(bin, "canopy"), 0o755);
+    await copyFile(
+      "icons/icon.icns",
+      join(contents, "Resources", "Canopy.icns"),
+    );
     const plist = join(contents, "Info.plist");
     await writeFile(
       plist,
@@ -48,6 +52,7 @@ export async function macPackage({ exe, out, version }) {
   <key>CFBundleIdentifier</key><string>local.canopy.terminal</string>
   <key>CFBundleName</key><string>Canopy</string>
   <key>CFBundleExecutable</key><string>canopy</string>
+  <key>CFBundleIconFile</key><string>Canopy</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${major}.${minor}.${patch}</string>
   <key>CFBundleVersion</key><string>${build}</string>

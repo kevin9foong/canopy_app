@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { CopyButton } from "./copy-button";
+import { Diagram } from "./diagram";
 import { Markdown } from "./markdown";
-import { tidy } from "./preview-text";
+import { fenceDiagrams, isDiagram, tidy } from "./preview-text";
 import "./preview.css";
 
 export type PreviewSource = {
@@ -23,18 +25,14 @@ export function Preview({
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const text = useMemo(() => tidy(source.text), [source.text]);
-  const [copied, setCopied] = useState<"" | "Copied" | "Copy failed">("");
+  // A selection that is only a diagram needs no Markdown around it.
+  const diagram = isDiagram(text);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     body.current?.focus();
     return () => element.close();
   }, []);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(""), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
 
   return (
     <dialog
@@ -51,19 +49,10 @@ export function Preview({
           Preview <small>{source.origin}</small>
         </h2>
         <div>
-          <button
-            type="button"
-            disabled={!text}
-            aria-live="polite"
-            onClick={() =>
-              navigator.clipboard.writeText(text).then(
-                () => setCopied("Copied"),
-                () => setCopied("Copy failed"),
-              )
-            }
-          >
-            {copied || "Copy Markdown"}
-          </button>
+          <CopyButton
+            label={diagram ? "Copy source" : "Copy Markdown"}
+            text={text}
+          />
           <button type="button" onClick={onClose} aria-keyshortcuts="Escape">
             Close <kbd>Esc</kbd>
           </button>
@@ -76,8 +65,10 @@ export function Preview({
         aria-label="Preview content"
         tabIndex={0}
       >
-        {text ? (
-          <Markdown source={text} onLink={onLink} />
+        {diagram ? (
+          <Diagram source={text} bare />
+        ) : text ? (
+          <Markdown source={fenceDiagrams(text)} onLink={onLink} />
         ) : (
           <p className="preview-empty">
             Nothing to preview. Select text in the terminal first.

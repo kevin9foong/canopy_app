@@ -13,6 +13,7 @@
     "@xterm/addon-fit": "0.11",
     "@xterm/addon-web-links": "0.12",
     "marked": "18",
+    "mermaid": "13.0.0",
     "react": "19",
     "react-dom": "19"
   },

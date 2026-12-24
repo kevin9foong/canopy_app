@@ -204,3 +204,23 @@
 .md-table th {
   background: var(--raised);
 }
+.md-code figcaption > span:last-child {
+  display: flex;
+  gap: 2px;
+}
+.md-diagram img {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  padding: 14px;
+}
+.md-diagram [role="alert"] {
+  margin: 0;
+  padding: 8px 12px 0;
+  color: #ffa9a3;
+}
+:root[data-palette="light"] .md-diagram [role="alert"] {
+  color: var(--danger);
+}

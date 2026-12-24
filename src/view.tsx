@@ -30,6 +30,7 @@ export function App({
   client,
   sleep,
   controls,
+  meters,
   switching,
   focusTerminal,
   readSelection,
@@ -43,6 +44,8 @@ export function App({
   client: Client;
   sleep?: (ms: number) => Promise<void>;
   controls?: ReactNode;
+  /** Shown at the end of the footer, before Quit. */
+  meters?: ReactNode;
   switching?: boolean;
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => string) | null>;
@@ -451,6 +454,7 @@ export function App({
         {status}
       </span>
       {notice && <span role="alert">{notice}</span>}
+      {meters}
       <button
         ref={quit}
         aria-keyshortcuts="Control+Shift+Q"

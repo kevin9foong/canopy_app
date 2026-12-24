@@ -19,6 +19,7 @@ mod recovery;
 mod run_control;
 mod storage;
 mod titles;
+mod usage;
 use layout::{ActionV1, WindowStateV1};
 use projects::{ProjectActionV1, ProjectsV1};
 use recovery::Recovery;
@@ -238,6 +239,37 @@ async fn pane_ready(window: tauri::WebviewWindow, id: u32) -> Result<(), String>
         window.set_focus().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        usage::Sources::from_env(&profile)
+            .map(|sources| sources.read())
+            .ok_or_else(|| "no home folder".to_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// The person chose this in the usage popover. It adds or removes one
+// status line entry in Claude Code's settings.
+#[tauri::command]
+async fn usage_connect_claude(
+    window: tauri::WebviewWindow,
+    connect: bool,
+) -> Result<usage::UsageV1, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
+        sources.connect_claude(connect).map_err(|e| e.to_string())?;
+        Ok(sources.read())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -480,6 +512,8 @@ fn run() -> anyhow::Result<()> {
             project_list,
             session_titles,
             open_link,
+            usage_read,
+            usage_connect_claude,
             project_action,
             board_action,
             queue_action,

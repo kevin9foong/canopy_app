@@ -9,6 +9,7 @@ import {
   type MenuPosition,
   type PaneAction,
 } from "./pane-menu";
+import { UsageMeter, useUsage } from "./usage-meter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
@@ -178,6 +179,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     }
     return item;
   };
+  const usage = useUsage(manager.usage);
   const focus = () => {
     if (!active) return;
     document
@@ -872,6 +874,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       void manager.open!(url).catch(() =>
                         setError("Could not open link"),
                       ))
+                  }
+                  meters={
+                    <UsageMeter
+                      {...usage}
+                      connect={manager.connectClaude}
+                      done={focus}
+                    />
                   }
                   controls={
                     <>

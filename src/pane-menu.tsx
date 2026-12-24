@@ -133,7 +133,6 @@ export function PaneMenu({
               Move to Terminal {target}
             </button>
           ))}
-          <hr />
           <button
             role="menuitem"
             onClick={() => choose({ window: 0, target: null })}

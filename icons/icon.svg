@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- macOS icon grid: an 824 px rounded square centred on a 1024 px canvas. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b313c"/>
+      <stop offset="1" stop-color="#14171c"/>
+    </linearGradient>
+    <linearGradient id="canopy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a5f3d8"/>
+      <stop offset="1" stop-color="#48c3a0"/>
+    </linearGradient>
+    <filter id="lift" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#ground)" filter="url(#lift)"/>
+  <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="6"/>
+  <!-- The canopy over a prompt. -->
+  <path d="M300 548 512 336 724 548" fill="none" stroke="url(#canopy)" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="396" y="640" width="232" height="60" rx="30" fill="#d3dbe6"/>
+</svg>

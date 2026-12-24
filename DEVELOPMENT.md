@@ -118,6 +118,8 @@ Use `node dev.mjs benchmark load` on the release build, keeping other desktop wo
 
 Run `node tools/package.mjs` on Windows. Only the release workspace has the private evidence archive used by `tools/ledger.mjs` and the original `acceptance/installed.mjs` scenario. For current packages use `acceptance/candidate.mjs`. Run `node tests/quality.mjs` to validate documentation links and source quality.
 
+`icons/icon.icns` is the icon of `Canopy.app`. It is made from `icons/icon.svg`: render the SVG at 1024 px with a transparent background, scale it with `sips` to the sizes of an `.iconset` folder, then run `iconutil -c icns`.
+
 ### Installed Windows search and paste
 
 Run `node acceptance/candidate.mjs SETUP NEW_OUTPUT SHA256 input` on an interactive Windows desktop. Replace SETUP with the local setup path, NEW_OUTPUT with an unused directory and SHA256 with the trusted setup digest. Keep the original package.json and source.sha256 beside the setup. The test verifies the package and installed payload, exercises search, cancels pending reads from a synthetic clipboard, checks fresh input, then runs the split, reconnect and killed-shell controls before uninstalling.

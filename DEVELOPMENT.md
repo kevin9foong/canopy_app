@@ -128,20 +128,17 @@ For a supplemental input check against an earlier build, run the same command fr
 
 ## Releasing
 
-A pushed `vX.Y.Z` tag runs the [release workflow](.github/workflows/release.yml). The workflow builds a universal macOS app and a Windows x64 installer, and uploads them to a draft GitHub release. Installed copies offer the new version after you publish the draft.
+You start the [release workflow](.github/workflows/release.yml) by hand and give it a version. The workflow sets the version, builds a universal macOS app and a Windows x64 installer, and uploads them to a draft GitHub release. Installed copies offer the new version after you publish the draft.
 
-1. In a pull request, raise the version in `Cargo.toml`. Run `cargo check` so that `Cargo.lock` records the same version.
-2. Merge the pull request.
-3. Tag the merge commit on `main` and push the tag. The tag is `v` followed by the version in `Cargo.toml`, or the workflow fails.
+1. On GitHub, open **Actions**, choose **Canopy release**, then choose **Run workflow**. Keep the `main` branch and enter the version, such as `1.0.0`. From a terminal, the same run is:
 
    ```
-   git switch main
-   git pull
-   git tag v1.0.0-rc.21
-   git push origin v1.0.0-rc.21
+   gh workflow run release.yml -f version=1.0.0
    ```
 
-4. Wait for both build jobs to pass. If one fails, choose **Re-run failed jobs**. Do not publish a draft that lacks a platform.
+2. The workflow writes the version to `Cargo.toml` and `Cargo.lock`, commits that change to `main` as `chore(release): 1.0.0`, and tags the commit `v1.0.0`. This commit has no pull request, and the [verification workflow](.github/workflows/verify.yml) does not run on it.
+3. Pull `main` afterwards, so that your checkout has the new version.
+4. Wait for both build jobs to pass. If one fails, choose **Re-run failed jobs**. To start again from the beginning, run the workflow with the same version: it finds the tag and builds the same commit. Do not publish a draft that lacks a platform.
 5. Install the `.dmg` and the `-setup.exe` from the draft and test them.
 6. Publish the release with **Set as a pre-release** cleared and **Set as the latest release** selected.
 
@@ -166,7 +163,7 @@ Join the Apple Developer Program and create a Developer ID Application certifica
 - `APPLE_SIGNING_IDENTITY`: the full certificate name, which starts with `Developer ID Application:`.
 - `APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID`: the account, an app-specific password, and the team that notarize the app.
 
-From the next tag, the workflow signs and notarizes the macOS app with them. It also turns on the hardened runtime that notarization needs. The hardened runtime blocks programs in a Canopy shell from sending Apple Events or using the camera or microphone. If you need those, add an entitlements file and name it in `bundle.macOS.entitlements` before the first signed release. Windows signing is not set up.
+From the next release, the workflow signs and notarizes the macOS app with them. It also turns on the hardened runtime that notarization needs. The hardened runtime blocks programs in a Canopy shell from sending Apple Events or using the camera or microphone. If you need those, add an entitlements file and name it in `bundle.macOS.entitlements` before the first signed release. Windows signing is not set up.
 
 ### Build a release on your computer
 

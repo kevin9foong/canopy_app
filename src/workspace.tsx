@@ -608,15 +608,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       last && groups.find((g) => g.id === id)?.ids.includes(last) ? last : id,
     );
   };
-  // A command that does not apply here returns nothing, and its keys go on
-  // to the terminal.
   // A document or an image, read through the pane that named it.
   const showFile = (pane: number, path: string) =>
-    void manager.readFile!(pane, path).then(
-      (data) =>
-        setPreview({ pane, file: { path, kind: fileKind(path)!, data } }),
-      () => setError("Could not open " + fileName(path)),
+    manager.readFile!(pane, path).then((data) =>
+      setPreview({ pane, file: { path, kind: fileKind(path)!, data } }),
     );
+  // A command that does not apply here returns nothing, and its keys go on
+  // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
     // A window with no terminal can still open one.
     if (!active || !group)
@@ -1071,7 +1069,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         setError("Could not open link"),
                       ))
                   }
-                  openFile={manager.readFile && ((path) => showFile(id, path))}
+                  openFile={
+                    manager.readFile &&
+                    ((path) =>
+                      void showFile(id, path).catch(() =>
+                        setError("Could not open " + fileName(path)),
+                      ))
+                  }
                   meters={
                     <UsageMeter
                       {...usage}

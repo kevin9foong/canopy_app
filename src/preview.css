@@ -226,7 +226,13 @@
   padding: 8px 12px 0;
   color: #ffa9a3;
 }
-:root[data-palette="light"] .md-diagram [role="alert"] {
+.preview-lost {
+  margin: 0;
+  padding: 6px var(--gutter);
+  border-bottom: 1px solid var(--line);
+  color: #ffa9a3;
+}
+:root[data-palette="light"] :is(.md-diagram [role="alert"], .preview-lost) {
   color: var(--danger);
 }
 

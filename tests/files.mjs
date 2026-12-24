@@ -187,7 +187,8 @@ export async function files(page, origin, capture) {
         "docs/report.md",
         "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
           "![Gone](img/gone.png) ![Logo](https://example.com/logo.png)\n\n" +
-          "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n",
+          "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n\n" +
+          "[Lost](lost.md)\n",
       );
       window.canopyFixture.output("\r\nReport in docs/report.md\r\n");
       window.canopyFixture.advance(25);
@@ -225,10 +226,20 @@ export async function files(page, origin, capture) {
     // a file that Preview does not show stays as text.
     await dialog.getByText("Source", { exact: true }).waitFor();
     assert.equal(await dialog.getByRole("link", { name: "Source" }).count(), 0);
+    // A linked file that cannot be read says so, and the document stays.
+    await dialog.getByRole("link", { name: "Lost" }).click();
+    await dialog
+      .getByRole("alert")
+      .filter({ hasText: "Could not open lost.md" })
+      .waitFor();
+    await dialog
+      .getByRole("heading", { name: "Report", exact: true })
+      .waitFor();
     await dialog.getByRole("link", { name: "Plan" }).click();
     await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
     assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
     assert.equal((await read()).at(-1), "1 docs/plan.md");
+    assert.equal(await dialog.getByRole("alert").count(), 0);
     await close();
 
     // Text from the screen shows its images too, from the folder of the

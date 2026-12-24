@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
 import {
@@ -74,7 +74,7 @@ export function Preview({
   /** Reads a file by a path as the pane of the source understands it. */
   readFile?: (path: string) => Promise<ArrayBuffer>;
   /** Shows another file in place of this one. */
-  openFile?: (path: string) => void;
+  openFile?: (path: string) => Promise<void>;
   onLink?: (url: string) => void;
   onClose: () => void;
 }) {
@@ -124,8 +124,11 @@ export function Preview({
     };
   }, [file]);
   // Another file in the same dialog starts at its top.
+  // The name of a linked file that could not be read.
+  const [lost, setLost] = useState("");
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
+    setLost("");
   }, [source]);
   // A link to another document or image opens it here.
   const opener = useRef(openFile);
@@ -133,7 +136,12 @@ export function Preview({
   const files = useMemo<FileOpener>(
     () => (href) => {
       const path = fileBeside(file?.path, href);
-      return path && opener.current ? () => opener.current?.(path) : undefined;
+      return path && opener.current
+        ? () => {
+            setLost("");
+            void opener.current?.(path).catch(() => setLost(fileName(path)));
+          }
+        : undefined;
     },
     [file],
   );
@@ -185,6 +193,11 @@ export function Preview({
           </button>
         </div>
       </header>
+      {lost && (
+        <p role="alert" className="preview-lost">
+          Could not open {lost}
+        </p>
+      )}
       <div
         ref={body}
         className="preview-body"

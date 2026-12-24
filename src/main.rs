@@ -17,6 +17,7 @@ mod queue;
 mod recovery;
 mod run_control;
 mod storage;
+mod titles;
 use layout::{ActionV1, WindowStateV1};
 use projects::{ProjectActionV1, ProjectsV1};
 use recovery::Recovery;
@@ -111,6 +112,15 @@ async fn board_action(
     })
     .await
     .map_err(|_| "Board unavailable".to_owned())?
+}
+
+#[tauri::command]
+async fn session_titles(window: tauri::WebviewWindow) -> Result<Vec<titles::TitleV1>, String> {
+    let owner = authorize(&window)?;
+    window
+        .state::<Registry>()
+        .titles(owner)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -458,6 +468,7 @@ fn run() -> anyhow::Result<()> {
             pane_ready,
             pane_action,
             project_list,
+            session_titles,
             project_action,
             board_action,
             queue_action,

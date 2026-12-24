@@ -165,12 +165,16 @@ export function PaneMenu({
 }
 
 export function ClosePane({
-  id,
+  ids,
+  tab,
   close,
 }: {
-  id: number;
+  ids: number[];
+  // The label of the tab, when the whole tab closes.
+  tab?: string;
   close: (confirmed: boolean) => void;
 }) {
+  const several = ids.length > 1;
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -186,13 +190,17 @@ export function ClosePane({
       aria-describedby="close-note"
       onClose={() => close(false)}
     >
-      <strong id="close-title">Close pane {id}?</strong>
+      <strong id="close-title">
+        {tab === undefined ? `Close pane ${ids[0]}?` : `Close ${tab}?`}
+      </strong>
       <p id="close-note">
-        This ends the session and stops its running processes.
+        {several
+          ? `This ends ${ids.length} sessions and stops their running processes.`
+          : "This ends the session and stops its running processes."}
       </p>
       <button onClick={() => dialog.current?.close()}>Cancel</button>
       <button ref={confirm} onClick={() => close(true)}>
-        End session
+        {several ? "End sessions" : "End session"}
       </button>
     </dialog>
   );

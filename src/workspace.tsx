@@ -26,6 +26,10 @@ import {
   type CommandId,
 } from "./commands";
 import { hasPendingInput } from "./input";
+import { TabStrip } from "./tabs";
+import { tabLabel } from "./tab-title";
+import type { TitleV1 } from "./titles";
+import { loadNavigation, saveNavigation } from "./navigation";
 import "./workspace.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
@@ -37,6 +41,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const version = useRef(0);
   const busy = useRef(false);
   const [expanded, setExpanded] = useState(false);
+  // With tabs, the sidebar opens only when the person asks for it.
+  const [navigation, setNavigation] = useState(() =>
+    loadNavigation(currentPlatform()),
+  );
+  const reveal = () => {
+    if (navigation === "sidebar") setExpanded(true);
+  };
+  const toggleSidebar = () => {
+    const shown = !expanded;
+    setExpanded(shown);
+    setNavigation(shown ? "sidebar" : "tabs");
+    saveNavigation(shown ? "sidebar" : "tabs");
+  };
+  const [titles, setTitles] = useState<TitleV1[]>([]);
+  const refreshTitles = async () => {
+    const next = await manager.titles?.().catch(() => undefined);
+    if (next)
+      setTitles((previous) =>
+        JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
+      );
+  };
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -76,7 +101,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [layouts, setLayouts] = useState<Record<number, Tree>>({});
   const [zoom, setZoom] = useState(false);
   const [menu, setMenu] = useState<MenuPosition>();
-  const [closing, setClosing] = useState<number>();
+  const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
   const recent = useRef(new Map<number, number>());
   const active = catalog?.active;
   const rawGroups = useMemo(() => {
@@ -170,9 +195,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           setError(refreshError);
         }
         setExpanded(
-          ("groups" in initial ? initial.groups : initial.sessions).length > 1,
+          navigation === "sidebar" &&
+            ("groups" in initial ? initial.groups : initial.sessions).length >
+              1,
         );
         setCatalog(initial);
+        void refreshTitles();
       })
       .catch(() => {
         if (!disposed) setError("Could not load terminals");
@@ -194,6 +222,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         const start = version.current;
         const update = await manager.list();
         const metadata = await manager.projects?.().catch(() => undefined);
+        if (!disposed) void refreshTitles();
         if (!disposed && start === version.current && manager.projects) {
           setMetadataMissing(!metadata);
           if (!metadata) setError(refreshError);
@@ -213,7 +242,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         ) {
           // The previous view may have closed while the runtime was spawning.
           if (update.sessions.length > catalog.sessions.length) {
-            setExpanded(true);
+            reveal();
             setZoom(false);
             setMenu(undefined);
           }
@@ -327,9 +356,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         (action.kind === "create" && !action.target) ||
         (action.kind === "move" && action.window === next.window)
       )
-        setExpanded(true);
+        reveal();
       if (action.kind !== "add") setZoom(maximize);
       setCatalog(next);
+      void refreshTitles();
     } catch (reason) {
       setError(
         action.kind === "add" || action.kind === "open"
@@ -377,7 +407,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ...old,
           [group.id]: split(group.tree, target, next.active, axis),
         }));
-      } else if (id === undefined) setExpanded(true);
+      } else if (id === undefined) reveal();
       setZoom(maximize);
       setCatalog(next);
     } catch {
@@ -399,13 +429,40 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
         void apply({ kind: "close", id: target });
-      else setClosing(target);
+      else setClosing({ ids: [target] });
     } else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
         void change(target, undefined, active, true);
       } else setZoom(!zoom);
     } else void change(undefined, action === "right" ? "x" : "y", target);
+  };
+  const closeAll = async (ids: number[]) => {
+    for (const id of ids) await apply({ kind: "close", id });
+  };
+  // The pane a group last had in focus speaks for the whole group.
+  const labelOf = (g: { id: number; ids: number[] }) => {
+    const pane =
+      g.ids.find((id) => id === active) ??
+      g.ids.find((id) => id === recent.current.get(g.id)) ??
+      g.id;
+    return tabLabel(
+      titles.find((t) => t.id === pane),
+      "Terminal " + g.id,
+    );
+  };
+  const closeGroup = (id: number) => {
+    const target = groups.find((g) => g.id === id);
+    if (!target || switching) return;
+    const live = target.ids.some(
+      (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
+    );
+    if (live) setClosing({ ids: target.ids, tab: labelOf(target).label });
+    else void closeAll(target.ids);
+  };
+  const moveGroup = async (id: number, steps: number) => {
+    for (let i = 0; i < Math.abs(steps); i++)
+      await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
   const showGroup = (id: number) => {
     const last = recent.current.get(id);
@@ -452,7 +509,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "terminal.new":
         return () => void change();
       case "sidebar.toggle":
-        return () => setExpanded((shown) => !shown);
+        return toggleSidebar;
       case "group.previous":
         return () => showGroup(cycle(groups, group, -1).id);
       case "group.next":
@@ -580,6 +637,33 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           onClose={() => setHelp(false)}
         />
       )}
+      {!expanded && groups.length > 1 && (
+        <TabStrip
+          tabs={groups.map((g) => ({
+            id: g.id,
+            ...labelOf(g),
+            current: g === group,
+            activity: g.ids.some((pane) => pending.includes(pane)),
+            ended: !!g.ended,
+            panes: g.ids.length,
+            section: bindings.get(g.id)?.project,
+          }))}
+          disabled={switching}
+          newHint={hint("terminal.new")}
+          select={(id) => {
+            const waiting = groups
+              .find((g) => g.id === id)
+              ?.ids.find((pane) => pending.includes(pane));
+            if (waiting) void change(waiting);
+            else showGroup(id);
+          }}
+          create={() => void change()}
+          close={native ? closeGroup : undefined}
+          move={
+            manager.reorder ? (id, by) => void moveGroup(id, by) : undefined
+          }
+        />
+      )}
       {expanded && (
         <nav
           aria-label="Terminals"
@@ -637,7 +721,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   </button>
                 );
               })}
-              {groups.map(({ id, ended, ids }) => {
+              {groups.map((entry) => {
+                const { id, ended, ids } = entry;
+                const { label, detail } = labelOf(entry);
                 const activity = ids.find((pane) => pending.includes(pane));
                 const folder = bindings.get(id)?.folder;
                 const path =
@@ -651,9 +737,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     aria-current={id === group.id ? "true" : undefined}
                     aria-label={`Terminal ${id}`}
                     aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
-                    title={path}
+                    title={path ?? detail}
                     aria-description={
-                      [activity && "New output", ended && "Session ended", path]
+                      [
+                        label !== `Terminal ${id}` && label,
+                        activity && "New output",
+                        ended && "Session ended",
+                        path,
+                      ]
                         .filter(Boolean)
                         .join(", ") || undefined
                     }
@@ -666,7 +757,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <path d="m2 4 4 4-4 4m6 0h6" />
                     </svg>
                     <div className="folder-name">
-                      Terminal {id}
+                      {label}
                       {project && folder !== undefined && (
                         <small>{folderLabel(project.folders, folder)}</small>
                       )}
@@ -741,7 +832,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         aria-label="Toggle sidebar"
                         aria-expanded={expanded}
                         title="Toggle sidebar"
-                        onClick={() => setExpanded(!expanded)}
+                        onClick={toggleSidebar}
                       >
                         <svg aria-hidden="true" viewBox="0 0 16 16">
                           <rect
@@ -823,14 +914,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           {zoom ? "Restore" : "Zoom"}
                         </button>
                       )}
-                      {multiple ? (
-                        <span>Pane {active}</span>
-                      ) : (
-                        !expanded &&
-                        catalog.sessions.length > 1 && (
-                          <span>Terminal {active}</span>
-                        )
-                      )}
+                      {multiple && <span>Pane {active}</span>}
                       {error && !creating && <span role="alert">{error}</span>}
                       {recovery}
                     </>
@@ -844,10 +928,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       <div className="workspace-footer" ref={setFooter} />
       {closing && (
         <ClosePane
-          id={closing}
+          ids={closing.ids}
+          tab={closing.tab}
           close={(confirmed) => {
             setClosing(undefined);
-            if (confirmed) void apply({ kind: "close", id: closing });
+            if (confirmed) void closeAll(closing.ids);
           }}
         />
       )}

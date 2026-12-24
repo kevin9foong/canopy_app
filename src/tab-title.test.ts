@@ -1,0 +1,45 @@
+import { expect, test } from "vitest";
+import { tabLabel } from "./tab-title";
+
+test("an idle shell title shows its folder name", () => {
+  expect(tabLabel({ title: "me@host:~/code/app" }, "Terminal 1")).toEqual({
+    label: "app",
+    detail: "~/code/app",
+  });
+  expect(tabLabel({ title: "me@host: ~" }, "Terminal 1").label).toBe("~");
+  expect(tabLabel({ title: "/" }, "Terminal 1").label).toBe("/");
+  expect(tabLabel({ title: "/srv/www/" }, "Terminal 1").label).toBe("www");
+});
+
+test("a running command is shown as reported", () => {
+  expect(
+    tabLabel({ title: "vim notes.md", cwd: "/Users/me/app" }, "Terminal 1"),
+  ).toEqual({ label: "vim notes.md", detail: "/Users/me/app" });
+  // An address in a command is not a user and host prefix.
+  expect(tabLabel({ title: "ssh me@host" }, "Terminal 1").label).toBe(
+    "ssh me@host",
+  );
+});
+
+test("a Windows shell path shows the program name", () => {
+  expect(
+    tabLabel({ title: "C:\\WINDOWS\\system32\\cmd.exe" }, "Terminal 1"),
+  ).toEqual({ label: "cmd.exe", detail: "C:\\WINDOWS\\system32\\cmd.exe" });
+  expect(
+    tabLabel(
+      { title: "Administrator: C:\\Program Files\\PowerShell\\7\\pwsh.exe" },
+      "Terminal 1",
+    ).label,
+  ).toBe("pwsh.exe");
+});
+
+test("the folder or the terminal number stands in for a missing title", () => {
+  expect(tabLabel({ cwd: "/Users/me/my repo" }, "Terminal 2")).toEqual({
+    label: "my repo",
+    detail: "/Users/me/my repo",
+  });
+  expect(tabLabel({ title: "  " }, "Terminal 2")).toEqual({
+    label: "Terminal 2",
+  });
+  expect(tabLabel(undefined, "Terminal 3")).toEqual({ label: "Terminal 3" });
+});

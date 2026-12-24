@@ -1,0 +1,209 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import "./tabs.css";
+
+export type Tab = {
+  id: number;
+  label: string;
+  detail?: string;
+  current: boolean;
+  activity: boolean;
+  ended: boolean;
+  panes: number;
+  // Only tabs in the same section can swap places.
+  section: number | undefined;
+};
+
+type Drag = { id: number; index: number; start: number; width: number };
+
+// How far a tab may move: it stays among the tabs of its own section.
+export function dragSteps(tabs: Tab[], index: number, wanted: number) {
+  let low = index;
+  let high = index;
+  while (low > 0 && tabs[low - 1].section === tabs[index].section) low--;
+  while (
+    high < tabs.length - 1 &&
+    tabs[high + 1].section === tabs[index].section
+  )
+    high++;
+  return Math.max(low - index, Math.min(high - index, wanted));
+}
+
+export function TabStrip({
+  tabs,
+  disabled,
+  newHint,
+  select,
+  create,
+  close,
+  move,
+}: {
+  tabs: Tab[];
+  disabled: boolean;
+  newHint: string;
+  select: (id: number) => void;
+  create: () => void;
+  close?: (id: number) => void;
+  move?: (id: number, steps: number) => void;
+}) {
+  const current = useRef<HTMLDivElement>(null);
+  const currentId = tabs.find((tab) => tab.current)?.id;
+  useLayoutEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [currentId, tabs.length]);
+
+  const drag = useRef<Drag>(undefined);
+  const dragged = useRef(false);
+  const [offset, setOffset] = useState<{ id: number; x: number }>();
+  const steps = (x: number) => {
+    const { index, width } = drag.current!;
+    return dragSteps(tabs, index, Math.round(x / width));
+  };
+  const shift = offset ? steps(offset.x) : 0;
+  const from = drag.current?.index ?? 0;
+
+  return (
+    <div
+      className="tab-strip"
+      onDoubleClick={(event) => {
+        // The empty part of the strip opens a tab, as in a browser.
+        if (event.target === event.currentTarget && !disabled) create();
+      }}
+    >
+      <div role="tablist" aria-label="Terminal tabs">
+        {tabs.map((tab, index) => {
+          const moving = offset?.id === tab.id;
+          // Tabs between the old and the new place make room.
+          const displaced =
+            offset && !moving
+              ? shift > 0 && index > from && index <= from + shift
+                ? -1
+                : shift < 0 && index < from && index >= from + shift
+                  ? 1
+                  : 0
+              : 0;
+          return (
+            <div
+              key={tab.id}
+              ref={tab.current ? current : null}
+              className="tab"
+              data-current={tab.current || undefined}
+              data-ended={tab.ended || undefined}
+              data-moving={moving || undefined}
+              style={
+                moving
+                  ? { transform: `translateX(${offset.x}px)` }
+                  : displaced
+                    ? {
+                        transform: `translateX(${displaced * drag.current!.width}px)`,
+                      }
+                    : undefined
+              }
+            >
+              <button
+                role="tab"
+                aria-selected={tab.current}
+                tabIndex={tab.current ? 0 : -1}
+                title={tab.detail ?? tab.label}
+                aria-description={
+                  [
+                    tab.activity && "New output",
+                    tab.ended && "Session ended",
+                    tab.panes > 1 && tab.panes + " panes",
+                  ]
+                    .filter(Boolean)
+                    .join(", ") || undefined
+                }
+                disabled={disabled}
+                onClick={() => {
+                  if (dragged.current) dragged.current = false;
+                  else select(tab.id);
+                }}
+                onAuxClick={(event) => {
+                  if (event.button === 1 && close) close(tab.id);
+                }}
+                onKeyDown={(event) => {
+                  const step =
+                    event.key === "ArrowRight"
+                      ? 1
+                      : event.key === "ArrowLeft"
+                        ? -1
+                        : 0;
+                  const next = tabs[index + step];
+                  if (!step || !next) return;
+                  event.preventDefault();
+                  select(next.id);
+                }}
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || !move || disabled) return;
+                  const box =
+                    event.currentTarget.parentElement!.getBoundingClientRect();
+                  drag.current = {
+                    id: tab.id,
+                    index,
+                    start: event.clientX,
+                    // The strip lays tabs out with a 4px gap.
+                    width: box.width + 4,
+                  };
+                }}
+                onPointerMove={(event) => {
+                  const active = drag.current;
+                  if (!active || active.id !== tab.id) return;
+                  const x = event.clientX - active.start;
+                  if (!offset && Math.abs(x) < 6) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setOffset({ id: tab.id, x });
+                }}
+                onPointerUp={() => {
+                  if (offset && drag.current) {
+                    dragged.current = true;
+                    const by = steps(offset.x);
+                    if (by) move!(tab.id, by);
+                  }
+                  drag.current = undefined;
+                  setOffset(undefined);
+                }}
+                onPointerCancel={() => {
+                  drag.current = undefined;
+                  setOffset(undefined);
+                }}
+              >
+                {tab.activity && <span className="tab-activity" />}
+                <span className="tab-label">{tab.label}</span>
+                {tab.panes > 1 && (
+                  <span className="tab-panes" aria-hidden="true">
+                    {tab.panes}
+                  </span>
+                )}
+              </button>
+              {close && (
+                <button
+                  className="tab-close"
+                  aria-label={"Close " + tab.label}
+                  title="Close tab"
+                  tabIndex={-1}
+                  disabled={disabled}
+                  onClick={() => close(tab.id)}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="m4.5 4.5 7 7m0-7-7 7" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <button
+        className="tab-new"
+        aria-label="New tab"
+        title={`New tab (${newHint})`}
+        disabled={disabled}
+        onClick={create}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+      </button>
+    </div>
+  );
+}

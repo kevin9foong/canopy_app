@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 // steps press the same keys on every host.
 export async function macKeys(page, origin) {
   await page.goto(origin + "/index.html?platform=mac#splits");
+  await page.evaluate(() => localStorage.removeItem("canopy.navigation.v1"));
   await page.reload();
   const button = (name) => page.getByRole("button", { name, exact: true });
   const press = (keys) => page.keyboard.press(keys);
@@ -12,7 +13,7 @@ export async function macKeys(page, origin) {
       .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
       .waitFor({ state: "attached" });
   const current = (name) =>
-    page.locator(`nav button[aria-current][aria-label="${name}"]`).waitFor();
+    page.getByRole("tab", { name, exact: true, selected: true }).waitFor();
 
   // Split, then walk the panes in order and by direction.
   await focused(1);
@@ -83,11 +84,16 @@ export async function macKeys(page, origin) {
   await current("Terminal 4");
   await focused(4);
 
+  // macOS shows tabs first. Cmd+B swaps them for the sidebar and back.
   const sidebar = page.getByRole("navigation");
-  await press("Meta+b");
-  await sidebar.waitFor({ state: "detached" });
+  const strip = page.getByRole("tablist");
+  assert.equal(await sidebar.count(), 0);
   await press("Meta+b");
   await sidebar.waitFor();
+  await strip.waitFor({ state: "detached" });
+  await press("Meta+b");
+  await sidebar.waitFor({ state: "detached" });
+  await strip.waitFor();
 
   // Terminal keys act on the focused pane.
   await press("Meta+1");
@@ -153,6 +159,7 @@ export async function macKeys(page, origin) {
   );
   await press("Escape");
   await focused(1);
+  await page.evaluate(() => localStorage.removeItem("canopy.navigation.v1"));
   console.log(
     "Browser passed macOS pane, group, terminal and editing shortcuts",
   );

@@ -9,9 +9,11 @@
   color: inherit;
   overflow-wrap: anywhere;
 }
+/* A column that is as tall as its list. In WebKit a grid row of 1fr fills
+   the dialog to its maximum height, which left Settings half empty. */
 .shortcut-help[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
 }
 .shortcut-help::backdrop {
   background: #0008;
@@ -49,6 +51,7 @@
   outline-offset: -2px;
 }
 .shortcut-help [role="region"] {
+  min-height: 0;
   overflow: auto;
   padding: 0 var(--gutter) var(--gutter);
 }

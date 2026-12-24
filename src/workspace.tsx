@@ -712,16 +712,29 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return native && (() => choose("close"));
     }
   };
+  // A window with no terminal shows no menu and no dialog. One that was
+  // open when the last shell ended must not come back with the next tab.
+  const empty = !!native && !active;
+  useEffect(() => {
+    if (!empty) return;
+    setMenu(undefined);
+    setClosing(undefined);
+    setCreating(false);
+    setHelp(false);
+    setSettings(false);
+    setPreview(undefined);
+  }, [empty]);
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (
-        menu ||
-        closing ||
-        creating ||
-        help ||
-        preview ||
-        settings ||
-        (board && !board.hidden)
+        !empty &&
+        (menu ||
+          closing ||
+          creating ||
+          help ||
+          preview ||
+          settings ||
+          (board && !board.hidden))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.

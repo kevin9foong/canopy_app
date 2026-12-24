@@ -94,6 +94,15 @@ export async function exit(page, origin) {
   await page.getByText("No terminals in this window").waitFor();
   await press("Meta+t");
   await focused(restored + 2);
+  // A dialog that was open when the last shell ended goes with it. It
+  // does not hold the keys, and it does not come back with the next tab.
+  await press("Meta+Comma");
+  await page.getByRole("dialog", { name: "Settings" }).waitFor();
+  await end(restored + 2);
+  await page.getByText("No terminals in this window").waitFor();
+  await press("Meta+t");
+  await focused(restored + 3);
+  assert.equal(await page.getByRole("dialog").count(), 0);
 
   // Other platforms keep the ended pane.
   await page.goto(origin + "/index.html#tabs");

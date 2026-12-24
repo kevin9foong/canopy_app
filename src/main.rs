@@ -20,6 +20,7 @@ mod recovery;
 mod run_control;
 mod storage;
 mod titles;
+mod update;
 mod usage;
 use layout::{ActionV1, WindowStateV1};
 use projects::{ProjectActionV1, ProjectsV1};
@@ -378,6 +379,26 @@ async fn session_terminal(
     reply.map_err(|e| e.to_string())
 }
 
+/// Save the workspace before the app ends.
+fn save_workspace(app: &tauri::AppHandle) -> Result<(), String> {
+    if app
+        .state::<Recovery>()
+        .flush(&app.state::<Registry>(), true)
+    {
+        Ok(())
+    } else {
+        Err("Workspace save failed".into())
+    }
+}
+
+/// Stop the work this process owns. Call once, just before it ends.
+fn shutdown(app: &tauri::AppHandle) {
+    app.state::<Recovery>().seal(&app.state::<Registry>());
+    app.state::<queue::Runner>().shutdown();
+    #[cfg(target_os = "macos")]
+    app.state::<Registry>().shutdown();
+}
+
 // The original command stays pinned to the first shell, even after a switch.
 #[tauri::command]
 async fn terminal(
@@ -387,12 +408,7 @@ async fn terminal(
 ) -> Result<ReplyV1, String> {
     if matches!(request, RequestV1::Quit) {
         authorize(&window)?;
-        if !app
-            .state::<Recovery>()
-            .flush(&app.state::<Registry>(), true)
-        {
-            return Err("Workspace save failed".into());
-        }
+        save_workspace(&app)?;
         app.exit(0);
         return Ok(ReplyV1::Ok);
     }
@@ -575,12 +591,15 @@ fn run() -> anyhow::Result<()> {
             run_control_action,
             recovery_notice,
             quit_unsaved,
+            update::update_check,
+            update::update_install,
             reorder_group,
             list_sessions,
             select_session,
             create_session
         ])
         .setup(move |app| {
+            update::register(app.handle())?;
             show(app.handle())?;
             #[cfg(all(target_os = "macos", debug_assertions))]
             if std::env::var_os("CANOPY_TEST").is_some()
@@ -610,12 +629,7 @@ fn run() -> anyhow::Result<()> {
                     eprintln!("reopen failed: {error}");
                 }
             }
-            RunEvent::Exit => {
-                _app.state::<Recovery>().seal(&_app.state::<Registry>());
-                _app.state::<queue::Runner>().shutdown();
-                #[cfg(target_os = "macos")]
-                _app.state::<Registry>().shutdown();
-            }
+            RunEvent::Exit => shutdown(_app),
             RunEvent::ExitRequested {
                 code: None, api, ..
             } => api.prevent_exit(),

@@ -159,6 +159,10 @@ export async function usage(page, origin, capture) {
   await report({ claude: "custom", agents: [codex] });
   await panel.getByText("has a status line of its own").waitFor();
   assert.equal(await panel.getByRole("button").count(), 0);
+  // A settings file that cannot be read is left alone, with no button.
+  await report({ claude: "unreadable", agents: [codex] });
+  await panel.getByText("cannot read the Claude Code settings file").waitFor();
+  assert.equal(await panel.getByRole("button").count(), 0);
   await page.keyboard.press("Escape");
   console.log("Browser passed the agent usage meter, panel and Claude connect");
 }

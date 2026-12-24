@@ -60,6 +60,17 @@ node dev.mjs run-isolated
 
 `bootstrap` checks your tools, installs dependencies and builds the app. `run-isolated` opens Canopy with a temporary profile, which is deleted when you quit.
 
+### Use Canopy as your terminal on macOS
+
+On macOS, `run-isolated` is a test fixture: each terminal runs `bash` with a fixed prompt and a temporary home folder. To use Canopy with your own shell, build the app. You need Node.js 24, stable Rust and the Xcode command line tools.
+
+```sh
+node dev.mjs bootstrap
+node tools/package.mjs
+```
+
+`package.mjs` prints the folder of the build. Unzip `Canopy-<version>-macos-<arch>.zip` from that folder and open `Canopy.app`. It starts your login shell, and it brings back your tabs and panes at the next launch. The build is signed for your Mac only.
+
 ### Run your first task
 
 1. Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> to open the task board, then choose **New task**.

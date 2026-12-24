@@ -65,15 +65,21 @@ export function pathRanges(
   let text = "";
   // For each character of the text, the first and last column of its cell.
   const places: { y: number; first: number; last: number }[] = [];
-  rows.forEach((cells, row) =>
-    cells.forEach(({ chars, width }, column) => {
+  rows.forEach((cells, row) => {
+    // A wide character that does not fit at the end of a row goes to the
+    // next row, and the terminal leaves an empty cell behind. That cell is
+    // no space in the text: the row before a fold ends at its last
+    // character.
+    let end = cells.length;
+    if (row < rows.length - 1) while (end && !cells[end - 1].chars) end--;
+    cells.slice(0, end).forEach(({ chars, width }, column) => {
       if (!width) return;
       const shown = chars || " ";
       text += shown;
       for (let i = 0; i < shown.length; i++)
         places.push({ y: row + 1, first: column + 1, last: column + width });
-    }),
-  );
+    });
+  });
   return findPaths(text).map(({ path, start }) => {
     const from = places[start];
     const to = places[start + path.length - 1];

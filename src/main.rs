@@ -9,6 +9,7 @@ mod codex_rpc;
 mod fixture;
 mod launch;
 mod layout;
+mod links;
 mod managed;
 mod power;
 mod progress;
@@ -112,6 +113,15 @@ async fn board_action(
     })
     .await
     .map_err(|_| "Board unavailable".to_owned())?
+}
+
+#[tauri::command]
+async fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || links::open(&url))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -469,6 +479,7 @@ fn run() -> anyhow::Result<()> {
             pane_action,
             project_list,
             session_titles,
+            open_link,
             project_action,
             board_action,
             queue_action,

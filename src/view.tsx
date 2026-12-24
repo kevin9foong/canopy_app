@@ -11,6 +11,7 @@ import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -35,6 +36,7 @@ export function App({
   screenReader = false,
   footerHost,
   keys = defaults,
+  openLink,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -46,9 +48,12 @@ export function App({
   screenReader?: boolean;
   footerHost?: HTMLElement;
   keys?: Keymap;
+  openLink?: (url: string) => void;
 }) {
   const keymap = useRef(keys);
   keymap.current = keys;
+  const follow = useRef(openLink);
+  follow.current = openLink;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -100,6 +105,29 @@ export function App({
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // A plain click selects text or goes to the program. The platform's
+    // command key follows a web link, as in other terminals.
+    const mac = currentPlatform() === "mac";
+    const linkHint = (mac ? "⌘" : "Ctrl") + "-click to open link";
+    const openWebLink = (event: MouseEvent, uri: string) => {
+      if (!(mac ? event.metaKey : event.ctrlKey)) return;
+      if (/^https?:\/\//.test(uri)) follow.current?.(uri);
+    };
+    const hint = (shown: boolean) => {
+      if (shown) node.title = linkHint;
+      else node.removeAttribute("title");
+    };
+    term.options.linkHandler = {
+      activate: openWebLink,
+      hover: () => hint(true),
+      leave: () => hint(false),
+    };
+    term.loadAddon(
+      new WebLinksAddon(openWebLink, {
+        hover: () => hint(true),
+        leave: () => hint(false),
+      }),
+    );
     term.open(node);
     const prompts = promptMarks(term);
     const applyPalette = () => {

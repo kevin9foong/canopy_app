@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+
+// A web address in the output opens with the platform's command key held.
+export async function links(page, origin) {
+  const url = "https://example.com/docs?page=2&sort=asc#intro";
+  const opened = () => page.evaluate(() => window.canopyDesk.opened());
+  const centre = () =>
+    page.evaluate((needle) => {
+      const walker = document.createTreeWalker(
+        document.querySelector(".xterm-rows"),
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node; (node = walker.nextNode());) {
+        const at = node.data.indexOf(needle);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + needle.length);
+        const box = range.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }
+    }, "example.com/docs");
+
+  for (const [query, modifier, other] of [
+    ["?platform=mac", "Meta", "Control"],
+    ["", "Control", "Meta"],
+  ]) {
+    await page.goto(origin + "/index.html" + query + "#tabs");
+    await page.reload();
+    await page
+      .locator('[data-pane="1"][data-focused=true] textarea:focus')
+      .waitFor({ state: "attached" });
+    await page.evaluate((text) => {
+      window.canopyFixture.output(text);
+      window.canopyFixture.advance(25);
+    }, `\r\nDocs: ${url} (see also file:///etc/hosts)\r\n`);
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "example.com" })
+      .waitFor();
+    const { x, y } = await centre();
+    await page.mouse.move(x - 4, y);
+    await page.mouse.move(x, y);
+    await page.locator(".xterm-cursor-pointer").waitFor();
+    assert.match(
+      await page.locator("main").getAttribute("title"),
+      /-click to open link$/,
+    );
+
+    // A plain click and the other platform's key leave the link alone.
+    await page.mouse.click(x, y);
+    await page.keyboard.down(other);
+    await page.mouse.click(x, y);
+    await page.keyboard.up(other);
+    assert.deepEqual(await opened(), []);
+
+    await page.keyboard.down(modifier);
+    await page.mouse.click(x, y);
+    await page.keyboard.up(modifier);
+    await page.waitForFunction(() => window.canopyDesk.opened().length === 1);
+    assert.deepEqual(await opened(), [url]);
+
+    await page.mouse.move(8, y + 80);
+    await page.locator(".xterm-cursor-pointer").waitFor({ state: "detached" });
+    assert.equal(await page.locator("main").getAttribute("title"), null);
+  }
+  console.log(
+    "Browser passed web links with the command key on both platforms",
+  );
+}

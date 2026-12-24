@@ -826,6 +826,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   readSelection={view(id).selection}
                   focusTerminal={view(id).focus}
                   keys={keys}
+                  openLink={
+                    manager.open &&
+                    ((url) =>
+                      void manager.open!(url).catch(() =>
+                        setError("Could not open link"),
+                      ))
+                  }
                   controls={
                     <>
                       <button

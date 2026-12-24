@@ -283,7 +283,8 @@ impl Runner {
         crate::progress::read(&db, action, active, notice)
     }
 
-    /// True while the queue runs tasks.
+    /// True while the queue runs tasks. Only Quit on macOS asks.
+    #[cfg(target_os = "macos")]
     pub fn active(&self) -> bool {
         self.worker
             .lock()

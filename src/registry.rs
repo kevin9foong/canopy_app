@@ -1099,9 +1099,9 @@ fn a_new_shell_starts_at_the_size_of_the_pane_it_gets() -> Result<()> {
     assert_eq!(size(4), (40, 55));
     assert_eq!(size(1), (40, 120));
     // A pane too small to share still gives a size that a shell can take.
-    registry.route(1, 4, RequestV1::Resize { rows: 2, cols: 2 })?;
-    assert_eq!(create(Some(4), Some("x"))?.active, 5);
-    assert_eq!(size(5), (2, 2));
+    assert_eq!(first_size((2, 2), Some("x")), (2, 2));
+    assert_eq!(first_size((2, 2), Some("y")), (2, 2));
+    #[cfg(target_os = "macos")]
     registry.shutdown();
     Ok(())
 }

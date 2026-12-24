@@ -21,12 +21,23 @@ export function tidy(text: string): string {
 }
 
 // The rows of a terminal screen as text. A row that wrapped at the edge of
-// the screen continues the row before it.
+// the screen continues the row before it. The line that holds the cursor is
+// left out when no text follows it: there it is the prompt of the shell,
+// and not a part of what a program printed.
 export function screenText(
   rows: readonly { text: string; wrapped: boolean }[],
+  cursor?: number,
 ): string {
+  let end = rows.length;
+  if (cursor !== undefined && cursor < rows.length) {
+    let start = cursor;
+    while (start > 0 && rows[start].wrapped) start--;
+    let after = cursor + 1;
+    while (rows[after]?.wrapped) after++;
+    if (rows.slice(after).every((row) => !row.text.trim())) end = start;
+  }
   let out = "";
-  rows.forEach((row, index) => {
+  rows.slice(0, end).forEach((row, index) => {
     if (index && !row.wrapped) out += "\n";
     out += row.text;
   });

@@ -43,6 +43,21 @@ export async function preview(page, origin) {
     await page.goto(origin + "/index.html" + query + "#tabs");
     await page.reload();
     await terminal();
+    // The prompt that the shell prints after the text is not part of it.
+    await page.evaluate(() => {
+      window.canopyFixture.reset("Report done.\r\nuser@host project % ");
+      window.canopyFixture.advance(25);
+    });
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "user@host" })
+      .waitFor();
+    await page.keyboard.press(chord);
+    await body.getByText("Report done.", { exact: true }).waitFor();
+    assert.equal(await body.getByText("user@host").count(), 0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
     await page.evaluate(
       (text) => {
         Object.defineProperty(navigator, "clipboard", {

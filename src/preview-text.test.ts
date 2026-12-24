@@ -34,6 +34,30 @@ test("screen rows join where the terminal wrapped them", () => {
   ).toBe("a long line that wrapped\nnext\n");
 });
 
+test("the prompt at the cursor is not part of the screen text", () => {
+  const rows = [
+    { text: "# Report", wrapped: false },
+    { text: "", wrapped: false },
+    { text: "Done.", wrapped: false },
+    {
+      text: "user@host a-long-folder-name % git commit -m 'a mess",
+      wrapped: false,
+    },
+    { text: "age that wraps'", wrapped: true },
+    { text: "", wrapped: false },
+  ];
+  // The cursor is on the second row of the prompt, or on its first row.
+  expect(screenText(rows, 4)).toBe("# Report\n\nDone.");
+  expect(screenText(rows, 3)).toBe("# Report\n\nDone.");
+  // A screen that holds only the prompt has no text.
+  expect(screenText(rows.slice(3), 0)).toBe("");
+  // Text below the cursor: a program moved the cursor up, so all of it stays.
+  expect(screenText(rows, 0)).toBe(screenText(rows));
+  expect(screenText(rows, 2)).toBe(screenText(rows));
+  // The cursor is not on these rows, as when the person scrolled up.
+  expect(screenText(rows, 9)).toBe(screenText(rows));
+});
+
 test("a bare diagram gets its fence back", () => {
   const text = [
     "Here is the flow:",

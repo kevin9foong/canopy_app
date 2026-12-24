@@ -211,6 +211,9 @@ export function App({
     if (readScreen)
       readScreen.current = () => {
         const buffer = term.buffer.active;
+        // A full-screen program draws its own screen, and its cursor is no
+        // prompt.
+        const cursor = buffer.baseY + buffer.cursorY - buffer.viewportY;
         return screenText(
           Array.from({ length: term.rows }, (_, row) => {
             const line = buffer.getLine(buffer.viewportY + row);
@@ -219,6 +222,7 @@ export function App({
               wrapped: !!line?.isWrapped,
             };
           }),
+          buffer.type === "normal" && cursor >= 0 ? cursor : undefined,
         );
       };
     // Only the focused pane mounts Quit. Read its current ref so focus

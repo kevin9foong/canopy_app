@@ -152,6 +152,20 @@ export async function tabs(page, origin) {
     "tabs",
   );
 
+  // On macOS the footer does not repeat what the tab strip and the menu
+  // bar already give: New tab and Quit.
+  const create = page.getByRole("button", { name: "New terminal" });
+  const quit = page.getByRole("button", { name: "Quit", exact: true });
+  assert.equal(await create.count(), 0);
+  assert.equal(await quit.count(), 0);
+  await page.getByRole("button", { name: "New tab" }).waitFor();
+  await press("Meta+b");
+  await sidebar.waitFor();
+  await create.waitFor();
+  assert.equal(await quit.count(), 0);
+  await press("Meta+b");
+  await strip.waitFor();
+
   // Other platforms keep the sidebar until the person hides it.
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.goto(origin + "/index.html#tabs");
@@ -164,6 +178,9 @@ export async function tabs(page, origin) {
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await strip.waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
+  // Windows keeps both footer buttons beside the strip.
+  await create.waitFor();
+  await quit.waitFor();
   await press("Control+Shift+t");
   await focused(3);
   assert.equal(await sidebar.count(), 0);

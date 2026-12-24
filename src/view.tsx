@@ -492,6 +492,7 @@ export function App({
       {meters}
       <button
         ref={quit}
+        className="quit"
         aria-keyshortcuts="Control+Shift+Q"
         title="Quit Canopy and end all sessions (Ctrl+Shift+Q to focus, Enter to quit)"
         onClick={() =>

@@ -642,11 +642,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   if (!catalog || !active || !group)
     return error ? <p role="alert">{error}</p> : null;
   const multiple = group.ids.length > 1;
+  // One navigator at a time: the tab strip stands in for the sidebar.
+  const strip = !expanded && (overlay || groups.length > 1);
   const platform = currentPlatform();
   const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
   const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   return (
-    <div className="workspace">
+    <div className="workspace" data-strip={strip || undefined}>
       <div
         className="activity-announcement"
         aria-live="polite"
@@ -698,7 +700,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {overlay && expanded && (
         <header className="window-title">{labelOf(group).label}</header>
       )}
-      {!expanded && (overlay || groups.length > 1) && (
+      {strip && (
         <TabStrip
           doubleClickCreates={!overlay}
           tabs={groups.map((g) => ({

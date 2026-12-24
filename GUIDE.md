@@ -53,7 +53,7 @@ To open a file that the output names, hold Ctrl, or ⌘ on macOS, and click its 
 
 If your shell sends OSC 133 A prompt markers, press Ctrl+Shift+Up or Ctrl+Shift+Down to jump to the previous or next prompt. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy leaves your shell profile unchanged.
 
-**Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. On macOS, a shell that exits closes its pane: type `exit` or press Ctrl+D at an empty prompt. A session that had ended before the window opened stays, and shows **Session ended**. On Windows, the pane of a shell that exits stays until you close it. **Quit** ends all sessions across windows. Ctrl+Shift+Q focuses Quit and Enter activates it. Finish or stop active work first.
+**Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane → End session** stops that shell and its processes. On macOS, a shell that exits closes its pane: type `exit` or press Ctrl+D at an empty prompt. A session that had ended before the window opened stays, and shows **Session ended**. On Windows, the pane of a shell that exits stays until you close it. **Quit** ends all sessions across windows. On Windows, Ctrl+Shift+Q focuses Quit and Enter activates it. On macOS, choose **Quit Canopy** in the menu bar or press ⌘Q. While a shell runs, Canopy asks first: Enter quits, and Esc keeps Canopy open. Finish or stop active work first.
 
 ## Use Canopy on macOS
 

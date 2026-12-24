@@ -104,6 +104,53 @@ export async function exit(page, origin) {
   await focused(restored + 3);
   assert.equal(await page.getByRole("dialog").count(), 0);
 
+  // Quit in the menu bar asks before it ends every shell. Escape, Cancel
+  // and the key that closes a tab all keep Canopy and its tabs.
+  const askQuit = () => page.evaluate(() => window.canopyDesk.askQuit());
+  const quits = () => page.evaluate(() => window.canopyDesk.quits());
+  const question = page.getByRole("dialog", { name: "Quit Canopy?" });
+  const open = await ids();
+  await askQuit();
+  await question
+    .getByRole("button", { name: "Quit" })
+    .and(page.locator(":focus"))
+    .waitFor();
+  await press("Escape");
+  await question.waitFor({ state: "detached" });
+  await focused(restored + 3);
+  await askQuit();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await question.waitFor({ state: "detached" });
+  await focused(restored + 3);
+  await askQuit();
+  await question.waitFor();
+  await press("Meta+w");
+  await question.waitFor({ state: "detached" });
+  await focused(restored + 3);
+  // A key for the terminal does not get past the question.
+  await askQuit();
+  await question.waitFor();
+  await press("Meta+t");
+  await press("Escape");
+  await question.waitFor({ state: "detached" });
+  assert.deepEqual(await ids(), open);
+  assert.equal(await quits(), 0);
+  // It asks on top of a dialog that is open, and Enter quits.
+  await press("Meta+Comma");
+  await page.getByRole("dialog", { name: "Settings" }).waitFor();
+  await askQuit();
+  await question.waitFor();
+  await press("Enter");
+  await page.waitForFunction(() => window.canopyDesk.quits() === 1);
+  // A window with no terminal asks too.
+  await page.reload();
+  await focused(1);
+  await end(1);
+  await page.getByText("No terminals in this window").waitFor();
+  await askQuit();
+  await question.getByRole("button", { name: "Quit" }).click();
+  await page.waitForFunction(() => window.canopyDesk.quits() === 1);
+
   // Other platforms keep the ended pane.
   await page.goto(origin + "/index.html#tabs");
   await page.reload();

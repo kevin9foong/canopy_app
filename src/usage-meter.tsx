@@ -139,7 +139,12 @@ export function UsageMeter({
         title={label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          // The panel closes the same way from its button as from Escape:
+          // the keys go back to the terminal.
+          if (open) finish.current();
+          setOpen(!open);
+        }}
       >
         {usage.agents.length ? (
           usage.agents.map((agent) => (

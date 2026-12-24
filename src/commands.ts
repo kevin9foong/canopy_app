@@ -263,10 +263,19 @@ export function bindings(
   return [...(spec[platform] ?? []), ...custom, ...(spec.shared ?? [])];
 }
 
-// Keys people choose by the character printed on them, on any layout.
-const printed: Record<string, readonly string[]> = {
+// The punctuation keys that chords name, with what each prints on a US
+// keyboard. People choose these keys by the character printed on them, and
+// another layout prints it on another key.
+const punctuation: Record<string, readonly string[]> = {
+  Slash: ["/", "?"],
+  Comma: [",", "<"],
+  BracketLeft: ["[", "{"],
+  BracketRight: ["]", "}"],
   Equal: ["=", "+"],
-  Minus: ["-"],
+  Minus: ["-", "_"],
+};
+const punctuationCharacters = new Set(Object.values(punctuation).flat());
+const keypad: Record<string, readonly string[]> = {
   NumpadAdd: ["+"],
   NumpadSubtract: ["-"],
 };
@@ -282,8 +291,17 @@ function pressed(chord: string, event: KeyEvent) {
   )
     return false;
   if (key.length === 1) return event.key.toUpperCase() === key;
+  const prints = punctuation[key];
+  if (prints)
+    // The place of the key decides only where the layout prints none of
+    // these characters on it, such as a letter of another script. A German
+    // keyboard prints "-" where a US keyboard has "/": that key is minus.
+    return (
+      prints.includes(event.key) ||
+      (event.code === key && !punctuationCharacters.has(event.key))
+    );
   if (event.code === key || event.key === key) return true;
-  const characters = key.startsWith("Digit") ? [key.slice(5)] : printed[key];
+  const characters = key.startsWith("Digit") ? [key.slice(5)] : keypad[key];
   return !!characters?.includes(event.key);
 }
 

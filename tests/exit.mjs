@@ -27,6 +27,30 @@ export async function exit(page, origin) {
   await press("Meta+d");
   await focused(3);
 
+  // A shell that exits in a tab that is not in view leaves the pane in use
+  // as it is: zoomed, with Find open and its text in place.
+  await press("Meta+t");
+  await focused(4);
+  await press("Meta+2");
+  await focused(3);
+  await press("Meta+Shift+Enter");
+  const zoom = page.locator("footer button.zoom");
+  assert.equal(await zoom.getAttribute("aria-pressed"), "true");
+  await press("Meta+f");
+  const find = pane(3).getByLabel("Find terminal");
+  await find.fill("needle");
+  await end(4);
+  await groups(2);
+  assert.deepEqual(await ids(), [1, 2, 3]);
+  assert.equal(await zoom.getAttribute("aria-pressed"), "true");
+  assert.equal(await find.inputValue(), "needle");
+  assert.ok(await find.evaluate((field) => field === document.activeElement));
+  await press("Escape");
+  await focused(3);
+  await press("Meta+Shift+Enter");
+  assert.equal(await zoom.getAttribute("aria-pressed"), "false");
+  await focused(3);
+
   // The exit of one pane of a split closes that pane only, without a
   // question, and the keyboard goes to the pane beside it.
   await end(3);
@@ -64,6 +88,11 @@ export async function exit(page, origin) {
   assert.ok(await create.evaluate((node) => node === document.activeElement));
   await press("Enter");
   await focused(restored + 1);
+  // The key for a new tab works there too.
+  await end(restored + 1);
+  await page.getByText("No terminals in this window").waitFor();
+  await press("Meta+t");
+  await focused(restored + 2);
 
   // Other platforms keep the ended pane.
   await page.goto(origin + "/index.html#tabs");

@@ -358,17 +358,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       | ProjectActionV1
       | { kind: "reorder"; id: number; step: number },
     maximize = false,
-  ) => {
-    if (busy.current || !manager.apply) return;
+    // A change the person did not ask for, in a tab that is not in view:
+    // it leaves the pane in use as it is.
+    quiet = false,
+  ): Promise<boolean> => {
+    if (busy.current || !manager.apply) return false;
     busy.current = true;
-    setSwitching(true);
-    setError("");
-    setMenu(undefined);
+    if (!quiet) {
+      setSwitching(true);
+      setError("");
+      setMenu(undefined);
+    }
     try {
       await writes.current;
       if (action.kind === "move" && hasPendingInput(view(action.id).client)) {
         setError("Input in progress. Retry the move once it finishes.");
-        return;
+        return true;
       }
       version.current++;
       const next =
@@ -393,7 +398,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         (action.kind === "move" && action.window === next.window)
       )
         reveal();
-      if (action.kind !== "add") setZoom(maximize);
+      if (action.kind !== "add" && !quiet) setZoom(maximize);
       setCatalog(next);
       void refreshTitles();
     } catch (reason) {
@@ -406,8 +411,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
     } finally {
       busy.current = false;
-      setSwitching(false);
+      if (!quiet) setSwitching(false);
     }
+    return true;
   };
   const change = async (
     id?: number,
@@ -562,9 +568,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }, [native]);
   useEffect(() => {
     if (switching || !exited.length) return;
-    setExited(exited.slice(1));
-    if (native?.sessions.some((session) => session.id === exited[0]))
-      void apply({ kind: "close", id: exited[0] });
+    const [id] = exited;
+    const done = () => setExited((ids) => ids.filter((other) => other !== id));
+    if (!native?.sessions.some((session) => session.id === id)) return done();
+    // A close that could not start, because another change was on its way,
+    // stays in the list. This runs again when that change ends.
+    const elsewhere = !group?.ids.includes(id);
+    void apply({ kind: "close", id }, false, elsewhere).then(
+      (ran) => ran && done(),
+    );
   }, [exited, switching]);
   // The pane a group last had in focus speaks for the whole group.
   const labelOf = (g: { id: number; ids: number[] }) => {
@@ -599,7 +611,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
-    if (!active || !group) return;
+    // A window with no terminal can still open one.
+    if (!active || !group)
+      return native && id === "terminal.new" ? () => void change() : undefined;
     const panes = group.ids;
     const several = !zoom && panes.length > 1;
     const cycle = <T,>(items: T[], current: T, step: number) =>
@@ -697,8 +711,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         preview ||
         settings ||
         (board && !board.hidden)
-      )
+      ) {
+        // On macOS Command+W that the page does not take goes to the menu
+        // bar, which closes the window. It closes what is on top here.
+        if (
+          currentPlatform() === "mac" &&
+          matchCommand(event, "mac", keys) === "pane.close"
+        ) {
+          event.preventDefault();
+          if (event.repeat) return;
+          setMenu(undefined);
+          [...document.querySelectorAll("dialog[open]")]
+            .at(-1)
+            ?.dispatchEvent(new Event("cancel", { cancelable: true }));
+        }
         return;
+      }
       const id = matchCommand(event, currentPlatform(), keys);
       const run = id && command(id);
       if (!run) return;

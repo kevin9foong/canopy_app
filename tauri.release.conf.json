@@ -1,0 +1,18 @@
+{
+  "build": { "beforeBuildCommand": "npm run build" },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "hardenedRuntime": false }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJBM0Y4NzA3NjgxQjE3Q0EKUldUS0Z4dG9CNGMvS2xRUDIrSW9hT1RaWGczNFdCL2orNVp2R3dWcjcrNXdRM0MxTkhhbU9YQjUK",
+      "endpoints": [
+        "https://github.com/kevin9foong/canopy_app/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

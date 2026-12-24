@@ -30,10 +30,29 @@ async function scenario(browser, files) {
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // The page gets the content security policy of the app, so that a thing
+  // the app would refuse fails here too.
+  const { app } = JSON.parse(await readFile("tauri.conf.json", "utf8"));
+  await page.exposeBinding("refusedByPolicy", (_, refused) =>
+    errors.push("Content security policy refused " + refused),
+  );
+  await page.addInitScript(() =>
+    document.addEventListener("securitypolicyviolation", (event) =>
+      window.refusedByPolicy(
+        event.effectiveDirective + " " + event.blockedURI.slice(0, 80),
+      ),
+    ),
+  );
   // Only serve exact build outputs. No listener, dev server or network fallback.
   await page.context().route("**/*", (route) => {
     const url = route.request().url();
     const path = files.get(url.split("?")[0]);
+    if (path?.endsWith(".html"))
+      return route.fulfill({
+        path,
+        contentType: "text/html",
+        headers: { "Content-Security-Policy": app.security.csp },
+      });
     if (path) return route.fulfill({ path });
     errors.push("Unexpected request " + url);
     return route.abort();

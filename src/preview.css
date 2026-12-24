@@ -1,0 +1,206 @@
+.preview {
+  --surface: #1c1f25;
+  --raised: #242830;
+  --line: #3a414d;
+  --soft: #aab3c2;
+  box-sizing: border-box;
+  width: min(54em, 94vw);
+  max-height: 88vh;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid #48505e;
+  border-radius: 10px;
+  box-shadow: 0 24px 60px #0009;
+  color: #dfe4ec;
+  overflow: hidden;
+}
+:root[data-palette="light"] .preview {
+  --surface: #ffffff;
+  --raised: var(--panel);
+  --line: #c3ceda;
+  --soft: #49596f;
+  border-color: var(--line);
+  box-shadow: 0 24px 60px #0003;
+  color: var(--ink);
+}
+/* A column that is as tall as its text. In WebKit a grid row of 1fr fills
+   the dialog to its maximum height. */
+.preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+.preview::backdrop {
+  background: #0008;
+}
+.preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px var(--gutter);
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+}
+.preview header h2 {
+  margin: 0;
+  color: inherit;
+  font-size: 1em;
+}
+.preview header small {
+  margin-left: 6px;
+  color: var(--soft);
+  font-size: 1em;
+  font-weight: 400;
+}
+.preview header div {
+  display: flex;
+  gap: 6px;
+}
+.preview button {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 10px;
+}
+.preview button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.preview button:disabled {
+  opacity: 0.5;
+}
+.preview kbd {
+  margin-left: 4px;
+  color: var(--soft);
+  font: inherit;
+}
+.preview :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.preview-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 28px 24px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.preview-body:focus-visible {
+  outline: none;
+}
+.preview-empty {
+  color: var(--soft);
+}
+.preview-body :is(h3, h4, h5, h6) {
+  margin: 1.3em 0 0.4em;
+  color: inherit;
+  line-height: 1.25;
+}
+.preview-body [data-depth="1"] {
+  font-size: 1.6em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--line);
+}
+.preview-body [data-depth="2"] {
+  font-size: 1.3em;
+}
+.preview-body [data-depth="3"] {
+  font-size: 1.1em;
+}
+.preview-body :is([data-depth="4"], [data-depth="5"], [data-depth="6"]) {
+  font-size: 1em;
+  color: var(--soft);
+}
+.preview-body :is(p, ul, ol, blockquote, hr),
+.preview-body :is(.md-table, .md-code, .md-plain) {
+  margin: 0.7em 0;
+}
+.preview-body :is(ul, ol) {
+  padding-left: 1.6em;
+}
+.preview-body li > :is(ul, ol, p) {
+  margin: 0.2em 0;
+}
+.preview-body li.md-task {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.preview-body li.md-task input {
+  margin: 0 0.5em 0 0;
+  vertical-align: -1px;
+  accent-color: var(--accent);
+}
+.preview-body a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+.preview-body .md-link {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.preview-body blockquote {
+  padding: 0 0 0 14px;
+  border-left: 3px solid var(--line);
+  color: var(--soft);
+}
+.preview-body hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.preview-body :is(code, pre) {
+  font-family:
+    "JetBrains Mono", "Symbols Nerd Font Mono", "Canopy Symbols", monospace;
+  font-size: 0.9em;
+  font-variant-ligatures: none;
+}
+.preview-body :not(pre) > code {
+  padding: 1px 5px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.preview-body pre {
+  margin: 0;
+  overflow: auto;
+  line-height: 1.45;
+}
+.md-code {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.md-code figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 4px 3px 12px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 0.85em;
+}
+.md-code figcaption button {
+  border-color: transparent;
+  padding: 2px 8px;
+}
+.md-code pre {
+  padding: 10px 12px;
+}
+.md-table {
+  overflow: auto;
+}
+.md-table table {
+  border-collapse: collapse;
+}
+.md-table :is(th, td) {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th {
+  background: var(--raised);
+}

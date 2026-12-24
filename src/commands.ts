@@ -140,6 +140,12 @@ const specs = {
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
   },
+  "terminal.preview": {
+    label: "Preview selection",
+    group: "Terminal",
+    mac: ["Cmd+Shift+R"],
+    shared: ["Ctrl+Shift+R"],
+  },
   "terminal.prompt-previous": {
     label: "Previous marked prompt",
     group: "Terminal",

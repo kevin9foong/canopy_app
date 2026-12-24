@@ -60,7 +60,9 @@ export async function preview(page, origin) {
     await terminal();
     // Select All takes every row of the screen. The copied text ends at
     // the last line that has text: by the copy of the webview, and by the
-    // copy of the page where the key is not the one of the webview.
+    // copy of the page where the key is not the one of the webview. On
+    // Windows the terminal ends each copied line with a return and a line
+    // feed.
     const text = "Report done.\nuser@host project % ";
     await page.keyboard.press(select);
     assert.equal(
@@ -71,7 +73,9 @@ export async function preview(page, origin) {
           cancelable: true,
         });
         document.activeElement.dispatchEvent(event);
-        return event.clipboardData.getData("text/plain");
+        return event.clipboardData
+          .getData("text/plain")
+          .replaceAll("\r\n", "\n");
       }),
       text,
     );
@@ -83,7 +87,10 @@ export async function preview(page, origin) {
         }),
       );
       await page.keyboard.press("Control+Shift+C");
-      await page.waitForFunction((text) => window.copied === text, text);
+      await page.waitForFunction(
+        (text) => window.copied?.replaceAll("\r\n", "\n") === text,
+        text,
+      );
     }
     await page.evaluate(
       (text) => {

@@ -318,7 +318,7 @@ try {
   });
   const files = new Map();
   for (const name of await readdir(outDir, { recursive: true })) {
-    if (/\.(html|css|js)$/.test(name))
+    if (/\.(html|css|js|woff2)$/.test(name))
       files.set(origin + "/" + name.split(sep).join("/"), join(outDir, name));
   }
   const browser = await launch();

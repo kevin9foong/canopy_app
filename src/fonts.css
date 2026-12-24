@@ -1,0 +1,41 @@
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 700;
+  font-display: block;
+  src: url("./fonts/JetBrainsMono-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/JetBrainsMono-Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-weight: 700;
+  font-display: block;
+  src: url("./fonts/JetBrainsMono-BoldItalic.woff2") format("woff2");
+}
+/* Private-use icons only, so ordinary text never comes from this font. */
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  font-display: block;
+  src: url("./fonts/SymbolsNerdFontMono-Regular.woff2") format("woff2");
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+}
+/* A monospace primary makes macOS fall back to Menlo, whose weather and
+   card symbols are tiny. Take that block from the system text face. */
+@font-face {
+  font-family: "Canopy Symbols";
+  src:
+    local("Hiragino Sans"), local("HiraginoSans-W3"), local("Segoe UI Symbol");
+  unicode-range: U+2600-26FF;
+}

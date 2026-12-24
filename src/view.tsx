@@ -20,6 +20,7 @@ import { pump, inputWake } from "./pump";
 import { defaultFontSize, shortcut } from "./keys";
 import { searchHighlights } from "./search-highlights";
 import { promptMarks } from "./prompt-marks";
+import { terminalFont } from "./fonts";
 
 export function App({
   client,
@@ -82,7 +83,7 @@ export function App({
       };
     };
     const term = new Terminal({
-      fontFamily: '"Cascadia Mono", Consolas, Menlo, monospace',
+      fontFamily: terminalFont,
       fontSize: defaultFontSize,
       lineHeight: 1.05,
       cursorStyle: "block",

@@ -237,9 +237,13 @@
 .pane-menu button:disabled {
   opacity: 0.5;
 }
-.pane-menu kbd {
+.pane-menu kbd,
+.empty-window kbd {
   color: #aab3c2;
   font: 12px system-ui;
+}
+.empty-window kbd {
+  margin-left: 6px;
 }
 .workspace nav .new-project {
   margin-top: 10px;

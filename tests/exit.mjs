@@ -84,7 +84,8 @@ export async function exit(page, origin) {
   // The exit of the last shell leaves the window with a way to start again.
   await end(2);
   await page.getByText("No terminals in this window").waitFor();
-  const create = page.getByRole("button", { name: "New terminal" });
+  // macOS names it as the tab strip does, with its key.
+  const create = page.getByRole("button", { name: "New tab ⌘T" });
   assert.ok(await create.evaluate((node) => node === document.activeElement));
   await press("Enter");
   await focused(restored + 1);

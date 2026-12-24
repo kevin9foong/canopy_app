@@ -74,6 +74,7 @@
   .empty-project,
   .project-dialog small,
   .pane-menu kbd,
+  .empty-window kbd,
   main.ended::after {
     color: var(--muted);
   }

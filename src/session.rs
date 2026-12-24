@@ -595,6 +595,9 @@ fn resize_grid(
     result
 }
 
+/// The rows and columns of a shell that has no pane beside it to start from.
+pub const START: (u16, u16) = (30, 100);
+
 pub struct Session {
     output_watch: Arc<OutputWatch>,
     #[cfg(windows)]
@@ -612,9 +615,15 @@ impl Session {
     }
 
     pub fn start(launch: &crate::launch::Launch) -> Result<Self> {
+        Self::start_sized(launch, START)
+    }
+
+    /// Starts a shell that takes `(rows, columns)` as its first size. A view
+    /// reports the real size of the pane after the shell starts.
+    pub fn start_sized(launch: &crate::launch::Launch, (rows, cols): (u16, u16)) -> Result<Self> {
         let size = PtySize {
-            rows: 30,
-            cols: 100,
+            rows,
+            cols,
             ..Default::default()
         };
         let pair = native_pty_system().openpty(size)?;
@@ -703,6 +712,11 @@ impl Session {
 
     pub fn ended(&self) -> bool {
         self.grid.lock().unwrap().ended
+    }
+
+    /// The rows and columns of the screen.
+    pub fn size(&self) -> (u16, u16) {
+        self.grid.lock().unwrap().parser.screen().size()
     }
 
     /// The title and working folder that the shell last reported.

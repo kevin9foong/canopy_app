@@ -1,0 +1,50 @@
+.update-banner {
+  grid-area: update;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 8px 6px var(--gutter);
+  background: #1c1f25;
+  border-top: 1px solid #30353e;
+}
+.update-banner p {
+  margin: 0 8px 0 0;
+}
+.update-banner button {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid #525a68;
+  border-radius: 4px;
+  min-height: 24px;
+  padding: 0 12px;
+}
+.update-banner button:hover {
+  color: white;
+  background: #343b46;
+}
+.update-banner button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.update-banner button.primary {
+  color: var(--graphite);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+:root[data-palette="light"] {
+  .update-banner {
+    background: var(--panel);
+    border-color: #b8c3d1;
+  }
+  .update-banner button:not(.primary) {
+    border-color: var(--control);
+  }
+  .update-banner button:not(.primary):hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+}

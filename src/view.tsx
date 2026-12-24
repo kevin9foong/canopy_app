@@ -96,7 +96,7 @@ export function App({
       cursorInactiveStyle: "outline",
       cursorBlink: false,
       theme: currentTheme(),
-      scrollback: 1000,
+      scrollback: 10_000,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);

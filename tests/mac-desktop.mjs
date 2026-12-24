@@ -219,7 +219,7 @@ async function scenario(mode) {
       capture("negative-after");
       assert.deepEqual(shells(), [], "A replacement shell was started");
       console.log("Killed shell, Session ended, empty grid");
-    } else {
+    } else if (mode === "live") {
       for (let i = 1; i <= 3; i++) {
         native("type", "node p.cjs " + i);
         const ready = join(cwd, "ready" + i);
@@ -259,9 +259,28 @@ async function scenario(mode) {
         console.log("Ordered once, focused cursor, fresh command", i);
       }
     }
-    // The killed shell of the negative run left nothing to ask about.
-    if (mode === "negative") native("quit");
-    else native("quit", "confirm");
+    if (mode === "live") {
+      // A program in front of the prompt: Quit asks, and Return confirms.
+      native("type", "sleep 300");
+      const program = await until("the program of the shell", () => {
+        const found = spawnSync(
+          "/usr/bin/pgrep",
+          ["-P", String(first.pid), "-x", "sleep"],
+          options,
+        );
+        return Number(found.stdout.trim().split("\n")[0]);
+      });
+      owned.push(program);
+      native("quit");
+      await delay(1500);
+      assert(alive(app.pid), "Quit did not ask while a program ran");
+      native("confirm");
+      console.log("Quit asked while a program ran", program);
+    } else {
+      // A shell that was killed leaves nothing to ask about, and neither
+      // does one that waits at its prompt.
+      native("quit");
+    }
     await until(
       "explicit Quit cleanup",
       () => owned.every((pid) => !alive(pid)),
@@ -301,6 +320,7 @@ try {
   execFileSync(driver, ["check"], options);
   await scenario("live");
   await scenario("negative");
+  await scenario("idle");
 } finally {
   fs.rmSync(base, { recursive: true, force: true });
 }

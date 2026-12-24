@@ -7,7 +7,9 @@ export function tidy(text: string): string {
   while (kept.length && !kept[0]) kept.shift();
   while (kept.length && !kept[kept.length - 1]) kept.pop();
   const indent = Math.min(
-    ...kept.filter(Boolean).map((line) => line.length - line.trimStart().length),
+    ...kept
+      .filter(Boolean)
+      .map((line) => line.length - line.trimStart().length),
   );
   const out: string[] = [];
   let blank = 0;

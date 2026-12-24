@@ -39,7 +39,9 @@ export function decode(text: string): string {
 }
 
 function blocks(tokens: Token[], follow: Follow): ReactNode[] {
-  return tokens.map((token, key) => block(token as Tokens.Generic, key, follow));
+  return tokens.map((token, key) =>
+    block(token as Tokens.Generic, key, follow),
+  );
 }
 
 function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {

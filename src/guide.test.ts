@@ -1,20 +1,21 @@
 import { expect, test } from "vitest";
 import guide from "../GUIDE.md?raw";
-import { commands, shortcutLabel, type CommandId } from "./commands";
+import { commands, shortcutLabel } from "./commands";
 import { defaults } from "./keymap";
+import { rows } from "./shortcut-rows";
 
-// The key table for macOS in the guide, as the command table gives it.
+// The key table for macOS in the guide: the rows of Keyboard shortcuts.
 function table() {
-  const ids = Object.keys(commands) as CommandId[];
-  const rows = ids.flatMap((id) => {
-    const keys = shortcutLabel(id, "mac", defaults);
-    if (!keys) return [];
-    const { label } = commands[id];
-    if (id === "group.select-1") return [`| Tab 1 to Tab 8 | ⌘1 to ⌘8 |`];
-    if (/^group\.select-\d$/.test(id)) return [];
-    return [`| ${label} | ${keys} |`];
-  });
-  return ["| Action | Keys |", "| --- | --- |", ...rows].join("\n");
+  const lines = Object.values(rows)
+    .flat()
+    .flatMap((row) => {
+      const [label, keys] =
+        typeof row === "string"
+          ? [commands[row].label, shortcutLabel(row, "mac", defaults)]
+          : [row.label, row.mac];
+      return keys ? [`| ${label} | ${keys} |`] : [];
+    });
+  return ["| Action | Keys |", "| --- | --- |", ...lines].join("\n");
 }
 
 test("the guide lists every macOS key as the app has it", () => {

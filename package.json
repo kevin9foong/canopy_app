@@ -6,7 +6,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "scenario": "node tests/desktop.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "release": "commit-and-tag-version"
   },
   "dependencies": {
     "@tauri-apps/api": "2",
@@ -22,6 +23,7 @@
     "@tauri-apps/cli": "2",
     "@types/react": "19",
     "@types/react-dom": "19",
+    "commit-and-tag-version": "13",
     "typescript": "5",
     "vite": "7",
     "vitest": "4",

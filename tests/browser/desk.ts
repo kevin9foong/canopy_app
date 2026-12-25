@@ -69,6 +69,9 @@ export function createDesk(shell: () => Fixture) {
   // The shells that wait at a prompt. Each other shell runs a program.
   const idle = new Set<number>();
   let moveFails = false;
+  let gate: Promise<void> | undefined;
+  let ungate = () => {};
+  let waits = 0;
   const moves: string[] = [];
   // The panes that moved out to windows of their own.
   const away: number[] = [];
@@ -161,6 +164,11 @@ export function createDesk(shell: () => Fixture) {
       return state();
     },
     async apply(action: ActionV1) {
+      if (action.kind === "close" && gate) {
+        waits++;
+        await gate;
+        waits--;
+      }
       switch (action.kind) {
         case "create": {
           const id = open();
@@ -237,6 +245,16 @@ export function createDesk(shell: () => Fixture) {
       );
     },
     read: () => [...read],
+    /** Each close waits until releaseClose. */
+    holdClose() {
+      gate = new Promise((resolve) => (ungate = resolve));
+    },
+    releaseClose() {
+      ungate();
+      gate = undefined;
+    },
+    /** True while a close waits. */
+    closeWaits: () => waits > 0,
     /** The next read of this file waits until unhold. */
     hold(path: string) {
       held.set(path, () => {});

@@ -294,6 +294,25 @@ impl State {
             }
             dest
         };
+        // The name is of the tab. A pane that joins a tab takes the name of
+        // that tab, and a pane that leaves others behind for a tab of its
+        // own leaves the name with them.
+        let mut left = 0;
+        if let Some(group) = self.windows[&source].groups.iter().find(|g| g.contains(id)) {
+            group.visit_ids(&mut |_| left += 1);
+        }
+        match target.map(|t| self.names.get(&t).cloned()) {
+            Some(Some(name)) => {
+                self.names.insert(id, name);
+            }
+            Some(None) => {
+                self.names.remove(&id);
+            }
+            None if left > 1 => {
+                self.names.remove(&id);
+            }
+            None => {}
+        }
         self.windows.get_mut(&source).unwrap().remove(id);
         self.windows
             .get_mut(&destination)
@@ -630,7 +649,17 @@ impl Registry {
     pub fn rename(&self, window: u32, id: u32, name: &str) -> Result<()> {
         let name: String = name.chars().filter(|c| !c.is_control()).collect();
         let name: String = name.trim().chars().take(storage::NAME_LIMIT).collect();
-        let name = name.trim_end();
+        // A cut can end on a joiner, which then joins nothing.
+        let name = name.trim_end().trim_end_matches('\u{200d}');
+        // A name of marks that do not show would leave the tab blank.
+        let hidden = |c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}'
+                )
+        };
+        let name = if name.chars().all(hidden) { "" } else { name };
         let mut state = self.state.lock().unwrap();
         let groups = &state.window(window)?.groups;
         let group = groups
@@ -1376,6 +1405,57 @@ fn a_tab_keeps_the_name_a_person_gives_it() -> Result<()> {
     );
     assert!(registry.rename(1, 9, "none").is_err());
     assert!(registry.rename(2, 3, "other window").is_err());
+    // A name of marks that do not show is no name.
+    registry.rename(1, 3, "\u{200b}\u{feff} \u{ad}")?;
+    assert_eq!(name(3)?, None);
+    registry.rename(1, 3, "logs")?;
+    // A pane that moves into another tab takes the name of that tab, or
+    // loses its own when that tab has none.
+    let moved = |id: u32, target: Option<u32>| {
+        registry.apply(
+            1,
+            ActionV1::Move {
+                id,
+                window: 1,
+                target,
+            },
+        )
+    };
+    moved(4, Some(2))?;
+    assert_eq!(
+        [name(2)?, name(3)?, name(4)?],
+        [
+            Some("review".into()),
+            Some("logs".into()),
+            Some("review".into())
+        ]
+    );
+    registry.rename(1, 3, "")?;
+    moved(4, Some(3))?;
+    assert_eq!(
+        [name(2)?, name(3)?, name(4)?],
+        [Some("review".into()), None, None]
+    );
+    // A pane that leaves a tab for a tab of its own leaves the name behind.
+    // A tab of one pane that moves keeps its name.
+    registry.rename(1, 3, "logs")?;
+    moved(4, None)?;
+    assert_eq!([name(3)?, name(4)?], [Some("logs".into()), None]);
+    moved(3, None)?;
+    assert_eq!(name(3)?.as_deref(), Some("logs"));
+    moved(4, Some(3))?;
+    assert_eq!(
+        registry.list(1)?.groups,
+        vec![
+            Tree::Leaf(2),
+            Tree::Branch {
+                axis: "x".into(),
+                ratio: 0.5,
+                first: Box::new(Tree::Leaf(3)),
+                second: Box::new(Tree::Leaf(4)),
+            }
+        ]
+    );
     // The names are in the saved workspace, and come back from it.
     let saved = registry.saved();
     assert_eq!(saved.names.len(), 3);

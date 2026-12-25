@@ -117,7 +117,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [switching, setSwitching] = useState(false);
   // The tab that waits for a name: its first pane, and the name it has.
   const [renaming, setRenaming] = useState<{
-    id: number;
+    ids: number[];
     name: string;
     title: string;
     error: string;
@@ -738,7 +738,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
   const renameGroup = (g: { id: number; ids: number[] }) =>
     setRenaming({
-      id: g.id,
+      // The tab is the one that still has one of these panes: its first
+      // pane can close while the tab waits for its name.
+      ids: g.ids,
       name: nameOf(g) ?? "",
       title: tabLabel(reportOf(g), "Terminal " + g.id).label,
       error: "",
@@ -929,6 +931,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!empty) return;
     setMenu(undefined);
     setClosing(undefined);
+    setRenaming(undefined);
     setCreating(false);
     setHelp(false);
     setSettings(false);
@@ -1510,9 +1513,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           close={() => setRenaming(undefined)}
           rename={(name) => {
             // The tab can go while it waits for its name: its shell can exit.
-            if (!groups.some((g) => g.id === renaming.id))
-              return setRenaming(undefined);
-            void manager.rename!(renaming.id, name).then(
+            const pane = groups
+              .flatMap((g) => g.ids)
+              .find((id) => renaming.ids.includes(id));
+            if (pane === undefined) return setRenaming(undefined);
+            void manager.rename!(pane, name).then(
               () => {
                 setRenaming(undefined);
                 void refreshTitles();

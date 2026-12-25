@@ -105,6 +105,60 @@ export async function rename(page, origin) {
   await tab("htop").waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "htop"]);
   await focused(added);
+
+  // A second press that turns into a short drag is no double-click.
+  {
+    const box = await strip.getByRole("tab").nth(1).boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.click(x, y);
+    await page.mouse.move(x, y);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.move(x + 5, y, { steps: 2 });
+    await page.mouse.move(x + 10, y, { steps: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => done())),
+    );
+    assert.equal(await dialog.count(), 0);
+  }
+
+  // The first pane of a tab can go while the tab waits for its name: its
+  // shell can exit. The name goes to the tab that is left.
+  await press("Meta+d");
+  await page.waitForFunction(
+    () => typeof window.canopyDesk.state().groups[1] === "object",
+  );
+  const last = (await desk()).groups[1].second;
+  await focused(last);
+  await strip.getByRole("tab").nth(1).dblclick();
+  await dialog.waitFor();
+  await page.evaluate((id) => window.canopyDesk.end(id), added);
+  await page.waitForFunction(
+    (id) => window.canopyDesk.state().groups[1] === id,
+    last,
+  );
+  await field.fill("kept");
+  await press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await tab("kept").waitFor();
+  await focused(last);
+
+  // The dialog of a tab that is gone does not come back with the next tab.
+  await page.evaluate(() => window.canopyDesk.idle(1));
+  await strip.getByRole("tab").first().click();
+  await focused(1);
+  await press("Meta+w");
+  await focused(last);
+  await press("Control+Shift+p");
+  await item("Pane actions").click();
+  await dialog.waitFor();
+  await page.evaluate((id) => window.canopyDesk.end(id), last);
+  const create = page.getByRole("button", { name: /^New tab/ });
+  await create.waitFor();
+  assert.equal(await dialog.count(), 0);
+  await create.click();
+  await focused((await desk()).active);
+  assert.equal(await dialog.count(), 0);
   console.log(
     "Browser passed tab names from the tab menu, a double-click and the pane menu",
   );

@@ -20,6 +20,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
 import { unsizedImages } from "./unsized-images";
+import { multipartImages } from "./multipart-images";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { outputLimit, screenText, type ScreenText } from "./preview-text";
@@ -148,6 +149,8 @@ export function App({
     sharpImages(images);
     // A picture that comes without the size of its file is shown too.
     unsizedImages(images);
+    // So is a picture that comes in parts, as the imgcat of iTerm2 sends it.
+    multipartImages(images);
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";

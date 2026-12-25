@@ -372,6 +372,68 @@ export async function files(page, origin, capture) {
       `\x1b]1337;File=inline=1;size=${atob(large).length}:${large}\x07`,
     );
     await red(true);
+    // The imgcat of iTerm2 sends a picture in parts of 200 characters. It
+    // takes the same cells as the picture in one sequence.
+    const parts = (args, data) =>
+      `\x1b]1337;MultipartFile=${args}\x07` +
+      data.replace(/.{1,200}/g, "\x1b]1337;FilePart=$&\x07") +
+      "\x1b]1337;FileEnd\x07";
+    const place = async (text) => {
+      await say("\x1bc");
+      await red(false);
+      await say("ab" + text + "end");
+      await red(true);
+      await page.locator(".xterm-rows").filter({ hasText: "end" }).waitFor();
+      return page.evaluate(() => [
+        document.querySelector("canvas.xterm-image-layer").toDataURL(),
+        [...document.querySelectorAll(".xterm-rows > div")].map(
+          (row) => row.textContent,
+        ),
+      ]);
+    };
+    for (const [args, data] of [
+      ["width=4;height=2;preserveAspectRatio=0", png],
+      ["width=6;height=1;preserveAspectRatio=1", png],
+      ["width=30px;height=50%;preserveAspectRatio=0", png],
+      ["name=YS5wbmc=", large],
+    ])
+      for (const size of ["", `;size=${atob(data).length}`]) {
+        const whole = `inline=1${size};${args}`;
+        assert.deepEqual(
+          await place(parts(whole, data)),
+          await place(`\x1b]1337;File=${whole}:${data}\x07`),
+          whole,
+        );
+      }
+    // The parts come in two writes that split them at any character.
+    const small = parts("inline=1;width=4;height=2", png);
+    for (let at = 1; at < small.length; at += 7) {
+      await say("\x1bc");
+      await red(false);
+      await say(small.slice(0, at));
+      await say(small.slice(at));
+      await red(true);
+    }
+    // A picture that is not for the screen, one that lost a part and parts
+    // that no picture began show nothing. The next picture shows.
+    await say("\x1bc");
+    await red(false);
+    const sized = `inline=1;size=${atob(large).length}`;
+    for (const text of [
+      parts("inline=0;width=4", png),
+      parts("width=4", png),
+      parts(sized, large).replace(/\x1b]1337;FilePart=[^\x07]*\x07/, ""),
+      parts("inline=1", png).replace(/^[^\x07]*\x07/, ""),
+    ])
+      await say(text);
+    await say("after the pictures");
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "after the pictures" })
+      .waitFor();
+    await red(false);
+    await say(small);
+    await red(true);
     await say("\x1bc");
     await red(false);
     await say('\x1bPq"1;1;12;12#0;2;100;0;0#0!12~-!12~\x1b\\');

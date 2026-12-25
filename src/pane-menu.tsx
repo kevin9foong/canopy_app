@@ -20,6 +20,8 @@ export interface MenuPosition {
   y: number;
   /** The menu is for the tab with this id, not for a pane. */
   tab?: boolean;
+  /** The panes of that tab when the menu opened. */
+  ids?: number[];
   /** The menu ends at `y`: it opens above the button that asked for it. */
   above?: boolean;
 }

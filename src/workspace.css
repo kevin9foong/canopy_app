@@ -156,6 +156,10 @@
   min-height: 0;
   min-width: 0;
 }
+.pane-slot,
+.pane-host {
+  display: contents;
+}
 [data-pane] {
   width: 100%;
   height: 100%;

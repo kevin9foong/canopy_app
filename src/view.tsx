@@ -33,6 +33,7 @@ export function App({
   controls,
   meters,
   switching,
+  shown = true,
   focusTerminal,
   pasteText,
   readSelection,
@@ -51,6 +52,8 @@ export function App({
   /** Shown at the end of the footer, before Quit. */
   meters?: ReactNode;
   switching?: boolean;
+  /** False while the pane is not in view. Its terminal stays as it is. */
+  shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => string) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
@@ -80,6 +83,12 @@ export function App({
   const find = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
   const [result, setResult] = useState("");
+  const inView = useRef(shown);
+  const comeBack = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    inView.current = shown;
+    if (shown) comeBack.current?.();
+  }, [shown]);
   useLayoutEffect(() => {
     if (!focused || switching) setFinding(false);
     else if (finding) find.current?.focus();
@@ -317,6 +326,8 @@ export function App({
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
     const resize = () => {
+      // A pane that is not in view has no size. Its grid stays as it is.
+      if (!node.isConnected || !node.clientWidth || !node.clientHeight) return;
       const d = fit.proposeDimensions();
       if (!active || !ready || !d) return;
       // FitAddon divides a rounded canvas by the previous grid size. Near
@@ -513,6 +524,10 @@ export function App({
       () => active,
       sleep ?? input.sleep,
       input,
+      () =>
+        inView.current
+          ? undefined
+          : new Promise<void>((back) => (comeBack.current = back)),
     )
       .then(() => {
         if (active) {
@@ -529,6 +544,7 @@ export function App({
       .catch(fail);
     return () => {
       active = false;
+      comeBack.current?.();
       invalidatePaste();
       unwatch();
       input.dispose();

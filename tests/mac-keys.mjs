@@ -116,19 +116,23 @@ export async function macKeys(page, origin) {
   await sent("Meta+ArrowRight", "\x05");
   await sent("Meta+Backspace", "\x15");
 
-  // The footer is icons only: zoom has no word and stays lit while the
-  // other panes are hidden, and no label gives the number of the pane.
+  // The footer is icons only, and no label gives the number of the pane.
+  // The pane menu and the key zoom a pane. While one pane hides the others,
+  // a lit button says so and brings them back.
   const footer = page.locator(".workspace footer");
   const pressed = (name) => button(name).getAttribute("aria-pressed");
-  assert.equal(await pressed("Zoom pane"), "false");
+  assert.equal(await page.locator("footer button.zoom").count(), 0);
   assert.doesNotMatch(await footer.innerText(), /Zoom|Pane \d/);
+  const shown = await page.locator(".xterm").count();
+  assert.ok(shown > 1);
   await press("Meta+Shift+Enter");
   await button("Restore panes").waitFor();
   assert.equal(await pressed("Restore panes"), "true");
   assert.doesNotMatch(await footer.innerText(), /Restore|Pane \d/);
   assert.equal(await page.locator(".xterm").count(), 1);
-  await press("Meta+Shift+Enter");
-  await button("Zoom pane").waitFor();
+  await button("Restore panes").click();
+  await button("Restore panes").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".xterm").count(), shown);
 
   // A live terminal has no label on macOS. Assistive technology reads it.
   const status = footer.getByRole("status");

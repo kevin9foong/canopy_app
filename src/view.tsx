@@ -15,7 +15,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { screenText } from "./preview-text";
+import { outputLimit, screenText, type ScreenText } from "./preview-text";
 import { pathRanges, type Cell } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
@@ -58,7 +58,7 @@ export function App({
   /** False while the pane is not in view. Its terminal stays as it is. */
   shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
-  readScreen?: RefObject<(() => string) | null>;
+  readScreen?: RefObject<(() => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
   /** Type text as a paste does, such as the path of a dropped file. */
   pasteText?: RefObject<((text: string) => void) | null>;
@@ -270,19 +270,38 @@ export function App({
     if (readScreen)
       readScreen.current = () => {
         const buffer = term.buffer.active;
-        // A full-screen program draws its own screen, and its cursor is no
-        // prompt.
-        const cursor = buffer.baseY + buffer.cursorY - buffer.viewportY;
-        return screenText(
-          Array.from({ length: term.rows }, (_, row) => {
-            const line = buffer.getLine(buffer.viewportY + row);
+        const rows = (start: number, end: number) =>
+          Array.from({ length: end - start }, (_, row) => {
+            const line = buffer.getLine(start + row);
             return {
               text: line?.translateToString(true) ?? "",
               wrapped: !!line?.isWrapped,
             };
-          }),
-          buffer.type === "normal" && cursor >= 0 ? cursor : undefined,
-        );
+          });
+        // The shell marked what the last command printed: that is the
+        // document, however far it scrolled, and without the command line.
+        const last = prompts.lastOutput();
+        if (last && last.end - last.start <= outputLimit) {
+          const printed = rows(last.start, last.end);
+          // zsh ends an output that has no end of line with a reversed "%".
+          const end = buffer.getLine(last.end - 1);
+          const tail = printed.at(-1)!;
+          const mark = end?.getCell(tail.text.length - 1);
+          if (mark?.isInverse() && /[%#]$/.test(tail.text))
+            tail.text = tail.text.slice(0, -1);
+          const text = screenText(printed);
+          if (text.trim()) return { text, origin: "Last command" };
+        }
+        // A full-screen program draws its own screen, and its cursor is no
+        // prompt.
+        const cursor = buffer.baseY + buffer.cursorY - buffer.viewportY;
+        return {
+          text: screenText(
+            rows(buffer.viewportY, buffer.viewportY + term.rows),
+            buffer.type === "normal" && cursor >= 0 ? cursor : undefined,
+          ),
+          origin: "Screen",
+        };
       };
     // Only the focused pane mounts Quit. Read its current ref so focus
     // changes and footer moves never restart the renderer or its pump.

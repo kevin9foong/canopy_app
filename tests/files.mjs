@@ -325,7 +325,7 @@ export async function files(page, origin, capture) {
         "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
           "![Gone](img/gone.png) ![Logo](https://example.com/logo.png)\n\n" +
           "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n\n" +
-          "[Lost](lost.md)\n",
+          "[Lost](lost.md) [Step](plan.md:3)\n",
       );
       window.canopyFixture.output("\r\nReport in docs/report.md\r\n");
       window.canopyFixture.advance(25);
@@ -401,6 +401,51 @@ export async function files(page, origin, capture) {
     assert.equal((await read()).at(-1), "1 docs/plan.md");
     assert.equal(await dialog.getByRole("alert").count(), 0);
     await close();
+
+    // A link can name a line of the file.
+    await page.mouse.move(40, 300);
+    await click("docs/report.md", modifier);
+    await dialog.getByRole("link", { name: "Step" }).click();
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    await close();
+
+    // The file of the last click shows. One that arrives after it does not
+    // take its place.
+    await page.evaluate(() => {
+      window.canopyDesk.file("slow.md", "# Slow\n");
+      window.canopyDesk.file("fast.md", "# Fast\n");
+      window.canopyDesk.hold("slow.md");
+      window.canopyDesk.hold("fast.md");
+      window.canopyFixture.output("\r\nWrote slow.md and fast.md\r\n");
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "fast.md" }).waitFor();
+    for (const first of ["slow.md", "fast.md"]) {
+      await page.mouse.move(40, 300);
+      await click("slow.md", modifier);
+      await page.mouse.move(40, 300);
+      await click("fast.md", modifier);
+      await page.evaluate(
+        async (paths) => {
+          for (const path of paths) {
+            window.canopyDesk.unhold(path);
+            // Two frames: time for a wrong document to show.
+            for (let frame = 0; frame < 2; frame++)
+              await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+        },
+        [first, first === "slow.md" ? "fast.md" : "slow.md"],
+      );
+      assert.deepEqual(await dialog.getByRole("heading").allTextContents(), [
+        "Preview fast.md",
+        "Fast",
+      ]);
+      await close();
+      await page.evaluate(() => {
+        window.canopyDesk.hold("slow.md");
+        window.canopyDesk.hold("fast.md");
+      });
+    }
 
     // Text from the screen shows its images too, from the folder of the
     // pane.

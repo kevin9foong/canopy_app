@@ -177,6 +177,38 @@ export async function preview(page, origin) {
       "src/main.rs",
     );
 
+    // One click opens one page: an image in a link is part of the link. A
+    // character reference in an address reads as its character, and none
+    // of them makes an address that Preview opens but does not show.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await page.evaluate(
+      (text) => {
+        window.canopyFixture.reset(text);
+        window.canopyFixture.advance(25);
+      },
+      [
+        "[![npm](https://example.com/npm.svg)](https://example.com/package)",
+        "",
+        "[query](https://example.com/?a=1&amp;b=2)",
+        "",
+        "[one](javascript&#58;alert`1`//a.md) [two](&#9;vbscript:x//a.md)",
+        "[three](data&#58;text/html,a.md) [four](file&#58;///etc/a.md)",
+      ].join("\r\n") + "\r\n",
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "four" }).waitFor();
+    await page.keyboard.press(chord);
+    await body.getByText("Image: npm").click();
+    await body.getByRole("link", { name: "query" }).click();
+    for (const name of ["one", "two", "three", "four"])
+      await body.getByText(name, { exact: true }).click();
+    assert.deepEqual(
+      (await page.evaluate(() => window.canopyDesk.opened())).slice(1),
+      ["https://example.com/package", "https://example.com/?a=1&b=2"],
+    );
+    assert.equal(await body.locator("a").count(), 2);
+    assert.deepEqual(await page.evaluate(() => window.canopyDesk.read()), []);
+
     // Workspace shortcuts wait while the preview is open.
     await page.keyboard.press(query ? "Meta+t" : "Control+Shift+T");
     await page.getByRole("button", { name: /Close/ }).click();

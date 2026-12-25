@@ -211,10 +211,20 @@ impl Launch {
     }
 
     pub fn command(&self) -> CommandBuilder {
+        self.command_for(
+            env::var_os("CANOPY_TEST"),
+            env::var_os("CANOPY_ISOLATED").is_some(),
+        )
+    }
+
+    /// `profile` is the folder of a debug run's state. An `isolated` run
+    /// gives the shell that folder as its home.
+    #[cfg_attr(not(debug_assertions), allow(unused_variables))]
+    fn command_for(&self, profile: Option<OsString>, isolated: bool) -> CommandBuilder {
         let mut cmd = CommandBuilder::new(&self.shell);
         cmd.cwd(&self.cwd);
         #[cfg(debug_assertions)]
-        if let Some(profile) = env::var_os("CANOPY_TEST") {
+        if let Some(profile) = profile {
             // portable-pty also loads registry environment entries. Only
             // inherit what the debug launcher explicitly gave this process.
             cmd.env_clear();
@@ -222,11 +232,13 @@ impl Launch {
                 cmd.env(key, value);
             }
             #[cfg(windows)]
-            if env::var_os("CANOPY_ISOLATED").is_some() {
+            if isolated {
                 cmd.env("USERPROFILE", profile);
             }
+            // A run that is not isolated keeps only Canopy's own state in
+            // the profile. The shell is the person's own, in their home.
             #[cfg(target_os = "macos")]
-            {
+            if isolated {
                 cmd.env("HOME", profile);
                 if self.shell == Path::new("/bin/bash") {
                     cmd.args(["--noprofile", "--norc", "-i"]);
@@ -238,6 +250,8 @@ impl Launch {
                     cmd.env("BASH_SILENCE_DEPRECATION_WARNING", "1");
                     cmd.env_remove("PROMPT_COMMAND");
                 }
+            } else {
+                cmd.env_remove("CANOPY_TEST");
             }
         }
         #[cfg(target_os = "macos")]
@@ -354,6 +368,35 @@ mod tests {
         assert_eq!(zsh.get_env("TERM"), Some("xterm-256color".as_ref()));
         let custom = launch("/opt/tools/my-repl").command();
         assert_eq!(custom.get_argv(), &["/opt/tools/my-repl"]);
+    }
+
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    #[test]
+    fn only_an_isolated_debug_run_replaces_the_persons_shell_setup() {
+        let launch = |shell: &str| Launch {
+            shell: shell.into(),
+            cwd: env::temp_dir(),
+        };
+        let profile = || Some(OsString::from("/profile"));
+        let home = env::var_os("HOME");
+
+        // `node dev.mjs run-isolated`: the person's login shell and home.
+        for shell in ["/bin/zsh", "/bin/bash"] {
+            let own = launch(shell).command_for(profile(), false);
+            assert_eq!(own.get_argv(), &[shell, "-l"]);
+            assert_eq!(own.get_env("HOME"), home.as_deref());
+            assert_eq!(own.get_env("PS1"), env::var_os("PS1").as_deref());
+            assert_eq!(own.get_env("CANOPY_TEST"), None);
+        }
+
+        // The test scenarios: a bare bash with a fixed prompt in the profile.
+        let fixture = launch("/bin/bash").command_for(profile(), true);
+        assert_eq!(
+            fixture.get_argv(),
+            &["/bin/bash", "--noprofile", "--norc", "-i"]
+        );
+        assert_eq!(fixture.get_env("HOME"), Some("/profile".as_ref()));
+        assert_eq!(fixture.get_env("PS1"), Some("CNP>".as_ref()));
     }
 
     /// Runs `input` in an interactive zsh that reads Canopy's startup files

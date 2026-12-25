@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { configure, doctor, npmCommand } from "./tools/toolchain.mjs";
-import { createProfile } from "./tools/profile.mjs";
+import { createProfile, ownShellEnvironment } from "./tools/profile.mjs";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 configure();
@@ -130,15 +130,17 @@ async function main() {
       const loader = "WebView2Loader.dll";
       if (existsSync(join(dirname(exe), loader)))
         copyFileSync(join(dirname(exe), loader), join(profile.dir, loader));
-      const app = spawn(
-        copy,
-        ["--shell", mac ? "/bin/bash" : "cmd.exe", "--cwd", profile.cwd],
-        {
-          cwd: profile.cwd,
-          env: profile.env,
-          windowsHide: true,
-        },
-      );
+      // On macOS each terminal is the person's own login shell in their
+      // home folder, as in the built app. Only Canopy's state is temporary.
+      const app = mac
+        ? spawn(copy, [], {
+            env: { ...ownShellEnvironment(), CANOPY_TEST: profile.dir },
+          })
+        : spawn(copy, ["--shell", "cmd.exe", "--cwd", profile.cwd], {
+            cwd: profile.cwd,
+            env: profile.env,
+            windowsHide: true,
+          });
       console.log(
         "Use Quit to end this temporary session. After closing its window, press Enter here to reopen.",
       );

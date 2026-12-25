@@ -1,0 +1,41 @@
+/* Named terminal colours. The title bar, the sidebar and the footer take
+   their shades from the terminal background, so that the window stays one
+   piece. The dialogs keep the colours of Canopy. */
+html[data-colours] {
+  --frame: color-mix(in srgb, var(--graphite), white 4%);
+  --frame-line: color-mix(in srgb, var(--graphite), white 13%);
+  --frame-hover: color-mix(in srgb, var(--graphite), white 9%);
+  --frame-current: color-mix(in srgb, var(--graphite), white 15%);
+}
+html[data-colours][data-palette="light"] {
+  --frame: color-mix(in srgb, var(--graphite), black 4%);
+  --frame-line: color-mix(in srgb, var(--graphite), black 20%);
+  --frame-hover: color-mix(in srgb, var(--graphite), black 9%);
+  --frame-current: color-mix(in srgb, var(--graphite), white 70%);
+}
+html[data-colours]:root .workspace {
+  --divider: var(--frame-line);
+}
+html[data-colours]:root .tab-strip {
+  --tab-chrome: var(--frame);
+  --tab-line: var(--frame-line);
+  --tab-hover: var(--frame-hover);
+  --tab-current: var(--frame-current);
+}
+html[data-colours]:root :is(.window-title, .workspace nav, footer) {
+  background: var(--frame);
+  border-color: var(--frame-line);
+}
+html[data-colours]:root .workspace nav button:hover,
+html[data-colours]:root .workspace footer button[aria-label]:hover {
+  background: var(--frame-hover);
+}
+html[data-colours]:root .workspace nav button[aria-current] {
+  background: var(--frame-current);
+}
+html[data-colours] dialog {
+  --graphite: #16181d;
+}
+html[data-colours][data-palette="light"] dialog {
+  --graphite: #fafbfd;
+}

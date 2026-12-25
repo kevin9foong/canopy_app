@@ -1,6 +1,7 @@
 import type { ITerminalOptions } from "@xterm/xterm";
 import { terminalFont } from "./fonts";
 import { defaultFontSize } from "./keys";
+import { findColours, type Colours } from "./terminal-themes";
 
 export const themes = ["dark", "light", "system"] as const;
 export const cursors = ["block", "bar", "underline"] as const;
@@ -8,6 +9,10 @@ export const fontSizes = { min: 8, max: 32 } as const;
 
 export interface Settings {
   theme: (typeof themes)[number];
+  /** Named terminal colours for a dark window. Empty for those of Canopy. */
+  darkColours: string;
+  /** Named terminal colours for a light window. Empty for those of Canopy. */
+  lightColours: string;
   /** A font family installed on this computer. Empty for the built-in font. */
   font: string;
   fontSize: number;
@@ -21,6 +26,8 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
   theme: "dark",
+  darkColours: "",
+  lightColours: "",
   font: "",
   fontSize: defaultFontSize,
   cursor: "block",
@@ -55,8 +62,12 @@ export function parseSettings(raw: string | null): Settings {
   const flag = (value: unknown, fallback: boolean) =>
     typeof value === "boolean" ? value : fallback;
   const size = Number(stored.fontSize);
+  const colours = (value: unknown, light: boolean) =>
+    typeof value === "string" ? (findColours(value, light)?.id ?? "") : "";
   return {
     theme: choice(themes, stored.theme) ?? defaultSettings.theme,
+    darkColours: colours(stored.darkColours, false),
+    lightColours: colours(stored.lightColours, true),
     font: typeof stored.font === "string" ? fontName(stored.font) : "",
     fontSize: Number.isFinite(size)
       ? Math.min(fontSizes.max, Math.max(fontSizes.min, Math.round(size)))
@@ -88,6 +99,7 @@ export function saveSettings(next: Settings): boolean {
   // Only a new theme sets the palette. The palette of a window can also
   // come from the Light palette choice, which another setting must keep.
   if (current.theme !== theme) applyTheme(current);
+  applyColours();
   window.dispatchEvent(new Event(settingsEvent));
   try {
     const changed = (Object.keys(defaultSettings) as (keyof Settings)[]).some(
@@ -115,9 +127,33 @@ export function applyTheme({ theme }: Settings) {
   window.dispatchEvent(new Event("canopy-palette"));
 }
 
+/** The named colours that the window shows now, if it shows any. */
+export function chosenColours(): Colours | undefined {
+  const light = document.documentElement.dataset.palette === "light";
+  const { darkColours, lightColours } = loadSettings();
+  return findColours(light ? lightColours : darkColours, light);
+}
+
+/** Give the window the background of the named colours, so that the title
+ * bar and the footer continue the terminal. */
+export function applyColours() {
+  const root = document.documentElement;
+  const colours = chosenColours();
+  if (colours) {
+    root.dataset.colours = colours.id;
+    root.style.setProperty("--graphite", colours.theme.background);
+  } else {
+    delete root.dataset.colours;
+    root.style.removeProperty("--graphite");
+  }
+}
+
 /** Call once at launch, before the first terminal opens. */
 export function startSettings() {
+  // First, so that a terminal reads the colours after the window has them.
+  window.addEventListener("canopy-palette", applyColours);
   applyTheme(loadSettings());
+  applyColours();
   system()?.addEventListener("change", () => applyTheme(loadSettings()));
   // Another window changed the settings. Read them again, so that this
   // window shows them, and so that its next change starts from them.
@@ -125,6 +161,7 @@ export function startSettings() {
     if (event.key !== storageKey && event.key !== null) return;
     current = undefined;
     applyTheme(loadSettings());
+    applyColours();
     window.dispatchEvent(new Event(settingsEvent));
   });
 }

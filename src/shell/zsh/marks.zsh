@@ -1,6 +1,7 @@
-# Prompt marks for Canopy. Each prompt starts with the mark OSC 133 A, which
-# shows nothing. Canopy uses the marks for "Previous marked prompt" and
-# "Next marked prompt".
+# Prompt marks for Canopy. Each prompt starts with the mark OSC 133 A, and
+# the output of each command starts with the mark OSC 133 C. The marks show
+# nothing. Canopy uses them for "Previous marked prompt" and "Next marked
+# prompt", and to preview the output of the last command.
 #
 # To turn the marks off, put this line in your .zshrc:
 #   CANOPY_PROMPT_MARKS=off
@@ -30,6 +31,7 @@ _canopy_marks_preexec() {
   builtin emulate -L zsh
   builtin local mark=$'%{\e]133;A\a%}'
   PS1=${PS1//"$mark"/}
+  [[ -t 1 ]] && builtin print -n -- '\e]133;C\a'
 }
 
 # Starts the marks at the first prompt, after .zshrc: a prompt theme can

@@ -83,7 +83,7 @@ function fixture() {
 
 test("only OSC 133 A and A with parameters create normal screen marks", () => {
   const { prompts, emit, bottom, normal, buffer, markers } = fixture();
-  for (const data of ["", "a", "AA", " A", "A:", "B", "C", "D;0"])
+  for (const data of ["", "a", "AA", " A", "A:", "B", "CC", "D;0"])
     emit(1, data);
   expect(markers).toHaveLength(0);
   emit(2);
@@ -202,4 +202,30 @@ test("RIS disposes old buffer markers and lets xterm reset before new prompts", 
   expect(prompts.jump(-1)).toBe(true);
   prompts.dispose();
   expect(reset()).toBeUndefined();
+});
+
+test("the last output runs from the command's start to the next prompt", () => {
+  const { prompts, emit, buffer, normal } = fixture();
+  emit(0);
+  expect(prompts.lastOutput()).toBeUndefined();
+  // The command prints rows 1 to 3 and still runs.
+  emit(1, "C");
+  expect(prompts.lastOutput()).toBeUndefined();
+  emit(4);
+  expect(prompts.lastOutput()).toEqual({ start: 1, end: 4 });
+  // An empty Enter makes a prompt, and no output.
+  emit(5);
+  expect(prompts.lastOutput()).toEqual({ start: 1, end: 4 });
+  buffer.active = buffer.alternate;
+  expect(prompts.lastOutput()).toBeUndefined();
+  buffer.active = normal;
+  // A command that prints nothing has no output to show.
+  emit(6, "C;extra");
+  emit(6);
+  expect(prompts.lastOutput()).toBeUndefined();
+  emit(7, "C");
+  emit(9);
+  expect(prompts.lastOutput()).toEqual({ start: 7, end: 9 });
+  prompts.clear();
+  expect(prompts.lastOutput()).toBeUndefined();
 });

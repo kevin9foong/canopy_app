@@ -324,6 +324,100 @@ export async function files(page, origin, capture) {
     await page.keyboard.press("Meta+1");
     await focused();
     await red(true);
+
+    // On a display with two device pixels for each point, the picture
+    // layer has the device pixels and shows at the size of the screen. A
+    // picture is as large on the screen as on a display with one.
+    const size = page.viewportSize();
+    const device = await page.context().newCDPSession(page);
+    await device.send("Emulation.setDeviceMetricsOverride", {
+      ...size,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    try {
+      await page.reload();
+      await focused();
+      // The width and height of the red part of the layer, in device pixels.
+      const redBox = async () =>
+        (
+          await page.waitForFunction(() => {
+            const layer = document.querySelector("canvas.xterm-image-layer");
+            if (!layer?.width) return false;
+            const { data } = layer
+              .getContext("2d")
+              .getImageData(0, 0, layer.width, layer.height);
+            let left = layer.width;
+            let top = layer.height;
+            let right = -1;
+            let bottom = -1;
+            for (let at = 0; at < data.length; at += 4)
+              if (data[at] > 200 && data[at + 1] < 50 && data[at + 3] > 200) {
+                const x = (at / 4) % layer.width;
+                const y = Math.floor(at / 4 / layer.width);
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+              }
+            return right < 0 ? false : [right - left + 1, bottom - top + 1];
+          })
+        ).jsonValue();
+      // Four cells wide: the picture is made that wide in device pixels.
+      await say(
+        `\x1b]1337;File=inline=1;size=${atob(png).length};width=4;height=2;preserveAspectRatio=0:${png}\x07`,
+      );
+      const [wide, high] = await redBox();
+      const { cell, row, canvas, shown, screen } = await page.evaluate(() => {
+        const layer = document.querySelector("canvas.xterm-image-layer");
+        const screen = document.querySelector(".xterm-screen");
+        return {
+          cell: screen.clientWidth / window.canopyFixture.inspect().cols,
+          row: document
+            .querySelector(".xterm-rows > div")
+            .getBoundingClientRect().height,
+          canvas: layer.width,
+          shown: layer.getBoundingClientRect().width,
+          screen: screen.clientWidth,
+        };
+      });
+      assert.equal(canvas, screen * 2);
+      assert.equal(shown, screen);
+      assert.ok(Math.abs(wide - 4 * cell * 2) <= 2, `${wide} of ${cell}`);
+      assert.ok(Math.abs(high - 2 * row * 2) <= 2, `${high} of ${row}`);
+      // Forty pixels wide, and twelve sixel pixels wide: each is that many
+      // points on the screen, as on a display with one pixel for each.
+      await say("\x1bc");
+      await red(false);
+      await say(
+        `\x1b]1337;File=inline=1;size=${atob(png).length};width=40px;height=20px;preserveAspectRatio=0:${png}\x07`,
+      );
+      assert.deepEqual(await redBox(), [80, 40]);
+      // No size: the one pixel of the file is one point.
+      await say("\x1bc");
+      await red(false);
+      await say(`\x1b]1337;File=inline=1;size=${atob(png).length}:${png}\x07`);
+      assert.deepEqual(await redBox(), [2, 2]);
+      await say("\x1bc");
+      await red(false);
+      await say('\x1bPq"1;1;12;12#0;2;100;0;0#0!12~-!12~\x1b\\');
+      assert.deepEqual(await redBox(), [24, 24]);
+      // A program that asks for the size of the sixel area gets points.
+      await say("\x1b[?2;1;0S");
+      const answer = await page.waitForFunction(
+        () =>
+          window.canopyFixture
+            .inspect()
+            .requests.map((request) =>
+              /^\x1b\[\?2;0;(\d+);\d+S$/.exec(request.data ?? ""),
+            )
+            .find(Boolean)?.[1],
+      );
+      assert.equal(Number(await answer.jsonValue()), screen);
+    } finally {
+      await device.send("Emulation.clearDeviceMetricsOverride");
+      await device.detach();
+    }
   }
   console.log(
     "Browser passed Markdown, Mermaid and image files in Preview, and pictures in a pane",

@@ -165,3 +165,10 @@ footer button:focus-visible {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+
+/* The picture layer can hold more pixels than the screen has points. It is
+   shown at the size of the screen, so a dense display gets them all. */
+.xterm .xterm-screen canvas.xterm-image-layer {
+  width: 100%;
+  height: 100%;
+}

@@ -188,6 +188,46 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? []
       : g.ids.filter((id) => id !== active && unread.has(id)),
   );
+  // A bell in a pane that is not in view, as the runtime reports it, and a
+  // bell in any pane while this window was behind another app.
+  const [rang, setRang] = useState<ReadonlySet<number>>(new Set());
+  const away = useRef(!document.hasFocus());
+  useEffect(() => {
+    const leave = () => void (away.current = true);
+    const back = () => {
+      away.current = false;
+      setRang((current) => (current.size ? new Set() : current));
+    };
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", back);
+    return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", back);
+    };
+  }, []);
+  const attention = () => {
+    if (away.current) void manager.attention?.().catch(() => undefined);
+  };
+  const ring = (id: number) => {
+    if (!away.current) return;
+    setRang((current) => new Set(current).add(id));
+    attention();
+  };
+  const hiddenBells = groups.flatMap((g) =>
+    g === group && !zoom
+      ? []
+      : g.ids.filter(
+          (id) =>
+            id !== active &&
+            catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended),
+        ),
+  );
+  const bells = new Set([...hiddenBells, ...rang]);
+  const heard = hiddenBells.join();
+  useEffect(() => {
+    if (heard) attention();
+    // Only a change of the panes with a bell asks again.
+  }, [heard]);
   const compatible = (id: number) => {
     const source = bindings.get(active!);
     const destination = bindings.get(id);
@@ -897,9 +937,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-live="polite"
         aria-atomic="true"
       >
-        {pending.length
-          ? "New output in " + pending.map((id) => "pane " + id).join(", ")
-          : ""}
+        {[
+          bells.size &&
+            "Bell in " + [...bells].map((id) => "pane " + id).join(", "),
+          pending.length &&
+            "New output in " + pending.map((id) => "pane " + id).join(", "),
+        ]
+          .filter(Boolean)
+          .join(". ")}
       </div>
       {board &&
         manager.board &&
@@ -961,6 +1006,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ...labelOf(g),
             current: g === group,
             activity: g.ids.some((pane) => pending.includes(pane)),
+            bell: g.ids.some((pane) => bells.has(pane)),
             ended: !!g.ended,
             panes: g.ids.length,
             section: bindings.get(g.id)?.project,
@@ -968,9 +1014,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           disabled={switching}
           newHint={hint("terminal.new")}
           select={(id) => {
-            const waiting = groups
-              .find((g) => g.id === id)
-              ?.ids.find((pane) => pending.includes(pane));
+            const panes = groups.find((g) => g.id === id)?.ids;
+            const waiting =
+              panes?.find((pane) => hiddenBells.includes(pane)) ??
+              panes?.find((pane) => pending.includes(pane));
             if (waiting) void change(waiting);
             else showGroup(id);
           }}
@@ -1041,7 +1088,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               {groups.map((entry) => {
                 const { id, ended, ids } = entry;
                 const { label, detail } = labelOf(entry);
-                const activity = ids.find((pane) => pending.includes(pane));
+                const bell = ids.find((pane) => bells.has(pane));
+                const activity =
+                  ids.find((pane) => hiddenBells.includes(pane)) ??
+                  ids.find((pane) => pending.includes(pane));
                 const folder = bindings.get(id)?.folder;
                 const path =
                   project && folder !== undefined
@@ -1058,7 +1108,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     aria-description={
                       [
                         label !== `Terminal ${id}` && label,
-                        activity && "New output",
+                        bell ? "Bell" : activity && "New output",
                         ended && "Session ended",
                         path,
                       ]
@@ -1079,7 +1129,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         <small>{folderLabel(project.folders, folder)}</small>
                       )}
                     </div>
-                    {activity ? (
+                    {bell ? (
+                      <span className="new-output bell">Bell</span>
+                    ) : activity ? (
                       <span className="new-output">New</span>
                     ) : ids.length > 1 ? (
                       <span>{ids.length} panes</span>
@@ -1148,6 +1200,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   footerHost={footer}
                   switching={switching}
                   shown={inView.includes(id)}
+                  bell={() => ring(id)}
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}

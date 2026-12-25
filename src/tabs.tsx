@@ -7,6 +7,8 @@ export type Tab = {
   detail?: string;
   current: boolean;
   activity: boolean;
+  /** A program in the tab rang the bell and waits to be seen. */
+  bell: boolean;
   ended: boolean;
   panes: number;
   // Only tabs in the same section can swap places.
@@ -118,7 +120,7 @@ export function TabStrip({
                 title={tab.detail ?? tab.label}
                 aria-description={
                   [
-                    tab.activity && "New output",
+                    tab.bell ? "Bell" : tab.activity && "New output",
                     tab.ended && "Session ended",
                     tab.panes > 1 && tab.panes + " panes",
                   ]
@@ -182,7 +184,17 @@ export function TabStrip({
                   setOffset(undefined);
                 }}
               >
-                {tab.activity && <span className="tab-activity" />}
+                {tab.bell ? (
+                  <svg
+                    className="tab-bell"
+                    aria-hidden="true"
+                    viewBox="0 0 16 16"
+                  >
+                    <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
+                  </svg>
+                ) : (
+                  tab.activity && <span className="tab-activity" />
+                )}
                 <span className="tab-label">{tab.label}</span>
                 {tab.panes > 1 && (
                   <span className="tab-panes" aria-hidden="true">

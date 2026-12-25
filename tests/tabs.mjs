@@ -75,6 +75,34 @@ export async function tabs(page, origin) {
   await press("Meta+End");
   await rows.filter({ hasText: "row 80" }).waitFor();
 
+  // A bell in the pane in view does nothing while the window is in front.
+  // While another app is in front, it marks the tab and asks for attention.
+  // The mark goes when the window is in front again.
+  const belled = strip.locator('[role="tab"][aria-description*="Bell"]');
+  const asked = () =>
+    page.evaluate(
+      () =>
+        window.canopyDesk.moves().filter((move) => move === "attention").length,
+    );
+  const ring = (after) =>
+    page.evaluate((text) => {
+      window.canopyFixture.output("\x07" + text + "\r\n");
+      window.canopyFixture.advance(25);
+    }, after);
+  // The fixture shell echoed the Escape key above. CAN ends that sequence.
+  await page.evaluate(() => window.canopyFixture.output("\x18"));
+  await ring("rang in front");
+  await rows.filter({ hasText: "rang in front" }).waitFor();
+  assert.equal(await belled.count(), 0);
+  assert.equal(await asked(), 0);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await ring("rang behind");
+  await belled.waitFor();
+  assert.equal(await belled.getAttribute("aria-selected"), "true");
+  assert.equal(await asked(), 1);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await belled.waitFor({ state: "detached" });
+
   await press("Meta+d");
   await focused(3);
   assert.match(
@@ -90,6 +118,22 @@ export async function tabs(page, origin) {
   await strip
     .locator('[role="tab"][aria-description*="New output"]')
     .waitFor({ state: "detached" });
+
+  // A bell in a background tab marks it with a bell in place of the dot.
+  // Selecting the tab clears the mark.
+  await page.evaluate(() => {
+    window.canopyDesk.unread(3);
+    window.canopyDesk.bell(3);
+  });
+  await belled.waitFor();
+  assert.equal(await belled.locator(".tab-bell").count(), 1);
+  assert.equal(await belled.locator(".tab-activity").count(), 0);
+  assert.equal(await asked(), 1);
+  await belled.click();
+  await focused(3);
+  await belled.waitFor({ state: "detached" });
+  await tab("vim notes.md").click();
+  await focused(2);
 
   // The plus button opens a tab at the end.
   await page.getByRole("button", { name: "New tab", exact: true }).click();

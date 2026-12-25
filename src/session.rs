@@ -312,6 +312,8 @@ struct Grid {
     tail: VecDeque<u8>,
     seq: u32,
     unread: bool,
+    // The program rang the bell and no view has read the output since.
+    bell: bool,
     // The shell has had input. Until then it prints only its own start,
     // such as a prompt, and that is not news in a tab that is not in view.
     used: bool,
@@ -328,6 +330,7 @@ impl Grid {
             tail: VecDeque::new(),
             seq: 0,
             unread: false,
+            bell: false,
             used: false,
             ended: false,
         }
@@ -393,12 +396,16 @@ impl Grid {
                 }
             }
         });
+        self.bell |= std::mem::take(&mut self.control.rang);
         self.seq = self.seq.wrapping_add(data.len() as u32);
         self.tail.extend(data);
         self.tail.drain(..self.tail.len().saturating_sub(LIMIT));
     }
     fn has_unread(&self) -> bool {
         self.unread && self.used && !self.ended
+    }
+    fn has_bell(&self) -> bool {
+        self.bell && !self.ended
     }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
@@ -417,6 +424,7 @@ impl Grid {
             None => self.snapshot(),
         };
         self.unread = false;
+        self.bell = false;
         ReplyV1::Frame {
             seq: self.seq,
             rows,
@@ -751,6 +759,11 @@ impl Session {
         self.grid.lock().unwrap().has_unread()
     }
 
+    /// The program rang the bell and no view has read the output since.
+    pub fn has_bell(&self) -> bool {
+        self.grid.lock().unwrap().has_bell()
+    }
+
     /// True when the end of this session can lose work. On macOS that is a
     /// shell that runs a program. Elsewhere Canopy cannot tell a shell that
     /// waits at its prompt from one that runs a program, so each live shell
@@ -905,6 +918,21 @@ fn only_this_computer_is_local() {
     assert!(!same_computer(b"devbox", Some("kite.local")));
     assert!(!same_computer(b"devbox", None));
     assert!(!same_computer(b"\xff", Some("kite")));
+}
+
+#[test]
+fn a_bell_stays_until_a_view_reads_the_output() {
+    let mut g = Grid::new(10, 40);
+    // The BEL that ends a title is no bell.
+    g.push(b"\x1b]2;build\x07done");
+    assert!(!g.has_bell());
+    g.push(b"\x07");
+    assert!(g.has_bell());
+    g.read(None);
+    assert!(!g.has_bell());
+    // A bell between the two bytes of an escape sequence still rings.
+    g.push(b"\x1b\x07[0m");
+    assert!(g.has_bell());
 }
 
 #[test]

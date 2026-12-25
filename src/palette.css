@@ -88,6 +88,9 @@
   .workspace nav .new-output {
     color: var(--success);
   }
+  .workspace nav .new-output.bell {
+    color: var(--warning);
+  }
   .workspace footer button.zoom[aria-pressed="true"] {
     color: var(--accent);
     background: var(--hover);

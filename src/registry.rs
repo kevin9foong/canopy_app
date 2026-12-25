@@ -272,6 +272,11 @@ impl State {
                     .as_ref()
                     .is_some_and(Session::has_unread)
                     .then_some(true),
+                bell: entry
+                    .session
+                    .as_ref()
+                    .is_some_and(Session::has_bell)
+                    .then_some(true),
             })
             .collect();
         Ok(WindowStateV1 {

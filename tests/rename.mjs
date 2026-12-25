@@ -106,6 +106,17 @@ export async function rename(page, origin) {
   await press("Escape");
   await paneMenu.waitFor({ state: "detached" });
   await focused(added);
+  // The menu names the other tab as its tab does, not by a number.
+  await strip.getByRole("tab").first().click();
+  await focused(1);
+  await actions.click();
+  await paneMenu
+    .getByRole("menuitem", { name: "Move to “review”", exact: true })
+    .waitFor();
+  await press("Escape");
+  await paneMenu.waitFor({ state: "detached" });
+  await tab("review").click();
+  await focused(added);
 
   // The pane menu asks as well, which a window with one tab needs. An empty
   // name gives the tab back the title of its program.
@@ -185,6 +196,39 @@ export async function rename(page, origin) {
   await create.click();
   await focused((await desk()).active);
   assert.equal(await dialog.count(), 0);
+
+  // The rows of the sidebar do what the tabs do: a right-click opens the
+  // menu of the tab, a double-click asks for its name, and a middle click
+  // closes it.
+  await press("Meta+t");
+  const second = (await desk()).active;
+  await focused(second);
+  await press("Meta+b");
+  const sidebar = page.getByRole("navigation");
+  await sidebar.waitFor();
+  const sideRows = sidebar.getByRole("button", { name: /^Terminal \d+$/ });
+  assert.equal(await sideRows.count(), 2);
+  await sideRows.first().click({ button: "right" });
+  await item("Tab actions").click();
+  await dialog.waitFor();
+  await field.fill("side");
+  await press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await sideRows.first().getByText("side", { exact: true }).waitFor();
+  await sideRows.first().dblclick();
+  await dialog.waitFor();
+  assert.equal(await field.inputValue(), "side");
+  await press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await page.evaluate((id) => window.canopyDesk.idle(id), second);
+  await sideRows.nth(1).click({ button: "middle" });
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 1,
+  );
+  assert.equal(await sideRows.count(), 1);
+  await press("Meta+b");
+  await sidebar.waitFor({ state: "detached" });
+  await page.evaluate((key) => localStorage.removeItem(key), key);
   console.log(
     "Browser passed tab names from the tab menu, a double-click and the pane menu",
   );

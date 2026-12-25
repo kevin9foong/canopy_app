@@ -199,7 +199,12 @@ export function PaneMenu({
   canZoom: boolean;
   // The tab of the pane can take a name.
   rename?: boolean;
-  destinations?: { current: number; groups: number[]; windows: number[] };
+  destinations?: {
+    current: number;
+    // The other tabs that can take the pane, with the label each shows.
+    groups: { id: number; label: string }[];
+    windows: number[];
+  };
   choose: (action: PaneAction) => void;
   close: (focus: boolean) => void;
 }) {
@@ -252,13 +257,13 @@ export function PaneMenu({
           >
             Move to new tab
           </button>
-          {destinations.groups.map((target) => (
+          {destinations.groups.map(({ id: target, label }) => (
             <button
               key={"g" + target}
               role="menuitem"
               onClick={() => choose({ window: destinations.current, target })}
             >
-              Move to Terminal {target}
+              Move to “{label}”
             </button>
           ))}
           <button

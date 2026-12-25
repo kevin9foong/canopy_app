@@ -1263,6 +1263,39 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     onClick={() =>
                       activity ? void change(activity) : showGroup(id)
                     }
+                    // A row does what a tab does: a middle click closes
+                    // it, a double-click asks for its name, and a
+                    // right-click or the menu key opens its menu.
+                    onAuxClick={(event) => {
+                      if (event.button === 1 && native) closeGroup(id);
+                    }}
+                    onDoubleClick={() => {
+                      const target = groups.find((g) => g.id === id);
+                      if (manager.rename && target) renameGroup(target);
+                    }}
+                    onContextMenu={(event) => {
+                      if (!native || event.shiftKey) return;
+                      event.preventDefault();
+                      setMenu({
+                        id,
+                        x: event.clientX,
+                        y: event.clientY,
+                        tab: true,
+                      });
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        !native ||
+                        !(
+                          event.key === "ContextMenu" ||
+                          (event.key === "F10" && event.shiftKey)
+                        )
+                      )
+                        return;
+                      event.preventDefault();
+                      const box = event.currentTarget.getBoundingClientRect();
+                      setMenu({ id, x: box.right, y: box.top, tab: true });
+                    }}
                   >
                     <svg aria-hidden="true" viewBox="0 0 16 16">
                       <path d="m2 4 4 4-4 4m6 0h6" />
@@ -1560,7 +1593,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   current: native.window,
                   groups: groups
                     .filter((g) => g !== group && compatible(g.id))
-                    .map((g) => g.id),
+                    .map((g) => ({ id: g.id, label: labelOf(g).label })),
                   windows: native.windows.filter((w) => w !== native.window),
                 }
               : undefined

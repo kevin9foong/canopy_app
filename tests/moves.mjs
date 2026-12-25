@@ -224,7 +224,7 @@ async function exercise(root) {
     await pane(1).waitFor({ state: "detached" });
     await probe(2);
     await capture("group");
-    await action("Move to Terminal 1", true);
+    await action(/^Move to “.+”$/, true);
     await screen(1).waitFor();
     await probe(2);
 

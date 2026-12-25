@@ -47,6 +47,28 @@ export async function tabs(page, origin) {
   await tab("app").click();
   await focused(1);
   await selected("app");
+
+  // A pane keeps its place in the scrollback during a visit to another tab.
+  const rows = page.locator('[data-pane="1"] .xterm-rows');
+  await page.evaluate(() => {
+    window.canopyFixture.output(
+      "first row\r\n" +
+        Array.from({ length: 80 }, (_, n) => `row ${n + 1}\r\n`).join(""),
+    );
+    window.canopyFixture.advance(25);
+  });
+  await rows.filter({ hasText: "row 80" }).waitFor();
+  await press("Meta+Home");
+  await rows.filter({ hasText: "first row" }).waitFor();
+  await press("Meta+2");
+  await focused(2);
+  await press("Meta+1");
+  await focused(1);
+  await rows.filter({ hasText: "first row" }).waitFor();
+  assert.equal(await rows.filter({ hasText: "row 80" }).count(), 0);
+  await press("Meta+End");
+  await rows.filter({ hasText: "row 80" }).waitFor();
+
   await press("Meta+d");
   await focused(3);
   assert.match(

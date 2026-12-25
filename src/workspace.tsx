@@ -44,12 +44,27 @@ import "./workspace.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
 
+// The place of a pane in the layout. The pane's own element comes and goes
+// with its place, and the terminal inside it stays whole.
+function PaneSlot({ host }: { host: HTMLElement }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = slot.current!;
+    node.append(host);
+    return () => {
+      if (host.parentNode === node) host.remove();
+    };
+  }, [host]);
+  return <div className="pane-slot" ref={slot} />;
+}
+
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
   const native = catalog && "groups" in catalog ? catalog : undefined;
   const writes = useRef(Promise.resolve());
   const version = useRef(0);
   const busy = useRef(false);
+  const kept = useRef(new Set<number>()).current;
   const [expanded, setExpanded] = useState(false);
   // With tabs, the sidebar opens only when the person asks for it.
   const [navigation, setNavigation] = useState(() =>
@@ -189,6 +204,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           screen: React.RefObject<(() => string) | null>;
           focus: React.RefObject<(() => void) | null>;
           paste: React.RefObject<((text: string) => void) | null>;
+          host: HTMLElement;
         }
       >(),
     [manager],
@@ -202,6 +218,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         screen: createRef<() => string>(),
         focus: createRef<() => void>(),
         paste: createRef<(text: string) => void>(),
+        host: Object.assign(document.createElement("div"), {
+          className: "pane-host",
+        }),
       };
       views.set(id, item);
     }
@@ -847,6 +866,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   if (!catalog || !active || !group)
     return error ? <p role="alert">{error}</p> : null;
   const multiple = group.ids.length > 1;
+  // A pane keeps its terminal after its first time in view, until its
+  // session goes away: its scroll position, selection and pictures stay
+  // when the person visits another tab or zooms another pane.
+  const inView = zoom ? [active] : group.ids;
+  for (const id of inView) kept.add(id);
+  for (const id of kept)
+    if (!rawGroups.some((g) => g.ids.includes(id))) kept.delete(id);
   // One navigator at a time: the tab strip stands in for the sidebar.
   const strip = !expanded && (overlay || groups.length > 1);
   const platform = currentPlatform();
@@ -1072,7 +1098,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             tree={zoom ? active : group.tree}
             onChange={resizeGroup}
             onResizeEnd={focus}
-            renderPane={(id) => (
+            renderPane={(id) => <PaneSlot host={view(id).host} />}
+          />
+        )}
+        {footer &&
+          [...kept].map((id) =>
+            createPortal(
               <section
                 data-pane={id}
                 data-focused={id === active}
@@ -1104,6 +1135,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   }
                   footerHost={footer}
                   switching={switching}
+                  shown={inView.includes(id)}
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
@@ -1248,10 +1280,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     </>
                   }
                 />
-              </section>
-            )}
-          />
-        )}
+              </section>,
+              view(id).host,
+              String(id),
+            ),
+          )}
       </div>
       <UpdateNotice {...update} done={focus} />
       <div className="workspace-footer" ref={setFooter} />

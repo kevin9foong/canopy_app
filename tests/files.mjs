@@ -106,7 +106,17 @@ export async function files(page, origin, capture) {
     if (modifier === "Control") continue;
     assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
     assert.equal(await dialog.locator("pre code").innerText(), "npm test");
-    await dialog.getByRole("button", { name: "Copy Markdown" }).waitFor();
+    // The pointer goes to the document and comes back to the cell that it
+    // left. The same link opens again.
+    await dialog.getByRole("button", { name: "Copy Markdown" }).hover();
+    await close();
+    const { x, y } = await centre("docs/plan.md");
+    await page.mouse.move(x, y);
+    await page.keyboard.down(modifier);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up(modifier);
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
     await close();
 
     // A Mermaid file shows as a drawing, with its source to copy.

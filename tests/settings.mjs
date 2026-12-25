@@ -17,6 +17,7 @@ export async function settings(page, origin, capture) {
       .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
       .waitFor({ state: "attached" });
   const size = dialog.getByRole("group", { name: "Font size" });
+  const theme = (name) => dialog.getByRole("radio", { name, exact: true });
 
   await page.goto(origin + "/index.html?platform=mac#tabs");
   await page.reload();
@@ -39,7 +40,7 @@ export async function settings(page, origin, capture) {
   );
 
   // Each change shows in the terminal behind the dialog.
-  await dialog.getByLabel("Theme", { exact: true }).selectOption("light");
+  await theme("Light").check();
   assert.equal(await palette(), "light");
   await size.getByRole("button", { name: "Larger font" }).click();
   await size.getByRole("button", { name: "Larger font" }).click();
@@ -47,7 +48,7 @@ export async function settings(page, origin, capture) {
   assert.equal(await style(1, "fontSize"), "16px");
   await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
   assert.match(await style(1, "fontFamily"), /^"?Menlo"?, "JetBrains Mono"/);
-  await dialog.getByLabel("Cursor", { exact: true }).selectOption("bar");
+  await dialog.getByRole("radio", { name: "Bar" }).check();
   await dialog.getByLabel("Use Option as Meta").check();
   assert.deepEqual(await stored(), {
     theme: "light",
@@ -101,7 +102,7 @@ export async function settings(page, origin, capture) {
     .waitFor({ state: "attached" });
   const far = other.getByRole("dialog", { name: "Settings" });
   await other.keyboard.press("Meta+Comma");
-  await far.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await far.getByRole("radio", { name: "Dark", exact: true }).check();
   await far.getByRole("button", { name: "Larger font" }).click();
   await page.waitForFunction(
     () => document.documentElement.dataset.palette === undefined,
@@ -118,7 +119,7 @@ export async function settings(page, origin, capture) {
   );
   await blinks(other, true);
   await other.bringToFront();
-  await far.getByLabel("Theme", { exact: true }).selectOption("light");
+  await far.getByRole("radio", { name: "Light", exact: true }).check();
   await far.getByRole("button", { name: "Smaller font" }).click();
   await far.getByLabel("Blink the cursor").uncheck();
   await other.close();
@@ -142,18 +143,30 @@ export async function settings(page, origin, capture) {
   assert.equal(await palette(), "light");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await dialog.waitFor();
-  assert.equal(
-    await dialog.getByLabel("Theme", { exact: true }).inputValue(),
-    "light",
-  );
+  assert.equal(await theme("Light").isChecked(), true);
   assert.equal(
     await dialog.getByLabel("Font", { exact: true }).inputValue(),
     "Menlo",
   );
 
+  // The list offers only fonts that this computer has. A name that it does
+  // not have gets a note, and the note goes when the name does.
+  const note = dialog.getByText("is not installed. Canopy uses the built-in");
+  assert.equal(await note.count(), 0);
+  await dialog.getByLabel("Font", { exact: true }).fill("No Such Font 123");
+  await note.waitFor();
+  assert.match(await note.innerText(), /^“No Such Font 123” is not installed/);
+  assert.equal(
+    await dialog
+      .locator('#settings-fonts option[value="No Such Font 123"]')
+      .count(),
+    0,
+  );
+  await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
+
   // Match system follows the appearance of the computer while it changes.
   await page.emulateMedia({ colorScheme: "dark" });
-  await dialog.getByLabel("Theme", { exact: true }).selectOption("system");
+  await theme("Match system").check();
   assert.equal(await palette(), "dark");
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForFunction(
@@ -174,9 +187,10 @@ export async function settings(page, origin, capture) {
     "",
   );
   assert.equal(
-    await dialog.getByLabel("Cursor", { exact: true }).inputValue(),
-    "block",
+    await dialog.getByRole("radio", { name: "Block" }).isChecked(),
+    true,
   );
+  assert.equal(await theme("Dark").isChecked(), true);
   await press("Escape");
   await focused(1);
   await page.locator('[data-pane="1"] .xterm-cursor-block').waitFor();

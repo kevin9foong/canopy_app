@@ -8,6 +8,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
+import { fileBeside, fileName } from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -21,10 +22,35 @@ export function Markdown({
   // Text can nest deeper than the reader of Markdown can follow, such as
   // a line of a thousand quote marks. It then shows as it was written.
   try {
-    return <>{blocks(lexer(source, { gfm: true }), onLink)}</>;
+    const [matter, rest] = frontMatter(source);
+    return (
+      <>
+        {matter && <CodeBlock lang="yaml" text={matter} wrapped />}
+        {blocks(lexer(rest, { gfm: true }), onLink)}
+      </>
+    );
   } catch {
     return <pre className="md-plain md-wrapped">{source}</pre>;
   }
+}
+
+const yamlKey = /^[^\s#-].*?:(?:\s|$)/;
+const yamlOther = /^(?:\s|#|-\s|[\]}]|$)/;
+
+/**
+ * The YAML at the start of a document, and the document after it. Markdown
+ * reads the line that ends the YAML as the underline of a heading. A
+ * document can also start with a rule, so each line must look like YAML.
+ */
+export function frontMatter(source: string): [string, string] {
+  const found = /^---[ \t]*\r?\n([^]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
+  const lines = found?.[1].split(/\r?\n/) ?? [];
+  return found &&
+    lines[0].trim() &&
+    lines.some((line) => yamlKey.test(line)) &&
+    lines.every((line) => yamlKey.test(line) || yamlOther.test(line))
+    ? [lines.join("\n"), source.slice(found[0].length)]
+    : ["", source];
 }
 
 /**
@@ -36,7 +62,7 @@ export const Images = createContext<ImageLoader | undefined>(undefined);
 
 // An image of the document. The image shows from a blob address, which can
 // run no script and load nothing. Until it is read, and when it cannot be
-// read, its place shows what the source says.
+// shown, its place shows what the source says.
 function Picture({
   href,
   alt,
@@ -48,6 +74,7 @@ function Picture({
 }) {
   const load = useContext(Images);
   const [url, setUrl] = useState<string>();
+  const [lost, setLost] = useState(false);
   useEffect(() => {
     let made: string | undefined;
     let gone = false;
@@ -57,18 +84,33 @@ function Picture({
         made = URL.createObjectURL(blob);
         setUrl(made);
       },
-      () => {},
+      () => gone || setLost(true),
     );
     return () => {
       gone = true;
       setUrl(undefined);
+      setLost(false);
       if (made) URL.revokeObjectURL(made);
     };
   }, [load, href]);
-  return url ? (
-    <img className="md-image" src={url} alt={alt} title={href} />
+  return url && !lost ? (
+    <img
+      className="md-image"
+      src={url}
+      alt={alt}
+      title={href}
+      onError={() => setLost(true)}
+    />
   ) : (
-    children
+    <>
+      {children}
+      {lost && (
+        <span className="md-lost">
+          {" "}
+          Could not show {fileName(fileBeside(undefined, href) ?? href)}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -213,7 +255,7 @@ function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {
         );
       };
       return (
-        <div key={key} className="md-table">
+        <div key={key} className="md-table" tabIndex={0}>
           <table>
             <thead>
               <tr>{table.header.map(cell)}</tr>
@@ -290,7 +332,15 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
   });
 }
 
-function CodeBlock({ lang, text }: { lang: string; text: string }) {
+function CodeBlock({
+  lang,
+  text,
+  wrapped,
+}: {
+  lang: string;
+  text: string;
+  wrapped?: boolean;
+}) {
   const name = lang.split(/\s/)[0];
   if (/^(mermaid|mmd)$/i.test(name))
     return <Diagram source={text} bare={/\sbare$/.test(lang)} />;
@@ -300,7 +350,7 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
         <span>{name || "text"}</span>
         <CopyButton label="Copy" text={text} />
       </figcaption>
-      <pre tabIndex={0}>
+      <pre tabIndex={0} className={wrapped ? "md-wrapped" : undefined}>
         <code>{text}</code>
       </pre>
     </figure>

@@ -66,6 +66,15 @@ fn bindings_match() {
 }
 
 const LIMIT: usize = 65536;
+// A pane gets no more of the output than this in one frame.
+const FRAME: usize = 4 * LIMIT;
+// A picture that the pane has not read stays, with the output after it, up
+// to this much. The largest file that a pane shows is 20 MB, and a program
+// sends it as 27 MB of text.
+#[cfg(not(test))]
+const PICTURES: usize = 32 * 1024 * 1024;
+#[cfg(test)]
+const PICTURES: usize = 16 * LIMIT;
 const HISTORY_ROWS: usize = 10_000;
 const HISTORY_BYTES: usize = 1024 * 1024;
 
@@ -304,6 +313,86 @@ fn restore_screen(
     bytes
 }
 
+// Follows the pictures that a program draws: the inline image sequence of
+// iTerm2, and sixel images. The start of one can come in two pieces.
+#[derive(Default)]
+struct Pictures {
+    // The end of the output so far, from an escape character that may
+    // begin a picture.
+    edge: Vec<u8>,
+    // The output so far ends in the data of a picture.
+    inside: bool,
+    // How much output has come since the last picture ended.
+    since: usize,
+}
+
+impl Pictures {
+    // Longer than a sixel start with three parameters of many digits.
+    const LONGEST: usize = 40;
+
+    // True when a picture starts in the data.
+    fn feed(&mut self, data: &[u8]) -> bool {
+        let before = self.edge.len();
+        self.edge.extend(&data[..data.len().min(Self::LONGEST)]);
+        // The last picture that starts in the data, and where its data is.
+        let mut last = Self::find(&self.edge).filter(|&at| at < before).map(|_| 0);
+        let mut from = 0;
+        while let Some(at) = Self::find(&data[from..]) {
+            from += at + 1;
+            last = Some(from);
+        }
+        // The data of a picture holds none of the characters that end it:
+        // the bell, cancel, substitute and escape.
+        let end = |bytes: &[u8]| {
+            bytes
+                .iter()
+                .position(|byte| matches!(byte, 0x07 | 0x18 | 0x1a | 0x1b))
+        };
+        let rest = match last {
+            Some(from) => Some(&data[from..]),
+            None if self.inside => Some(data),
+            None => None,
+        };
+        match rest.map(|rest| (rest.len(), end(rest))) {
+            Some((_, None)) => (self.inside, self.since) = (true, 0),
+            Some((length, Some(at))) => (self.inside, self.since) = (false, length - at - 1),
+            None => self.since = self.since.saturating_add(data.len()),
+        }
+        // Keep an escape character near the end, with what follows it.
+        let all = if data.len() >= Self::LONGEST {
+            data
+        } else {
+            &self.edge[..]
+        };
+        let end = &all[all.len().saturating_sub(Self::LONGEST)..];
+        self.edge = match end.iter().rposition(|&byte| byte == 0x1b) {
+            Some(at) if Self::find(&end[at..]).is_none() => end[at..].to_vec(),
+            _ => vec![],
+        };
+        last.is_some()
+    }
+
+    // The place of the first picture start in the bytes.
+    fn find(bytes: &[u8]) -> Option<usize> {
+        let mut from = 0;
+        while let Some(at) = bytes[from..].iter().position(|&byte| byte == 0x1b) {
+            let after = &bytes[from + at + 1..];
+            let sixel = after.strip_prefix(b"P").is_some_and(|body| {
+                let parameters = body
+                    .iter()
+                    .take_while(|byte| byte.is_ascii_digit() || **byte == b';')
+                    .count();
+                body.get(parameters) == Some(&b'q')
+            });
+            if sixel || after.starts_with(b"]1337;File=") {
+                return Some(from + at);
+            }
+            from += at + 1;
+        }
+        None
+    }
+}
+
 struct Grid {
     parser: vt100::Parser<History>,
     control: control::Control,
@@ -311,6 +400,13 @@ struct Grid {
     during_resize: Option<VecDeque<u8>>,
     tail: VecDeque<u8>,
     seq: u32,
+    // Where the pane has read to, once a pane has read.
+    read: u32,
+    seen: bool,
+    pictures: Pictures,
+    // The pane has not read a picture yet. The snapshot that a pane gets
+    // when it falls behind has no pictures, so the output stays for it.
+    held: bool,
     unread: bool,
     // The program rang the bell and no view has read the output since.
     bell: bool,
@@ -329,6 +425,10 @@ impl Grid {
             during_resize: None,
             tail: VecDeque::new(),
             seq: 0,
+            read: 0,
+            seen: false,
+            pictures: Pictures::default(),
+            held: false,
             unread: false,
             bell: false,
             used: false,
@@ -397,9 +497,22 @@ impl Grid {
             }
         });
         self.bell |= std::mem::take(&mut self.control.rang);
+        // A pane that is already too far behind gets a snapshot anyway,
+        // and so does the first pane to read.
+        let behind = self.seq.wrapping_sub(self.read) as usize;
+        self.held |= self.pictures.feed(data) && self.seen && behind <= self.tail.len();
         self.seq = self.seq.wrapping_add(data.len() as u32);
         self.tail.extend(data);
-        self.tail.drain(..self.tail.len().saturating_sub(LIMIT));
+        let unread = self.seq.wrapping_sub(self.read) as usize;
+        // The picture waits while no more text follows it than a session
+        // keeps of text alone.
+        self.held &= unread <= PICTURES && self.pictures.since <= LIMIT;
+        let keep = if self.held { unread.max(LIMIT) } else { LIMIT };
+        self.tail.drain(..self.tail.len().saturating_sub(keep));
+        // The room that a picture took goes back.
+        if self.tail.len() <= LIMIT && self.tail.capacity() > 4 * LIMIT {
+            self.tail.shrink_to(2 * LIMIT);
+        }
     }
     fn has_unread(&self) -> bool {
         self.unread && self.used && !self.ended
@@ -419,14 +532,31 @@ impl Grid {
         let pending = after
             .map(|n| self.seq.wrapping_sub(n) as usize)
             .filter(|&n| n <= self.tail.len());
-        let bytes = match pending {
-            Some(n) => self.tail.range(self.tail.len() - n..).copied().collect(),
-            None => self.snapshot(),
+        let (bytes, seq) = match pending {
+            // A picture that waited for the pane goes out in pieces.
+            Some(n) => {
+                let from = self.tail.len() - n;
+                let size = n.min(FRAME);
+                (
+                    self.tail.range(from..from + size).copied().collect(),
+                    self.seq.wrapping_sub((n - size) as u32),
+                )
+            }
+            None => (self.snapshot(), self.seq),
         };
-        self.unread = false;
-        self.bell = false;
+        self.read = seq;
+        self.seen = true;
+        let all = seq == self.seq;
+        // In the middle of a picture, the rest can come faster than the
+        // pane reads it.
+        self.held &= !all || self.pictures.inside;
+        // The frames of a picture that waited are one piece of news.
+        if all {
+            self.unread = false;
+            self.bell = false;
+        }
         ReplyV1::Frame {
-            seq: self.seq,
+            seq,
             rows,
             cols,
             reset: pending.is_none(),
@@ -1019,6 +1149,58 @@ fn the_start_of_a_shell_is_not_unread_and_the_output_of_a_command_is() -> Result
     Ok(())
 }
 
+// A real shell prints a picture of 400 KB while a pane reads.
+#[cfg(unix)]
+#[test]
+fn a_pane_reads_a_whole_picture_from_a_real_shell() -> Result<()> {
+    let session = Session::start(&crate::launch::Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let (mut after, mut read, mut resets) = (None, vec![], 0);
+    let start = std::time::Instant::now();
+    let mut typed = false;
+    // The shell prints "end-2", and the line as typed has no such text.
+    while !read.windows(5).any(|bytes| bytes == b"end-2") {
+        assert!(start.elapsed().as_secs() < 20, "the command did not end");
+        let ReplyV1::Frame {
+            seq, bytes, reset, ..
+        } = session.handle(RequestV1::Read { after })?
+        else {
+            panic!()
+        };
+        resets += usize::from(reset);
+        read.extend(bytes);
+        after = Some(seq);
+        if !typed && seq > 0 {
+            typed = true;
+            session.handle(RequestV1::Input {
+                data: "printf '\\033]1337;File=inline=1;size=9:'; \
+                       head -c 400000 /dev/zero | tr '\\0' A; \
+                       printf '\\a'; echo end-$((1+1))\n"
+                    .into(),
+            })?;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    // The one snapshot is the first frame.
+    assert_eq!(resets, 1);
+    let picture = read
+        .windows(11)
+        .position(|bytes| bytes == b"\x1b]1337;File")
+        .expect("the start of the picture did not reach the pane");
+    let data = &read[picture + b"\x1b]1337;File=inline=1;size=9:".len()..];
+    assert_eq!(
+        data.iter().take_while(|&&byte| byte == b'A').count(),
+        400_000
+    );
+    assert_eq!(data[400_000], 0x07);
+    session.handle(RequestV1::Input {
+        data: "exit\n".into(),
+    })?;
+    Ok(())
+}
+
 #[test]
 fn unread_tracks_nonempty_output_until_a_frame_is_read() {
     let mut g = Grid::new(10, 40);
@@ -1076,6 +1258,226 @@ fn snapshot_then_deltas_and_overflow() {
     assert!(!g.has_unread());
     g.ended = true;
     assert!(matches!(g.read(None), ReplyV1::Ended));
+}
+
+// Reads what the pane has not read, one frame after another.
+#[cfg(test)]
+fn read_all(g: &mut Grid, mut after: u32) -> (Vec<u8>, bool, usize) {
+    let (mut all, mut reset, mut largest) = (vec![], false, 0);
+    while after != g.seq {
+        let ReplyV1::Frame {
+            seq,
+            bytes,
+            reset: again,
+            ..
+        } = g.read(Some(after))
+        else {
+            panic!()
+        };
+        reset |= again;
+        largest = largest.max(bytes.len());
+        all.extend(bytes);
+        after = seq;
+    }
+    (all, reset, largest)
+}
+
+#[test]
+fn a_picture_waits_for_the_pane_to_read_it() {
+    // An inline picture and a sixel picture, each far larger than the
+    // output that a session keeps for a pane. The first arrives in pieces
+    // that split its start.
+    let data = vec![b'A'; 5 * LIMIT];
+    for (start, end) in [
+        (&b"\x1b]1337;File=inline=1;size=9:"[..], &b"\x07"[..]),
+        (&b"\x1bP0;1;0q"[..], &b"\x1b\\"[..]),
+        (&b"\x1bPq"[..], &b"\x1b\\"[..]),
+    ] {
+        for split in [start.len(), 1, 4, 9] {
+            let mut g = Grid::new(10, 40);
+            g.push(b"$ show\r\n");
+            let ReplyV1::Frame { seq, .. } = g.read(None) else {
+                panic!()
+            };
+            let mut sent = start.to_vec();
+            sent.extend(&data);
+            sent.extend(end);
+            sent.extend(b"done\r\n");
+            g.push(&sent[..split]);
+            for piece in sent[split..].chunks(8192) {
+                g.push(piece);
+            }
+            let (read, reset, largest) = read_all(&mut g, seq);
+            assert!(!reset, "the pane got a snapshot in place of the picture");
+            assert!(
+                read == sent,
+                "the pane got other bytes than the program sent"
+            );
+            assert!(largest <= FRAME);
+            // Once the pane has read it, the session keeps the usual amount
+            // and gives the room back.
+            g.push(&vec![b'x'; 2 * LIMIT]);
+            assert_eq!(g.tail.len(), LIMIT);
+            assert!(g.tail.capacity() <= 4 * LIMIT);
+        }
+    }
+}
+
+#[test]
+fn a_picture_waits_for_a_pane_that_reads_as_fast_as_it_comes() {
+    // The pane reads all there is in the middle of the picture, and the
+    // rest of the picture then comes faster than the pane reads.
+    for end in [&b"\x07"[..], &b"\x1b\\"[..]] {
+        let mut g = Grid::new(10, 40);
+        let ReplyV1::Frame { seq, .. } = g.read(None) else {
+            panic!()
+        };
+        let mut sent = b"\x1b]1337;File=inline=1;size=9:".to_vec();
+        sent.extend(vec![b'A'; 4 * LIMIT]);
+        sent.extend(end);
+        sent.extend(b"done\r\n");
+        let (first, rest) = sent.split_at(LIMIT / 2);
+        g.push(first);
+        let (mut read, reset, _) = read_all(&mut g, seq);
+        assert!(!reset && read == first);
+        for piece in rest.chunks(8192) {
+            g.push(piece);
+        }
+        let middle = g.read;
+        let (more, reset, _) = read_all(&mut g, middle);
+        read.extend(more);
+        assert!(
+            !reset,
+            "the pane got a snapshot in the middle of the picture"
+        );
+        assert!(read == sent);
+        // After the end of the picture, output is kept as before.
+        g.push(&vec![b'x'; 2 * LIMIT]);
+        assert_eq!(g.tail.len(), LIMIT);
+    }
+}
+
+#[test]
+fn a_picture_waits_no_longer_than_it_is_of_use() {
+    let start = || {
+        let mut g = Grid::new(10, 40);
+        let ReplyV1::Frame { seq, .. } = g.read(None) else {
+            panic!()
+        };
+        (g, seq)
+    };
+    let picture = |g: &mut Grid, size: usize| {
+        g.push(b"\x1b]1337;File=inline=1;size=9:");
+        g.push(&vec![b'A'; size]);
+    };
+
+    // Text follows a small picture that the pane has not read. The session
+    // keeps as much of it as it keeps of text with no picture.
+    let (mut g, seq) = start();
+    picture(&mut g, 100);
+    g.push(b"\x07");
+    g.push(&vec![b'x'; LIMIT]);
+    assert!(!read_all(&mut g, seq).1);
+    let (mut g, seq) = start();
+    picture(&mut g, 100);
+    g.push(b"\x07");
+    for _ in 0..3 {
+        g.push(&vec![b'x'; LIMIT / 2]);
+    }
+    assert_eq!(g.tail.len(), LIMIT);
+    assert!(read_all(&mut g, seq).1);
+
+    // The pane got a snapshot in the middle of a picture. The terminal
+    // drops the rest of that picture, so the session does not keep it.
+    let (mut g, seq) = start();
+    g.push(&vec![b'x'; LIMIT + 1]);
+    picture(&mut g, 2 * LIMIT);
+    assert!(matches!(
+        g.read(Some(seq)),
+        ReplyV1::Frame { reset: true, .. }
+    ));
+    g.push(&vec![b'A'; 4 * LIMIT]);
+    assert_eq!(g.tail.len(), LIMIT);
+
+    // No pane has read the session yet. Its first read is a snapshot.
+    let mut g = Grid::new(10, 40);
+    picture(&mut g, 4 * LIMIT);
+    assert_eq!(g.tail.len(), LIMIT);
+
+    // A picture that a program left unfinished ends at a cancel character.
+    let (mut g, seq) = start();
+    picture(&mut g, 100);
+    g.push(b"\x18\r\n$ ");
+    assert!(!read_all(&mut g, seq).1);
+    g.push(&vec![b'x'; 2 * LIMIT]);
+    assert_eq!(g.tail.len(), LIMIT);
+
+    // A long sixel start that comes in two pieces.
+    let (mut g, seq) = start();
+    let long = b"\x1bP0000;0001;0000;0000;0000;0q";
+    g.push(&long[..3]);
+    g.push(&long[3..]);
+    g.push(&vec![b'~'; 2 * LIMIT]);
+    assert!(!read_all(&mut g, seq).1);
+}
+
+#[test]
+fn a_picture_in_frames_stays_unread_until_its_last_frame() {
+    let mut g = Grid::new(10, 40);
+    g.used = true;
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    g.push(b"\x1bPq");
+    g.push(&vec![b'~'; FRAME]);
+    g.push(b"\x1b\\\x07");
+    assert!(g.has_unread() && g.has_bell());
+    let ReplyV1::Frame { seq, bytes, .. } = g.read(Some(seq)) else {
+        panic!()
+    };
+    assert_eq!(bytes.len(), FRAME);
+    assert!(g.has_unread() && g.has_bell());
+    g.read(Some(seq));
+    assert!(!g.has_unread() && !g.has_bell());
+}
+
+#[test]
+fn a_picture_does_not_wait_for_a_pane_that_is_far_behind() {
+    // The pane was more than the kept output behind when the picture came.
+    let mut g = Grid::new(10, 40);
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    g.push(&vec![b'x'; LIMIT + 1]);
+    g.push(b"\x1b]1337;File=inline=1;size=9:");
+    g.push(&vec![b'A'; 2 * LIMIT]);
+    assert_eq!(g.tail.len(), LIMIT);
+    assert!(read_all(&mut g, seq).1);
+
+    // The picture and what follows it are more than a session holds.
+    let mut g = Grid::new(10, 40);
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    g.push(b"\x1b]1337;File=inline=1;size=9:");
+    for _ in 1..PICTURES / 8192 {
+        g.push(&[b'A'; 8192]);
+    }
+    assert!(g.tail.len() > PICTURES - 8192);
+    g.push(&[b'A'; 8192]);
+    assert_eq!(g.tail.len(), LIMIT);
+    assert!(read_all(&mut g, seq).1);
+
+    // Output with no picture in it is kept as before, also when it holds
+    // the start of another sequence.
+    let mut g = Grid::new(10, 40);
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    g.push(b"\x1b]0;title\x07\x1b[1mbold\x1bP+q544e\x1b\\");
+    g.push(&vec![b'x'; 2 * LIMIT]);
+    assert_eq!(g.tail.len(), LIMIT);
+    assert!(read_all(&mut g, seq).1);
 }
 
 #[test]

@@ -487,6 +487,98 @@ export async function tabs(page, origin) {
   await focused(middle);
   assert.equal(await strip.count(), 0);
 
+  // A closed tab comes back, as in a browser. The tab that Command+W closed
+  // was second, and it is second again, with a new shell that has the keys.
+  const idle = (id) => page.evaluate((id) => window.canopyDesk.idle(id), id);
+  await press("Meta+Shift+t");
+  await strip.waitFor();
+  let now = await desk();
+  assert.equal(now.groups.length, 2);
+  assert.equal(now.groups[0], middle);
+  const back = now.groups[1];
+  assert.equal(typeof back, "number");
+  assert(!now.sessions.find((session) => session.id === back).ended);
+  await focused(back);
+  // A tab with a split comes back with its split, from the menu of a tab.
+  await press("Meta+d");
+  await page.waitForFunction(
+    () => typeof window.canopyDesk.state().groups[1] === "object",
+  );
+  const halves = (await desk()).groups[1];
+  for (const id of [halves.first, halves.second]) await idle(id);
+  await open(halves.first);
+  await item("Close tab").click();
+  await strip.waitFor({ state: "detached" });
+  await press("Meta+t");
+  await strip.waitFor();
+  const extra = (await desk()).active;
+  await open(extra);
+  const reopen = item("Reopen closed tab");
+  assert.equal(await reopen.locator("kbd").textContent(), "⇧⌘T");
+  assert.equal(await reopen.getAttribute("aria-keyshortcuts"), "Meta+Shift+T");
+  await reopen.click();
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 3,
+  );
+  now = await desk();
+  assert.equal(now.groups[0], middle);
+  assert.equal(now.groups[2], extra);
+  assert.deepEqual(
+    { axis: now.groups[1].axis, ratio: now.groups[1].ratio },
+    { axis: halves.axis, ratio: halves.ratio },
+  );
+  const reopened = [now.groups[1].first, now.groups[1].second];
+  assert(reopened.every((id) => id > extra));
+  await focused(reopened[0]);
+  // Tabs that close together come back each to its place: the first tab
+  // that returns is the last of the strip again.
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 4,
+  );
+  const four = (await desk()).groups;
+  for (const id of [...reopened, extra, (await desk()).active]) await idle(id);
+  await open(middle);
+  await item("Close tabs to the right").click();
+  await strip.waitFor({ state: "detached" });
+  for (const count of [2, 3, 4]) {
+    await press("Meta+Shift+t");
+    await page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length === count,
+      count,
+    );
+  }
+  now = await desk();
+  assert.equal(now.groups[0], middle);
+  // The split is second again, and the two tabs after it are in their
+  // order: the one that came back first has the lower pane number.
+  assert.equal(typeof now.groups[1], "object");
+  assert.equal(typeof four[1], "object");
+  assert(now.groups[3] < now.groups[2], JSON.stringify(now.groups));
+  // In a window with no closed tab, the item is off and the key does nothing.
+  await page.reload();
+  await focused(1);
+  await press("Meta+t");
+  await strip.waitFor();
+  await press("Meta+Shift+t");
+  await open((await desk()).active);
+  assert(await item("Reopen closed tab").isDisabled());
+  assert.equal((await desk()).groups.length, 2);
+  await press("Escape");
+  await menu.waitFor({ state: "detached" });
+  // The last tab of a window can come back to the empty window.
+  for (const id of (await desk()).groups) await idle(id);
+  await press("Meta+w");
+  await strip.waitFor({ state: "detached" });
+  await press("Meta+w");
+  const again = page.getByRole("button", { name: "Reopen closed tab" });
+  await again.waitFor();
+  await again.click();
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 1,
+  );
+  await focused((await desk()).active);
+
   // Other platforms keep the sidebar until the person hides it.
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.goto(origin + "/index.html#tabs");

@@ -7,6 +7,7 @@ export const rows: Record<string, Row[]> = {
     "board.open",
     "board.draft",
     "terminal.new",
+    "group.reopen",
     "window.new",
     "group.previous",
     "group.next",

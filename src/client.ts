@@ -26,6 +26,12 @@ export interface SessionManager {
   discard?(): Promise<void>;
   notice?(): Promise<string | null>;
   reorder?(id: number, step: number): Promise<WindowStateV1>;
+  /** Keeps the tab of this pane, so that it can come back after it closes.
+   * Resolves to how many closed tabs can come back. */
+  remember?(id: number): Promise<number>;
+  /** Opens the tab that closed last again, with new shells. Resolves to the
+   * window and how many more tabs can come back, or to null when none can. */
+  reopen?(): Promise<[WindowStateV1, number] | null>;
   titles?(): Promise<TitleV1[]>;
   /** True when one of these sessions runs a program, or cannot tell. */
   busy?(ids: number[]): Promise<boolean>;
@@ -69,6 +75,8 @@ export const sessions: SessionManager = {
   discard: () => invoke("quit_unsaved"),
   notice: () => invoke("recovery_notice"),
   reorder: (id, step) => invoke("reorder_group", { id, step }),
+  remember: (id) => invoke("remember_tab", { id }),
+  reopen: () => invoke("reopen_tab"),
   titles: () => invoke("session_titles"),
   busy: (ids) => invoke("session_busy", { ids }),
   open: (url) => invoke("open_link", { url }),

@@ -324,6 +324,62 @@ export async function files(page, origin, capture) {
     await page.keyboard.press("Meta+1");
     await focused();
     await red(true);
+
+    // On a display with two device pixels for each point, a picture is
+    // drawn with the device pixels: four cells of it are twice as many
+    // pixels wide, in the same place on the screen.
+    const size = page.viewportSize();
+    const device = await page.context().newCDPSession(page);
+    await device.send("Emulation.setDeviceMetricsOverride", {
+      ...size,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+    try {
+      const sharp = page;
+      await sharp.reload();
+      await focused();
+      await say(
+        `\x1b]1337;File=inline=1;size=${atob(png).length};width=4;height=2;preserveAspectRatio=0:${png}\x07`,
+      );
+      const measured = await sharp.waitForFunction(() => {
+        const layer = document.querySelector("canvas.xterm-image-layer");
+        if (!layer?.width) return false;
+        const { data } = layer
+          .getContext("2d")
+          .getImageData(0, 0, layer.width, layer.height);
+        let left = layer.width;
+        let right = -1;
+        for (let at = 0; at < data.length; at += 4)
+          if (data[at] > 200 && data[at + 1] < 50 && data[at + 3] === 255) {
+            const x = (at / 4) % layer.width;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+          }
+        if (right < 0) return false;
+        const screen = document.querySelector(".xterm-screen");
+        return {
+          red: right - left + 1,
+          cell: screen.clientWidth / window.canopyFixture.inspect().cols,
+          canvas: layer.width,
+          shown: layer.getBoundingClientRect().width,
+          screen: screen.clientWidth,
+        };
+      });
+      const {
+        red: wide,
+        cell,
+        canvas,
+        shown,
+        screen,
+      } = await measured.jsonValue();
+      assert.equal(canvas, screen * 2);
+      assert.equal(shown, screen);
+      assert.ok(Math.abs(wide - 4 * cell * 2) <= 2, `${wide} of ${cell}`);
+    } finally {
+      await device.send("Emulation.clearDeviceMetricsOverride");
+      await device.detach();
+    }
   }
   console.log(
     "Browser passed Markdown, Mermaid and image files in Preview, and pictures in a pane",

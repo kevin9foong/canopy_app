@@ -39,6 +39,11 @@
 .task-evidence .evidence-bar span {
   flex: 1 1 200px;
 }
+.task-evidence .evidence-bar kbd {
+  margin-left: 4px;
+  color: var(--muted);
+  font: inherit;
+}
 .task-evidence :is(.evidence-bar h2, h3) {
   color: #ebeff6;
 }

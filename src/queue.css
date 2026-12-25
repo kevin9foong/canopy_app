@@ -47,6 +47,11 @@ dialog.task-queue {
   flex-wrap: wrap;
   gap: 8px;
 }
+.task-queue .queue-bar kbd {
+  margin-left: 4px;
+  color: var(--muted, #aab3c2);
+  font: inherit;
+}
 .task-queue :is(.queue-bar, p) {
   padding: var(--q-pad);
 }

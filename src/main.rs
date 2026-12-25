@@ -203,6 +203,22 @@ async fn reorder_group(
     Ok(state)
 }
 
+/// Names the tab of a pane. An empty name takes the name away.
+#[tauri::command]
+async fn rename_tab(window: tauri::WebviewWindow, id: u32, name: String) -> Result<(), String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        window
+            .state::<Registry>()
+            .rename(owner, id, &name)
+            .map_err(|e| e.to_string())?;
+        window.state::<Recovery>().changed();
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Keeps the tab of a pane, so that it can come back after it closes.
 #[tauri::command]
 async fn remember_tab(window: tauri::WebviewWindow, id: u32) -> Result<u32, String> {
@@ -749,6 +765,7 @@ fn run() -> anyhow::Result<()> {
             update::update_check,
             update::update_install,
             reorder_group,
+            rename_tab,
             remember_tab,
             reopen_tab,
             list_sessions,

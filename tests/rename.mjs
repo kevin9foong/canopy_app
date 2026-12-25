@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+
+// A person can give a tab a name. The name comes before the title of the
+// program, stays with the tab, and goes away with an empty name.
+export async function rename(page, origin) {
+  const key = "canopy.navigation.v1";
+  const press = (keys) => page.keyboard.press(keys);
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
+  const tab = (name) => strip.getByRole("tab", { name, exact: true });
+  const names = () => strip.locator(".tab-label").allTextContents();
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const desk = () => page.evaluate(() => window.canopyDesk.state());
+  const dialog = page.getByRole("dialog", { name: "Rename tab" });
+  const field = dialog.getByLabel("Tab name");
+  const item = (menu) =>
+    page
+      .getByRole("menu", { name: menu })
+      .getByRole("menuitem", { name: "Rename tab…" });
+
+  await page.goto(origin + "/index.html?platform=mac#tabs");
+  await page.reload();
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  await page.reload();
+  await focused(1);
+  await press("Meta+t");
+  await focused(2);
+  await page.evaluate(() =>
+    window.canopyDesk.title(2, "vim notes.md", "/home/me/notes"),
+  );
+  await tab("vim notes.md").waitFor();
+
+  // The menu of a tab asks for the name. The field shows the title that the
+  // tab has without a name.
+  await tab("vim notes.md").click({ button: "right" });
+  await item("Tab actions").click();
+  await dialog.waitFor();
+  assert.equal(await field.inputValue(), "");
+  assert.equal(await field.getAttribute("placeholder"), "vim notes.md");
+  assert.equal(await field.getAttribute("maxlength"), "60");
+  // The keys go to the field, and not to the window behind it.
+  await page.keyboard.type("  review  ");
+  await press("Meta+t");
+  assert.equal((await desk()).groups.length, 2);
+  await press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await tab("review").waitFor();
+  assert.deepEqual(await names(), ["Terminal 1", "review"]);
+  // The title of the program moves to the tooltip.
+  assert.equal(await tab("review").getAttribute("title"), "vim notes.md");
+  await focused(2);
+
+  // The name stays when the program reports another title.
+  await page.evaluate(() => window.canopyDesk.title(2, "make test"));
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[role="tab"][aria-selected="true"]')?.title ===
+      "make test",
+  );
+  assert.deepEqual(await names(), ["Terminal 1", "review"]);
+
+  // A pane that splits the tab is of the named tab: the tab keeps its name
+  // when its first pane closes.
+  await press("Meta+d");
+  await page.waitForFunction(
+    () => typeof window.canopyDesk.state().groups[1] === "object",
+  );
+  const added = (await desk()).groups[1].second;
+  await focused(added);
+  await page.evaluate(() => window.canopyDesk.idle(2));
+  await page.locator('[data-pane="2"] .xterm-screen').click();
+  await focused(2);
+  await press("Meta+w");
+  await focused(added);
+  assert.deepEqual((await desk()).groups, [1, added]);
+  assert.deepEqual(await names(), ["Terminal 1", "review"]);
+
+  // A double-click on the tab asks too, with the name ready to type over.
+  // Escape leaves the name as it is.
+  await tab("review").dblclick();
+  await dialog.waitFor();
+  assert.equal(await field.inputValue(), "review");
+  assert.deepEqual(
+    await field.evaluate((node) => [node.selectionStart, node.selectionEnd]),
+    [0, 6],
+  );
+  await page.keyboard.type("other");
+  await press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.deepEqual(await names(), ["Terminal 1", "review"]);
+  await focused(added);
+
+  // The pane menu asks as well, which a window with one tab needs. An empty
+  // name gives the tab back the title of its program.
+  await page.evaluate((id) => window.canopyDesk.title(id, "htop"), added);
+  await press("Control+Shift+p");
+  await item("Pane actions").click();
+  await dialog.waitFor();
+  assert.equal(await field.inputValue(), "review");
+  await field.fill("   ");
+  await press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await tab("htop").waitFor();
+  assert.deepEqual(await names(), ["Terminal 1", "htop"]);
+  await focused(added);
+  console.log(
+    "Browser passed tab names from the tab menu, a double-click and the pane menu",
+  );
+}

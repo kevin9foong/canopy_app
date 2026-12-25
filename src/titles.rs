@@ -11,6 +11,10 @@ pub struct TitleV1 {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The name that a person gave to the tab of this pane.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[test]

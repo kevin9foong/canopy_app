@@ -39,6 +39,7 @@ export function TabStrip({
   close,
   move,
   menu,
+  rename,
   doubleClickCreates = true,
 }: {
   tabs: Tab[];
@@ -50,6 +51,8 @@ export function TabStrip({
   move?: (id: number, steps: number) => void;
   /** Opens the menu of a tab at a point of the window. */
   menu?: (id: number, x: number, y: number) => void;
+  /** Asks for the name of a tab. */
+  rename?: (id: number) => void;
   // Off under an overlay title bar, where a double-click zooms the window.
   doubleClickCreates?: boolean;
 }) {
@@ -138,6 +141,7 @@ export function TabStrip({
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);
                 }}
+                onDoubleClick={() => rename?.(tab.id)}
                 onContextMenu={(event) => {
                   if (!menu || event.shiftKey) return;
                   event.preventDefault();

@@ -27,6 +27,27 @@ pub struct Saved {
     /// The folder of each pane whose shell could tell it at the last save.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<SavedFolder>,
+    /// The name that a person gave to the tab of each pane.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<SavedName>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedName {
+    pub id: u32,
+    pub name: String,
+}
+
+/// The longest name of a tab, in characters.
+pub const NAME_LIMIT: usize = 60;
+
+/// A name as a tab shows it: one line with no space around it.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= NAME_LIMIT
+        && !name.chars().any(char::is_control)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -151,6 +172,11 @@ fn validate(saved: &Saved) -> Result<()> {
     for folder in &saved.folders {
         ensure!(panes.contains_key(&folder.id) && folders.insert(folder.id));
         ensure!(valid_folder(&folder.cwd));
+    }
+    let mut names = HashSet::new();
+    for name in &saved.names {
+        ensure!(panes.contains_key(&name.id) && names.insert(name.id));
+        ensure!(valid_name(&name.name));
     }
     Ok(())
 }
@@ -301,6 +327,7 @@ mod tests {
                 folder: 0,
             }],
             folders: vec![],
+            names: vec![],
         }
     }
 
@@ -363,6 +390,37 @@ mod tests {
         backups.sort();
         invalid.sort();
         assert_eq!(backups, invalid);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn tab_names_are_saved_and_checked() -> Result<()> {
+        let root = profile("names")?;
+        let mut saved = fixture(&root);
+        // A workspace with no named tab reads as it did before tabs had names.
+        save(&root, &saved)?;
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(root.join(FILE))?)?;
+        assert!(written.get("names").is_none());
+        saved.names = vec![SavedName {
+            id: 2,
+            name: "api – review".into(),
+        }];
+        save(&root, &saved)?;
+        assert_eq!(load(&root)?.unwrap().names, saved.names);
+        let changes: &[fn(&mut Saved)] = &[
+            |s| s.names[0].id = 3,
+            |s| s.names.push(s.names[0].clone()),
+            |s| s.names[0].name = String::new(),
+            |s| s.names[0].name = " padded".into(),
+            |s| s.names[0].name = "two\nlines".into(),
+            |s| s.names[0].name = "x".repeat(NAME_LIMIT + 1),
+        ];
+        for change in changes {
+            let mut bad = saved.clone();
+            change(&mut bad);
+            assert!(save(&root, &bad).is_err());
+        }
         fs::remove_dir_all(root)?;
         Ok(())
     }

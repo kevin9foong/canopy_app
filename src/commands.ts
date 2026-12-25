@@ -49,6 +49,11 @@ const specs = {
     group: "Workspace",
     mac: ["Cmd+Shift+T"],
   },
+  "group.close": {
+    label: "Close tab",
+    group: "Workspace",
+    mac: ["Cmd+Alt+W"],
+  },
   "window.new": {
     label: "New window",
     group: "Workspace",
@@ -333,7 +338,13 @@ function pressed(chord: string, event: KeyEvent) {
     event.shiftKey !== parts.includes("Shift")
   )
     return false;
-  if (key.length === 1) return event.key.toUpperCase() === key;
+  if (key.length === 1)
+    return (
+      event.key.toUpperCase() === key ||
+      // Option on macOS turns a letter into a symbol, so the place of the
+      // key decides.
+      (event.altKey && event.code === "Key" + key)
+    );
   const prints = punctuation[key];
   if (prints) {
     // A chord without Shift is the character the key prints alone. A key

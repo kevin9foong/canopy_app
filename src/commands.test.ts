@@ -352,6 +352,24 @@ test("the platform comes from the browser's own report", () => {
   expect(detectPlatform({ platform: "Linux x86_64" })).toBe("other");
 });
 
+test("Option+Command+W closes a whole tab on macOS", () => {
+  expect(match("Cmd+Alt+W", "mac")).toBe("group.close");
+  // Option turns W into a symbol on macOS, so the place of the key decides.
+  expect(
+    matchCommand(
+      { ...press("Cmd+Alt+W"), key: "∑", code: "KeyW" },
+      "mac",
+      defaults,
+    ),
+  ).toBe("group.close");
+  expect(match("Cmd+W", "mac")).toBe("pane.close");
+  expect(shortcutLabel("group.close", "mac", defaults)).toBe("⌥⌘W");
+  // The other platforms close a tab from its menu.
+  for (const platform of ["mac", "other"] as const)
+    expect(match("Ctrl+Alt+W", platform)).toBeUndefined();
+  expect(shortcutLabel("group.close", "other", defaults)).toBe("");
+});
+
 test("Command+Shift+T reopens a closed tab on macOS, and Command+T still opens a new one", () => {
   expect(match("Cmd+Shift+T", "mac")).toBe("group.reopen");
   expect(match("Cmd+T", "mac")).toBe("terminal.new");

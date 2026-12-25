@@ -149,8 +149,16 @@ export function TabMenu({
           <hr />
         </>
       )}
-      <button role="menuitem" onClick={() => choose("close")}>
-        Close tab
+      <button
+        role="menuitem"
+        aria-label="Close tab"
+        aria-keyshortcuts={ariaShortcut("group.close", platform, keys)}
+        onClick={() => choose("close")}
+      >
+        Close tab{" "}
+        {shortcutLabel("group.close", platform, keys) && (
+          <kbd>{shortcutLabel("group.close", platform, keys)}</kbd>
+        )}
       </button>
       <button
         role="menuitem"

@@ -527,8 +527,27 @@ export async function tabs(page, origin) {
     { axis: now.groups[1].axis, ratio: now.groups[1].ratio },
     { axis: halves.axis, ratio: halves.ratio },
   );
-  const reopened = [now.groups[1].first, now.groups[1].second];
+  let reopened = [now.groups[1].first, now.groups[1].second];
   assert(reopened.every((id) => id > extra));
+  await focused(reopened[0]);
+  // Option+Command+W closes the whole tab, with both of its panes, and the
+  // menu of a tab shows the key.
+  await open(reopened[0]);
+  assert.equal(await item("Close tab").locator("kbd").textContent(), "⌥⌘W");
+  await press("Escape");
+  await menu.waitFor({ state: "detached" });
+  for (const id of reopened) await idle(id);
+  await press("Meta+Alt+w");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 2,
+  );
+  await press("Meta+Shift+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 3,
+  );
+  now = await desk();
+  assert.equal(typeof now.groups[1], "object");
+  reopened = [now.groups[1].first, now.groups[1].second];
   await focused(reopened[0]);
   // Tabs that close together come back each to its place: the first tab
   // that returns is the last of the strip again.

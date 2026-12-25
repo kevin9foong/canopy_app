@@ -860,6 +860,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         );
       case "terminal.new":
         return () => void change();
+      case "group.close":
+        return native && group && (() => closeGroup(group.id));
       case "window.new":
         return native && (() => void openWindow());
       case "sidebar.toggle":

@@ -188,13 +188,14 @@ export function Queue({
       }}
     >
       <div className="queue-bar">
-        <h2>Queue preview</h2>
+        <h2 className="dialog-title">Queue preview</h2>
         {goalCount > 0 && (
           <span className="queue-warning">
             {goalCount} local Codex {goalCount === 1 ? "goal" : "goals"}
           </span>
         )}
         <button
+          className="dialog-close"
           disabled={busy}
           onClick={close}
           aria-label="Close preview"

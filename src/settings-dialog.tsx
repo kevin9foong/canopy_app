@@ -66,8 +66,15 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       }}
     >
       <header>
-        <h2 id="settings-title">Settings</h2>
-        <button type="button" onClick={onClose} aria-keyshortcuts="Escape">
+        <h2 id="settings-title" className="dialog-title">
+          Settings
+        </h2>
+        <button
+          type="button"
+          className="dialog-close"
+          onClick={onClose}
+          aria-keyshortcuts="Escape"
+        >
           Close <kbd>Esc</kbd>
         </button>
       </header>

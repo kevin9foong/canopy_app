@@ -88,8 +88,9 @@ export function Details({ title, history, close, terminal }: Props) {
       }}
     >
       <div className="evidence-bar">
-        <h2>Task evidence</h2>
+        <h2 className="dialog-title">Task evidence</h2>
         <button
+          className="dialog-close"
           onClick={close}
           aria-label="Close details"
           aria-keyshortcuts="Escape"

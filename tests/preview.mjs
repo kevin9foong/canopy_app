@@ -200,7 +200,10 @@ export async function preview(page, origin) {
     ];
     await page.evaluate((text) => {
       window.canopyFixture.reset(
-        "old output\r\n\x1b]133;A\x07P> cat report.md\r\n\x1b]133;C\x07" +
+        Array.from({ length: 30 }, (_, row) => "old line " + (row + 1)).join(
+          "\r\n",
+        ) +
+          "\r\n\x1b]133;A\x07P> cat report.md\r\n\x1b]133;C\x07" +
           text +
           "\x1b[7m%\x1b[27m\r\n\x1b]133;A\x07P> ",
       );
@@ -224,6 +227,27 @@ export async function preview(page, origin) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await terminal();
+
+    // Scrolled back above the last command, the preview is the screen that
+    // the person reads.
+    await page.keyboard.press(query ? "Meta+Home" : "Control+Shift+Home");
+    await page
+      .locator(".xterm-rows")
+      .getByText("old line 1", { exact: true })
+      .waitFor();
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+    await body.getByText("old line 1 ", { exact: false }).first().waitFor();
+    assert.equal(await body.getByText("Long report").count(), 0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+    await page.keyboard.press(query ? "Meta+End" : "Control+Shift+End");
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "Last line" })
+      .waitFor();
 
     // While a command runs, the preview is the screen.
     await page.evaluate(() => {

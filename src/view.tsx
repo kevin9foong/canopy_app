@@ -280,8 +280,13 @@ export function App({
           });
         // The shell marked what the last command printed: that is the
         // document, however far it scrolled, and without the command line.
+        // A person who scrolled back above it reads something older.
         const last = prompts.lastOutput();
-        if (last && last.end - last.start <= outputLimit) {
+        if (
+          last &&
+          last.end - last.start <= outputLimit &&
+          buffer.viewportY + term.rows > last.start
+        ) {
           const printed = rows(last.start, last.end);
           // zsh ends an output that has no end of line with a reversed "%".
           const end = buffer.getLine(last.end - 1);

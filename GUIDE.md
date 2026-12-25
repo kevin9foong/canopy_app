@@ -60,7 +60,7 @@ Press Ctrl+Shift+Up or Ctrl+Shift+Down, or ⌘↑ and ⌘↓ on macOS, to jump t
 
 ## Use Canopy on macOS
 
-To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. A tab shows the title that its program reports. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
+To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. Right-click a tab, or press Shift+F10 on it, for its menu: **Close tab**, **Close other tabs** and **Close tabs to the right**. Canopy asks one time before it ends shells that run a program. A tab shows the title that its program reports. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
 
 <!-- mac-keys -->
 | Action | Keys |

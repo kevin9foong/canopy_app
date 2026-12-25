@@ -370,6 +370,67 @@ export async function tabs(page, origin) {
   await page.mouse.up();
   assert.deepEqual(await names(), before);
 
+  // A tab has a menu, as a browser tab has. It closes the tabs after the
+  // tab, or every other tab with one question for all of them.
+  const added = [];
+  for (let n = 0; n < 3; n++) {
+    const last = (await desk()).active;
+    await press("Meta+t");
+    await page.waitForFunction(
+      (last) => window.canopyDesk.state().active !== last,
+      last,
+    );
+    added.push((await desk()).active);
+  }
+  const [, middle, end] = added;
+  await focused(end);
+  const menu = page.getByRole("menu", { name: "Tab actions" });
+  const item = (name) => menu.getByRole("menuitem", { name, exact: true });
+  const open = async (id) => {
+    await tab("Terminal " + id).click({ button: "right" });
+    await menu.waitFor();
+  };
+  await open(middle);
+  assert.equal(await item("New tab").locator("kbd").textContent(), "⌘T");
+  assert.equal(
+    await item("New tab").getAttribute("aria-keyshortcuts"),
+    "Meta+T",
+  );
+  // The menu does not select the tab, and Escape gives the keys back.
+  await selected("Terminal " + end);
+  await press("Escape");
+  await menu.waitFor({ state: "detached" });
+  await focused(end);
+  // A shell at its prompt closes with no question.
+  await page.evaluate((id) => window.canopyDesk.idle(id), end);
+  await open(middle);
+  await item("Close tabs to the right").click();
+  await tab("Terminal " + end).waitFor({ state: "detached" });
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  // The last tab has no tab after it. The menu key opens the menu too.
+  await tab("Terminal " + middle).click();
+  await focused(middle);
+  await tab("Terminal " + middle).focus();
+  await press("Shift+F10");
+  await menu.waitFor();
+  assert(await item("Close tabs to the right").isDisabled());
+  await item("Close other tabs").click();
+  const all = page.getByRole("dialog", { name: /^Close \d+ tabs\?$/ });
+  await all.waitFor();
+  await press("Escape");
+  await all.waitFor({ state: "detached" });
+  await focused(middle);
+  assert((await names()).length > 2);
+  await open(middle);
+  await item("Close other tabs").click();
+  await all.getByRole("button", { name: "End sessions" }).click();
+  await focused(middle);
+  assert.equal(await strip.count(), 0);
+  assert.deepEqual(
+    (await desk()).sessions.map((session) => session.id),
+    [middle],
+  );
+
   // Other platforms keep the sidebar until the person hides it.
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.goto(origin + "/index.html#tabs");

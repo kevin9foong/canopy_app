@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Keymap } from "./keymap";
 import {
   ariaShortcut,
@@ -17,31 +17,25 @@ export interface MenuPosition {
   id: number;
   x: number;
   y: number;
+  /** The menu is for the tab with this id, not for a pane. */
+  tab?: boolean;
 }
+export type TabAction = "new" | "close" | "others" | "right";
 
-export function PaneMenu({
-  keys,
+/** A menu at a point of the window. The arrow keys move through its items,
+ * and Escape, Tab or a press outside it closes it. */
+function Menu({
+  label,
   position,
-  zoom,
-  canZoom,
-  destinations,
-  choose,
   close,
+  children,
 }: {
-  keys: Keymap;
+  label: string;
   position: MenuPosition;
-  zoom: boolean;
-  canZoom: boolean;
-  destinations?: { current: number; groups: number[]; windows: number[] };
-  choose: (action: PaneAction) => void;
   close: (focus: boolean) => void;
+  children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const platform = currentPlatform();
-  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
-  // Windows menus keep their compact form: "Ctrl ⇧ D".
-  const hint = (id: CommandId) =>
-    shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -61,7 +55,7 @@ export function PaneMenu({
   return (
     <div
       role="menu"
-      aria-label="Pane actions"
+      aria-label={label}
       className="pane-menu"
       ref={ref}
       style={{
@@ -87,6 +81,87 @@ export function PaneMenu({
         }
       }}
     >
+      {children}
+    </div>
+  );
+}
+
+/** The menu of a tab: what a browser offers on its tabs. */
+export function TabMenu({
+  keys,
+  position,
+  others,
+  right,
+  choose,
+  close,
+}: {
+  keys: Keymap;
+  position: MenuPosition;
+  // There are other tabs, and tabs to the right of this one.
+  others: boolean;
+  right: boolean;
+  choose: (action: TabAction) => void;
+  close: (focus: boolean) => void;
+}) {
+  const platform = currentPlatform();
+  return (
+    <Menu label="Tab actions" position={position} close={close}>
+      <button
+        role="menuitem"
+        aria-label="New tab"
+        aria-keyshortcuts={ariaShortcut("terminal.new", platform, keys)}
+        onClick={() => choose("new")}
+      >
+        New tab{" "}
+        <kbd>
+          {shortcutLabel("terminal.new", platform, keys).replace(
+            "Ctrl+Shift+",
+            "Ctrl ⇧ ",
+          )}
+        </kbd>
+      </button>
+      <hr />
+      <button role="menuitem" onClick={() => choose("close")}>
+        Close tab
+      </button>
+      <button
+        role="menuitem"
+        disabled={!others}
+        onClick={() => choose("others")}
+      >
+        Close other tabs
+      </button>
+      <button role="menuitem" disabled={!right} onClick={() => choose("right")}>
+        Close tabs to the right
+      </button>
+    </Menu>
+  );
+}
+
+export function PaneMenu({
+  keys,
+  position,
+  zoom,
+  canZoom,
+  destinations,
+  choose,
+  close,
+}: {
+  keys: Keymap;
+  position: MenuPosition;
+  zoom: boolean;
+  canZoom: boolean;
+  destinations?: { current: number; groups: number[]; windows: number[] };
+  choose: (action: PaneAction) => void;
+  close: (focus: boolean) => void;
+}) {
+  const platform = currentPlatform();
+  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
+  // Windows menus keep their compact form: "Ctrl ⇧ D".
+  const hint = (id: CommandId) =>
+    shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
+  return (
+    <Menu label="Pane actions" position={position} close={close}>
       <button
         role="menuitem"
         aria-label="Split right"
@@ -159,7 +234,7 @@ export function PaneMenu({
           </button>
         </>
       )}
-    </div>
+    </Menu>
   );
 }
 

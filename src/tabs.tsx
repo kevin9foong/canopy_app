@@ -38,6 +38,7 @@ export function TabStrip({
   create,
   close,
   move,
+  menu,
   doubleClickCreates = true,
 }: {
   tabs: Tab[];
@@ -47,6 +48,8 @@ export function TabStrip({
   create: () => void;
   close?: (id: number) => void;
   move?: (id: number, steps: number) => void;
+  /** Opens the menu of a tab at a point of the window. */
+  menu?: (id: number, x: number, y: number) => void;
   // Off under an overlay title bar, where a double-click zooms the window.
   doubleClickCreates?: boolean;
 }) {
@@ -135,7 +138,23 @@ export function TabStrip({
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);
                 }}
+                onContextMenu={(event) => {
+                  if (!menu || event.shiftKey) return;
+                  event.preventDefault();
+                  menu(tab.id, event.clientX, event.clientY);
+                }}
                 onKeyDown={(event) => {
+                  // The menu key, and Shift+F10 where a keyboard has none.
+                  if (
+                    menu &&
+                    (event.key === "ContextMenu" ||
+                      (event.key === "F10" && event.shiftKey))
+                  ) {
+                    event.preventDefault();
+                    const box = event.currentTarget.getBoundingClientRect();
+                    menu(tab.id, box.left, box.bottom);
+                    return;
+                  }
                   const step =
                     event.key === "ArrowRight"
                       ? 1

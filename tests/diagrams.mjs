@@ -113,6 +113,48 @@ export async function diagrams(page, origin) {
     .getByRole("button", { name: "Copy source" })
     .click();
   assert.equal(await clipboard(), "graph TD\n  A[Plan] --> B[Ship]");
+
+  // A small diagram shows at its own size, and a wide one fits the dialog.
+  await figures.getByRole("button", { name: "Copy SVG" }).click();
+  await figures.getByRole("button", { name: "Copied" }).waitFor();
+  const own = Number(/viewBox="\S+ \S+ (\S+)/.exec(await clipboard())[1]);
+  const picture = figures.locator("img");
+  assert.equal(await picture.evaluate((img) => img.width), Math.round(own));
+  await show([
+    "flowchart LR",
+    "  A[Collect the input] --> B[Check each record] --> C[Store the result]",
+    "  C --> D[Write the report] --> E[Send the message] --> F[Close the job]",
+  ]);
+  await picture.waitFor();
+  const inside = await picture.boundingBox();
+  const frame = await figures.boundingBox();
+  assert.ok(inside.x >= frame.x, `${inside.x} left of ${frame.x}`);
+  assert.ok(inside.x + inside.width <= frame.x + frame.width);
+  assert.ok(inside.width > frame.width - 4, `${inside.width} wide`);
+
+  // Text after the diagram is laid out as a document.
+  await show([
+    "flowchart LR",
+    "  A --> B",
+    "",
+    "## Notes",
+    "",
+    "- **one**",
+    "- two",
+  ]);
+  await figures.locator("img").waitFor();
+  assert.equal(await figures.count(), 1);
+  await dialog.getByRole("heading", { name: "Notes" }).waitFor();
+  assert.deepEqual(await dialog.locator("li").allTextContents(), [
+    "one",
+    "two",
+  ]);
+  await dialog.getByRole("button", { name: "Copy Markdown" }).waitFor();
+
+  // A listing is not a diagram because its first name is a diagram word.
+  await show(["architecture", "docs", "src"]);
+  await dialog.locator("p").filter({ hasText: "architecture" }).waitFor();
+  assert.equal(await figures.count(), 0);
   console.log(
     "Browser passed Mermaid diagrams, bare and fenced, as inert images",
   );

@@ -142,6 +142,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [preview, setPreview] = useState<PreviewSource>();
   const previewed = useRef(preview);
   previewed.current = preview;
+  // Counts the files that Preview was asked to show.
+  const asked = useRef(0);
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -160,11 +162,19 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const selected = useRef<HTMLButtonElement>(null);
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [layouts, setLayouts] = useState<Record<number, Tree>>({});
-  const [zoom, setZoom] = useState(false);
+  // The pane of a tab that hides the other panes of its tab.
+  const [zoomed, setZoomed] = useState<number[]>([]);
   const [menu, setMenu] = useState<MenuPosition>();
   const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
-  const recent = useRef(new Map<number, number>());
+  // The panes that had the keyboard, the latest last.
+  const recent = useRef<number[]>([]);
+  // The pane of a tab that had the keyboard last.
+  const lastOf = (ids: number[]) =>
+    [...recent.current].reverse().find((id) => ids.includes(id));
   const active = catalog?.active;
+  const zoom = active !== undefined && zoomed.includes(active);
+  const hide = (pane: number) =>
+    setZoomed((old) => (old.includes(pane) ? old : [...old, pane]));
   const rawGroups = useMemo(() => {
     if (native)
       return native.groups.map((tree) => {
@@ -354,7 +364,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           // The previous view may have closed while the runtime was spawning.
           if (update.sessions.length > catalog.sessions.length) {
             reveal();
-            setZoom(false);
             setMenu(undefined);
           }
           setCatalog((current) => (current === catalog ? update : current));
@@ -379,19 +388,54 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     }
   }, [active, footer, switching, manager, native?.window]);
 
+  // No menu, dialog or board is open, so the terminal has the keyboard.
+  const calm =
+    !switching &&
+    !menu &&
+    !closing &&
+    !renaming &&
+    !creating &&
+    !help &&
+    !preview &&
+    !settings &&
+    (!board || board.hidden);
+  const state = useRef({ calm, focus });
+  state.current = { calm, focus };
+  useEffect(() => {
+    // A press on an empty part of the window takes the keyboard from the
+    // terminal and gives it to nothing, and so does a press that shuts a
+    // menu. The terminal takes it back, so that no typing is lost.
+    const back = () =>
+      setTimeout(() => {
+        const { calm, focus } = state.current;
+        if (calm && document.activeElement === document.body) focus();
+      });
+    document.addEventListener("pointerdown", back, true);
+    return () => document.removeEventListener("pointerdown", back, true);
+  }, []);
+
+  // A pane that goes without a word takes its divider with it, and the
+  // divider can have the keyboard. The terminal takes it then. The Find
+  // field of another pane keeps it.
   useLayoutEffect(() => {
-    if (group && active) recent.current.set(group.id, active);
-    if (
-      !switching &&
-      !menu &&
-      !closing &&
-      !renaming &&
-      !creating &&
-      !help &&
-      !preview &&
-      !settings &&
-      (!board || board.hidden)
-    ) {
+    if (calm && document.activeElement === document.body) focus();
+  }, [group?.ids.length]);
+  useLayoutEffect(() => {
+    if (group && active)
+      recent.current = [
+        ...recent.current.filter(
+          (id) =>
+            id !== active && groups.some((other) => other.ids.includes(id)),
+        ),
+        active,
+      ];
+    // Zoom lasts while its pane has the keyboard or its tab is out of
+    // view. It ends when another pane of the tab takes the keyboard.
+    const stays = (id: number) =>
+      id === active ||
+      (!group?.ids.includes(id) && groups.some((g) => g.ids.includes(id)));
+    if (!zoomed.every(stays)) setZoomed((old) => old.filter(stays));
+    if (calm) {
       selected.current?.scrollIntoView({ block: "nearest" });
       focus();
     }
@@ -495,7 +539,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         (action.kind === "move" && action.window === next.window)
       )
         reveal();
-      if (action.kind !== "add" && !quiet) setZoom(maximize);
+      if (maximize) hide(next.active);
+      // A pane that moves to another tab shows with the panes of that tab.
+      if (action.kind === "move")
+        setZoomed((old) => old.filter((id) => id !== action.id));
       setCatalog(next);
       void refreshTitles();
     } catch (reason) {
@@ -552,7 +599,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           [group.id]: split(group.tree, target, next.active, axis),
         }));
       } else if (id === undefined) reveal();
-      setZoom(maximize);
+      if (maximize) hide(next.active);
       setCatalog(next);
     } catch {
       setError(
@@ -622,20 +669,53 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       if (group.ids.length < 2) return;
       if (target !== active) {
         void change(target, undefined, active, true);
-      } else setZoom(!zoom);
+      } else if (zoom) setZoomed((old) => old.filter((id) => id !== target));
+      else hide(target);
     } else void change(undefined, action === "right" ? "x" : "y", target);
   };
   const closeAll = async (ids: number[]) => {
     // A tab that closes whole can come back. Each tab is kept just before
     // it closes, so that its place is the one it has among the tabs left.
     const whole = groups.filter((g) => g.ids.every((id) => ids.includes(id)));
+    // Another change can start between two closes, from a key or from a
+    // shell that exits. The close waits for it, so that no tab is left.
+    const shut = async (id: number) => {
+      if (!manager.apply) return;
+      for (let tries = 0; tries < 250; tries++) {
+        if (await apply({ kind: "close", id })) return;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+    };
     for (const g of whole) {
       await manager.remember?.(g.ids[0]).then(setReopenable, () => {});
-      for (const id of g.ids) await apply({ kind: "close", id });
+      for (const id of g.ids) await shut(id);
     }
     const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
-    for (const id of rest) await apply({ kind: "close", id });
+    for (const id of rest) await shut(id);
   };
+  // The panes of a question can go while it is open: their shells can
+  // exit. The question is then about the panes that are left.
+  useEffect(() => {
+    if (!closing) return;
+    const left = closing.ids.filter((id) =>
+      groups.some((g) => g.ids.includes(id)),
+    );
+    if (left.length === closing.ids.length) return;
+    const tabs = groups.filter((g) => g.ids.every((id) => left.includes(id)));
+    setClosing(
+      left.length
+        ? {
+            ids: left,
+            tab:
+              closing.tab === undefined
+                ? undefined
+                : tabs.length > 1
+                  ? tabs.length + " tabs"
+                  : tabs[0] && labelOf(tabs[0]).label,
+          }
+        : undefined,
+    );
+  });
   // A shell that waits at its prompt has nothing to lose, so its pane closes
   // with no question. A shell that runs a program asks first, and so does
   // one that the app cannot read. A second request waits for the first.
@@ -719,17 +799,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!native?.sessions.some((session) => session.id === id)) return done();
     // A close that could not start, because another change was on its way,
     // stays in the list. This runs again when that change ends.
-    const elsewhere = !group?.ids.includes(id);
-    void apply({ kind: "close", id }, false, elsewhere).then(
+    // A pane that is not in use goes without a word, so that the pane in
+    // use keeps its zoom and its open Find.
+    void apply({ kind: "close", id }, false, id !== active).then(
       (ran) => ran && done(),
     );
   }, [exited, switching]);
   // The pane a group last had in focus speaks for the whole group.
   const reportOf = (g: { id: number; ids: number[] }) => {
-    const pane =
-      g.ids.find((id) => id === active) ??
-      g.ids.find((id) => id === recent.current.get(g.id)) ??
-      g.id;
+    const pane = g.ids.find((id) => id === active) ?? lastOf(g.ids) ?? g.id;
     return titles.find((t) => t.id === pane);
   };
   // Every pane of a named tab holds the name.
@@ -755,6 +833,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (live) close(target.ids, labelOf(target).label);
     else void closeAll(target.ids);
   };
+  // The first pane of a tab names it, and that pane can go while the menu
+  // of the tab is open. The menu keeps every pane, and so finds its tab.
+  const tabMenu = (id: number, x: number, y: number) =>
+    setMenu({
+      id,
+      x,
+      y,
+      tab: true,
+      ids: groups.find((g) => g.id === id)?.ids,
+    });
+  const menuTab = menu?.tab
+    ? (groups.find((g) => g.id === menu.id) ??
+      groups.find((g) => menu.ids?.some((pane) => g.ids.includes(pane))))
+    : undefined;
   // The menu of a tab closes that tab, every other tab, or the tabs after
   // it. Several tabs close with one question.
   const chooseTab = (action: TabAction, id: number) => {
@@ -785,19 +877,30 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
   const showGroup = (id: number) => {
-    const last = recent.current.get(id);
-    void change(
-      last && groups.find((g) => g.id === id)?.ids.includes(last) ? last : id,
-    );
+    const tab = groups.find((g) => g.id === id);
+    void change((tab && lastOf(tab.ids)) ?? id);
   };
   // A document or an image, read through the pane that named it.
-  // A file that a document links to shows only if that document is still
-  // the one in view when the read ends.
-  const showFile = (pane: number, path: string, from?: PreviewSource) =>
-    manager.readFile!(pane, path).then((data) => {
-      if (from && previewed.current !== from) return;
-      setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+  // It shows only if no other file was asked for, and the preview did not
+  // change, before the read ends.
+  const showFile = (pane: number, path: string) => {
+    const from = previewed.current;
+    const turn = ++asked.current;
+    const read = async (path: string) => ({
+      path,
+      data: await manager.readFile!(pane, path),
     });
+    // "@docs/plan.md" is the file of that name, or a mention of
+    // "docs/plan.md".
+    return read(path)
+      .catch((reason) =>
+        path.startsWith("@") ? read(path.slice(1)) : Promise.reject(reason),
+      )
+      .then(({ path, data }) => {
+        if (asked.current !== turn || previewed.current !== from) return;
+        setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+      });
+  };
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
@@ -806,9 +909,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       return manager.reopen && reopenable
         ? () => void apply({ kind: "reopen" })
         : undefined;
-    // A window with no terminal can still open one.
+    // A window with no terminal can still open one, or another window.
     if (!active || !group)
-      return native && id === "terminal.new" ? () => void change() : undefined;
+      return !native
+        ? undefined
+        : id === "terminal.new"
+          ? () => void change()
+          : id === "window.new"
+            ? () => void openWindow()
+            : undefined;
     const panes = group.ids;
     const several = !zoom && panes.length > 1;
     const cycle = <T,>(items: T[], current: T, step: number) =>
@@ -832,20 +941,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "help.shortcuts":
         return () => setHelp(true);
       case "terminal.preview":
-        return () => {
-          const selected = view(active).selection.current?.() ?? "";
-          setPreview(
-            selected.trim()
-              ? { pane: active, text: selected, origin: "Selection" }
-              : {
-                  ...(view(active).screen.current?.() ?? {
-                    text: "",
-                    origin: "Screen",
-                  }),
-                  pane: active,
-                },
-          );
-        };
+        return () =>
+          setPreview({
+            ...(view(active).screen.current?.() ?? {
+              text: "",
+              origin: "Screen",
+            }),
+            pane: active,
+          });
       case "settings.open":
         return () => setSettings(true);
       case "board.open":
@@ -876,12 +979,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "group.move-down":
         return (
           manager.reorder &&
-          (() =>
-            void apply({
-              kind: "reorder",
-              id: active,
-              step: id === "group.move-up" ? -1 : 1,
-            }))
+          (() => {
+            // A tab moves among the tabs of its project. At the edge it
+            // stays where it is.
+            const project = (g: { id: number }) => bindings.get(g.id)?.project;
+            const mates = groups.filter((g) => project(g) === project(group));
+            const step = id === "group.move-up" ? -1 : 1;
+            if (mates[mates.indexOf(group) + step])
+              void apply({ kind: "reorder", id: active, step });
+          })
         );
       case "pane.previous":
         return several
@@ -1103,8 +1209,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ((path) => manager.readFile!(preview.pane, path))
           }
           openFile={
-            manager.readFile &&
-            ((path) => showFile(preview.pane, path, preview))
+            manager.readFile && ((path) => showFile(preview.pane, path))
           }
           onLink={
             manager.open &&
@@ -1147,6 +1252,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           disabled={switching}
           newHint={hint("terminal.new")}
           select={(id) => {
+            // The tab in view stays as it is: a click on it can be the
+            // first of a double-click, and its footer shows new output.
+            if (id === group?.id) return focus();
             const panes = groups.find((g) => g.id === id)?.ids;
             const waiting =
               panes?.find((pane) => hiddenBells.includes(pane)) ??
@@ -1156,9 +1264,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }}
           create={() => void change()}
           close={native ? closeGroup : undefined}
-          menu={
-            native ? (id, x, y) => setMenu({ id, x, y, tab: true }) : undefined
-          }
+          menu={native ? (id, x, y) => tabMenu(id, x, y) : undefined}
           rename={
             manager.rename
               ? (id) => {
@@ -1261,7 +1367,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     }
                     disabled={switching}
                     onClick={() =>
-                      activity ? void change(activity) : showGroup(id)
+                      id === group?.id
+                        ? focus()
+                        : activity
+                          ? void change(activity)
+                          : showGroup(id)
                     }
                     // A row does what a tab does: a middle click closes
                     // it, a double-click asks for its name, and a
@@ -1276,12 +1386,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     onContextMenu={(event) => {
                       if (!native || event.shiftKey) return;
                       event.preventDefault();
-                      setMenu({
-                        id,
-                        x: event.clientX,
-                        y: event.clientY,
-                        tab: true,
-                      });
+                      tabMenu(id, event.clientX, event.clientY);
                     }}
                     onKeyDown={(event) => {
                       if (
@@ -1294,7 +1399,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         return;
                       event.preventDefault();
                       const box = event.currentTarget.getBoundingClientRect();
-                      setMenu({ id, x: box.right, y: box.top, tab: true });
+                      tabMenu(id, box.right, box.top);
                     }}
                   >
                     <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1499,22 +1604,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           New ({pending.length})
                         </button>
                       )}
-                      {multiple && (
+                      {multiple && zoom && (
+                        // The pane menu and the key zoom a pane. This button
+                        // says that one pane hides the others.
                         <button
                           className="zoom"
                           disabled={switching}
-                          aria-label={zoom ? "Restore panes" : "Zoom pane"}
-                          aria-pressed={zoom}
+                          aria-label="Restore panes"
+                          aria-pressed
                           aria-keyshortcuts={aria("pane.zoom")}
-                          title={`${zoom ? "Restore panes" : "Zoom pane"} (${hint("pane.zoom")})`}
+                          title={`Restore panes (${hint("pane.zoom")})`}
                           onClick={() => choose("zoom")}
                         >
                           <svg aria-hidden="true" viewBox="0 0 16 16">
-                            {zoom ? (
-                              <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
-                            ) : (
-                              <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
-                            )}
+                            <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
                           </svg>
                         </button>
                       )}
@@ -1572,8 +1675,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           reopen={!!manager.reopen && reopenable > 0}
           rename={!!manager.rename}
           others={groups.length > 1}
-          right={groups.findIndex((g) => g.id === menu.id) < groups.length - 1}
-          choose={(action) => chooseTab(action, menu.id)}
+          right={groups.indexOf(menuTab!) < groups.length - 1}
+          choose={(action) => chooseTab(action, menuTab?.id ?? menu.id)}
           close={(restore) => {
             setMenu(undefined);
             if (restore) focus();

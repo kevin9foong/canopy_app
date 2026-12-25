@@ -6,25 +6,68 @@ export function tidy(text: string): string {
   const kept = lines.map((line) => line.replace(/[ \t\u00a0]+$/, ""));
   while (kept.length && !kept[0]) kept.shift();
   while (kept.length && !kept[kept.length - 1]) kept.pop();
-  const indent = Math.min(
-    ...kept
-      .filter(Boolean)
-      .map((line) => line.length - line.trimStart().length),
+  const indent = sharedIndent(kept);
+  return kept.map((line) => line.slice(indent)).join("\n");
+}
+
+const sharedIndent = (lines: string[]) =>
+  lines.reduce(
+    (least, line) => (line.trim() ? Math.min(least, line.search(/\S/)) : least),
+    Infinity,
   );
-  const out: string[] = [];
-  let blank = 0;
-  for (const line of kept) {
-    blank = line ? 0 : blank + 1;
-    if (blank < 2) out.push(line.slice(Number.isFinite(indent) ? indent : 0));
-  }
-  return out.join("\n");
+
+// A drag that starts at the first character of a line leaves out the indent
+// before it. The first line gets it back, up to the indent of the lines
+// below: a column selection has no indent there.
+export function selectionText(text: string, indent: number): string {
+  const [first, ...rest] = text.split(/\r\n?|\n/);
+  const lost = Math.min(indent, sharedIndent(rest) - sharedIndent([first]));
+  return lost > 0 ? " ".repeat(lost) + text : text;
 }
 
 /** Terminal text for Preview, and where it came from. */
-export type ScreenText = { text: string; origin: "Screen" | "Last command" };
+export type ScreenText = {
+  text: string;
+  origin: "Selection" | "Screen" | "Last command";
+  /** The start of the output is not in the text. */
+  cut?: boolean;
+};
 
 /** The most lines of one command that Preview lays out as a document. */
 export const outputLimit = 5000;
+
+// The last lines of a long output. A cut inside a code block repeats the
+// line that opened the block, or code and prose would change places.
+export function outputEnd(text: string): { text: string; cut: boolean } {
+  const lines = text.split("\n");
+  const kept = lines.splice(-outputLimit);
+  let fence: Fence | undefined;
+  for (const line of lines) fence = nextFence(fence, line);
+  if (fence) kept.unshift(fence.line);
+  return { text: kept.join("\n"), cut: lines.length > 0 };
+}
+
+// An open code fence. One inside a list item ends with the item, at the first
+// line that starts before the column `item`.
+type Fence = { line: string; marks: string; item: number };
+const fenceLine =
+  /^((?:\s*(?:[-*+]|\d{1,9}[.)])\s)*\s*)(`{3,}(?!.*`)|~{3,})(.*)$/;
+
+/** The fence that is open after a line, given the one open before it. */
+function nextFence(open: Fence | undefined, line: string): Fence | undefined {
+  if (open && line.trim() && line.search(/\S/) < open.item) open = undefined;
+  const [, lead, marks, info] = fenceLine.exec(line) ?? [];
+  if (!marks) return open;
+  const indent = lead.length;
+  if (!open)
+    return { line, marks, item: lead.trim() || indent > 3 ? indent : 0 };
+  const closes =
+    !lead.trim() &&
+    !info.trim() &&
+    marks.startsWith(open.marks) &&
+    indent < open.item + 4;
+  return closes ? undefined : open;
+}
 
 // The rows of a terminal screen as text. A row that wrapped at the edge of
 // the screen continues the row before it. The line that holds the cursor is
@@ -74,30 +117,65 @@ const diagramStart = new RegExp(
     ")$",
 );
 
+// These headers are also ordinary words, such as the name of a folder.
+const plainWord = /^[a-z]+$/;
+
+// A line without an indent that can only be a part of a diagram: a link
+// between two names, a statement, or a row of values.
+const statement = new RegExp(
+  "^(?:" +
+    [
+      '(?:\\w[\\w.-]*|\\[\\*\\])(?:[\\[({"].*?|\\s+".*?)?\\s*(?:<\\|?|[|}*o][|{o]?)?(?:--(?![a-z][a-z-])|-[>.)x]|==|(?<=\\s)\\.\\.(?!\\.))',
+      "(?:participant|actor|subgraph|class|classDef|style|linkStyle|section|title|loop|alt|opt|par|state)\\s",
+      "Note (?:over|left of|right of)\\s",
+      "end\\s*$",
+      "%%",
+      "[^,:]+,[^,:]+,\\s*[\\d.]+\\s*$",
+    ].join("|") +
+    ")",
+);
+
+// The last line of the diagram that starts at a line. It runs to the first
+// blank line that something else follows. That end is a guess.
+function diagramEnd(lines: string[], start: number): number | undefined {
+  const header = lines[start].trimEnd();
+  if (!diagramStart.test(header)) return;
+  if (
+    plainWord.test(header) &&
+    !/^\s+\S|\S[\s:,]+\S/.test(lines[start + 1] ?? "")
+  )
+    return;
+  let end = start;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (fenceLine.test(line) || /^#{1,6}\s/.test(line)) break;
+    if (!line.trim()) continue;
+    if (end < i - 1 && !/^\s/.test(line) && !statement.test(line)) break;
+    end = i;
+  }
+  return end > start ? end : undefined;
+}
+
+/** Whether a text is one diagram and nothing else. */
 export function isDiagram(text: string): boolean {
-  return diagramStart.test(text.trimStart().split("\n", 1)[0].trimEnd());
+  const lines = text.trim().split("\n");
+  return diagramEnd(lines, 0) === lines.length - 1;
 }
 
 // Agents often print a diagram without its code fence. Put the fence back,
-// so the Markdown reader sees a mermaid block and not a paragraph. The block
-// runs to the first blank line that an unindented line follows. That end is
-// a guess, so the fence says "bare" and the drawing may stop sooner.
+// so the Markdown reader sees a mermaid block and not a paragraph. Where the
+// diagram ends is a guess, so the fence says "bare" and the drawing may stop
+// sooner.
 export function fenceDiagrams(text: string): string {
-  const lines = text.split("\n");
+  const lines = text.split(/\r\n?|\n/);
   const out: string[] = [];
-  let fenced = false;
+  let fence: Fence | undefined;
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    if (fenced || !diagramStart.test(line) || !lines[i + 1]?.trim()) {
-      out.push(line);
+    fence = nextFence(fence, lines[i]);
+    const end = fence ? undefined : diagramEnd(lines, i);
+    if (end === undefined) {
+      out.push(lines[i]);
       continue;
-    }
-    let end = i + 1;
-    for (let j = i + 1; j < lines.length; j++) {
-      if (/^\s*(```|~~~)/.test(lines[j])) break;
-      if (lines[j].trim()) end = j;
-      else if (!/^\s/.test(lines[j + 1] ?? "")) break;
     }
     out.push("```mermaid bare", ...lines.slice(i, end + 1), "```");
     i = end;

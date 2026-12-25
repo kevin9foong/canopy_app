@@ -10,6 +10,11 @@ const small = (text: string) =>
     return lower.length === letter.length ? lower : letter;
   });
 
+// An accent can be a part of its letter or a mark of its own after it, and
+// both look the same. A search with such a letter takes the short form of
+// each cell, so that every match keeps its cells.
+const compose = (text: string) => text.normalize("NFC");
+
 // Search a fresh buffer on each gesture. Keep offsets for just one logical
 // line, since UTF-16 offsets and terminal columns differ for wide/combined cells.
 function scanMatches(
@@ -22,6 +27,7 @@ function scanMatches(
 ) {
   if (!query || top >= bottom) return;
   const exact = /\p{Lu}/u.test(query);
+  const composed = /[^\0-\x7f]/.test(query);
   const buffer = term.buffer.active;
   const cell = buffer.getNullCell();
   // A wrapped row holds at least floor(cols / 2) characters, even
@@ -42,8 +48,10 @@ function scanMatches(
       const line = buffer.getLine(row)!;
       const wraps = buffer.getLine(row + 1)?.isWrapped;
       const limit = wraps ? Infinity : line.translateToString(true).length;
-      const base = text.length;
-      for (let col = 0; col < term.cols && text.length - base < limit; col++) {
+      // The limit counts the row as written. A letter can grow when it is
+      // composed, so the text read so far is counted as written too.
+      let read = 0;
+      for (let col = 0; col < term.cols && read < limit; col++) {
         if (!line.getCell(col, cell) || !cell.getWidth()) continue;
         // A wide glyph moved to the next row leaves one padding cell.
         if (
@@ -56,7 +64,9 @@ function scanMatches(
             ?.getWidth() === 2
         )
           continue;
-        const chars = cell.getChars() || " ";
+        const raw = cell.getChars() || " ";
+        const chars = composed ? compose(raw) : raw;
+        read += raw.length;
         text += chars;
         const start = row * term.cols + col;
         for (let i = 0; i < chars.length; i++) {
@@ -83,6 +93,7 @@ export function visibleMatches(
   query: string,
   skipped?: number[],
 ) {
+  query = compose(query);
   const { cols, rows } = term;
   const { viewportY: top, length } = term.buffer.active;
   const bottom = Math.min(length, top + rows);
@@ -136,6 +147,7 @@ function rememberWraps(
 // never on a plain scroll. Do not move the user's selection.
 export function refreshWraps(term: Terminal, query: string, skipped: number[]) {
   skipped.length = 0;
+  query = compose(query);
   if (query.length < 2) return;
   // A proper prefix can also be a suffix without the whole query
   // being periodic (e.g. "aba"). Compute the longest such prefix.
@@ -165,6 +177,7 @@ export function findTerminal(
   skipped?: number[],
 ) {
   if (skipped) skipped.length = 0;
+  query = compose(query);
   if (!query) {
     term.clearSelection();
     return "";

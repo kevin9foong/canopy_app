@@ -20,6 +20,8 @@ export interface MenuPosition {
   y: number;
   /** The menu is for the tab with this id, not for a pane. */
   tab?: boolean;
+  /** The panes of that tab when the menu opened. */
+  ids?: number[];
   /** The menu ends at `y`: it opens above the button that asked for it. */
   above?: boolean;
 }
@@ -336,10 +338,12 @@ export function ClosePane({
           ? `This ends ${ids.length} sessions and stops their running processes.`
           : "This ends the session and stops its running processes."}
       </p>
-      <button onClick={() => dialog.current?.close()}>Cancel</button>
-      <button ref={confirm} onClick={() => close(true)}>
-        {several ? "End sessions" : "End session"}
-      </button>
+      <div>
+        <button onClick={() => dialog.current?.close()}>Cancel</button>
+        <button ref={confirm} onClick={() => close(true)}>
+          {several ? "End sessions" : "End session"}
+        </button>
+      </div>
     </dialog>
   );
 }
@@ -387,9 +391,8 @@ export function RenameTab({
         }}
       >
         <h2 id="rename-title">Rename tab</h2>
-        <label htmlFor="rename-name">Tab name</label>
         <input
-          id="rename-name"
+          aria-label="Tab name"
           ref={field}
           defaultValue={name}
           placeholder={title}
@@ -463,10 +466,12 @@ export function QuitQuestion({
         This ends every session and stops its running processes. To keep them
         running, close the window.
       </p>
-      <button onClick={stay}>Cancel</button>
-      <button ref={confirm} onClick={() => answer(true)}>
-        Quit
-      </button>
+      <div>
+        <button onClick={stay}>Cancel</button>
+        <button ref={confirm} onClick={() => answer(true)}>
+          Quit
+        </button>
+      </div>
     </dialog>
   );
 }

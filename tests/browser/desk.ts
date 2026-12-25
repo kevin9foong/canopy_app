@@ -23,6 +23,14 @@ function without(tree: Tree, id: number): Tree | undefined {
   return { ...tree, first, second };
 }
 
+// The nearest pane of the other half of the split that `id` is in.
+function beside(tree: Tree, id: number): number | undefined {
+  if (typeof tree === "number") return undefined;
+  if (tree.first === id) return leaves(tree.second)[0];
+  if (tree.second === id) return leaves(tree.first).at(-1);
+  return beside(tree.first, id) ?? beside(tree.second, id);
+}
+
 // A window with groups, splits, titles and reordering, like the desktop
 // runtime. Its state lives in memory and resets on reload.
 export function createDesk(shell: () => Fixture) {
@@ -72,6 +80,8 @@ export function createDesk(shell: () => Fixture) {
   let gate: Promise<void> | undefined;
   let ungate = () => {};
   let waits = 0;
+  // The steps that wait, by name, each with what lets it go on.
+  const slow = new Map<string, { wait: Promise<void>; go: () => void }>();
   const moves: string[] = [];
   // The panes that moved out to windows of their own.
   const away: number[] = [];
@@ -82,6 +92,12 @@ export function createDesk(shell: () => Fixture) {
   // The tabs that closed, oldest first.
   const closed: { index: number; tree: Tree; name?: string }[] = [];
   let active = 0;
+  // The panes that had the keyboard, the latest last, as in registry.rs.
+  let used: number[] = [];
+  const focus = (id: number) => {
+    used = [...used.filter((pane) => pane !== id), id];
+    active = id;
+  };
   let last = 0;
   const open = () => {
     shells.set(++last, {
@@ -93,7 +109,7 @@ export function createDesk(shell: () => Fixture) {
     return last;
   };
   groups.push(open());
-  active = 1;
+  focus(1);
   const index = (id: number) => groups.findIndex((g) => leaves(g).includes(id));
   const state = (): WindowStateV1 => ({
     window: 1,
@@ -187,6 +203,7 @@ export function createDesk(shell: () => Fixture) {
       }
     },
     async remember(id) {
+      await slow.get("remember")?.wait;
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
       closed.push({
@@ -212,7 +229,7 @@ export function createDesk(shell: () => Fixture) {
       const { name } = tab;
       if (name) for (const id of leaves(tree)) titles.set(id, { id, name });
       groups.splice(Math.min(tab.index, groups.length), 0, tree);
-      active = leaves(tree)[0];
+      focus(leaves(tree)[0]);
       return [state(), closed.length];
     },
     async apply(action: ActionV1) {
@@ -221,6 +238,7 @@ export function createDesk(shell: () => Fixture) {
         await gate;
         waits--;
       }
+      await slow.get(action.kind)?.wait;
       switch (action.kind) {
         case "create": {
           const id = open();
@@ -236,41 +254,66 @@ export function createDesk(shell: () => Fixture) {
               axis,
             );
           else groups.push(id);
-          active = id;
+          focus(id);
           break;
         }
         case "select":
           if (!shells.has(action.id)) throw Error("unknown pane");
-          active = action.id;
+          focus(action.id);
           shells.get(active)!.unread = false;
           shells.get(active)!.bell = false;
           break;
         case "close": {
           const at = index(action.id);
+          const near = beside(groups[at], action.id);
           const rest = without(groups[at], action.id);
           if (rest === undefined) groups.splice(at, 1);
           else groups[at] = rest;
           shells.delete(action.id);
           titles.delete(action.id);
-          if (active === action.id)
-            active =
-              rest !== undefined
-                ? leaves(rest)[0]
-                : (leaves(groups[Math.min(at, groups.length - 1)] ?? 0)[0] ??
-                  0);
+          used = used.filter((pane) => pane !== action.id);
+          if (active !== action.id) break;
+          const next = leaves(groups[Math.min(at, groups.length - 1)] ?? 0);
+          const pane =
+            near ??
+            [...used].reverse().find((id) => next.includes(id)) ??
+            next[0];
+          if (pane) focus(pane);
+          else active = 0;
           break;
         }
         case "move": {
-          // Only a move to a new window. As on the desktop, the pane goes
-          // with its shell, and this window falls back to its first tab.
-          if (action.window !== 0) throw Error("unsupported fixture move");
-          if (moveFails) throw Error("window unavailable");
+          // A move to a new window, or to a tab of this one. As on the
+          // desktop, the pane goes with its shell, and the keyboard stays
+          // here by the rule of a close.
+          const here = action.window === 1;
+          if (!here && action.window !== 0)
+            throw Error("unsupported fixture move");
+          if (!here && moveFails) throw Error("window unavailable");
           const at = index(action.id);
+          const near = beside(groups[at], action.id);
           const rest = without(groups[at], action.id);
           if (rest === undefined) groups.splice(at, 1);
           else groups[at] = rest;
+          used = used.filter((pane) => pane !== action.id);
+          if (here) {
+            if (action.target === null) groups.push(action.id);
+            else {
+              const to = index(action.target);
+              groups[to] = split(groups[to], action.target, action.id, "x");
+            }
+            focus(action.id);
+            break;
+          }
           away.push(action.id);
-          if (active === action.id) active = leaves(groups[0] ?? 0)[0] ?? 0;
+          if (active !== action.id) break;
+          const next = leaves(groups[Math.min(at, groups.length - 1)] ?? 0);
+          const pane =
+            near ??
+            [...used].reverse().find((id) => next.includes(id)) ??
+            next[0];
+          if (pane) focus(pane);
+          else active = 0;
           break;
         }
         case "resize":
@@ -311,6 +354,16 @@ export function createDesk(shell: () => Fixture) {
     },
     /** True while a close waits. */
     closeWaits: () => waits > 0,
+    /** Every "remember" or action of this kind waits until letGo. */
+    holdStep(step: string) {
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      slow.set(step, { wait, go });
+    },
+    letGo(step: string) {
+      slow.get(step)?.go();
+      slow.delete(step);
+    },
     /** The next read of this file waits until unhold. */
     hold(path: string) {
       held.set(path, () => {});

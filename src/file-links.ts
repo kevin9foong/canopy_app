@@ -55,7 +55,12 @@ export function findPaths(line: string): { path: string; start: number }[] {
   return [...line.matchAll(pattern)]
     .map(({ 0: text, index }) => {
       const italic = line[index + text.length] === "_";
-      const path = text.replace(italic ? italicMarks : marks, "");
+      const bare = text.replace(italic ? italicMarks : marks, "");
+      // A mention has an @ before its path, and a folder can have one in
+      // its name. The @ stays, and the reader tries the path both ways.
+      const path = text.slice(0, -bare.length || undefined).endsWith("@")
+        ? "@" + bare
+        : bare;
       return { path, start: index + text.length - path.length };
     })
     .filter(({ path }) => !/^(?:[a-z][a-z0-9+.-]*:\/\/|\.\w+$)/i.test(path));

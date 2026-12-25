@@ -798,10 +798,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const showFile = (pane: number, path: string) => {
     const from = previewed.current;
     const turn = ++asked.current;
-    return manager.readFile!(pane, path).then((data) => {
-      if (asked.current !== turn || previewed.current !== from) return;
-      setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+    const read = async (path: string) => ({
+      path,
+      data: await manager.readFile!(pane, path),
     });
+    // "@docs/plan.md" is the file of that name, or a mention of
+    // "docs/plan.md".
+    return read(path)
+      .catch((reason) =>
+        path.startsWith("@") ? read(path.slice(1)) : Promise.reject(reason),
+      )
+      .then(({ path, data }) => {
+        if (asked.current !== turn || previewed.current !== from) return;
+        setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+      });
   };
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.

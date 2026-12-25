@@ -236,3 +236,11 @@ it("ignores case until the search has a capital letter", () => {
   expect(findTerminal(wide, "stanbul", 0)).toBe("1 of 1");
   expect(select).toHaveBeenLastCalledWith(3, 0, 7);
 });
+
+it("finds text after a letter that grows when it is composed", () => {
+  // U+0958 is one unit as written and two when composed.
+  const { term } = terminal(20, [
+    line("\u0958\u0958\u0958 \u0939\u093f\u0902\u0926\u0940"),
+  ]);
+  expect(findTerminal(term, "\u0926\u0940", 0)).toBe("1 of 1");
+});

@@ -188,6 +188,15 @@ test("a text with more than its diagram is not a diagram", () => {
   }
 });
 
+test("prose after a diagram and a blank line is not a part of it", () => {
+  for (const prose of [
+    "npm --version prints the **version**.",
+    "Totals: 3 passed, 2 failed, 5",
+    "Wait... that is old",
+  ])
+    expect(isDiagram("flowchart LR\n  A --> B\n\n" + prose), prose).toBe(false);
+});
+
 test("a diagram without an indent goes on after a blank line", () => {
   for (const text of [
     "sequenceDiagram\nparticipant A\n\nA->>B: hi\n\nNote over A: done",

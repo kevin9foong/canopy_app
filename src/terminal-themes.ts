@@ -79,6 +79,19 @@ const table: [string, string, boolean, string][] = [
   ],
 ];
 
+const luminance = (colour: string) => {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const part = parseInt(colour.slice(at, at + 2), 16) / 255;
+    return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** The contrast of two colours, from 1 to 21. */
+export const contrast = (a: string, b: string) => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+};
+
 const fields = [
   "background",
   "foreground",
@@ -108,6 +121,15 @@ export const colourThemes: readonly Colours[] = table.map(
   ([id, name, light, values]) => {
     const theme: Colours["theme"] = { background: "", foreground: "" };
     values.split(" ").forEach((value, at) => (theme[fields[at]] = "#" + value));
+    // The character under a block cursor must read. Where the set gives a
+    // faint pair, the text takes the background or the foreground of the
+    // set, whichever reads better on the cursor.
+    const { cursor, cursorAccent, background, foreground } = theme;
+    if (cursor && cursorAccent && contrast(cursorAccent, cursor) < 3)
+      theme.cursorAccent =
+        contrast(background, cursor) > contrast(foreground, cursor)
+          ? background
+          : foreground;
     return { id, name, light, theme };
   },
 );

@@ -1,4 +1,4 @@
-import { isLightPalette, lightTheme } from "./palette";
+import { darkTheme, isLightPalette, lightTheme } from "./palette";
 import {
   chosenColours,
   loadSettings,
@@ -120,33 +120,8 @@ export function App({
     // Some named colours are faint on their background. The terminal lifts
     // those to this contrast, and leaves the colours of Canopy as they are.
     const namedContrast = 3;
-    const currentTheme = () => {
-      const named = chosenColours();
-      if (named) return named.theme;
-      if (isLightPalette()) return lightTheme;
-      const surface = getComputedStyle(node);
-      return {
-        background: surface.backgroundColor,
-        foreground: surface.color,
-        cursor: surface.getPropertyValue("--accent").trim(),
-        cursorAccent: surface.backgroundColor,
-        selectionBackground: "#435671",
-        red: "#ff8c88",
-        green: "#91d6a1",
-        yellow: "#efcb82",
-        blue: "#89b4ff",
-        magenta: "#d5a2f3",
-        cyan: "#82d4da",
-        white: "#dcdfe5",
-        brightBlack: "#9098a6",
-        brightRed: "#ffa9a3",
-        brightGreen: "#aff0bb",
-        brightYellow: "#ffe1a2",
-        brightBlue: "#accbff",
-        brightMagenta: "#e6c0ff",
-        brightCyan: "#a7f3f6",
-      };
-    };
+    const currentTheme = () =>
+      chosenColours()?.theme ?? (isLightPalette() ? lightTheme : darkTheme);
     const term = new Terminal({
       ...terminalOptions(loadSettings()),
       lineHeight: 1.05,

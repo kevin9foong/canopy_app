@@ -194,6 +194,27 @@ export async function settings(page, origin, capture) {
   );
   assert.equal(await theme("Dark").isChecked(), true);
 
+  // A terminal in a tab that is out of view keeps the colours of Canopy
+  // when a setting changes.
+  await press("Escape");
+  await focused(1);
+  const ink = await style(1, "color");
+  assert.equal(ink, "rgb(229, 233, 240)");
+  await press("Meta+t");
+  await focused(2);
+  await press("Meta+Comma");
+  await dialog.waitFor();
+  await size.getByRole("button", { name: "Larger font" }).click();
+  await size.getByRole("button", { name: "Smaller font" }).click();
+  await press("Escape");
+  await focused(2);
+  await page.evaluate(() => window.canopyDesk.idle(2));
+  await press("Meta+w");
+  await focused(1);
+  assert.equal(await style(1, "color"), ink);
+  await press("Meta+Comma");
+  await dialog.waitFor();
+
   // Named colours change the terminal and the window around it. A dark
   // window and a light window each keep their own.
   const colours = dialog.getByLabel("Colours", { exact: true });
@@ -219,31 +240,35 @@ export async function settings(page, origin, capture) {
     window.canopyFixture.reset("\x1b[90mfaint\x1b[0m plain");
     window.canopyFixture.advance(50);
   });
-  const faint = rows(1).locator("span", { hasText: /^faint$/ });
-  await faint.waitFor();
-  const contrast = () =>
-    faint.evaluate((node) => {
+  await rows(1)
+    .locator("span", { hasText: /^faint$/ })
+    .waitFor();
+  // The terminal draws its rows again for new colours, so each look finds
+  // the text again.
+  const readable = () =>
+    page.waitForFunction(() => {
+      const node = [
+        ...document.querySelectorAll('[data-pane="1"] .xterm-rows span'),
+      ].find((span) => span.textContent === "faint");
+      const parts = (colour) => colour.match(/[\d.]+/g)?.slice(0, 3);
+      const text = node && parts(getComputedStyle(node).color);
+      const back = parts(getComputedStyle(document.body).backgroundColor);
+      if (!text || !back) return false;
       const light = (colour) => {
-        const [r, g, b] = colour
-          .match(/\d+/g)
-          .slice(0, 3)
-          .map((part) => {
-            const value = part / 255;
-            return value <= 0.03928
-              ? value / 12.92
-              : ((value + 0.055) / 1.055) ** 2.4;
-          });
+        const [r, g, b] = colour.map((part) => {
+          const value = part / 255;
+          return value <= 0.03928
+            ? value / 12.92
+            : ((value + 0.055) / 1.055) ** 2.4;
+        });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      const [high, low] = [
-        light(getComputedStyle(node).color),
-        light(getComputedStyle(document.body).backgroundColor),
-      ].sort((a, b) => b - a);
-      return (high + 0.05) / (low + 0.05);
+      const [high, low] = [light(text), light(back)].sort((a, b) => b - a);
+      return (high + 0.05) / (low + 0.05) >= 2.95;
     });
   await colours.selectOption({ label: "Tokyo Night" });
   assert.equal((await shown()).window, "rgb(26, 27, 38)");
-  assert((await contrast()) >= 2.95, String(await contrast()));
+  await readable();
   await colours.selectOption({ label: "Dracula" });
   let now = await shown();
   assert.deepEqual(

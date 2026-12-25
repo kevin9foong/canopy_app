@@ -80,7 +80,7 @@ export function createDesk(shell: () => Fixture) {
   const held = new Map<string, () => void>();
   let groups: Tree[] = [];
   // The tabs that closed, oldest first.
-  const closed: { index: number; tree: Tree }[] = [];
+  const closed: { index: number; tree: Tree; name?: string }[] = [];
   let active = 0;
   let last = 0;
   const open = () => {
@@ -189,7 +189,11 @@ export function createDesk(shell: () => Fixture) {
     async remember(id) {
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
-      closed.push({ index: at, tree: structuredClone(groups[at]) });
+      closed.push({
+        index: at,
+        tree: structuredClone(groups[at]),
+        name: titles.get(id)?.name,
+      });
       if (closed.length > 10) closed.shift();
       return closed.length;
     },
@@ -204,6 +208,9 @@ export function createDesk(shell: () => Fixture) {
           ? open()
           : { ...tree, first: fresh(tree.first), second: fresh(tree.second) };
       const tree = fresh(tab.tree);
+      // The tab comes back with the name it had.
+      const { name } = tab;
+      if (name) for (const id of leaves(tree)) titles.set(id, { id, name });
       groups.splice(Math.min(tab.index, groups.length), 0, tree);
       active = leaves(tree)[0];
       return [state(), closed.length];

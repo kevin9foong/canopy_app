@@ -143,16 +143,27 @@ export async function rename(page, origin) {
   await tab("kept").waitFor();
   await focused(last);
 
+  // A named tab that is closed and opened again shows its name.
+  await page.evaluate((id) => window.canopyDesk.idle(id), last);
+  await press("Meta+w");
+  await focused(1);
+  assert.equal(await tab("kept").count(), 0);
+  await press("Meta+Shift+t");
+  await tab("kept").waitFor();
+  const back = (await desk()).active;
+  await focused(back);
+  await page.evaluate((id) => window.canopyDesk.idle(id), back);
+
   // The dialog of a tab that is gone does not come back with the next tab.
   await page.evaluate(() => window.canopyDesk.idle(1));
   await strip.getByRole("tab").first().click();
   await focused(1);
   await press("Meta+w");
-  await focused(last);
+  await focused(back);
   await press("Control+Shift+p");
   await item("Pane actions").click();
   await dialog.waitFor();
-  await page.evaluate((id) => window.canopyDesk.end(id), last);
+  await page.evaluate((id) => window.canopyDesk.end(id), back);
   const create = page.getByRole("button", { name: /^New tab/ });
   await create.waitFor();
   assert.equal(await dialog.count(), 0);

@@ -649,8 +649,9 @@ impl Registry {
     pub fn rename(&self, window: u32, id: u32, name: &str) -> Result<()> {
         let name: String = name.chars().filter(|c| !c.is_control()).collect();
         let name: String = name.trim().chars().take(storage::NAME_LIMIT).collect();
-        // A cut can end on a joiner, which then joins nothing.
-        let name = name.trim_end().trim_end_matches('\u{200d}');
+        // A cut can end on a joiner, which then joins nothing. A space can
+        // stand before it, so both go together.
+        let name = name.trim_end_matches(|c: char| c == '\u{200d}' || c.is_whitespace());
         // A name of marks that do not show would leave the tab blank.
         let hidden = |c: char| {
             c.is_whitespace()
@@ -660,6 +661,11 @@ impl Registry {
                 )
         };
         let name = if name.chars().all(hidden) { "" } else { name };
+        // A name that the saved file refuses would stop every later save.
+        ensure!(
+            name.is_empty() || storage::valid_name(name),
+            "tab name is not valid"
+        );
         let mut state = self.state.lock().unwrap();
         let groups = &state.window(window)?.groups;
         let group = groups
@@ -1408,6 +1414,18 @@ fn a_tab_keeps_the_name_a_person_gives_it() -> Result<()> {
     // A name of marks that do not show is no name.
     registry.rename(1, 3, "\u{200b}\u{feff} \u{ad}")?;
     assert_eq!(name(3)?, None);
+    // A name that ends in a space and a joiner keeps neither, and every
+    // name the registry holds is one that the saved file accepts.
+    for odd in [
+        "api \u{200d}",
+        "api\u{200d} \u{200d} ",
+        " \u{200d}api \u{200d}\u{200d}",
+    ] {
+        registry.rename(1, 3, odd)?;
+        let kept = name(3)?.unwrap();
+        assert!(storage::valid_name(&kept), "{kept:?}");
+        assert!(kept.ends_with("api"), "{kept:?}");
+    }
     registry.rename(1, 3, "logs")?;
     // A pane that moves into another tab takes the name of that tab, or
     // loses its own when that tab has none.

@@ -34,6 +34,32 @@ export async function macKeys(page, origin) {
   await press("Meta+Alt+ArrowLeft");
   await focused(1);
 
+  // Control+Command+Arrow moves the divider beside the pane.
+  // Control+Command+= makes the panes equal again.
+  const width = (id) =>
+    page
+      .locator(`[data-pane="${id}"]`)
+      .evaluate((node) => node.getBoundingClientRect().width);
+  const even = await width(1);
+  await press("Control+Meta+ArrowRight");
+  await page.waitForFunction(
+    (was) =>
+      document.querySelector('[data-pane="1"]').getBoundingClientRect().width >
+      was + 10,
+    even,
+  );
+  assert((await width(2)) < even - 10);
+  await press("Control+Meta+Equal");
+  await page.waitForFunction(
+    (was) =>
+      Math.abs(
+        document.querySelector('[data-pane="1"]').getBoundingClientRect()
+          .width - was,
+      ) < 2,
+    even,
+  );
+  await focused(1);
+
   // Option+Arrow and the Cmd editing keys reach the shell.
   const inputs = () =>
     page.evaluate(() =>
@@ -146,6 +172,26 @@ export async function macKeys(page, origin) {
   const find = page.locator('[data-pane="1"]').getByLabel("Find terminal");
   await find.waitFor();
   assert(await find.evaluate((field) => field === document.activeElement));
+  await press("Escape");
+  await focused(1);
+
+  // Command+G and Shift+Command+G walk the matches, as Enter does.
+  await page.evaluate(() => {
+    window.canopyFixture.output("needle 1\r\nneedle 2\r\nneedle 3\r\n");
+    window.canopyFixture.advance(25);
+  });
+  await rows.filter({ hasText: "needle 3" }).waitFor();
+  await press("Meta+f");
+  await page.keyboard.type("needle");
+  const count = page.locator('[data-pane="1"] .terminal-find span');
+  await count.filter({ hasText: "of 3" }).waitFor();
+  const first = await count.textContent();
+  await press("Meta+g");
+  await count.filter({ hasNotText: first }).waitFor();
+  const second = await count.textContent();
+  assert.match(second, /^\d of 3$/);
+  await press("Meta+Shift+g");
+  await count.filter({ hasText: first }).waitFor();
   await press("Escape");
   await focused(1);
 

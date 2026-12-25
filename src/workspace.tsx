@@ -1,7 +1,7 @@
 import { Board } from "./board";
 import { createPortal } from "react-dom";
 import { createRef } from "react";
-import { Splits, leaves, split, type Tree } from "./splits";
+import { Splits, equalize, leaves, nudge, split, type Tree } from "./splits";
 import {
   ClosePane,
   QuitQuestion,
@@ -816,6 +816,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return () => choose("zoom");
       case "pane.close":
         return native && (() => choose("close"));
+      case "pane.resize-left":
+      case "pane.resize-right":
+      case "pane.resize-up":
+      case "pane.resize-down": {
+        if (!several || zoom) return;
+        const back = id === "pane.resize-left" || id === "pane.resize-up";
+        const axis = id.endsWith("left") || id.endsWith("right") ? "x" : "y";
+        return () =>
+          resizeGroup(nudge(group.tree, active, axis, back ? -0.05 : 0.05));
+      }
+      case "pane.equalize":
+        return several && !zoom
+          ? () => resizeGroup(equalize(group.tree))
+          : undefined;
     }
   };
   // A window with no terminal shows no menu and no dialog. One that was

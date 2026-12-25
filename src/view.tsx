@@ -22,7 +22,12 @@ import { pixelLimit, sharpImages } from "./sharp-images";
 import { unsizedImages } from "./unsized-images";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { outputLimit, screenText, type ScreenText } from "./preview-text";
+import {
+  outputEnd,
+  screenText,
+  selectionText,
+  type ScreenText,
+} from "./preview-text";
 import { pathRanges, type Cell } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
@@ -271,6 +276,21 @@ export function App({
     if (readScreen)
       readScreen.current = () => {
         const buffer = term.buffer.active;
+        const selected = term.getSelection();
+        if (selected.trim()) {
+          const { x, y } = term.getSelectionPosition()!.start;
+          let top = y;
+          while (buffer.getLine(top)?.isWrapped) top--;
+          const line = buffer.getLine(top)?.translateToString() ?? "";
+          const indent = line.length - line.trimStart().length;
+          return {
+            text: selectionText(
+              selected,
+              top < y ? indent : Math.min(x, indent),
+            ),
+            origin: "Selection",
+          };
+        }
         const rows = (start: number, end: number) =>
           Array.from({ length: end - start }, (_, row) => {
             const line = buffer.getLine(start + row);
@@ -283,11 +303,7 @@ export function App({
         // document, however far it scrolled, and without the command line.
         // A person who scrolled back above it reads something older.
         const last = prompts.lastOutput();
-        if (
-          last &&
-          last.end - last.start <= outputLimit &&
-          buffer.viewportY + term.rows > last.start
-        ) {
+        if (last && buffer.viewportY + term.rows > last.start) {
           const printed = rows(last.start, last.end);
           // zsh ends an output that has no end of line with a reversed "%"
           // and fills the rest of the row with spaces.
@@ -305,8 +321,9 @@ export function App({
           const mark = end?.getCell(x - 1);
           if (mark?.isInverse() && /^[%#]$/.test(mark.getChars()))
             tail.text = tail.text.trimEnd().slice(0, -1);
-          const text = screenText(printed);
-          if (text.trim()) return { text, origin: "Last command" };
+          const { text, cut } = outputEnd(screenText(printed));
+          if (text.trim())
+            return { text, origin: "Last command", cut: cut || last.cut };
         }
         // A full-screen program draws its own screen, and its cursor is no
         // prompt.

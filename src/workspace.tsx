@@ -832,20 +832,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "help.shortcuts":
         return () => setHelp(true);
       case "terminal.preview":
-        return () => {
-          const selected = view(active).selection.current?.() ?? "";
-          setPreview(
-            selected.trim()
-              ? { pane: active, text: selected, origin: "Selection" }
-              : {
-                  ...(view(active).screen.current?.() ?? {
-                    text: "",
-                    origin: "Screen",
-                  }),
-                  pane: active,
-                },
-          );
-        };
+        return () =>
+          setPreview({
+            ...(view(active).screen.current?.() ?? {
+              text: "",
+              origin: "Screen",
+            }),
+            pane: active,
+          });
       case "settings.open":
         return () => setSettings(true);
       case "board.open":

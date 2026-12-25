@@ -267,5 +267,122 @@ export async function preview(page, origin) {
     await dialog.waitFor({ state: "detached" });
     await terminal();
   }
+
+  const print = async (text, last) => {
+    await page.evaluate((text) => {
+      window.canopyFixture.reset(text);
+      window.canopyFixture.advance(25);
+    }, text);
+    await page.locator(".xterm-rows").filter({ hasText: last }).waitFor();
+  };
+  const ran = (lines) =>
+    "\x1b]133;A\x07P> agent\r\n\x1b]133;C\x07" +
+    lines.join("\r\n") +
+    "\r\n\x1b]133;A\x07P> ";
+  const close = async () => {
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+  };
+
+  // Code copies with every blank line, and a fence inside a longer fence is
+  // a part of the code.
+  const code = [
+    "def a():",
+    "    return 1",
+    "",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A --> B",
+    "```",
+  ];
+  await print(
+    ran(["Write this:", "", "````markdown", ...code, "````"]),
+    "````markdown",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByRole("button", { name: "Copy", exact: true }).click();
+  await body.getByRole("button", { name: "Copied" }).waitFor();
+  assert.equal(await clipboard(), code.join("\n"));
+  await close();
+
+  // Drags from the first visible character of one text to the end of
+  // another, and opens the selection.
+  const drag = async (from, to) => {
+    const [start, end] = await page.evaluate(
+      ([from, to]) =>
+        [from, to].map((text) => {
+          const walk = document.createTreeWalker(
+            document.querySelector(".xterm-rows"),
+            NodeFilter.SHOW_TEXT,
+          );
+          while (walk.nextNode()) {
+            const at = walk.currentNode.data.indexOf(text);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(walk.currentNode, at);
+            range.setEnd(walk.currentNode, at + text.length);
+            const { left, right, top, height } = range.getBoundingClientRect();
+            return { left: left + 1, right: right - 1, y: top + height / 2 };
+          }
+        }),
+      [from, to],
+    );
+    await page.mouse.move(start.left, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.right, end.y, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.press("Control+Shift+R");
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("h2 small").textContent(), "Selection");
+  };
+  await print(
+    "    # Plan\r\n\r\n    Text\r\n\r\n    - one\r\n    - two\r\n",
+    "- two",
+  );
+  await drag("# Plan", "- two");
+  await body.getByRole("heading", { name: "Plan" }).waitFor();
+  assert.deepEqual(await body.locator("li").allTextContents(), ["one", "two"]);
+  assert.equal(await body.locator(".md-code").count(), 0);
+  await close();
+  // The same drag over text that has no indent to give back.
+  await print("Steps:\r\n\r\n    cargo build\r\n", "cargo build");
+  await drag("Steps:", "cargo build");
+  assert.equal(
+    await body.locator(".md-code code").textContent(),
+    "cargo build",
+  );
+  await close();
+
+  // A long output shows its end and says that its start is cut. The second
+  // one is also longer than what the terminal keeps.
+  for (const count of [5200, 12000]) {
+    await print(
+      ran([
+        "# Top",
+        "",
+        ...Array.from({ length: count }, (_, row) => "row " + (row + 1)),
+        "",
+        `## Totals ${count}`,
+      ]),
+      `## Totals ${count}`,
+    );
+    await page.keyboard.press("Control+Shift+R");
+    await body
+      .getByText("The start of this output is cut.", { exact: false })
+      .waitFor();
+    assert.equal(
+      await dialog.locator("h2 small").textContent(),
+      "Last command",
+    );
+    assert.deepEqual(await body.getByRole("heading").allTextContents(), [
+      `Totals ${count}`,
+    ]);
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal((await clipboard()).split("\n")[0], `row ${count - 4997}`);
+    await close();
+  }
   console.log("Browser passed the Markdown preview, code copy and inert HTML");
 }

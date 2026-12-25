@@ -12,6 +12,7 @@ import {
 import {
   fenceDiagrams,
   isDiagram,
+  outputLimit,
   tidy,
   type ScreenText,
 } from "./preview-text";
@@ -22,11 +23,7 @@ export type PreviewSource = {
   /** The pane that the text or the file came from. */
   pane: number;
 } & (
-  | {
-      text: string;
-      /** Where the text came from, shown beside the title. */
-      origin: "Selection" | ScreenText["origin"];
-    }
+  | ScreenText
   | {
       /** A file opened from a path in the terminal. */
       file: { path: string; kind: FileKind; data: ArrayBuffer };
@@ -87,7 +84,7 @@ export function Preview({
         : tidy(source.text),
     [source],
   );
-  // A selection that is only a diagram needs no Markdown around it.
+  // A text that is only a diagram needs no Markdown around it.
   const diagram = file ? file.kind === "diagram" : isDiagram(text);
   // The image as a blob address: it can run no script and load nothing.
   const image = useMemo(
@@ -194,6 +191,12 @@ export function Preview({
         aria-label="Preview content"
         tabIndex={0}
       >
+        {"cut" in source && source.cut && (
+          <p className="preview-empty">
+            The start of this output is cut. Preview shows at most its last{" "}
+            {outputLimit.toLocaleString("en")} lines.
+          </p>
+        )}
         {image ? (
           <img
             className="preview-image"

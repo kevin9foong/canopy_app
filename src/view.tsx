@@ -480,19 +480,6 @@ export function App({
         }
         return;
       }
-      if (command === "terminal.find-selection") {
-        taken();
-        // The search is for one line: the first of the selection with text.
-        const text = selected()
-          .split(/[\r\n]+/)
-          .map((line) => line.trim())
-          .find(Boolean);
-        if (!text || !quit.current || node.inert) return;
-        field.value = text;
-        search();
-        setFinding(true);
-        return;
-      }
       if (
         command === "terminal.find-next" ||
         command === "terminal.find-previous"

@@ -275,12 +275,9 @@ test("a key that prints a letter is that letter, wherever it is", () => {
   expect(matchCommand(event("w", "Comma", "metaKey"), "mac", defaults)).toBe(
     "pane.close",
   );
-  expect(matchCommand(event("z", "Slash", "metaKey"), "mac", defaults)).toBe(
-    "group.reopen",
-  );
   expect(
-    matchCommand(event("q", "Slash", "metaKey"), "mac", defaults),
-  ).not.toBe("help.shortcuts");
+    matchCommand(event("z", "Slash", "metaKey"), "mac", defaults),
+  ).toBeUndefined();
   // The shell keeps Ctrl+W on both platforms.
   for (const platform of ["mac", "other"] as const)
     expect(
@@ -355,7 +352,7 @@ test("the platform comes from the browser's own report", () => {
   expect(detectPlatform({ platform: "Linux x86_64" })).toBe("other");
 });
 
-test("the keys of Ghostty for a whole tab, an undone close and the selection", () => {
+test("Option+Command+W closes a whole tab on macOS", () => {
   expect(match("Cmd+Alt+W", "mac")).toBe("group.close");
   // Option turns W into a symbol on macOS, so the place of the key decides.
   expect(
@@ -367,16 +364,10 @@ test("the keys of Ghostty for a whole tab, an undone close and the selection", (
   ).toBe("group.close");
   expect(match("Cmd+W", "mac")).toBe("pane.close");
   expect(shortcutLabel("group.close", "mac", defaults)).toBe("⌥⌘W");
-  expect(match("Cmd+Z", "mac")).toBe("group.reopen");
-  expect(match("Cmd+E", "mac")).toBe("terminal.find-selection");
-  expect(shortcutLabel("terminal.find-selection", "mac", defaults)).toBe("⌘E");
-  // The shell keeps these keys with Control, and the other platforms have
-  // no key for them.
-  for (const chord of ["Ctrl+Z", "Ctrl+E", "Ctrl+Alt+W"])
-    for (const platform of ["mac", "other"] as const)
-      expect(match(chord, platform), chord).toBeUndefined();
-  for (const id of ["group.close", "terminal.find-selection"] as const)
-    expect(shortcutLabel(id, "other", defaults)).toBe("");
+  // The other platforms close a tab from its menu.
+  for (const platform of ["mac", "other"] as const)
+    expect(match("Ctrl+Alt+W", platform)).toBeUndefined();
+  expect(shortcutLabel("group.close", "other", defaults)).toBe("");
 });
 
 test("Command+Shift+T reopens a closed tab on macOS, and Command+T still opens a new one", () => {

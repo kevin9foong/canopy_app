@@ -47,8 +47,7 @@ const specs = {
   "group.reopen": {
     label: "Reopen closed tab",
     group: "Workspace",
-    // Command+Z undoes the close, as in Ghostty. A text field keeps the key.
-    mac: ["Cmd+Shift+T", "Cmd+Z"],
+    mac: ["Cmd+Shift+T"],
   },
   "group.close": {
     label: "Close tab",
@@ -173,11 +172,6 @@ const specs = {
     group: "Terminal",
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
-  },
-  "terminal.find-selection": {
-    label: "Find selection",
-    group: "Terminal",
-    mac: ["Cmd+E"],
   },
   // In the find field. Enter and Shift+Enter do the same on every platform.
   "terminal.find-next": {

@@ -212,9 +212,6 @@
   border-top: 1px solid #414956;
   margin: 4px;
 }
-.pane-confirm::backdrop {
-  background: #0008;
-}
 .pane-confirm {
   width: 310px;
   padding: 20px;

@@ -6,9 +6,11 @@ import {
   ClosePane,
   QuitQuestion,
   PaneMenu,
+  TabMenu,
   neighbor,
   type MenuPosition,
   type PaneAction,
+  type TabAction,
 } from "./pane-menu";
 import { UsageMeter, useUsage } from "./usage-meter";
 import { UpdateNotice, useUpdate } from "./update-banner";
@@ -704,6 +706,28 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (live) close(target.ids, labelOf(target).label);
     else void closeAll(target.ids);
   };
+  // The menu of a tab closes that tab, every other tab, or the tabs after
+  // it. Several tabs close with one question.
+  const chooseTab = (action: TabAction, id: number) => {
+    setMenu(undefined);
+    const index = groups.findIndex((g) => g.id === id);
+    if (index < 0 || switching) return;
+    if (action === "new") return void change();
+    const targets =
+      action === "close"
+        ? [groups[index]]
+        : action === "others"
+          ? groups.filter((g) => g.id !== id)
+          : groups.slice(index + 1);
+    if (targets.length === 1) return closeGroup(targets[0].id);
+    const ids = targets.flatMap((g) => g.ids);
+    if (!ids.length) return;
+    const live = ids.some(
+      (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
+    );
+    if (live) close(ids, targets.length + " tabs");
+    else void closeAll(ids);
+  };
   const moveGroup = async (id: number, steps: number) => {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
@@ -1041,6 +1065,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }}
           create={() => void change()}
           close={native ? closeGroup : undefined}
+          menu={
+            native ? (id, x, y) => setMenu({ id, x, y, tab: true }) : undefined
+          }
           move={
             manager.reorder ? (id, by) => void moveGroup(id, by) : undefined
           }
@@ -1382,7 +1409,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }}
         />
       )}
-      {menu && (
+      {menu?.tab && (
+        <TabMenu
+          keys={keys}
+          position={menu}
+          others={groups.length > 1}
+          right={groups.findIndex((g) => g.id === menu.id) < groups.length - 1}
+          choose={(action) => chooseTab(action, menu.id)}
+          close={(restore) => {
+            setMenu(undefined);
+            if (restore) focus();
+          }}
+        />
+      )}
+      {menu && !menu.tab && (
         <PaneMenu
           keys={keys}
           position={menu}

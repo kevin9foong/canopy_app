@@ -19,20 +19,33 @@ export function Markdown({
   source: string;
   onLink?: (url: string) => void;
 }) {
-  // Text can nest deeper than the reader of Markdown can follow, such as
-  // a line of a thousand quote marks. It then shows as it was written.
+  // Text can nest deeper than a person can read, such as a line of a
+  // thousand quote marks: each level moves the text to the right. One
+  // engine fails on such text and another draws nothing. It shows as it
+  // was written in both.
   try {
     const [matter, rest] = frontMatter(source);
+    const tokens = lexer(rest, { gfm: true });
+    if (tooDeep(tokens, 0)) throw Error("too deep");
     return (
       <>
         {matter && <CodeBlock lang="yaml" text={matter} wrapped />}
-        {blocks(lexer(rest, { gfm: true }), onLink)}
+        {blocks(tokens, onLink)}
       </>
     );
   } catch {
     return <pre className="md-plain md-wrapped">{source}</pre>;
   }
 }
+
+// More levels of quotes and lists than fit across the dialog.
+const deepest = 60;
+const tooDeep = (tokens: Token[], level: number): boolean =>
+  level > deepest ||
+  tokens.some((token) => {
+    const inner = token as Tokens.Generic;
+    return tooDeep(inner.tokens ?? inner.items ?? [], level + 1);
+  });
 
 const yamlKey = /^[^\s#-].*?:(?:\s|$)/;
 const yamlOther = /^(?:\s|#|-\s|[\]}]|$)/;

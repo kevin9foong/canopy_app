@@ -92,7 +92,8 @@ export async function files(page, origin, capture) {
           writeText: async (text) => void (window.copied = text),
           write: async ([item]) => {
             const blob = await item.getType("image/png");
-            window.copied = `${blob.type} ${blob.size > 0}`;
+            const { width, height } = await createImageBitmap(blob);
+            window.copied = `${blob.type} ${width}x${height}`;
           },
         },
       });
@@ -172,7 +173,7 @@ export async function files(page, origin, capture) {
     assert.equal(await image.getAttribute("alt"), "chart.png");
     await dialog.getByRole("button", { name: "Copy image" }).click();
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(await page.evaluate(() => window.copied), "image/png true");
+    assert.equal(await page.evaluate(() => window.copied), "image/png 1x1");
     await close();
 
     // A vector image is drawn to a PNG for the clipboard.
@@ -183,7 +184,7 @@ export async function files(page, origin, capture) {
     await page.evaluate(() => (window.copied = undefined));
     await dialog.getByRole("button", { name: "Copy image" }).click();
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(await page.evaluate(() => window.copied), "image/png true");
+    assert.equal(await page.evaluate(() => window.copied), "image/png 320x160");
     if (capture) await capture("files");
     await close();
 
@@ -218,6 +219,98 @@ export async function files(page, origin, capture) {
     assert.match(
       (await dialog.locator("pre.md-plain").innerText()).trim(),
       /^>{5000} the last word$/,
+    );
+    await close();
+
+    // The front matter of a document is no heading. Its text shows, and the
+    // copy is the file as it is.
+    const skill =
+      "---\nname: deploy\ndescription: Use this skill when the user asks to " +
+      "deploy the app to staging or production, or to roll it back.\n---\n\n" +
+      "# Deploy\n\nText.\n";
+    await page.evaluate((skill) => {
+      const desk = window.canopyDesk;
+      desk.file("SKILL.md", skill);
+      // What "echo text > old.md" writes in Windows PowerShell 5.1.
+      const text = "\ufeff# Gr\u00fc\u00dfe\r\n";
+      const units = Uint16Array.from(text, (unit) => unit.charCodeAt(0));
+      desk.file(
+        "old.md",
+        btoa(String.fromCharCode(...new Uint8Array(units.buffer))),
+        true,
+      );
+      desk.file("bad.png", "<html>404 not found</html>");
+      desk.file("bad.md", "# Sales\n\n![Chart of sales](bad.png)\n");
+      desk.file(
+        "box.svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200"><rect width="800" height="200" fill="red"/></svg>',
+      );
+      window.canopyFixture.output(
+        "\r\nWrote SKILL.md, old.md, bad.png, bad.md and box.svg\r\n",
+      );
+      window.canopyFixture.advance(25);
+    }, skill);
+    await page.locator(".xterm-rows").filter({ hasText: "box.svg" }).waitFor();
+    await click("SKILL.md", modifier);
+    await dialog
+      .getByRole("heading", { name: "Deploy", exact: true })
+      .waitFor();
+    assert.deepEqual(
+      await dialog
+        .locator(".preview-body")
+        .getByRole("heading")
+        .allInnerTexts(),
+      ["Deploy"],
+    );
+    const matter = dialog.locator("pre").filter({ hasText: "name: deploy" });
+    assert.match(
+      await matter.innerText(),
+      /^name: deploy\ndescription: Use .*$/,
+    );
+    // A long description folds, so that all of it can be read.
+    assert.ok(
+      await matter.evaluate((pre) => pre.scrollWidth <= pre.clientWidth),
+    );
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await page.waitForFunction((skill) => window.copied === skill, skill);
+    await close();
+
+    // A UTF-16 file reads as text.
+    await click("old.md", modifier);
+    await dialog.getByRole("heading", { name: "Gr\u00fc\u00dfe" }).waitFor();
+    await close();
+
+    // A file that is no image says so, alone and in a document, and there is
+    // nothing to copy.
+    await click("bad.png", modifier);
+    await dialog
+      .getByRole("alert")
+      .filter({ hasText: "Could not show bad.png" })
+      .waitFor();
+    assert.equal(await dialog.locator("img").count(), 0);
+    assert.ok(
+      await dialog.getByRole("button", { name: "Copy image" }).isDisabled(),
+    );
+    await close();
+    await click("bad.md", modifier);
+    await dialog.getByText("Could not show bad.png").waitFor();
+    await dialog.getByText("Image: Chart of sales").waitFor();
+    assert.equal(await dialog.locator("img").count(), 0);
+    await close();
+
+    // A vector image with no size of its own copies as large as it shows.
+    await click("box.svg", modifier);
+    await image.waitFor();
+    const { width, height } = await image.evaluate((img) =>
+      img.decode().then(() => ({ width: img.width, height: img.height })),
+    );
+    assert.ok(width > 600, `shown ${width} pixels wide`);
+    await page.evaluate(() => (window.copied = undefined));
+    await dialog.getByRole("button", { name: "Copy image" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.copied),
+      `image/png ${width}x${height}`,
     );
     await close();
 
@@ -259,6 +352,7 @@ export async function files(page, origin, capture) {
     );
     assert.match(await shown.first().getAttribute("src"), /^blob:/);
     await dialog.getByText("Image: Gone").waitFor();
+    await dialog.getByText("Could not show gone.png").waitFor();
     await dialog.getByText("Image: Logo").waitFor();
     // Each file is read one time, and the web address is not read.
     assert.deepEqual((await read()).slice(before).sort(), [

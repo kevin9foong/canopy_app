@@ -26,6 +26,11 @@
   display: flex;
   flex-direction: column;
 }
+/* Labels and buttons are no part of the text that a person selects. */
+.preview header,
+.md-code figcaption {
+  user-select: none;
+}
 .preview header {
   display: flex;
   align-items: center;
@@ -85,7 +90,8 @@
 .preview-body:focus-visible {
   outline: none;
 }
-.preview-empty {
+.preview-empty,
+.md-lost {
   color: var(--soft);
 }
 .preview-body :is(h3, h4, h5, h6) {
@@ -188,8 +194,10 @@
 .md-code pre {
   padding: 10px 12px;
 }
+/* Words stay whole, so a table wider than the document scrolls. */
 .md-table {
   overflow: auto;
+  overflow-wrap: normal;
 }
 .md-table table {
   border-collapse: collapse;
@@ -209,8 +217,8 @@
 }
 .md-diagram img {
   display: block;
-  box-sizing: border-box;
-  max-width: 100%;
+  /* The drawing has its own width, and the padding is outside it. */
+  max-width: calc(100% - 28px);
   height: auto;
   margin: 0 auto;
   padding: 14px;

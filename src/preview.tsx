@@ -36,17 +36,22 @@ export type PreviewSource = {
 /**
  * An image as a PNG, which every app accepts from the clipboard. A PNG file
  * goes as it is. The app may not fetch, so the bytes come from the file and
- * not from its address.
+ * not from its address. A vector image with no size of its own takes the size
+ * that it shows at.
  */
-async function pngOf(data: ArrayBuffer, url: string): Promise<Blob> {
+async function pngOf(
+  data: ArrayBuffer,
+  shown: HTMLImageElement,
+): Promise<Blob> {
   const type = "image/png";
   if (isPng(data)) return new Blob([data], { type });
   const image = new Image();
-  image.src = url;
+  image.src = shown.src;
   await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth || 1024;
-  canvas.height = image.naturalHeight || 1024;
+  const own = image.naturalWidth >= shown.width;
+  canvas.width = own ? image.naturalWidth : shown.width;
+  canvas.height = own ? image.naturalHeight : shown.height;
   canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject()), type),
@@ -57,6 +62,18 @@ const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const isPng = (data: ArrayBuffer) =>
   data.byteLength >= signature.length &&
   signature.every((byte, at) => new Uint8Array(data)[at] === byte);
+
+/** The text of a file. Windows PowerShell 5.1 writes UTF-16 with a mark. */
+export function fileText(data: ArrayBuffer): string {
+  const [first, second] = new Uint8Array(data);
+  const encoding =
+    first === 0xff && second === 0xfe
+      ? "utf-16le"
+      : first === 0xfe && second === 0xff
+        ? "utf-16be"
+        : "utf-8";
+  return new TextDecoder(encoding).decode(data);
+}
 
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
@@ -83,7 +100,7 @@ export function Preview({
       "file" in source
         ? source.file.kind === "image"
           ? ""
-          : new TextDecoder().decode(source.file.data)
+          : fileText(source.file.data)
         : tidy(source.text),
     [source],
   );
@@ -100,6 +117,9 @@ export function Preview({
     [file],
   );
   useEffect(() => () => void (image && URL.revokeObjectURL(image)), [image]);
+  const picture = useRef<HTMLImageElement>(null);
+  // The address of an image that is damaged, or is no image.
+  const [broken, setBroken] = useState<string>();
   // The images that the document names, each read one time.
   const reader = useRef(readFile);
   reader.current = readFile;
@@ -157,11 +177,11 @@ export function Preview({
           {image ? (
             <CopyButton
               label="Copy image"
-              text={image}
+              text={image === broken ? "" : image}
               copy={() =>
                 navigator.clipboard.write([
                   new ClipboardItem({
-                    "image/png": pngOf(file!.data, image),
+                    "image/png": pngOf(file!.data, picture.current!),
                   }),
                 ])
               }
@@ -194,11 +214,18 @@ export function Preview({
         aria-label="Preview content"
         tabIndex={0}
       >
-        {image ? (
+        {image && image === broken ? (
+          <p role="alert">
+            Could not show {fileName(file!.path)}. The file is damaged or is not
+            an image.
+          </p>
+        ) : image ? (
           <img
+            ref={picture}
             className="preview-image"
             src={image}
             alt={fileName(file!.path)}
+            onError={() => setBroken(image)}
           />
         ) : diagram ? (
           <Diagram source={text} bare={!file} />

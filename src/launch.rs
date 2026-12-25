@@ -466,9 +466,12 @@ mod tests {
             "fixed",
             &[(".zshenv", "FROM_ENV=1\n"), (".zshrc", "PS1='P> '\n")],
         );
-        let shown = zsh_shows(&fixed, None, &format!("true\n{LEAK}{SEEN}exit\n"));
+        let shown = zsh_shows(&fixed, None, &format!("print OUT\n{LEAK}{SEEN}exit\n"));
         assert!(shown.matches(MARK).count() >= 4, "{shown:?}");
-        assert!(shown.contains("\r\nCLEAN\r\n"), "{shown:?}");
+        // The output of a command starts with its own mark, after the
+        // command line and before the first thing the command prints.
+        assert!(shown.contains("\x1b]133;C\x07OUT\r\n"), "{shown:?}");
+        assert!(shown.contains("\x1b]133;C\x07CLEAN\r\n"), "{shown:?}");
         assert!(shown.contains("Z=none E=1 C=none"), "{shown:?}");
 
         // A theme that makes the prompt again before each prompt.
@@ -483,7 +486,7 @@ mod tests {
         assert!(first.contains(MARK), "{first:?}");
         let shown = zsh_shows(&theme, None, &format!("true\n{LEAK}exit\n"));
         assert!(shown.matches(MARK).count() >= 3, "{shown:?}");
-        assert!(shown.contains("\r\nCLEAN\r\n"), "{shown:?}");
+        assert!(shown.contains("\x1b]133;C\x07CLEAN\r\n"), "{shown:?}");
 
         // A person who keeps the zsh files in a folder of their own.
         let own = home("own", &[("zd/.zshrc", "PS1='Z> '\n")]);

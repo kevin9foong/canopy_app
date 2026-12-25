@@ -133,13 +133,13 @@
   color: #a5d6ff;
   background: #303744;
 }
-/* macOS: a live terminal needs no label. The footer names the state only
-   while it connects, after it ends or when it is lost. Assistive technology
-   reads it in every state. */
+/* macOS: a live terminal needs no label, and a pane whose session ended
+   says so itself. The footer names the state only while it connects or
+   when it is lost. Assistive technology reads it in every state. */
 :root[data-platform="mac"]
   .workspace
   footer
-  [role="status"][data-state="Live"] {
+  [role="status"]:is([data-state="Live"], [data-state="Session ended"]) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -228,7 +228,14 @@
   border: 1px solid #525a68;
   border-radius: 4px;
   padding: 6px 12px;
-  margin-right: 8px;
+}
+.empty-window button + button,
+.pane-confirm button + button {
+  margin-left: 8px;
+}
+/* Every dialog has its buttons at the right, with the answer last. */
+.pane-confirm > div {
+  text-align: right;
 }
 .pane-confirm button:last-child {
   color: #ffb3ac;
@@ -336,7 +343,6 @@
   text-align: right;
 }
 .project-dialog button:last-child {
-  margin: 0;
   background: var(--accent);
   color: var(--graphite);
 }

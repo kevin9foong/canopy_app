@@ -46,6 +46,41 @@ main {
   border-radius: 5px;
   white-space: nowrap;
 }
+.terminal-find span {
+  font-variant-numeric: tabular-nums;
+}
+.terminal-find span:empty {
+  display: none;
+}
+.terminal-find button {
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  opacity: 0.75;
+}
+.terminal-find button:hover {
+  opacity: 1;
+  background: #ffffff1f;
+}
+.terminal-find svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+:root[data-palette="light"] .terminal-find button:hover {
+  background: #0000001a;
+}
 .terminal-find input {
   min-width: 0;
   padding: 4px 6px;

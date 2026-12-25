@@ -576,7 +576,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
-    if (!group || !target || !group.ids.includes(target) || switching) return;
+    if (!group || !target || !group.ids.includes(target) || switching) {
+      // The pane of an open menu can go: its shell can exit.
+      if (menu) focus();
+      return;
+    }
     if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
     else if (action === "close") {
@@ -711,7 +715,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const chooseTab = (action: TabAction, id: number) => {
     setMenu(undefined);
     const index = groups.findIndex((g) => g.id === id);
-    if (index < 0 || switching) return;
+    // The tab can go while its menu is open: its shell can exit.
+    if (index < 0 || switching) return focus();
     if (action === "new") return void change();
     const targets =
       action === "close"
@@ -889,7 +894,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         ) {
           event.preventDefault();
           if (event.repeat) return;
-          setMenu(undefined);
+          // The item of the menu that had the keys goes with the menu.
+          if (menu) {
+            setMenu(undefined);
+            focus();
+          }
           [...document.querySelectorAll("dialog[open]")]
             .at(-1)
             ?.dispatchEvent(new Event("cancel", { cancelable: true }));

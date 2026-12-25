@@ -421,6 +421,12 @@ export async function tabs(page, origin) {
   await press("Escape");
   await menu.waitFor({ state: "detached" });
   await focused(end);
+  // Command+W closes the menu, not a tab, and gives the keys back too.
+  await open(middle);
+  await press("Meta+w");
+  await menu.waitFor({ state: "detached" });
+  await focused(end);
+  assert.equal(await page.getByRole("dialog").count(), 0);
   // A shell at its prompt closes with no question.
   await page.evaluate((id) => window.canopyDesk.idle(id), end);
   await open(middle);

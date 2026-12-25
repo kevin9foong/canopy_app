@@ -33,6 +33,7 @@ export function App({
   controls,
   meters,
   switching,
+  shown = true,
   focusTerminal,
   pasteText,
   readSelection,
@@ -51,6 +52,8 @@ export function App({
   /** Shown at the end of the footer, before Quit. */
   meters?: ReactNode;
   switching?: boolean;
+  /** False while the pane is not in view. Its terminal stays as it is. */
+  shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => string) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
@@ -80,6 +83,12 @@ export function App({
   const find = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
   const [result, setResult] = useState("");
+  const inView = useRef(shown);
+  const comeBack = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    inView.current = shown;
+    if (shown) comeBack.current?.();
+  }, [shown]);
   useLayoutEffect(() => {
     if (!focused || switching) setFinding(false);
     else if (finding) find.current?.focus();
@@ -201,6 +210,28 @@ export function App({
       event.stopPropagation();
     };
     node.addEventListener("copy", onCopy, true);
+    // The terminal looks for a link only when the pointer comes to a new
+    // cell. A dialog that opens over the pointer takes the link away, and
+    // the pointer is still in its cell when the dialog closes. Tell the
+    // terminal that the pointer came from the cell beside it. A program
+    // that reads the pointer gets only the real events.
+    const screen = node.querySelector<HTMLElement>(".xterm-screen");
+    let away = false;
+    const onLeave = () => void (away = true);
+    const onReturn = ({ clientX, clientY }: MouseEvent) => {
+      if (!away || !screen || term.modes.mouseTrackingMode !== "none") return;
+      away = false;
+      const cell = screen.clientWidth / term.cols;
+      const beside =
+        clientX + cell < screen.getBoundingClientRect().right ? cell : -cell;
+      for (const x of [clientX + beside, clientX])
+        screen.dispatchEvent(
+          new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY }),
+        );
+    };
+    screen?.addEventListener("mouseleave", onLeave);
+    node.addEventListener("mousemove", onReturn, true);
+    node.addEventListener("mousedown", onReturn, true);
     const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
@@ -295,6 +326,8 @@ export function App({
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
     const resize = () => {
+      // A pane that is not in view has no size. Its grid stays as it is.
+      if (!node.isConnected || !node.clientWidth || !node.clientHeight) return;
       const d = fit.proposeDimensions();
       if (!active || !ready || !d) return;
       // FitAddon divides a rounded canvas by the previous grid size. Near
@@ -491,6 +524,10 @@ export function App({
       () => active,
       sleep ?? input.sleep,
       input,
+      () =>
+        inView.current
+          ? undefined
+          : new Promise<void>((back) => (comeBack.current = back)),
     )
       .then(() => {
         if (active) {
@@ -507,6 +544,7 @@ export function App({
       .catch(fail);
     return () => {
       active = false;
+      comeBack.current?.();
       invalidatePaste();
       unwatch();
       input.dispose();
@@ -518,6 +556,8 @@ export function App({
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
+      node.removeEventListener("mousemove", onReturn, true);
+      node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);
       field.removeEventListener("blur", highlights.clear);
       highlights.clear();

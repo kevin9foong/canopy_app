@@ -82,10 +82,18 @@ export async function pump(
   sleep: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
   input?: ReturnType<typeof inputWake>,
+  // A pane that is not in view reads nothing: its session keeps the output
+  // as unread. The promise ends when the pane is in view again.
+  hidden?: () => Promise<void> | undefined,
 ) {
   let after: number | null = null;
   let quiet = 0;
   while (active() && !input?.disposed) {
+    const wait = hidden?.();
+    if (wait) {
+      await wait;
+      continue;
+    }
     input?.beginRead();
     const reply: ReplyV1 = await client({ kind: "read", after });
     if (!active() || input?.disposed || reply.kind === "ended") return;

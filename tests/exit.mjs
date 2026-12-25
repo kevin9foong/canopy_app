@@ -59,11 +59,20 @@ export async function exit(page, origin) {
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.deepEqual(await ids(), [1, 2]);
 
-  // A shell that exits in a tab that is not in view closes its tab.
+  // A key that the person presses while a tab that is not in view closes
+  // is not lost: the split opens when that close ends.
+  await page.evaluate(() => window.canopyDesk.holdClose());
   await end(1);
+  await page.waitForFunction(() => window.canopyDesk.closeWaits());
+  await press("Meta+d");
+  await page.evaluate(() => window.canopyDesk.releaseClose());
   await groups(1);
-  await strip.waitFor({ state: "detached" });
+  await focused(5);
+  assert.deepEqual(await ids(), [2, 5]);
+  await end(5);
+  await pane(5).waitFor({ state: "detached" });
   await focused(2);
+  await strip.waitFor({ state: "detached" });
   assert.deepEqual(await ids(), [2]);
 
   // A session that had ended before the window opened it stays, and says

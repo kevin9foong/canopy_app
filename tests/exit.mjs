@@ -48,7 +48,7 @@ export async function exit(page, origin) {
   await press("Escape");
   await focused(3);
   await press("Meta+Shift+Enter");
-  assert.equal(await zoom.getAttribute("aria-pressed"), "false");
+  await zoom.waitFor({ state: "detached" });
   await focused(3);
 
   // The exit of one pane of a split closes that pane only, without a
@@ -91,6 +91,15 @@ export async function exit(page, origin) {
     .waitFor();
   await page.waitForTimeout(1500);
   assert.deepEqual(await ids(), [2, restored]);
+  // The pane says that its session ended, so the footer does not say it
+  // again. Assistive technology still reads the state.
+  await strip
+    .locator('[role="tab"][aria-description*="Session ended"]')
+    .click();
+  const over = page.locator('[role="status"][data-state="Session ended"]');
+  await over.waitFor({ state: "attached" });
+  assert.equal(await over.textContent(), "Session ended");
+  assert.ok((await over.boundingBox()).width <= 1);
   await page
     .getByRole("button", { name: `Close Terminal ${restored}` })
     .click();
@@ -104,6 +113,16 @@ export async function exit(page, origin) {
   // macOS names it as the tab strip does, with its key.
   const create = page.getByRole("button", { name: "New tab ⌘T" });
   assert.ok(await create.evaluate((node) => node === document.activeElement));
+  // The buttons sit under the middle of the line above them.
+  const off = await page.locator(".empty-window").evaluate((node) => {
+    const line = node.querySelector("p").getBoundingClientRect();
+    const boxes = [...node.querySelectorAll("button")]
+      .map((button) => button.getBoundingClientRect())
+      .filter((box) => box.width);
+    const middle = (boxes[0].left + boxes.at(-1).right) / 2;
+    return Math.abs(middle - (line.left + line.right) / 2);
+  });
+  assert.ok(off < 1, `the buttons are ${off}px off the middle`);
   await press("Enter");
   await focused(restored + 1);
   // The key for a new tab works there too.

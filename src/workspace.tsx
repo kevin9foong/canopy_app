@@ -165,7 +165,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [zoom, setZoom] = useState(false);
   const [menu, setMenu] = useState<MenuPosition>();
   const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
-  const recent = useRef(new Map<number, number>());
+  // The panes that had the keyboard, the latest last.
+  const recent = useRef<number[]>([]);
+  // The pane of a tab that had the keyboard last.
+  const lastOf = (ids: number[]) =>
+    [...recent.current].reverse().find((id) => ids.includes(id));
   const active = catalog?.active;
   const rawGroups = useMemo(() => {
     if (native)
@@ -381,19 +385,42 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     }
   }, [active, footer, switching, manager, native?.window]);
 
+  // No menu, dialog or board is open, so the terminal has the keyboard.
+  const calm =
+    !switching &&
+    !menu &&
+    !closing &&
+    !renaming &&
+    !creating &&
+    !help &&
+    !preview &&
+    !settings &&
+    (!board || board.hidden);
+  const state = useRef({ calm, focus });
+  state.current = { calm, focus };
+  useEffect(() => {
+    // A press on an empty part of the window takes the keyboard from the
+    // terminal and gives it to nothing, and so does a press that shuts a
+    // menu. The terminal takes it back, so that no typing is lost.
+    const back = () =>
+      setTimeout(() => {
+        const { calm, focus } = state.current;
+        if (calm && document.activeElement === document.body) focus();
+      });
+    document.addEventListener("pointerdown", back, true);
+    return () => document.removeEventListener("pointerdown", back, true);
+  }, []);
+
   useLayoutEffect(() => {
-    if (group && active) recent.current.set(group.id, active);
-    if (
-      !switching &&
-      !menu &&
-      !closing &&
-      !renaming &&
-      !creating &&
-      !help &&
-      !preview &&
-      !settings &&
-      (!board || board.hidden)
-    ) {
+    if (group && active)
+      recent.current = [
+        ...recent.current.filter(
+          (id) =>
+            id !== active && groups.some((other) => other.ids.includes(id)),
+        ),
+        active,
+      ];
+    if (calm) {
       selected.current?.scrollIntoView({ block: "nearest" });
       focus();
     }
@@ -728,10 +755,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }, [exited, switching]);
   // The pane a group last had in focus speaks for the whole group.
   const reportOf = (g: { id: number; ids: number[] }) => {
-    const pane =
-      g.ids.find((id) => id === active) ??
-      g.ids.find((id) => id === recent.current.get(g.id)) ??
-      g.id;
+    const pane = g.ids.find((id) => id === active) ?? lastOf(g.ids) ?? g.id;
     return titles.find((t) => t.id === pane);
   };
   // Every pane of a named tab holds the name.
@@ -787,10 +811,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
   const showGroup = (id: number) => {
-    const last = recent.current.get(id);
-    void change(
-      last && groups.find((g) => g.id === id)?.ids.includes(last) ? last : id,
-    );
+    const tab = groups.find((g) => g.id === id);
+    void change((tab && lastOf(tab.ids)) ?? id);
   };
   // A document or an image, read through the pane that named it.
   // It shows only if no other file was asked for, and the preview did not
@@ -1497,22 +1519,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           New ({pending.length})
                         </button>
                       )}
-                      {multiple && (
+                      {multiple && zoom && (
+                        // The pane menu and the key zoom a pane. This button
+                        // says that one pane hides the others.
                         <button
                           className="zoom"
                           disabled={switching}
-                          aria-label={zoom ? "Restore panes" : "Zoom pane"}
-                          aria-pressed={zoom}
+                          aria-label="Restore panes"
+                          aria-pressed
                           aria-keyshortcuts={aria("pane.zoom")}
-                          title={`${zoom ? "Restore panes" : "Zoom pane"} (${hint("pane.zoom")})`}
+                          title={`Restore panes (${hint("pane.zoom")})`}
                           onClick={() => choose("zoom")}
                         >
                           <svg aria-hidden="true" viewBox="0 0 16 16">
-                            {zoom ? (
-                              <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
-                            ) : (
-                              <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
-                            )}
+                            <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
                           </svg>
                         </button>
                       )}

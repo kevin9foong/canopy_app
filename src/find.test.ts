@@ -54,8 +54,8 @@ function terminal(
   return { term, active, select, scrollToLine };
 }
 
-it("paints all literal case-sensitive hits including the selected one without moving it", () => {
-  const { term, select, scrollToLine } = terminal(10, [line("A. ax a.a.")]);
+it("paints all literal hits including the selected one without moving it", () => {
+  const { term, select, scrollToLine } = terminal(10, [line("x. ax a.a.")]);
   expect(findTerminal(term, "a.", 0)).toBe("1 of 2");
   expect(select).toHaveBeenLastCalledWith(6, 0, 2);
   expect(visibleMatches(term, "a.")).toEqual([
@@ -203,4 +203,16 @@ it("refreshes partial overlaps after replacing a wrapped line", () => {
     { row: 0, col: 0, width: 3 },
   ]);
   expect(findTerminal(term, "aba", 0)).toBe("1 of 4");
+});
+
+it("ignores case until the search has a capital letter", () => {
+  const { term } = terminal(24, [line("Error: error ERROR İstanbul")]);
+  expect(findTerminal(term, "error", 0)).toBe("1 of 3");
+  expect(findTerminal(term, "Error", 0)).toBe("1 of 1");
+  expect(findTerminal(term, "ERROR", 0)).toBe("1 of 1");
+  // A letter whose small form is longer keeps its place: the columns of
+  // the letters after it stay right.
+  const { term: wide, select } = terminal(24, [line("İİ Stanbul")]);
+  expect(findTerminal(wide, "stanbul", 0)).toBe("1 of 1");
+  expect(select).toHaveBeenLastCalledWith(3, 0, 7);
 });

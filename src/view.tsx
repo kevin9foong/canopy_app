@@ -722,8 +722,8 @@ export function App({
           <input
             ref={find}
             aria-label="Find terminal"
-            placeholder="Find terminal"
-            title="Case-sensitive · Enter next · Shift+Enter previous · Esc close"
+            placeholder="Find"
+            title="A capital letter matches case · Enter next · Shift+Enter previous · Esc close"
             autoComplete="off"
             spellCheck={false}
             onBlur={() => setFinding(false)}

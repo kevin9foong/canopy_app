@@ -237,8 +237,20 @@ export async function macKeys(page, origin) {
   // The search is for the first line of the selection that has text.
   assert.equal(await find.inputValue(), "needle 1");
   await count.filter({ hasText: "1 of 1" }).waitFor();
+  // A search with no capital letter ignores case. A capital letter asks
+  // for the exact case.
+  await page.evaluate(() => {
+    window.canopyFixture.output("Needle 4\r\n");
+    window.canopyFixture.advance(25);
+  });
+  await rows.filter({ hasText: "Needle 4" }).waitFor();
+  await find.fill("Needle");
+  await count.filter({ hasText: "1 of 1" }).waitFor();
+  await find.fill("NEEDLE");
+  await count.filter({ hasText: "No matches" }).waitFor();
   await find.fill("needle");
-  await count.filter({ hasText: "of 3" }).waitFor();
+  await count.filter({ hasText: "of 4" }).waitFor();
+  assert.equal(await find.getAttribute("placeholder"), "Find");
   await press("Escape");
   await focused(1);
 
@@ -253,7 +265,7 @@ export async function macKeys(page, origin) {
   const bar = page.locator('[data-pane="1"] .terminal-find');
   const control = (name) => bar.getByRole("button", { name, exact: true });
   await control("Next match").click();
-  await count.filter({ hasText: "of 3" }).waitFor();
+  await count.filter({ hasText: "of 4" }).waitFor();
   const at = await count.textContent();
   await control("Next match").click();
   await count.filter({ hasNotText: at }).waitFor();

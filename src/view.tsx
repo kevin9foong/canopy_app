@@ -13,7 +13,7 @@ import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
-import { sharpImages } from "./sharp-images";
+import { pixelLimit, sharpImages } from "./sharp-images";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { outputLimit, screenText, type ScreenText } from "./preview-text";
@@ -153,9 +153,9 @@ export function App({
     const fit = new FitAddon();
     term.loadAddon(fit);
     // A program can draw a picture in the pane, as a sixel image or with
-    // the inline image sequence of iTerm2. A pane keeps 64 MB of pictures
+    // the inline image sequence of iTerm2. A pane keeps 128 MB of pictures
     // and lets the oldest go.
-    const images = new ImageAddon({ storageLimit: 64, pixelLimit: 8_388_608 });
+    const images = new ImageAddon({ storageLimit: 128, pixelLimit });
     term.loadAddon(images);
     // On a dense display the pictures use the device pixels.
     sharpImages(images);

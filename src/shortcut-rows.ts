@@ -8,6 +8,7 @@ export const rows: Record<string, Row[]> = {
     "board.draft",
     "terminal.new",
     "group.reopen",
+    "group.close",
     "window.new",
     "group.previous",
     "group.next",
@@ -35,6 +36,7 @@ export const rows: Record<string, Row[]> = {
   ],
   Terminal: [
     "terminal.find",
+    "terminal.find-selection",
     "terminal.find-next",
     "terminal.find-previous",
     "terminal.preview",

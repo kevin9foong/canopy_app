@@ -47,7 +47,13 @@ const specs = {
   "group.reopen": {
     label: "Reopen closed tab",
     group: "Workspace",
-    mac: ["Cmd+Shift+T"],
+    // Command+Z undoes the close, as in Ghostty. A text field keeps the key.
+    mac: ["Cmd+Shift+T", "Cmd+Z"],
+  },
+  "group.close": {
+    label: "Close tab",
+    group: "Workspace",
+    mac: ["Cmd+Alt+W"],
   },
   "window.new": {
     label: "New window",
@@ -167,6 +173,11 @@ const specs = {
     group: "Terminal",
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
+  },
+  "terminal.find-selection": {
+    label: "Find selection",
+    group: "Terminal",
+    mac: ["Cmd+E"],
   },
   // In the find field. Enter and Shift+Enter do the same on every platform.
   "terminal.find-next": {
@@ -333,7 +344,13 @@ function pressed(chord: string, event: KeyEvent) {
     event.shiftKey !== parts.includes("Shift")
   )
     return false;
-  if (key.length === 1) return event.key.toUpperCase() === key;
+  if (key.length === 1)
+    return (
+      event.key.toUpperCase() === key ||
+      // Option on macOS turns a letter into a symbol, so the place of the
+      // key decides.
+      (event.altKey && event.code === "Key" + key)
+    );
   const prints = punctuation[key];
   if (prints) {
     // A chord without Shift is the character the key prints alone. A key

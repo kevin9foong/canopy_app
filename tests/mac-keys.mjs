@@ -196,8 +196,14 @@ export async function macKeys(page, origin) {
   await press("Meta+Home");
   assert.equal(await rows.filter({ hasText: "row-0-end" }).count(), 0);
 
-  await press("Meta+f");
   const find = page.locator('[data-pane="1"]').getByLabel("Find terminal");
+  // With no selection, Command+E does nothing.
+  await press("Meta+e");
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => done())),
+  );
+  assert(await find.isHidden());
+  await press("Meta+f");
   await find.waitFor();
   assert(await find.evaluate((field) => field === document.activeElement));
   await press("Escape");
@@ -220,6 +226,19 @@ export async function macKeys(page, origin) {
   assert.match(second, /^\d of 3$/);
   await press("Meta+Shift+g");
   await count.filter({ hasText: first }).waitFor();
+  await press("Escape");
+  await focused(1);
+
+  // Command+E searches for the selection.
+  await press("Meta+a");
+  await press("Meta+e");
+  await find.waitFor();
+  assert(await find.evaluate((field) => field === document.activeElement));
+  // The search is for the first line of the selection that has text.
+  assert.equal(await find.inputValue(), "needle 1");
+  await count.filter({ hasText: "1 of 1" }).waitFor();
+  await find.fill("needle");
+  await count.filter({ hasText: "of 3" }).waitFor();
   await press("Escape");
   await focused(1);
 

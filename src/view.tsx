@@ -24,7 +24,7 @@ import { sendInput, watchInput } from "./input";
 import { pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
 import { macTextKey, resizeFont } from "./keys";
-import { currentPlatform, matchCommand } from "./commands";
+import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
 import { promptMarks } from "./prompt-marks";
@@ -89,6 +89,8 @@ export function App({
   const quit = useRef<HTMLButtonElement>(null);
   const find = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
+  // Moves to the next (1) or the previous (-1) match, or closes the bar.
+  const findControl = useRef<((step: 1 | -1 | "close") => void) | null>(null);
   const [result, setResult] = useState("");
   const inView = useRef(shown);
   const comeBack = useRef<(() => void) | undefined>(undefined);
@@ -98,7 +100,11 @@ export function App({
   }, [shown]);
   useLayoutEffect(() => {
     if (!focused || switching) setFinding(false);
-    else if (finding) find.current?.focus();
+    else if (finding) {
+      // The last search stays in the field, selected: typing replaces it.
+      find.current?.focus();
+      find.current?.select();
+    }
   }, [finding, focused, switching]);
   const [status, setStatus] = useState("Connecting…");
   const [notice, setNotice] = useState("");
@@ -416,6 +422,11 @@ export function App({
       setResult(highlights.navigate(step));
     };
     const search = () => navigate(0);
+    findControl.current = (step) => {
+      if (step !== "close") return navigate(step);
+      setFinding(false);
+      term.focus();
+    };
     field.addEventListener("blur", highlights.clear);
     field.addEventListener("input", search);
     const onShortcut = (event: KeyboardEvent) => {
@@ -431,7 +442,6 @@ export function App({
         if (quit.current && !node.inert) {
           if (event.target === field) field.select();
           else {
-            field.value = "";
             setResult("");
             setFinding(true);
           }
@@ -600,6 +610,7 @@ export function App({
       node.removeEventListener("mousemove", onReturn, true);
       node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);
+      findControl.current = null;
       field.removeEventListener("blur", highlights.clear);
       highlights.clear();
       document.removeEventListener("keydown", focusQuit, true);
@@ -639,6 +650,12 @@ export function App({
       </button>
     </footer>
   );
+  const platform = currentPlatform();
+  const findKeys = {
+    next: shortcutLabel("terminal.find-next", platform, keys) || "Enter",
+    previous:
+      shortcutLabel("terminal.find-previous", platform, keys) || "Shift+Enter",
+  };
   return (
     <>
       <main
@@ -648,7 +665,15 @@ export function App({
         aria-keyshortcuts="Control+Shift+F Control+Shift+C Control+Shift+V Control+= Control+- Control+0"
         ref={host}
       >
-        <div className="terminal-find" hidden={!finding}>
+        <div
+          className="terminal-find"
+          hidden={!finding}
+          // A click on a button must not take the keys from the field: the
+          // bar closes when the field loses them.
+          onMouseDown={(event) => {
+            if (event.target !== find.current) event.preventDefault();
+          }}
+        >
           <input
             ref={find}
             aria-label="Find terminal"
@@ -659,6 +684,39 @@ export function App({
             onBlur={() => setFinding(false)}
           />
           <span aria-live="polite">{result}</span>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Previous match"
+            title={"Previous match (" + findKeys.previous + ")"}
+            onClick={() => findControl.current?.(-1)}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="m4 10 4-4 4 4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Next match"
+            title={"Next match (" + findKeys.next + ")"}
+            onClick={() => findControl.current?.(1)}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Close find"
+            title="Close (Esc)"
+            onClick={() => findControl.current?.("close")}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="m4.5 4.5 7 7m0-7-7 7" />
+            </svg>
+          </button>
         </div>
       </main>
       {footer && (footerHost ? createPortal(footer, footerHost) : footer)}

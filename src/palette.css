@@ -99,8 +99,7 @@
     background: var(--success);
   }
   :is(.workspace, .task-board) [role="alert"],
-  .pane-confirm:not(.project-dialog) button:last-child,
-  .pane-menu hr + button:last-child {
+  .pane-confirm:not(.project-dialog) button:last-child {
     color: var(--danger);
   }
 

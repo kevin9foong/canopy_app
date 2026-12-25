@@ -230,8 +230,7 @@
   padding: 6px 12px;
   margin-right: 8px;
 }
-.pane-confirm button:last-child,
-.pane-menu hr + button:last-child {
+.pane-confirm button:last-child {
   color: #ffb3ac;
 }
 .empty-window button:hover,

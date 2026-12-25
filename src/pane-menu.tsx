@@ -12,6 +12,7 @@ export type PaneAction =
   | "down"
   | "zoom"
   | "rename"
+  | "preview"
   | "close"
   | { window: number; target: number | null };
 export interface MenuPosition {
@@ -245,6 +246,15 @@ export function PaneMenu({
           Rename tab…
         </button>
       )}
+      <hr />
+      <button
+        role="menuitem"
+        aria-label="Preview output"
+        aria-keyshortcuts={aria("terminal.preview")}
+        onClick={() => choose("preview")}
+      >
+        Preview output <kbd>{hint("terminal.preview")}</kbd>
+      </button>
       {destinations && (
         <>
           <hr />

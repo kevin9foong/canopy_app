@@ -627,6 +627,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       setSwitching(false);
     }
   };
+  // The selection of a pane, or the output of its last command, or its
+  // screen, as a document.
+  const showScreen = (pane: number) =>
+    setPreview({
+      ...(view(pane).screen.current?.() ?? { text: "", origin: "Screen" }),
+      pane,
+    });
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) {
@@ -637,6 +644,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
     else if (action === "rename") renameGroup(group);
+    else if (action === "preview") showScreen(target);
     else if (action === "close") {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
@@ -859,14 +867,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "help.shortcuts":
         return () => setHelp(true);
       case "terminal.preview":
-        return () =>
-          setPreview({
-            ...(view(active).screen.current?.() ?? {
-              text: "",
-              origin: "Screen",
-            }),
-            pane: active,
-          });
+        return () => showScreen(active);
       case "settings.open":
         return () => setSettings(true);
       case "board.open":

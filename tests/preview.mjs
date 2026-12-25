@@ -58,6 +58,17 @@ export async function preview(page, origin) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await terminal();
+    // The pane menu opens the same document, for a person who does not
+    // know the key. The menu shows the key.
+    await page.getByRole("button", { name: "Pane actions" }).click();
+    const item = page.getByRole("menuitem", { name: "Preview output" });
+    assert.match(await item.innerText(), query ? /⇧⌘R$/ : /Ctrl ⇧ R$/);
+    await item.click();
+    await body.getByText("Report done.", { exact: true }).waitFor();
+    assert.equal(await body.getByText("user@host").count(), 0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
     // Select All takes every row of the screen. The copied text ends at
     // the last line that has text: by the copy of the webview, and by the
     // copy of the page where the key is not the one of the webview. On

@@ -39,7 +39,9 @@ export function multipartImages(addon: ImageAddon) {
   const add = (data: ArrayLike<number>) => {
     if (!picture) return;
     const next = length + data.length;
-    if (next > limit) {
+    // The picture is kept as bytes. A character that takes more than one
+    // is no part of a picture, and would come out as another letter.
+    if (next > limit || Array.prototype.some.call(data, (code) => code > 127)) {
       picture = undefined;
       return;
     }

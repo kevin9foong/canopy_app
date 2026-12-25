@@ -128,3 +128,13 @@ it("keeps the parts of two panes apart", () => {
 it("leaves an add-on alone that keeps its handler elsewhere", () => {
   expect(multipartImages({} as ImageAddon)).toBe(false);
 });
+
+it("drops a picture that holds a character outside its alphabet", () => {
+  // The picture is kept as bytes. A character that takes more than one
+  // would come out as another letter, and so as another picture.
+  const { got, send } = pane();
+  send("MultipartFile=inline=1;size=3;name=YQ==");
+  send("FilePart=QU\u0141JD");
+  send("FileEnd");
+  expect(got).toEqual([]);
+});

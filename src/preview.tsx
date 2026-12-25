@@ -9,7 +9,12 @@ import {
   type FileOpener,
   type ImageLoader,
 } from "./markdown";
-import { fenceDiagrams, isDiagram, tidy } from "./preview-text";
+import {
+  fenceDiagrams,
+  isDiagram,
+  tidy,
+  type ScreenText,
+} from "./preview-text";
 import { imageLoader } from "./image-loader";
 import "./preview.css";
 
@@ -20,7 +25,7 @@ export type PreviewSource = {
   | {
       text: string;
       /** Where the text came from, shown beside the title. */
-      origin: "Selection" | "Screen";
+      origin: "Selection" | ScreenText["origin"];
     }
   | {
       /** A file opened from a path in the terminal. */

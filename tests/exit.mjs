@@ -75,6 +75,14 @@ export async function exit(page, origin) {
   await strip.waitFor({ state: "detached" });
   assert.deepEqual(await ids(), [2]);
 
+  // A pane that never had the keys shows where its cursor is, as an
+  // outline.
+  const beside = await page.evaluate(() => window.canopyDesk.restoreBeside());
+  await pane(beside).locator(".xterm-cursor-outline").waitFor();
+  await focused(2);
+  await end(beside);
+  await pane(beside).waitFor({ state: "detached" });
+
   // A session that had ended before the window opened it stays, and says
   // so. It closes without a question.
   const restored = await page.evaluate(() => window.canopyDesk.restoreEnded());

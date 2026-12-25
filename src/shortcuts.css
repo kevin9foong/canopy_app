@@ -5,7 +5,6 @@
   padding: 0;
   background: #242830;
   border: 1px solid #48505e;
-  border-radius: 7px;
   color: inherit;
   overflow-wrap: anywhere;
 }
@@ -14,9 +13,6 @@
 .shortcut-help[open] {
   display: flex;
   flex-direction: column;
-}
-.shortcut-help::backdrop {
-  background: #0008;
 }
 .shortcut-help header,
 .shortcut-help dl div {

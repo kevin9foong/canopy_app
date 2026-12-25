@@ -974,17 +974,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return;
       }
       const id = matchCommand(event, currentPlatform(), keys);
-      // Command+Z in a text field is the undo of that field. The field of
-      // the terminal is not one a person edits.
-      if (
-        id === "group.reopen" &&
-        event.key.toLowerCase() === "z" &&
-        event.target instanceof Element &&
-        event.target.matches(
-          "input, textarea:not(.xterm-helper-textarea), [contenteditable]",
-        )
-      )
-        return;
       const run = id && command(id);
       if (!run) return;
       event.preventDefault();

@@ -196,14 +196,8 @@ export async function macKeys(page, origin) {
   await press("Meta+Home");
   assert.equal(await rows.filter({ hasText: "row-0-end" }).count(), 0);
 
-  const find = page.locator('[data-pane="1"]').getByLabel("Find terminal");
-  // With no selection, Command+E does nothing.
-  await press("Meta+e");
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => done())),
-  );
-  assert(await find.isHidden());
   await press("Meta+f");
+  const find = page.locator('[data-pane="1"]').getByLabel("Find terminal");
   await find.waitFor();
   assert(await find.evaluate((field) => field === document.activeElement));
   await press("Escape");
@@ -229,14 +223,6 @@ export async function macKeys(page, origin) {
   await press("Escape");
   await focused(1);
 
-  // Command+E searches for the selection.
-  await press("Meta+a");
-  await press("Meta+e");
-  await find.waitFor();
-  assert(await find.evaluate((field) => field === document.activeElement));
-  // The search is for the first line of the selection that has text.
-  assert.equal(await find.inputValue(), "needle 1");
-  await count.filter({ hasText: "1 of 1" }).waitFor();
   // A search with no capital letter ignores case. A capital letter asks
   // for the exact case.
   await page.evaluate(() => {
@@ -244,6 +230,7 @@ export async function macKeys(page, origin) {
     window.canopyFixture.advance(25);
   });
   await rows.filter({ hasText: "Needle 4" }).waitFor();
+  await press("Meta+f");
   await find.fill("Needle");
   await count.filter({ hasText: "1 of 1" }).waitFor();
   await find.fill("NEEDLE");

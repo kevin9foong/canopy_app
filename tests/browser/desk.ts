@@ -80,6 +80,8 @@ export function createDesk(shell: () => Fixture) {
   let gate: Promise<void> | undefined;
   let ungate = () => {};
   let waits = 0;
+  // The steps that wait, by name, each with what lets it go on.
+  const slow = new Map<string, { wait: Promise<void>; go: () => void }>();
   const moves: string[] = [];
   // The panes that moved out to windows of their own.
   const away: number[] = [];
@@ -201,6 +203,7 @@ export function createDesk(shell: () => Fixture) {
       }
     },
     async remember(id) {
+      await slow.get("remember")?.wait;
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
       closed.push({
@@ -235,6 +238,7 @@ export function createDesk(shell: () => Fixture) {
         await gate;
         waits--;
       }
+      await slow.get(action.kind)?.wait;
       switch (action.kind) {
         case "create": {
           const id = open();
@@ -329,6 +333,16 @@ export function createDesk(shell: () => Fixture) {
     },
     /** True while a close waits. */
     closeWaits: () => waits > 0,
+    /** Every "remember" or action of this kind waits until letGo. */
+    holdStep(step: string) {
+      let go = () => {};
+      const wait = new Promise<void>((resolve) => (go = resolve));
+      slow.set(step, { wait, go });
+    },
+    letGo(step: string) {
+      slow.get(step)?.go();
+      slow.delete(step);
+    },
     /** The next read of this file waits until unhold. */
     hold(path: string) {
       held.set(path, () => {});

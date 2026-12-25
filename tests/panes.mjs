@@ -23,6 +23,17 @@ export async function panes(page, origin) {
       (count) => window.canopyDesk.state().sessions.length === count,
       count,
     );
+  const alerts = () => page.locator("footer [role=alert]").allTextContents();
+  const groups = (count) =>
+    page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length === count,
+      count,
+    );
+  // The footer has its lit button only while one pane hides the others.
+  const zoomed = (on) =>
+    page
+      .locator("footer button.zoom")
+      .waitFor({ state: on ? "visible" : "detached" });
   // The pane that has the keyboard, or the element that took it.
   const where = () =>
     page.evaluate(() => {
@@ -175,6 +186,160 @@ export async function panes(page, origin) {
       assert.equal(await where(), "pane 3");
       await page.keyboard.type("typed");
       await page.waitForFunction(() => window.canopyDesk.typed(3) === "typed");
+    },
+    // Zoom belongs to its tab. It ends when another pane of the tab takes
+    // the keyboard, and not when something else in the window changes.
+    async "zoom stays when another tab closes, moves or is visited"() {
+      await two();
+      await press("Meta+t");
+      await focused(4);
+      await idle(3, 4);
+      await press("Meta+1");
+      await focused(2);
+      await press("Meta+Shift+Enter");
+      await zoomed(true);
+      await tab(2).click({ button: "middle" });
+      await groups(2);
+      await settle();
+      await zoomed(true);
+      await press("Control+Shift+PageDown");
+      await page.waitForFunction(
+        () => window.canopyDesk.state().groups[0] === 3,
+      );
+      await settle();
+      await zoomed(true);
+      await press("Meta+1");
+      await focused(3);
+      await zoomed(false);
+      await press("Meta+2");
+      await focused(2);
+      await zoomed(true);
+      assert.equal(await page.locator("[data-pane]:visible").count(), 1);
+      // Another pane of the tab ends it, and coming back does not zoom.
+      await press("Meta+Shift+Enter");
+      await zoomed(false);
+      await press("Meta+Alt+ArrowLeft");
+      await focused(1);
+      await press("Meta+Alt+ArrowRight");
+      await focused(2);
+      await zoomed(false);
+    },
+    async "zoom and Find stay when a hidden pane of the tab exits"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      await press("Meta+d");
+      await focused(3);
+      await press("Meta+Shift+Enter");
+      await zoomed(true);
+      await press("Meta+f");
+      await page.keyboard.type("needle");
+      await end(1);
+      await sessions(2);
+      await settle();
+      await zoomed(true);
+      const find = page.locator('[data-pane="3"] .terminal-find');
+      assert.equal(await find.isVisible(), true);
+      assert.equal(
+        await find.getByLabel("Find terminal").inputValue(),
+        "needle",
+      );
+    },
+    async "a double-click on a zoomed tab with new output behind it keeps the zoom"() {
+      await two();
+      await press("Meta+1");
+      await focused(2);
+      await press("Meta+Shift+Enter");
+      await zoomed(true);
+      await page.evaluate(() => window.canopyDesk.unread(1));
+      await page
+        .locator('[role="tab"][aria-description*="New output"]')
+        .waitFor();
+      await tab(0).dblclick();
+      await page.getByRole("dialog", { name: "Rename tab" }).waitFor();
+      await press("Escape");
+      await focused(2);
+      await zoomed(true);
+    },
+    // A shell can exit while a question or a menu about it is open.
+    async "a close question goes when its tab has gone"() {
+      await two();
+      await press("Meta+w");
+      await page.getByRole("dialog").waitFor();
+      await end(3);
+      await groups(1);
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await focused(2);
+      assert.deepEqual(await alerts(), []);
+      // The same for one pane of a split.
+      await press("Meta+w");
+      await page.getByRole("dialog").waitFor();
+      await end(2);
+      await sessions(1);
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await focused(1);
+      assert.deepEqual(await alerts(), []);
+    },
+    async "the menu of a tab still works after the first pane of the tab exits"() {
+      await two();
+      await tab(0).click({ button: "right" });
+      const rename = page.getByRole("menuitem", { name: "Rename tab…" });
+      await rename.waitFor();
+      await end(1);
+      await sessions(2);
+      await rename.click();
+      await page.getByRole("dialog", { name: "Rename tab" }).waitFor();
+      await page.keyboard.type("left");
+      await press("Enter");
+      await page.getByRole("tab", { name: "left" }).waitFor();
+    },
+    async "Command+N opens a window from a window with no terminal"() {
+      await open();
+      await end(1);
+      await page.getByText("No terminals in this window").waitFor();
+      await press("Meta+n");
+      await page.waitForFunction(() => window.canopyDesk.away().length === 1);
+    },
+    async "a tab at the end of the strip stays there with no error"() {
+      await two();
+      await press("Control+Shift+PageDown");
+      await settle();
+      assert.deepEqual(await alerts(), []);
+      assert.deepEqual(
+        (await desk()).groups.map((tab) => typeof tab),
+        ["object", "number"],
+      );
+      await press("Meta+1");
+      await focused(2);
+      await press("Control+Shift+PageUp");
+      await settle();
+      assert.deepEqual(await alerts(), []);
+    },
+    // Close other tabs takes a step for each tab. A key pressed between
+    // two steps starts its own change, and the closes wait for it.
+    async "Close other tabs closes them all while a new tab opens"() {
+      await open();
+      for (const id of [2, 3, 4, 5]) {
+        await press("Meta+t");
+        await focused(id);
+      }
+      await idle(1, 2, 3, 4, 5);
+      const hold = (step) =>
+        page.evaluate((step) => window.canopyDesk.holdStep(step), step);
+      const letGo = (step) =>
+        page.evaluate((step) => window.canopyDesk.letGo(step), step);
+      await tab(4).click({ button: "right" });
+      await hold("remember");
+      await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+      await hold("create");
+      await press("Meta+t");
+      await letGo("remember");
+      await settle();
+      await letGo("create");
+      await page.waitForFunction(
+        () => window.canopyDesk.state().groups.join() === "5,6",
+      );
+      assert.deepEqual(await alerts(), []);
     },
   };
   for (const [name, run] of Object.entries(cases)) {

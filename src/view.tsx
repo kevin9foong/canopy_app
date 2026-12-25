@@ -12,6 +12,7 @@ import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { screenText } from "./preview-text";
 import { pathRanges, type Cell } from "./file-links";
@@ -128,7 +129,14 @@ export function App({
       cursorInactiveStyle: "outline",
       theme: currentTheme(),
       scrollback: 10_000,
+      // The choice of the Unicode version below is a proposed API.
+      allowProposedApi: true,
     });
+    // Shells count a symbol such as ⚡ or an emoji as two columns. The
+    // terminal must agree, or the line that the shell draws again after
+    // its prompt starts one column off.
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
     const fit = new FitAddon();
     term.loadAddon(fit);
     // A plain click selects text or goes to the program. The platform's

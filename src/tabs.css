@@ -42,6 +42,24 @@
     background 0.12s,
     transform 0.12s;
 }
+/* A thin line parts two tabs at rest, as in a browser. The tab in view and
+   the tab under the pointer have their own shape. */
+.tab-strip .tab:not([data-current]) + .tab:not([data-current])::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: var(--tab-line);
+  transition: opacity 0.12s;
+}
+.tab-strip .tab:hover::before,
+.tab-strip .tab:hover + .tab::before,
+.tab-strip .tab[data-moving]::before,
+.tab-strip .tab[data-moving] + .tab::before {
+  opacity: 0;
+}
 .tab-strip .tab:hover {
   background: var(--tab-hover);
 }

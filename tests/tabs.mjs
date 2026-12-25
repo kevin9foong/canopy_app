@@ -194,9 +194,29 @@ export async function tabs(page, origin) {
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
   const confirm = page.getByRole("dialog", { name: "Close vim notes.md?" });
   await confirm.waitFor();
+  // The buttons sit at the right as in every other dialog, the answer last.
+  const gap = await confirm.evaluate((node) => {
+    const last = [...node.querySelectorAll("button")].at(-1);
+    return (
+      node.getBoundingClientRect().right - last.getBoundingClientRect().right
+    );
+  });
+  assert.ok(gap > 0 && gap <= 22, `the answer is ${gap}px from the edge`);
   await press("Escape");
   await confirm.waitFor({ state: "detached" });
   assert.equal((await desk()).groups.length, 3);
+  // A thin line parts two tabs that are both at rest. The tab in view has
+  // its own shape, so no line touches it.
+  const lines = await strip.locator(".tab").evaluateAll((tabs) =>
+    tabs.map((tab, index) => ({
+      line: getComputedStyle(tab, "::before").content !== "none",
+      rest:
+        index > 0 && !tab.dataset.current && !tabs[index - 1].dataset.current,
+    })),
+  );
+  assert.equal(lines.length, 3);
+  assert.ok(lines.some((tab) => tab.rest));
+  for (const tab of lines) assert.equal(tab.line, tab.rest);
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
   await confirm
     .getByRole("button", { name: "End session", exact: true })

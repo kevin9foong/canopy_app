@@ -26,6 +26,8 @@ export interface SessionManager {
   discard?(): Promise<void>;
   notice?(): Promise<string | null>;
   reorder?(id: number, step: number): Promise<WindowStateV1>;
+  /** Names the tab of this pane. An empty name takes the name away. */
+  rename?(id: number, name: string): Promise<void>;
   /** Keeps the tab of this pane, so that it can come back after it closes.
    * Resolves to how many closed tabs can come back. */
   remember?(id: number): Promise<number>;
@@ -75,6 +77,7 @@ export const sessions: SessionManager = {
   discard: () => invoke("quit_unsaved"),
   notice: () => invoke("recovery_notice"),
   reorder: (id, step) => invoke("reorder_group", { id, step }),
+  rename: (id, name) => invoke("rename_tab", { id, name }),
   remember: (id) => invoke("remember_tab", { id }),
   reopen: () => invoke("reopen_tab"),
   titles: () => invoke("session_titles"),

@@ -11,6 +11,7 @@ export type PaneAction =
   | "right"
   | "down"
   | "zoom"
+  | "rename"
   | "close"
   | { window: number; target: number | null };
 export interface MenuPosition {
@@ -20,7 +21,8 @@ export interface MenuPosition {
   /** The menu is for the tab with this id, not for a pane. */
   tab?: boolean;
 }
-export type TabAction = "new" | "reopen" | "close" | "others" | "right";
+export type TabAction =
+  "new" | "reopen" | "rename" | "close" | "others" | "right";
 
 /** A menu at a point of the window. The arrow keys move through its items,
  * and Escape, Tab or a press outside it closes it. */
@@ -91,6 +93,7 @@ export function TabMenu({
   keys,
   position,
   reopen,
+  rename,
   others,
   right,
   choose,
@@ -100,6 +103,8 @@ export function TabMenu({
   position: MenuPosition;
   // A closed tab can come back.
   reopen: boolean;
+  // A tab can take a name.
+  rename: boolean;
   // There are other tabs, and tabs to the right of this one.
   others: boolean;
   right: boolean;
@@ -136,6 +141,14 @@ export function TabMenu({
         )}
       </button>
       <hr />
+      {rename && (
+        <>
+          <button role="menuitem" onClick={() => choose("rename")}>
+            Rename tab…
+          </button>
+          <hr />
+        </>
+      )}
       <button role="menuitem" onClick={() => choose("close")}>
         Close tab
       </button>
@@ -158,6 +171,7 @@ export function PaneMenu({
   position,
   zoom,
   canZoom,
+  rename,
   destinations,
   choose,
   close,
@@ -166,6 +180,8 @@ export function PaneMenu({
   position: MenuPosition;
   zoom: boolean;
   canZoom: boolean;
+  // The tab of the pane can take a name.
+  rename?: boolean;
   destinations?: { current: number; groups: number[]; windows: number[] };
   choose: (action: PaneAction) => void;
   close: (focus: boolean) => void;
@@ -202,6 +218,11 @@ export function PaneMenu({
       >
         {zoom ? "Restore panes" : "Zoom pane"} <kbd>{hint("pane.zoom")}</kbd>
       </button>
+      {rename && (
+        <button role="menuitem" onClick={() => choose("rename")}>
+          Rename tab…
+        </button>
+      )}
       {destinations && (
         <>
           <hr />
@@ -297,6 +318,75 @@ export function ClosePane({
       <button ref={confirm} onClick={() => close(true)}>
         {several ? "End sessions" : "End session"}
       </button>
+    </dialog>
+  );
+}
+
+/** The longest name of a tab. Keep in step with NAME_LIMIT in storage.rs. */
+export const tabNameLimit = 60;
+
+/** Asks for the name of a tab. An empty name gives the tab back the title
+ * of its program. */
+export function RenameTab({
+  name,
+  title,
+  error,
+  rename,
+  close,
+}: {
+  // The name the tab has now, and the title it shows without a name.
+  name: string;
+  title: string;
+  error: string;
+  rename: (name: string) => void;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    dialog.current!.showModal();
+    // The name is ready to type over.
+    field.current!.select();
+  }, []);
+  return (
+    <dialog
+      className="pane-confirm project-dialog"
+      ref={dialog}
+      aria-labelledby="rename-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          rename(field.current!.value);
+        }}
+      >
+        <h2 id="rename-title">Rename tab</h2>
+        <label htmlFor="rename-name">Tab name</label>
+        <input
+          id="rename-name"
+          ref={field}
+          defaultValue={name}
+          placeholder={title}
+          maxLength={tabNameLimit}
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby="rename-hint"
+        />
+        <small id="rename-hint">
+          Leave the name empty to show the title of the program.
+        </small>
+        {error && <p role="alert">{error}</p>}
+        <div>
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit">Rename</button>
+        </div>
+      </form>
     </dialog>
   );
 }

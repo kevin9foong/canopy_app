@@ -20,7 +20,10 @@ function lastSegment(path: string) {
 export function tabLabel(
   report: Pick<TitleV1, "title" | "cwd"> | undefined,
   fallback: string,
+  // The name that a person gave to the tab. It comes before every report.
+  name?: string,
 ): TabLabel {
+  if (name) return { label: name, detail: tabLabel(report, fallback).label };
   const title = report?.title
     ?.replace(/^(Administrator: |[^\s@:]+@[^\s:]+:\s*)/, "")
     .trim();

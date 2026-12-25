@@ -4,7 +4,7 @@ use crate::{
     layout::{ActionV1, Tree, WindowStateV1},
     projects::{self, BindingV1, ProjectActionV1, ProjectV1, ProjectsV1},
     session::{ReplyV1, RequestV1, Session},
-    storage::{self, Saved, SavedFolder, SavedWindow},
+    storage::{self, Saved, SavedFolder, SavedName, SavedWindow},
     titles::TitleV1,
 };
 use anyhow::{ensure, Context, Result};
@@ -189,6 +189,7 @@ struct ClosedTab {
 #[derive(Clone)]
 struct ClosedPane {
     id: u32,
+    name: Option<String>,
     size: (u16, u16),
     cwd: Option<PathBuf>,
     repository: Option<(u32, u32)>,
@@ -204,6 +205,10 @@ struct State {
     // The tabs of each window that closed, oldest first. They are gone
     // when Canopy ends.
     closed: BTreeMap<u32, Vec<ClosedTab>>,
+    /// The name that a person gave to the tab of a pane. Every pane of a
+    /// named tab holds the name, so that the tab keeps it while one pane
+    /// of it is left.
+    names: BTreeMap<u32, String>,
 }
 
 impl State {
@@ -252,6 +257,10 @@ impl State {
             }),
         );
         self.windows.get_mut(&window).unwrap().add(id, target, axis);
+        // A pane that splits a named tab is of that tab.
+        if let Some(name) = target.and_then(|t| self.names.get(&t).cloned()) {
+            self.names.insert(id, name);
+        }
         Ok(())
     }
 
@@ -285,6 +294,25 @@ impl State {
             }
             dest
         };
+        // The name is of the tab. A pane that joins a tab takes the name of
+        // that tab, and a pane that leaves others behind for a tab of its
+        // own leaves the name with them.
+        let mut left = 0;
+        if let Some(group) = self.windows[&source].groups.iter().find(|g| g.contains(id)) {
+            group.visit_ids(&mut |_| left += 1);
+        }
+        match target.map(|t| self.names.get(&t).cloned()) {
+            Some(Some(name)) => {
+                self.names.insert(id, name);
+            }
+            Some(None) => {
+                self.names.remove(&id);
+            }
+            None if left > 1 => {
+                self.names.remove(&id);
+            }
+            None => {}
+        }
         self.windows.get_mut(&source).unwrap().remove(id);
         self.windows
             .get_mut(&destination)
@@ -447,6 +475,11 @@ impl Registry {
                 windows,
                 sessions,
                 closed: BTreeMap::new(),
+                names: saved
+                    .names
+                    .iter()
+                    .map(|name| (name.id, name.name.clone()))
+                    .collect(),
             }),
             launch: Mutex::new(Some(launch)),
         }
@@ -471,6 +504,7 @@ impl Registry {
                 })
                 .collect(),
             folders: vec![],
+            names: vec![],
         };
         let mut panes = vec![];
         for window in &saved.windows {
@@ -480,6 +514,13 @@ impl Registry {
                 });
             }
         }
+        saved.names = panes
+            .iter()
+            .filter_map(|(id, _)| {
+                let name = state.names.get(id)?.clone();
+                Some(SavedName { id: *id, name })
+            })
+            .collect();
         drop(state);
         // Read each shell only after releasing the registry lock. A folder
         // that the workspace file cannot hold is left out, so that it
@@ -533,6 +574,7 @@ impl Registry {
             sessions: BTreeMap::new(),
             last_id: 0,
             closed: BTreeMap::new(),
+            names: BTreeMap::new(),
         };
         state.insert(1, None, "x", Session::start(&launch)?, None)?;
         Ok(Self {
@@ -602,6 +644,40 @@ impl Registry {
         self.apply_scoped(window, action, None)
     }
 
+    /// Gives the tab of this pane a name, which it shows in place of the
+    /// title of its program. An empty name takes the name away.
+    pub fn rename(&self, window: u32, id: u32, name: &str) -> Result<()> {
+        let name: String = name.chars().filter(|c| !c.is_control()).collect();
+        let name: String = name.trim().chars().take(storage::NAME_LIMIT).collect();
+        // A cut can end on a joiner, which then joins nothing.
+        let name = name.trim_end().trim_end_matches('\u{200d}');
+        // A name of marks that do not show would leave the tab blank.
+        let hidden = |c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{ad}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}'
+                )
+        };
+        let name = if name.chars().all(hidden) { "" } else { name };
+        let mut state = self.state.lock().unwrap();
+        let groups = &state.window(window)?.groups;
+        let group = groups
+            .iter()
+            .find(|g| g.contains(id))
+            .context("unknown pane")?;
+        let mut panes = vec![];
+        group.visit_ids(&mut |id| panes.push(id));
+        for pane in panes {
+            if name.is_empty() {
+                state.names.remove(&pane);
+            } else {
+                state.names.insert(pane, name.to_owned());
+            }
+        }
+        Ok(())
+    }
+
     /// Keeps the tab of this pane as it is now, for `reopen`. The window
     /// calls this before it closes the panes of the tab. Returns how many
     /// tabs of the window can come back.
@@ -624,6 +700,7 @@ impl Registry {
                 let session = entry.as_ref().and_then(|e| e.session.as_ref());
                 ClosedPane {
                     id,
+                    name: None,
                     size: session.map_or(crate::session::START, Session::size),
                     cwd: session.and_then(Session::cwd),
                     repository: entry.as_ref().and_then(|e| e.repository),
@@ -631,6 +708,13 @@ impl Registry {
             })
             .collect();
         let mut state = self.state.lock().unwrap();
+        let panes: Vec<_> = panes
+            .into_iter()
+            .map(|pane| ClosedPane {
+                name: state.names.get(&pane.id).cloned(),
+                ..pane
+            })
+            .collect();
         let open: Vec<u32> = state.windows.keys().copied().collect();
         state.closed.retain(|window, _| open.contains(window));
         let closed = state.closed.entry(window).or_default();
@@ -753,6 +837,9 @@ impl Registry {
                     access: RwLock::new(()),
                 }),
             );
+            if let Some(name) = &pane.name {
+                state.names.insert(id, name.clone());
+            }
             ids.insert(pane.id, id);
         }
         let tree = tab.tree.renamed(&ids);
@@ -803,14 +890,22 @@ impl Registry {
                 .sessions
                 .iter()
                 .filter(|(id, _)| local.owns(**id))
-                .map(|(id, entry)| (*id, entry.clone()))
+                .map(|(id, entry)| (*id, entry.clone(), state.names.get(id).cloned()))
                 .collect()
         };
         // Read grid locks only after releasing the registry lock.
         Ok(sessions
             .into_iter()
-            .filter_map(|(id, entry)| {
-                let session = entry.session.as_ref()?;
+            .filter_map(|(id, entry, name)| {
+                // A pane whose shell ended keeps the name of its tab.
+                let Some(session) = entry.session.as_ref() else {
+                    return name.map(|name| TitleV1 {
+                        id,
+                        title: None,
+                        cwd: None,
+                        name: Some(name),
+                    });
+                };
                 let (title, cwd) = session.title();
                 // A shell that reports no folder still has one on macOS, so
                 // its tab can show the folder and not a number.
@@ -819,7 +914,12 @@ impl Registry {
                     .cwd()
                     .map(|dir| folder_label(&dir, std::env::home_dir().as_deref()))
                     .or(cwd);
-                (title.is_some() || cwd.is_some()).then_some(TitleV1 { id, title, cwd })
+                (title.is_some() || cwd.is_some() || name.is_some()).then_some(TitleV1 {
+                    id,
+                    title,
+                    cwd,
+                    name,
+                })
             })
             .collect())
     }
@@ -968,6 +1068,7 @@ impl Registry {
                 local.check(id)?;
                 state.windows.get_mut(&window).unwrap().remove(id);
                 removed = state.sessions.remove(&id);
+                state.names.remove(&id);
             }
             ActionV1::Resize { tree } => {
                 let current = state
@@ -1014,6 +1115,7 @@ pub(crate) fn plain_workspace(panes: &[u32]) -> Registry {
         projects: vec![],
         bindings: vec![],
         folders: vec![],
+        names: vec![],
     };
     Registry::restore_with_launch(
         &saved,
@@ -1067,6 +1169,7 @@ fn restored_workspace() -> Registry {
             })
             .collect(),
         folders: vec![],
+        names: vec![],
     };
     Registry::restore_with_launch(
         &saved,
@@ -1115,6 +1218,7 @@ fn restore_starts_fresh_shells_in_saved_layout() -> Result<()> {
             folder: 0,
         }],
         folders: vec![],
+        names: vec![],
     };
     #[cfg(windows)]
     let shell =
@@ -1232,6 +1336,161 @@ fn reorder_swaps_whole_groups_within_sidebar_section() -> Result<()> {
             .collect::<Vec<_>>(),
         [(4, 1, 1), (6, 1, 0), (8, 1, 0), (12, 1, 0)]
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_tab_keeps_the_name_a_person_gives_it() -> Result<()> {
+    #[cfg(windows)]
+    let shell =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+    #[cfg(not(windows))]
+    let shell = std::path::PathBuf::from("/bin/sh");
+    let launch = || Launch {
+        shell: shell.clone(),
+        cwd: std::env::temp_dir(),
+    };
+    let registry = Registry::open(launch())?;
+    let name = |id: u32| -> Result<Option<String>> {
+        Ok(registry
+            .titles(1)?
+            .into_iter()
+            .find(|title| title.id == id)
+            .and_then(|title| title.name))
+    };
+    assert_eq!(name(1)?, None);
+    // The name is one line of at most sixty characters.
+    registry.rename(1, 1, "  api\treview\n ")?;
+    assert_eq!(name(1)?.as_deref(), Some("apireview"));
+    registry.rename(1, 1, &"é".repeat(80))?;
+    assert_eq!(name(1)?.map(|n| n.chars().count()), Some(60));
+    registry.rename(1, 1, "review")?;
+    // A pane that splits the tab is of the named tab, and the tab keeps
+    // its name when its first pane closes.
+    registry.apply(
+        1,
+        ActionV1::Create {
+            target: Some(1),
+            axis: Some("x".into()),
+        },
+    )?;
+    assert_eq!(name(2)?.as_deref(), Some("review"));
+    registry.apply(1, ActionV1::Close { id: 1 })?;
+    assert_eq!(name(2)?.as_deref(), Some("review"));
+    // A new tab has no name, and a name goes to every pane of its tab.
+    registry.apply(
+        1,
+        ActionV1::Create {
+            target: None,
+            axis: None,
+        },
+    )?;
+    assert_eq!(name(3)?, None);
+    registry.apply(
+        1,
+        ActionV1::Create {
+            target: Some(3),
+            axis: Some("y".into()),
+        },
+    )?;
+    registry.rename(1, 4, "logs")?;
+    assert_eq!(
+        [name(2)?, name(3)?, name(4)?],
+        [
+            Some("review".into()),
+            Some("logs".into()),
+            Some("logs".into())
+        ]
+    );
+    assert!(registry.rename(1, 9, "none").is_err());
+    assert!(registry.rename(2, 3, "other window").is_err());
+    // A name of marks that do not show is no name.
+    registry.rename(1, 3, "\u{200b}\u{feff} \u{ad}")?;
+    assert_eq!(name(3)?, None);
+    registry.rename(1, 3, "logs")?;
+    // A pane that moves into another tab takes the name of that tab, or
+    // loses its own when that tab has none.
+    let moved = |id: u32, target: Option<u32>| {
+        registry.apply(
+            1,
+            ActionV1::Move {
+                id,
+                window: 1,
+                target,
+            },
+        )
+    };
+    moved(4, Some(2))?;
+    assert_eq!(
+        [name(2)?, name(3)?, name(4)?],
+        [
+            Some("review".into()),
+            Some("logs".into()),
+            Some("review".into())
+        ]
+    );
+    registry.rename(1, 3, "")?;
+    moved(4, Some(3))?;
+    assert_eq!(
+        [name(2)?, name(3)?, name(4)?],
+        [Some("review".into()), None, None]
+    );
+    // A pane that leaves a tab for a tab of its own leaves the name behind.
+    // A tab of one pane that moves keeps its name.
+    registry.rename(1, 3, "logs")?;
+    moved(4, None)?;
+    assert_eq!([name(3)?, name(4)?], [Some("logs".into()), None]);
+    moved(3, None)?;
+    assert_eq!(name(3)?.as_deref(), Some("logs"));
+    moved(4, Some(3))?;
+    assert_eq!(
+        registry.list(1)?.groups,
+        vec![
+            Tree::Leaf(2),
+            Tree::Branch {
+                axis: "x".into(),
+                ratio: 0.5,
+                first: Box::new(Tree::Leaf(3)),
+                second: Box::new(Tree::Leaf(4)),
+            }
+        ]
+    );
+    // The names are in the saved workspace, and come back from it.
+    let saved = registry.saved();
+    assert_eq!(saved.names.len(), 3);
+    assert!(saved.names.iter().all(|n| storage::valid_name(&n.name)));
+    let restored = Registry::restore_with_launch(&saved, launch());
+    let names: Vec<_> = restored
+        .titles(1)?
+        .into_iter()
+        .map(|title| (title.id, title.name))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (2, Some("review".into())),
+            (3, Some("logs".into())),
+            (4, Some("logs".into()))
+        ]
+    );
+    for session in restored.list(1)?.sessions {
+        restored.apply(1, ActionV1::Close { id: session.id })?;
+    }
+    // A closed tab comes back with its name, and an empty name takes the
+    // name away.
+    registry.remember(1, 3)?;
+    registry.apply(1, ActionV1::Close { id: 3 })?;
+    registry.apply(1, ActionV1::Close { id: 4 })?;
+    assert_eq!(registry.saved().names.len(), 1);
+    let (state, _) = registry.reopen(1)?.context("no tab came back")?;
+    assert_eq!(name(state.active)?.as_deref(), Some("logs"));
+    registry.rename(1, state.active, "   ")?;
+    assert_eq!(name(state.active)?, None);
+    assert_eq!(registry.saved().names.len(), 1);
+    for session in registry.list(1)?.sessions {
+        registry.apply(1, ActionV1::Close { id: session.id })?;
+    }
     Ok(())
 }
 
@@ -1544,6 +1803,7 @@ fn a_shell_that_reports_no_title_is_named_by_its_folder() -> Result<()> {
             id: 1,
             title: None,
             cwd: Some(expected),
+            name: None,
         }]
     );
     registry.shutdown();

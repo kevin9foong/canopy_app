@@ -43,3 +43,15 @@ test("the folder or the terminal number stands in for a missing title", () => {
   });
   expect(tabLabel(undefined, "Terminal 3")).toEqual({ label: "Terminal 3" });
 });
+
+test("a name that a person gave comes before every report", () => {
+  expect(
+    tabLabel({ title: "vim notes.md", cwd: "~/code" }, "Terminal 2", "review"),
+  ).toEqual({ label: "review", detail: "vim notes.md" });
+  expect(tabLabel(undefined, "Terminal 2", "review")).toEqual({
+    label: "review",
+    detail: "Terminal 2",
+  });
+  // No name, or an empty one, leaves the report as it is.
+  expect(tabLabel({ cwd: "/srv/app" }, "Terminal 2", "").label).toBe("app");
+});

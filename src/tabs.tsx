@@ -39,6 +39,7 @@ export function TabStrip({
   close,
   move,
   menu,
+  rename,
   doubleClickCreates = true,
 }: {
   tabs: Tab[];
@@ -50,6 +51,8 @@ export function TabStrip({
   move?: (id: number, steps: number) => void;
   /** Opens the menu of a tab at a point of the window. */
   menu?: (id: number, x: number, y: number) => void;
+  /** Asks for the name of a tab. */
+  rename?: (id: number) => void;
   // Off under an overlay title bar, where a double-click zooms the window.
   doubleClickCreates?: boolean;
 }) {
@@ -61,6 +64,8 @@ export function TabStrip({
 
   const drag = useRef<Drag>(undefined);
   const dragged = useRef(false);
+  // The last click on a tab ended a drag.
+  const ended = useRef(false);
   const [offset, setOffset] = useState<{ id: number; x: number }>();
   // The tab in the hand. It can go while it is held: its shell can exit.
   const held =
@@ -132,11 +137,16 @@ export function TabStrip({
                 }
                 disabled={disabled}
                 onClick={() => {
+                  ended.current = dragged.current;
                   if (dragged.current) dragged.current = false;
                   else select(tab.id);
                 }}
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);
+                }}
+                onDoubleClick={() => {
+                  // The second click can be the end of a drag.
+                  if (!ended.current) rename?.(tab.id);
                 }}
                 onContextMenu={(event) => {
                   if (!menu || event.shiftKey) return;

@@ -6,6 +6,7 @@ import {
   ClosePane,
   QuitQuestion,
   PaneMenu,
+  RenameTab,
   TabMenu,
   neighbor,
   type MenuPosition,
@@ -115,6 +116,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return () => window.clearInterval(interval);
   }, [manager]);
   const [switching, setSwitching] = useState(false);
+  // The tab that waits for a name: its first pane, and the name it has.
+  const [renaming, setRenaming] = useState<{
+    ids: number[];
+    name: string;
+    title: string;
+    error: string;
+  }>();
   // How many closed tabs of this window can come back.
   const [reopenable, setReopenable] = useState(0);
   const [creating, setCreating] = useState(false);
@@ -377,6 +385,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       !switching &&
       !menu &&
       !closing &&
+      !renaming &&
       !creating &&
       !help &&
       !preview &&
@@ -392,6 +401,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     switching,
     zoom,
     footer,
+    renaming,
     creating,
     help,
     preview,
@@ -597,6 +607,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     }
     if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
+    else if (action === "rename") renameGroup(group);
     else if (action === "close") {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
@@ -649,6 +660,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       switching ||
       menu ||
       closing ||
+      renaming ||
       creating ||
       help ||
       preview ||
@@ -713,16 +725,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     );
   }, [exited, switching]);
   // The pane a group last had in focus speaks for the whole group.
-  const labelOf = (g: { id: number; ids: number[] }) => {
+  const reportOf = (g: { id: number; ids: number[] }) => {
     const pane =
       g.ids.find((id) => id === active) ??
       g.ids.find((id) => id === recent.current.get(g.id)) ??
       g.id;
-    return tabLabel(
-      titles.find((t) => t.id === pane),
-      "Terminal " + g.id,
-    );
+    return titles.find((t) => t.id === pane);
   };
+  // Every pane of a named tab holds the name.
+  const nameOf = (g: { ids: number[] }) =>
+    titles.find((t) => t.name && g.ids.includes(t.id))?.name;
+  const labelOf = (g: { id: number; ids: number[] }) =>
+    tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
+  const renameGroup = (g: { id: number; ids: number[] }) =>
+    setRenaming({
+      // The tab is the one that still has one of these panes: its first
+      // pane can close while the tab waits for its name.
+      ids: g.ids,
+      name: nameOf(g) ?? "",
+      title: tabLabel(reportOf(g), "Terminal " + g.id).label,
+      error: "",
+    });
   const closeGroup = (id: number) => {
     const target = groups.find((g) => g.id === id);
     if (!target || switching) return;
@@ -741,6 +764,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (index < 0 || switching) return focus();
     if (action === "new") return void change();
     if (action === "reopen") return void apply({ kind: "reopen" });
+    if (action === "rename") return renameGroup(groups[index]);
     const targets =
       action === "close"
         ? [groups[index]]
@@ -908,6 +932,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!empty) return;
     setMenu(undefined);
     setClosing(undefined);
+    setRenaming(undefined);
     setCreating(false);
     setHelp(false);
     setSettings(false);
@@ -920,6 +945,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         (!empty &&
           (menu ||
             closing ||
+            renaming ||
             creating ||
             help ||
             preview ||
@@ -1130,6 +1156,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           close={native ? closeGroup : undefined}
           menu={
             native ? (id, x, y) => setMenu({ id, x, y, tab: true }) : undefined
+          }
+          rename={
+            manager.rename
+              ? (id) => {
+                  const target = groups.find((g) => g.id === id);
+                  if (target && !switching) renameGroup(target);
+                }
+              : undefined
           }
           move={
             manager.reorder ? (id, by) => void moveGroup(id, by) : undefined
@@ -1472,11 +1506,35 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }}
         />
       )}
+      {renaming && (
+        <RenameTab
+          name={renaming.name}
+          title={renaming.title}
+          error={renaming.error}
+          close={() => setRenaming(undefined)}
+          rename={(name) => {
+            // The tab can go while it waits for its name: its shell can exit.
+            const pane = groups
+              .flatMap((g) => g.ids)
+              .find((id) => renaming.ids.includes(id));
+            if (pane === undefined) return setRenaming(undefined);
+            void manager.rename!(pane, name).then(
+              () => {
+                setRenaming(undefined);
+                void refreshTitles();
+              },
+              () =>
+                setRenaming({ ...renaming, error: "Could not rename the tab" }),
+            );
+          }}
+        />
+      )}
       {menu?.tab && (
         <TabMenu
           keys={keys}
           position={menu}
           reopen={!!manager.reopen && reopenable > 0}
+          rename={!!manager.rename}
           others={groups.length > 1}
           right={groups.findIndex((g) => g.id === menu.id) < groups.length - 1}
           choose={(action) => chooseTab(action, menu.id)}
@@ -1492,6 +1550,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           position={menu}
           zoom={zoom}
           canZoom={multiple}
+          rename={!!manager.rename}
           destinations={
             native
               ? {

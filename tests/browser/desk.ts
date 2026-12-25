@@ -172,6 +172,20 @@ export function createDesk(shell: () => Fixture) {
       [groups[from], groups[to]] = [groups[to], groups[from]];
       return state();
     },
+    async rename(id, name) {
+      const at = index(id);
+      if (at < 0) throw Error("unknown pane");
+      const clean = [...name.replace(/\p{Cc}/gu, "").trim()]
+        .slice(0, 60)
+        .join("")
+        .trimEnd();
+      for (const pane of leaves(groups[at])) {
+        const { name: _, ...rest } = titles.get(pane) ?? { id: pane };
+        if (clean) titles.set(pane, { ...rest, name: clean });
+        else if (rest.title || rest.cwd) titles.set(pane, rest);
+        else titles.delete(pane);
+      }
+    },
     async remember(id) {
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
@@ -204,6 +218,9 @@ export function createDesk(shell: () => Fixture) {
         case "create": {
           const id = open();
           const { target, axis } = action;
+          // A pane that splits a named tab is of that tab.
+          const name = target !== null && titles.get(target)?.name;
+          if (name) titles.set(id, { id, name });
           if (target !== null && (axis === "x" || axis === "y"))
             groups[index(target)] = split(
               groups[index(target)],
@@ -296,7 +313,8 @@ export function createDesk(shell: () => Fixture) {
       held.delete(path);
     },
     title(id: number, title?: string, cwd?: string) {
-      titles.set(id, { id, title, cwd });
+      const name = titles.get(id)?.name;
+      titles.set(id, { id, title, cwd, ...(name && { name }) });
     },
     usage(next: Report) {
       report = next;

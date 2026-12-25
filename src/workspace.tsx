@@ -1414,7 +1414,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           setMenu({
                             id: active,
                             x: box.left,
-                            y: box.top - 124,
+                            y: box.top - 6,
+                            above: true,
                           });
                         }}
                       >

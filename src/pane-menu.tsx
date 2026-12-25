@@ -20,6 +20,8 @@ export interface MenuPosition {
   y: number;
   /** The menu is for the tab with this id, not for a pane. */
   tab?: boolean;
+  /** The menu ends at `y`: it opens above the button that asked for it. */
+  above?: boolean;
 }
 export type TabAction =
   "new" | "reopen" | "rename" | "close" | "others" | "right";
@@ -41,9 +43,9 @@ function Menu({
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
+    const top = position.above ? position.y - menu.offsetHeight : position.y;
     menu.style.top =
-      Math.max(4, Math.min(position.y, innerHeight - menu.offsetHeight - 4)) +
-      "px";
+      Math.max(4, Math.min(top, innerHeight - menu.offsetHeight - 4)) + "px";
   });
   useLayoutEffect(() => {
     const menu = ref.current!;
@@ -62,6 +64,13 @@ function Menu({
       ref={ref}
       style={{
         left: Math.max(4, Math.min(position.x, innerWidth - 216)),
+      }}
+      // One item is lit: the one under the pointer takes the keys.
+      onPointerMove={(event) => {
+        const item = (event.target as Element).closest<HTMLElement>(
+          "button:enabled",
+        );
+        if (item && item !== document.activeElement) item.focus();
       }}
       onKeyDown={(event) => {
         event.stopPropagation();

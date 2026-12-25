@@ -92,6 +92,21 @@ export async function rename(page, origin) {
   assert.deepEqual(await names(), ["Terminal 1", "review"]);
   await focused(added);
 
+  // The pane menu of a window with every item opens above its button: a
+  // second click on the button must not land on Close pane.
+  const actions = page.getByRole("button", { name: "Pane actions" });
+  await actions.click();
+  const paneMenu = page.getByRole("menu", { name: "Pane actions" });
+  await paneMenu.getByRole("menuitem", { name: "Close pane" }).waitFor();
+  const [over, under] = [
+    await paneMenu.boundingBox(),
+    await actions.boundingBox(),
+  ];
+  assert(over.y + over.height <= under.y, JSON.stringify([over, under]));
+  await press("Escape");
+  await paneMenu.waitFor({ state: "detached" });
+  await focused(added);
+
   // The pane menu asks as well, which a window with one tab needs. An empty
   // name gives the tab back the title of its program.
   await page.evaluate((id) => window.canopyDesk.title(id, "htop"), added);

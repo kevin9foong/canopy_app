@@ -294,12 +294,22 @@ export function App({
           buffer.viewportY + term.rows > last.start
         ) {
           const printed = rows(last.start, last.end);
-          // zsh ends an output that has no end of line with a reversed "%".
+          // zsh ends an output that has no end of line with a reversed "%"
+          // and fills the rest of the row with spaces.
           const end = buffer.getLine(last.end - 1);
           const tail = printed.at(-1)!;
-          const mark = end?.getCell(tail.text.length - 1);
-          if (mark?.isInverse() && /[%#]$/.test(tail.text))
-            tail.text = tail.text.slice(0, -1);
+          let x = end?.length ?? 0;
+          while (
+            x > 0 &&
+            !end!
+              .getCell(x - 1)
+              ?.getChars()
+              .trim()
+          )
+            x--;
+          const mark = end?.getCell(x - 1);
+          if (mark?.isInverse() && /^[%#]$/.test(mark.getChars()))
+            tail.text = tail.text.trimEnd().slice(0, -1);
           const text = screenText(printed);
           if (text.trim()) return { text, origin: "Last command" };
         }

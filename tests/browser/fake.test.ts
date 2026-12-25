@@ -33,6 +33,7 @@ test("invalid time cannot mutate the schedule or another fixture", async () => {
   expect(await client({ kind: "read", after: 8 })).toMatchObject({ bytes: [] });
   expect(createFixture().controls.inspect()).toEqual({
     now: 0,
+    cols: 80,
     sequence: 8,
     requests: [],
   });

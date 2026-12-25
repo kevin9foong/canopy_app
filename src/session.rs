@@ -313,24 +313,39 @@ fn restore_screen(
     bytes
 }
 
-// Finds where a program starts a picture: the inline image sequence of
-// iTerm2, or a sixel image. The start can come in two pieces.
+// Follows the pictures that a program draws: the inline image sequence of
+// iTerm2, and sixel images. The start of one can come in two pieces.
 #[derive(Default)]
-struct PictureStart {
+struct Pictures {
     // The end of the output so far, from an escape character that may
     // begin a picture.
     edge: Vec<u8>,
+    // The output so far ends in the data of a picture.
+    inside: bool,
 }
 
-impl PictureStart {
+impl Pictures {
     // The longest start: a sixel image with three parameters.
     const LONGEST: usize = 24;
 
+    // True when the data holds a part of a picture.
     fn feed(&mut self, data: &[u8]) -> bool {
         let before = self.edge.len();
         self.edge.extend(&data[..data.len().min(Self::LONGEST)]);
-        let found =
-            Self::find(&self.edge).is_some_and(|at| at < before) || Self::find(data).is_some();
+        // The last picture that starts in the data, and where its data is.
+        let mut last = Self::find(&self.edge).filter(|&at| at < before).map(|_| 0);
+        let mut from = 0;
+        while let Some(at) = Self::find(&data[from..]) {
+            from += at + 1;
+            last = Some(from);
+        }
+        let part = self.inside || last.is_some();
+        // The data of a picture holds neither of the characters that end it.
+        let ends = |bytes: &[u8]| bytes.iter().any(|&byte| byte == 0x07 || byte == 0x1b);
+        self.inside = match last {
+            Some(data_from) => !ends(&data[data_from..]),
+            None => self.inside && !ends(data),
+        };
         // Keep an escape character near the end, with what follows it.
         let all = if data.len() >= Self::LONGEST {
             data
@@ -342,7 +357,7 @@ impl PictureStart {
             Some(at) if Self::find(&end[at..]).is_none() => end[at..].to_vec(),
             _ => vec![],
         };
-        found
+        part
     }
 
     // The place of the first picture start in the bytes.
@@ -375,7 +390,7 @@ struct Grid {
     seq: u32,
     // Where the pane has read to.
     read: u32,
-    pictures: PictureStart,
+    pictures: Pictures,
     // The pane has not read a picture yet. The snapshot that a pane gets
     // when it falls behind has no pictures, so the output stays for it.
     held: bool,
@@ -398,7 +413,7 @@ impl Grid {
             tail: VecDeque::new(),
             seq: 0,
             read: 0,
-            pictures: PictureStart::default(),
+            pictures: Pictures::default(),
             held: false,
             unread: false,
             bell: false,
@@ -509,7 +524,9 @@ impl Grid {
             None => (self.snapshot(), self.seq),
         };
         self.read = seq;
-        self.held &= seq != self.seq;
+        // In the middle of a picture, the rest can come faster than the
+        // pane reads it.
+        self.held &= seq != self.seq || self.pictures.inside;
         self.unread = false;
         self.bell = false;
         ReplyV1::Frame {
@@ -1106,6 +1123,58 @@ fn the_start_of_a_shell_is_not_unread_and_the_output_of_a_command_is() -> Result
     Ok(())
 }
 
+// A real shell prints a picture of 400 KB while a pane reads.
+#[cfg(unix)]
+#[test]
+fn a_pane_reads_a_whole_picture_from_a_real_shell() -> Result<()> {
+    let session = Session::start(&crate::launch::Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let (mut after, mut read, mut resets) = (None, vec![], 0);
+    let start = std::time::Instant::now();
+    let mut typed = false;
+    // The shell prints "end-2", and the line as typed has no such text.
+    while !read.windows(5).any(|bytes| bytes == b"end-2") {
+        assert!(start.elapsed().as_secs() < 20, "the command did not end");
+        let ReplyV1::Frame {
+            seq, bytes, reset, ..
+        } = session.handle(RequestV1::Read { after })?
+        else {
+            panic!()
+        };
+        resets += usize::from(reset);
+        read.extend(bytes);
+        after = Some(seq);
+        if !typed && seq > 0 {
+            typed = true;
+            session.handle(RequestV1::Input {
+                data: "printf '\\033]1337;File=inline=1;size=9:'; \
+                       head -c 400000 /dev/zero | tr '\\0' A; \
+                       printf '\\a'; echo end-$((1+1))\n"
+                    .into(),
+            })?;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    // The one snapshot is the first frame.
+    assert_eq!(resets, 1);
+    let picture = read
+        .windows(11)
+        .position(|bytes| bytes == b"\x1b]1337;File")
+        .expect("the start of the picture did not reach the pane");
+    let data = &read[picture + b"\x1b]1337;File=inline=1;size=9:".len()..];
+    assert_eq!(
+        data.iter().take_while(|&&byte| byte == b'A').count(),
+        400_000
+    );
+    assert_eq!(data[400_000], 0x07);
+    session.handle(RequestV1::Input {
+        data: "exit\n".into(),
+    })?;
+    Ok(())
+}
+
 #[test]
 fn unread_tracks_nonempty_output_until_a_frame_is_read() {
     let mut g = Grid::new(10, 40);
@@ -1223,6 +1292,40 @@ fn a_picture_waits_for_the_pane_to_read_it() {
             g.push(&[b'x'; 8192]);
             assert_eq!(g.tail.len(), LIMIT);
         }
+    }
+}
+
+#[test]
+fn a_picture_waits_for_a_pane_that_reads_as_fast_as_it_comes() {
+    // The pane reads all there is in the middle of the picture, and the
+    // rest of the picture then comes faster than the pane reads.
+    for end in [&b"\x07"[..], &b"\x1b\\"[..]] {
+        let mut g = Grid::new(10, 40);
+        let ReplyV1::Frame { seq, .. } = g.read(None) else {
+            panic!()
+        };
+        let mut sent = b"\x1b]1337;File=inline=1;size=9:".to_vec();
+        sent.extend(vec![b'A'; 4 * LIMIT]);
+        sent.extend(end);
+        sent.extend(b"done\r\n");
+        let (first, rest) = sent.split_at(LIMIT / 2);
+        g.push(first);
+        let (mut read, reset, _) = read_all(&mut g, seq);
+        assert!(!reset && read == first);
+        for piece in rest.chunks(8192) {
+            g.push(piece);
+        }
+        let middle = g.read;
+        let (more, reset, _) = read_all(&mut g, middle);
+        read.extend(more);
+        assert!(
+            !reset,
+            "the pane got a snapshot in the middle of the picture"
+        );
+        assert!(read == sent);
+        // After the end of the picture, output is kept as before.
+        g.push(&vec![b'x'; 2 * LIMIT]);
+        assert_eq!(g.tail.len(), LIMIT);
     }
 }
 

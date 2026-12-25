@@ -1,4 +1,38 @@
+import { crc32, deflateSync } from "node:zlib";
 import assert from "node:assert/strict";
+
+// A PNG that does not compress: grey noise under a red band.
+function noisePng(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const frame = Buffer.alloc(body.length + 8);
+    frame.writeUInt32BE(data.length, 0);
+    body.copy(frame, 4);
+    frame.writeUInt32BE(crc32(body), body.length + 4);
+    return frame;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = 1 + width * 3;
+  const pixels = Buffer.alloc(row * height);
+  let seed = 1;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width * 3; x++) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      seed >>>= 0;
+      pixels[y * row + 1 + x] = y < 20 ? (x % 3 ? 0 : 255) : 60 + (seed % 120);
+    }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 // A path to a document or an image in the output opens in Preview when the
 // person clicks it with the platform's command key held.
@@ -312,6 +346,15 @@ export async function files(page, origin, capture) {
     await red(false);
     await say(
       `\x1b]1337;File=inline=1;size=${atob(png).length};width=4;height=2;preserveAspectRatio=0:${png}\x07`,
+    );
+    await red(true);
+    await say("\x1bc");
+    await red(false);
+    // A picture of the size of a screen capture: 300 KB.
+    const large = noisePng(400, 300).toString("base64");
+    assert.ok(large.length > 300_000);
+    await say(
+      `\x1b]1337;File=inline=1;size=${atob(large).length}:${large}\x07`,
     );
     await red(true);
     await say("\x1bc");

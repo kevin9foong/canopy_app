@@ -272,6 +272,20 @@ export async function macKeys(page, origin) {
   await button("Pane actions").click();
   const menu = page.getByRole("menu", { name: "Pane actions" });
   const item = (name) => menu.getByRole("menuitem", { name, exact: true });
+  // The menu opens above its button, not over it: a second click on the
+  // button must not land on an item of the menu.
+  const [over, under] = [
+    await menu.boundingBox(),
+    await button("Pane actions").boundingBox(),
+  ];
+  assert(over.y + over.height <= under.y, JSON.stringify([over, under]));
+  // One item is lit: the one under the pointer takes the keys.
+  await item("Split down").hover();
+  assert(
+    await item("Split down").evaluate(
+      (node) => node === document.activeElement,
+    ),
+  );
   assert.equal(await item("Split right").locator("kbd").textContent(), "⌘D");
   assert.equal(await item("Split down").locator("kbd").textContent(), "⇧⌘D");
   assert.equal(

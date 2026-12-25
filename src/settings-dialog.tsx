@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { currentPlatform } from "./commands";
+import { fontWidth, installedFonts, knownFonts } from "./installed-fonts";
 import {
   cursors,
   defaultSettings,
@@ -24,6 +25,19 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   // The font field keeps what the person types. A reset replaces it.
   const [resets, setResets] = useState(0);
   const mac = currentPlatform() === "mac";
+  const width = useMemo(fontWidth, []);
+  const fonts = useMemo(
+    () => (width ? installedFonts(knownFonts, width) : []),
+    [width],
+  );
+  // The note waits until the person stops typing the name.
+  const [missing, setMissing] = useState("");
+  useEffect(() => {
+    const name = settings.font;
+    const absent = !!name && !!width && !installedFonts([name], width).length;
+    const timer = window.setTimeout(() => setMissing(absent ? name : ""), 400);
+    return () => window.clearTimeout(timer);
+  }, [settings.font, width]);
   const change = (patch: Partial<Settings>) => {
     setFailed(!saveSettings({ ...loadSettings(), ...patch }));
   };
@@ -60,23 +74,23 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div role="region" aria-label="Settings list" tabIndex={-1}>
         <section>
           <h3>Appearance</h3>
-          <div className="settings-row">
-            <label htmlFor="settings-theme">Theme</label>
-            <select
-              id="settings-theme"
-              value={settings.theme}
-              onChange={(event) =>
-                change({
-                  theme: event.currentTarget.value as Settings["theme"],
-                })
-              }
-            >
-              {themes.map((theme) => (
-                <option key={theme} value={theme}>
-                  {themeNames[theme]}
-                </option>
-              ))}
-            </select>
+          <div className="theme-choices" role="radiogroup" aria-label="Theme">
+            {themes.map((theme) => (
+              <label key={theme}>
+                <input
+                  type="radio"
+                  name="settings-theme"
+                  checked={settings.theme === theme}
+                  onChange={() => change({ theme })}
+                />
+                <span className={"theme-swatch " + theme} aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                {themeNames[theme]}
+              </label>
+            ))}
           </div>
           <div className="settings-row">
             <label htmlFor="settings-font">Font</label>
@@ -84,13 +98,25 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               id="settings-font"
               key={resets}
               type="text"
+              list="settings-fonts"
               defaultValue={settings.font}
               placeholder="JetBrains Mono (built in)"
               autoComplete="off"
               spellCheck={false}
+              aria-describedby={missing ? "settings-font-note" : undefined}
               onChange={(event) => change({ font: event.currentTarget.value })}
             />
+            <datalist id="settings-fonts">
+              {fonts.map((font) => (
+                <option key={font} value={font} />
+              ))}
+            </datalist>
           </div>
+          {missing && (
+            <p id="settings-font-note" className="settings-note">
+              “{missing}” is not installed. Canopy uses the built-in font.
+            </p>
+          )}
           <div className="settings-row" role="group" aria-label="Font size">
             Font size
             <span className="settings-stepper">
@@ -114,22 +140,25 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </span>
           </div>
           <div className="settings-row">
-            <label htmlFor="settings-cursor">Cursor</label>
-            <select
-              id="settings-cursor"
-              value={settings.cursor}
-              onChange={(event) =>
-                change({
-                  cursor: event.currentTarget.value as Settings["cursor"],
-                })
-              }
+            <span id="settings-cursor">Cursor</span>
+            <span
+              className="settings-segments"
+              role="radiogroup"
+              aria-labelledby="settings-cursor"
             >
               {cursors.map((cursor) => (
-                <option key={cursor} value={cursor}>
+                <label key={cursor}>
+                  <input
+                    type="radio"
+                    name="settings-cursor"
+                    checked={settings.cursor === cursor}
+                    onChange={() => change({ cursor })}
+                  />
+                  <i className={"cursor-shape " + cursor} aria-hidden="true" />
                   {cursorNames[cursor]}
-                </option>
+                </label>
               ))}
-            </select>
+            </span>
           </div>
           <label className="settings-check">
             <input

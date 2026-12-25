@@ -14,6 +14,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
+import { unsizedImages } from "./unsized-images";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { outputLimit, screenText, type ScreenText } from "./preview-text";
@@ -159,6 +160,8 @@ export function App({
     term.loadAddon(images);
     // On a dense display the pictures use the device pixels.
     sharpImages(images);
+    // A picture that comes without the size of its file is shown too.
+    unsizedImages(images);
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";

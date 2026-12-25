@@ -316,6 +316,21 @@ export async function files(page, origin, capture) {
     await red(true);
     await say("\x1bc");
     await red(false);
+    // The size of the file is optional in the sequence. A program that
+    // leaves it out, as a short script does, still gets its picture.
+    await say(
+      `\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=0:${png}\x07`,
+    );
+    await red(true);
+    // So does one whose header ends with a semicolon.
+    await say("\x1bc");
+    await red(false);
+    await say(
+      `\x1b]1337;File=inline=1;width=4;height=2;preserveAspectRatio=0;:${png}\x07`,
+    );
+    await red(true);
+    await say("\x1bc");
+    await red(false);
     await say('\x1bPq"1;1;12;12#0;2;100;0;0#0!12~-!12~\x1b\\');
     await red(true);
     // The picture is still there after a visit to another tab.

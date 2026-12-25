@@ -438,6 +438,16 @@ export function App({
         }
         return;
       }
+      if (
+        command === "terminal.find-next" ||
+        command === "terminal.find-previous"
+      ) {
+        // Outside the find field there is no search to continue.
+        if (event.target !== field) return;
+        taken();
+        navigate(command === "terminal.find-next" ? 1 : -1);
+        return;
+      }
       if (event.target === field) {
         if (event.key === "Escape" || event.key === "Enter") {
           taken();

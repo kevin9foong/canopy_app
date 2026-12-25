@@ -530,6 +530,31 @@ export async function tabs(page, origin) {
   const reopened = [now.groups[1].first, now.groups[1].second];
   assert(reopened.every((id) => id > extra));
   await focused(reopened[0]);
+  // Tabs that close together come back each to its place: the first tab
+  // that returns is the last of the strip again.
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 4,
+  );
+  const four = (await desk()).groups;
+  for (const id of [...reopened, extra, (await desk()).active]) await idle(id);
+  await open(middle);
+  await item("Close tabs to the right").click();
+  await strip.waitFor({ state: "detached" });
+  for (const count of [2, 3, 4]) {
+    await press("Meta+Shift+t");
+    await page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length === count,
+      count,
+    );
+  }
+  now = await desk();
+  assert.equal(now.groups[0], middle);
+  // The split is second again, and the two tabs after it are in their
+  // order: the one that came back first has the lower pane number.
+  assert.equal(typeof now.groups[1], "object");
+  assert.equal(typeof four[1], "object");
+  assert(now.groups[3] < now.groups[2], JSON.stringify(now.groups));
   // In a window with no closed tab, the item is off and the key does nothing.
   await page.reload();
   await focused(1);

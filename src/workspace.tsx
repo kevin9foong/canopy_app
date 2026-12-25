@@ -614,12 +614,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } else void change(undefined, action === "right" ? "x" : "y", target);
   };
   const closeAll = async (ids: number[]) => {
-    // A tab that closes whole can come back.
-    if (manager.remember)
-      for (const g of groups)
-        if (g.ids.every((id) => ids.includes(id)))
-          await manager.remember(g.ids[0]).then(setReopenable, () => {});
-    for (const id of ids) await apply({ kind: "close", id });
+    // A tab that closes whole can come back. Each tab is kept just before
+    // it closes, so that its place is the one it has among the tabs left.
+    const whole = groups.filter((g) => g.ids.every((id) => ids.includes(id)));
+    for (const g of whole) {
+      await manager.remember?.(g.ids[0]).then(setReopenable, () => {});
+      for (const id of g.ids) await apply({ kind: "close", id });
+    }
+    const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
+    for (const id of rest) await apply({ kind: "close", id });
   };
   // A shell that waits at its prompt has nothing to lose, so its pane closes
   // with no question. A shell that runs a program asks first, and so does

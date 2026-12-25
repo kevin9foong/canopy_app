@@ -44,6 +44,25 @@ impl Tree {
         }
     }
 
+    fn rightmost(&self) -> u32 {
+        match self {
+            Self::Leaf(i) => *i,
+            Self::Branch { second, .. } => second.rightmost(),
+        }
+    }
+
+    /// The nearest pane of the other half of the split that `id` is in.
+    fn beside(&self, id: u32) -> Option<u32> {
+        let Self::Branch { first, second, .. } = self else {
+            return None;
+        };
+        match (&**first, &**second) {
+            (Self::Leaf(i), _) if *i == id => Some(second.leftmost()),
+            (_, Self::Leaf(i)) if *i == id => Some(first.rightmost()),
+            _ => first.beside(id).or_else(|| second.beside(id)),
+        }
+    }
+
     /// The same split with other panes in it.
     fn renamed(&self, ids: &BTreeMap<u32, u32>) -> Self {
         match self {
@@ -122,6 +141,8 @@ struct Window {
     active: u32,
     focus_after_move: Option<u32>,
     groups: Vec<Tree>,
+    // The panes that had the keyboard, the latest last.
+    used: Vec<u32>,
 }
 
 impl Window {
@@ -144,20 +165,35 @@ impl Window {
         } else {
             self.groups.push(Tree::Leaf(id));
         }
+        self.focus(id);
+    }
+
+    fn focus(&mut self, id: u32) {
+        self.used.retain(|pane| *pane != id);
+        self.used.push(id);
         self.active = id;
     }
 
     fn remove(&mut self, id: u32) {
         let index = self.groups.iter().position(|g| g.contains(id)).unwrap();
+        // A pane of a split leaves the keyboard to the pane beside it.
+        let beside = self.groups[index].beside(id);
         if self.groups[index].remove(id) {
             self.groups.remove(index);
         }
-        if self.active == id {
-            self.active = self
-                .groups
-                .get(index)
-                .or_else(|| self.groups.last())
-                .map_or(0, Tree::leftmost);
+        self.used.retain(|pane| *pane != id);
+        if self.active != id {
+            return;
+        }
+        // A tab leaves it to the pane that the next tab used last.
+        let next = beside.or_else(|| {
+            let tab = self.groups.get(index).or_else(|| self.groups.last())?;
+            let last = self.used.iter().rev().find(|pane| tab.contains(**pane));
+            Some(last.copied().unwrap_or_else(|| tab.leftmost()))
+        });
+        match next {
+            Some(pane) => self.focus(pane),
+            None => self.active = 0,
         }
     }
 }
@@ -447,6 +483,7 @@ impl Registry {
                     active: window.active,
                     groups: window.groups.clone(),
                     focus_after_move: None,
+                    used: vec![window.active],
                 },
             );
             for group in &window.groups {
@@ -850,7 +887,7 @@ impl Registry {
         }
         let tree = tab.tree.renamed(&ids);
         let local = state.windows.get_mut(&window).unwrap();
-        local.active = tree.leftmost();
+        local.focus(tree.leftmost());
         let index = tab.index.min(local.groups.len());
         local.groups.insert(index, tree);
         let left = state.closed.get(&window).map_or(0, Vec::len) as u32;
@@ -1063,7 +1100,7 @@ impl Registry {
             }
             ActionV1::Select { id } => {
                 local.check(id)?;
-                state.windows.get_mut(&window).unwrap().active = id;
+                state.windows.get_mut(&window).unwrap().focus(id);
             }
             ActionV1::Move {
                 id,
@@ -2324,5 +2361,59 @@ fn project_assignments_follow_splits_and_transfers() -> Result<()> {
     assert_eq!(registry.projects(1)?.bindings.len(), 1);
     registry.apply(2, ActionV1::Close { id: 3 })?;
     assert!(registry.projects(2)?.bindings.is_empty());
+    Ok(())
+}
+
+#[test]
+fn closing_a_pane_gives_the_keyboard_to_the_pane_beside_it() -> Result<()> {
+    let registry = plain_workspace(&[1, 2, 3]);
+    {
+        let mut state = registry.state.lock().unwrap();
+        let leaf = |id| Box::new(Tree::Leaf(id));
+        let window = state.windows.get_mut(&1).unwrap();
+        // Pane 1 at the left, and pane 2 over pane 3 at the right.
+        window.groups = vec![Tree::Branch {
+            axis: "x".into(),
+            ratio: 0.5,
+            first: leaf(1),
+            second: Box::new(Tree::Branch {
+                axis: "y".into(),
+                ratio: 0.5,
+                first: leaf(2),
+                second: leaf(3),
+            }),
+        }];
+        window.active = 3;
+    }
+    let state = registry.apply(1, ActionV1::Close { id: 3 })?;
+    assert_eq!(state.active, 2);
+    // The first half of a split gives it to the nearest pane of the other.
+    let state = registry.apply(1, ActionV1::Select { id: 1 })?;
+    assert_eq!(state.active, 1);
+    let state = registry.apply(1, ActionV1::Close { id: 1 })?;
+    assert_eq!(state.active, 2);
+    Ok(())
+}
+
+#[test]
+fn closing_a_tab_returns_to_the_pane_that_the_next_tab_used_last() -> Result<()> {
+    let registry = plain_workspace(&[1, 2, 3]);
+    {
+        let mut state = registry.state.lock().unwrap();
+        let window = state.windows.get_mut(&1).unwrap();
+        window.groups = vec![
+            Tree::Branch {
+                axis: "x".into(),
+                ratio: 0.5,
+                first: Box::new(Tree::Leaf(1)),
+                second: Box::new(Tree::Leaf(2)),
+            },
+            Tree::Leaf(3),
+        ];
+    }
+    registry.apply(1, ActionV1::Select { id: 2 })?;
+    registry.apply(1, ActionV1::Select { id: 3 })?;
+    let state = registry.apply(1, ActionV1::Close { id: 3 })?;
+    assert_eq!(state.active, 2);
     Ok(())
 }

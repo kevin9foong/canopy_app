@@ -44,8 +44,15 @@ export function ShortcutHelp({
       }}
     >
       <header>
-        <h2 id="shortcut-title">Keyboard shortcuts</h2>
-        <button type="button" onClick={onClose} aria-keyshortcuts="Escape">
+        <h2 id="shortcut-title" className="dialog-title">
+          Keyboard shortcuts
+        </h2>
+        <button
+          type="button"
+          className="dialog-close"
+          onClick={onClose}
+          aria-keyshortcuts="Escape"
+        >
           Close <kbd>Esc</kbd>
         </button>
       </header>

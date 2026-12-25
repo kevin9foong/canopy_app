@@ -116,8 +116,9 @@ export const DependencyGraph = memo(function DependencyGraph({
       }}
     >
       <header>
-        <h2>Dependency graph</h2>
+        <h2 className="dialog-title">Dependency graph</h2>
         <button
+          className="dialog-close"
           onClick={close}
           aria-label="Close graph"
           aria-keyshortcuts="Escape"

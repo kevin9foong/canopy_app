@@ -1,0 +1,36 @@
+/* Every dialog is the same surface: one corner, one shadow, one shade
+   behind it and one short fade as it opens. The task board fills the
+   window, so it is not a surface on top of it. */
+dialog:not(.task-board) {
+  border-radius: 10px;
+  box-shadow:
+    0 24px 60px #0009,
+    0 2px 8px #0005;
+}
+dialog:not(.task-board)::backdrop {
+  background: #080b11ac;
+}
+dialog:not(.task-board)[open],
+dialog:not(.task-board)[open]::backdrop {
+  animation: surface-in 120ms ease-out;
+}
+/* Only the opacity moves, so the dialog has its final box from the start. */
+@keyframes surface-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog:not(.task-board)[open],
+  dialog:not(.task-board)[open]::backdrop {
+    animation: none;
+  }
+}
+:root[data-palette="light"] dialog:not(.task-board) {
+  box-shadow:
+    0 24px 60px #0003,
+    0 2px 8px #0002;
+}
+:root[data-palette="light"] dialog:not(.task-board)::backdrop {
+  background: #2a364866;
+}

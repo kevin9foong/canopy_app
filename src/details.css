@@ -5,15 +5,11 @@
   margin: auto;
   padding: 0;
   border: 1px solid var(--edge);
-  border-radius: 10px;
   background: #20232a;
   color: #ebeff6;
   font: inherit;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-.task-evidence::backdrop {
-  background: #080b11ac;
 }
 .task-evidence[open] {
   display: flex;

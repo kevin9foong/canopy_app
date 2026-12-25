@@ -9,8 +9,6 @@
   padding: 0;
   background: var(--surface);
   border: 1px solid #48505e;
-  border-radius: 10px;
-  box-shadow: 0 24px 60px #0009;
   color: #dfe4ec;
   overflow: hidden;
 }
@@ -20,7 +18,6 @@
   --line: #c3ceda;
   --soft: #49596f;
   border-color: var(--line);
-  box-shadow: 0 24px 60px #0003;
   color: var(--ink);
 }
 /* A column that is as tall as its text. In WebKit a grid row of 1fr fills
@@ -28,9 +25,6 @@
 .preview[open] {
   display: flex;
   flex-direction: column;
-}
-.preview::backdrop {
-  background: #0008;
 }
 .preview header {
   display: flex;

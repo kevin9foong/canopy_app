@@ -6,14 +6,10 @@
   padding: 0;
   color: inherit;
   font: inherit;
-  border-radius: 12px;
   background: var(--graphite);
   border: 1px solid var(--edge);
   --node: var(--panel, #21252e);
   --line: var(--control, #515c70);
-}
-.dependency-graph::backdrop {
-  background: #05091299;
 }
 .dependency-graph[open] {
   display: flex;

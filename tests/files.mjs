@@ -106,6 +106,14 @@ export async function files(page, origin, capture) {
       );
       desk.file("flow.mmd", "flowchart LR\n  A[Plan] --> B[Ship]\n");
       desk.file("deep.md", ">".repeat(5000) + " the last word\n");
+      desk.file("nested.md", ">".repeat(300) + " the last word\n");
+      desk.file(
+        "lists.md",
+        Array.from(
+          { length: 12 },
+          (_, level) => "  ".repeat(level) + "- level " + level,
+        ).join("\n") + "\n",
+      );
       desk.file("out/chart.png", png, true);
       desk.file(
         "report/trend.svg",
@@ -118,7 +126,7 @@ export async function files(page, origin, capture) {
       );
       window.canopyFixture.output(
         "\r\nWrote docs/plan.md, flow.mmd and out/chart.png. Not gone.md\r\n" +
-          "Chart saved to report/trend.svg and notes to deep.md\r\n",
+          "Chart saved to report/trend.svg and notes to deep.md nested.md lists.md\r\n",
       );
       window.canopyFixture.advance(25);
     }, png);
@@ -220,6 +228,21 @@ export async function files(page, origin, capture) {
       (await dialog.locator("pre.md-plain").innerText()).trim(),
       /^>{5000} the last word$/,
     );
+    await close();
+    // So does text that an engine can lay out, but that nests too deep to
+    // read: each level moves the text to the right, and out of the dialog.
+    await click("nested.md", modifier);
+    await dialog.locator("pre.md-plain").waitFor();
+    assert.match(
+      (await dialog.locator("pre.md-plain").innerText()).trim(),
+      /^>{300} the last word$/,
+    );
+    assert.equal(await dialog.locator("blockquote").count(), 0);
+    await close();
+    // A list of twelve levels is one that a person writes. It is a list.
+    await click("lists.md", modifier);
+    await dialog.getByText("level 11").waitFor();
+    assert.equal(await dialog.locator("ul").count(), 12);
     await close();
 
     // The front matter of a document is no heading. Its text shows, and the

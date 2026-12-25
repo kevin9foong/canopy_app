@@ -195,6 +195,32 @@ export async function macKeys(page, origin) {
   await press("Escape");
   await focused(1);
 
+  // The last search stays in the field, selected. The buttons of the bar
+  // walk the matches too, and the field keeps the keys.
+  await press("Meta+f");
+  assert.equal(await find.inputValue(), "needle");
+  assert.equal(
+    await find.evaluate((field) => field.selectionEnd - field.selectionStart),
+    6,
+  );
+  const bar = page.locator('[data-pane="1"] .terminal-find');
+  const control = (name) => bar.getByRole("button", { name, exact: true });
+  await control("Next match").click();
+  await count.filter({ hasText: "of 3" }).waitFor();
+  const at = await count.textContent();
+  await control("Next match").click();
+  await count.filter({ hasNotText: at }).waitFor();
+  await control("Previous match").click();
+  await count.filter({ hasText: at }).waitFor();
+  assert(await find.evaluate((field) => field === document.activeElement));
+  assert.equal(
+    await control("Next match").getAttribute("title"),
+    "Next match (⌘G)",
+  );
+  await control("Close find").click();
+  await find.waitFor({ state: "hidden" });
+  await focused(1);
+
   // Hints show the macOS chords, and the Windows letter pickers are gone.
   await button("Pane actions").click();
   const menu = page.getByRole("menu", { name: "Pane actions" });

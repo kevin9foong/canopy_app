@@ -125,12 +125,12 @@ const plainWord = /^[a-z]+$/;
 const statement = new RegExp(
   "^(?:" +
     [
-      '(?:\\w[\\w.-]*|\\[\\*\\])(?:[\\[({"].*?|\\s+".*?)?\\s*(?:<\\|?|[|}*o][|{o]?)?(?:--|-[>.)x]|==|\\.\\.)',
+      '(?:\\w[\\w.-]*|\\[\\*\\])(?:[\\[({"].*?|\\s+".*?)?\\s*(?:<\\|?|[|}*o][|{o]?)?(?:--(?![a-z][a-z-])|-[>.)x]|==|(?<=\\s)\\.\\.(?!\\.))',
       "(?:participant|actor|subgraph|class|classDef|style|linkStyle|section|title|loop|alt|opt|par|state)\\s",
       "Note (?:over|left of|right of)\\s",
       "end\\s*$",
       "%%",
-      "[^,]+,[^,]+,\\s*[\\d.]+\\s*$",
+      "[^,:]+,[^,:]+,\\s*[\\d.]+\\s*$",
     ].join("|") +
     ")",
 );

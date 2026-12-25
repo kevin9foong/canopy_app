@@ -5,6 +5,7 @@ type Handler = {
   start(): void;
   put(data: Uint32Array, start: number, end: number): void;
   end(success: boolean): boolean | Promise<boolean>;
+  reset?(): void;
 };
 type Internals = {
   _handlers?: Map<string, Partial<Handler>>;
@@ -16,6 +17,19 @@ const equals = 61;
 const space = 32;
 // The add-on reads no more of a header than this.
 const headerLimit = 1024;
+
+/**
+ * The add-on's handler for inline pictures, and the characters of the
+ * largest file that it takes. A later add-on that keeps its handler
+ * elsewhere has none, and works as it did before.
+ */
+export function inlineHandler(addon: ImageAddon) {
+  const inner = addon as unknown as Internals;
+  const handler = inner._handlers?.get("iip");
+  if (!handler?.start || !handler.put || !handler.end) return;
+  const most = Math.ceil(((inner._opts?.iipSizeLimit ?? 20_000_000) * 4) / 3);
+  return { handler: handler as Handler, most };
+}
 
 /**
  * Shows an inline picture that a program sends without its size.
@@ -30,13 +44,10 @@ const headerLimit = 1024;
  * size, and the add-on then gets the sequence with the size in front.
  */
 export function unsizedImages(addon: ImageAddon) {
-  const inner = addon as unknown as Internals;
-  const handler = inner._handlers?.get("iip");
-  // A later add-on that keeps its handler elsewhere works as it did before.
-  if (!handler?.start || !handler.put || !handler.end) return false;
-  const { start, put, end } = handler as Handler;
-  // The characters of the largest file that the add-on takes.
-  const most = Math.ceil(((inner._opts?.iipSizeLimit ?? 20_000_000) * 4) / 3);
+  const found = inlineHandler(addon);
+  if (!found) return false;
+  const { handler, most } = found;
+  const { start, put, end } = handler;
   const send = (codes: ArrayLike<number>) => {
     if (codes.length)
       put.call(handler, new Uint32Array(codes), 0, codes.length);

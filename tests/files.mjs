@@ -245,6 +245,25 @@ export async function files(page, origin, capture) {
     assert.equal(await dialog.locator("ul").count(), 12);
     await close();
 
+    // An @ before a path can be a part of the name of a folder, or the
+    // mark of a mention. The file with the @ opens if there is one, and
+    // the file without it if not.
+    await page.evaluate(() => {
+      window.canopyDesk.file("@app/notes.md", "# Scoped notes\n");
+      window.canopyFixture.output(
+        "\r\nSee @app/notes.md and @docs/plan.md\r\n",
+      );
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "@app" }).waitFor();
+    await click("@app/notes.md", modifier);
+    await dialog.getByRole("heading", { name: "Scoped notes" }).waitFor();
+    await close();
+    await click("@docs/plan.md", modifier);
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
+    await close();
+
     // The front matter of a document is no heading. Its text shows, and the
     // copy is the file as it is.
     const skill =

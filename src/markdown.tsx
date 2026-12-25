@@ -47,7 +47,8 @@ const tooDeep = (tokens: Token[], level: number): boolean =>
     return tooDeep(inner.tokens ?? inner.items ?? [], level + 1);
   });
 
-const yamlKey = /^[^\s#-].*?:(?:\s|$)/;
+// A key is one word, or it has quotes. "Key points:" is a line of prose.
+const yamlKey = /^(?:[^\s#"'-][^\s:]*|"[^"]*"|'[^']*'):(?:\s|$)/;
 const yamlOther = /^(?:\s|#|-\s|[\]}]|$)/;
 
 /**

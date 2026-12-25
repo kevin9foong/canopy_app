@@ -48,8 +48,10 @@ function scanMatches(
       const line = buffer.getLine(row)!;
       const wraps = buffer.getLine(row + 1)?.isWrapped;
       const limit = wraps ? Infinity : line.translateToString(true).length;
-      const base = text.length;
-      for (let col = 0; col < term.cols && text.length - base < limit; col++) {
+      // The limit counts the row as written. A letter can grow when it is
+      // composed, so the text read so far is counted as written too.
+      let read = 0;
+      for (let col = 0; col < term.cols && read < limit; col++) {
         if (!line.getCell(col, cell) || !cell.getWidth()) continue;
         // A wide glyph moved to the next row leaves one padding cell.
         if (
@@ -64,6 +66,7 @@ function scanMatches(
           continue;
         const raw = cell.getChars() || " ";
         const chars = composed ? compose(raw) : raw;
+        read += raw.length;
         text += chars;
         const start = row * term.cols + col;
         for (let i = 0; i < chars.length; i++) {

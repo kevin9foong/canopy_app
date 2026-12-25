@@ -42,8 +42,6 @@ test("the marks around a path are not part of it", () => {
     "**_docs/plan.md_**",
     "\u201cdocs/plan.md\u201d",
     "\u2018docs/plan.md\u2019",
-    "@docs/plan.md",
-    "**@docs/plan.md**",
     "\u2502docs/plan.md\u2502",
     "file:docs/plan.md",
     "docs/plan.md:12:3",
@@ -58,6 +56,12 @@ test("the marks around a path are not part of it", () => {
   ]);
   // The link covers the path and not its marks.
   expect(findPaths("see **a.md**")).toEqual([{ path: "a.md", start: 6 }]);
+});
+
+test("an @ before a path stays, for the file can have it in its name", () => {
+  expect(paths("see @scope/pkg/README.md")).toEqual(["@scope/pkg/README.md"]);
+  expect(paths("Read @docs/plan.md now")).toEqual(["@docs/plan.md"]);
+  expect(paths("Read **@docs/plan.md** now")).toEqual(["@docs/plan.md"]);
 });
 
 test("a mark that belongs to a path stays in it", () => {

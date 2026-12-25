@@ -35,6 +35,8 @@ test("a rule at the start of a document is not front matter", () => {
     "# Title\n\n---\nname: deploy\n---\n",
     "---\n# Title\n---\n",
     "---\n---\n",
+    // A label of two words over a list, between two rules.
+    "---\nKey points:\n- first\n- second: detail\n---\nMore",
   ])
     expect(frontMatter(source)).toEqual(["", source]);
 });

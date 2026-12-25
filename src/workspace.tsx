@@ -50,6 +50,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const writes = useRef(Promise.resolve());
   const version = useRef(0);
   const busy = useRef(false);
+  // The quiet change that is on its way, if there is one.
+  const background = useRef<Promise<void> | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
   // With tabs, the sidebar opens only when the person asks for it.
   const [navigation, setNavigation] = useState(() =>
@@ -365,9 +367,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     // it leaves the pane in use as it is.
     quiet = false,
   ): Promise<boolean> => {
-    if (busy.current || !manager.apply) return false;
+    if (!manager.apply) return false;
+    // A quiet change takes one round trip. What the person asks for in that
+    // time waits for it, and is not lost.
+    if (!quiet && background.current) await background.current;
+    if (busy.current) return false;
     busy.current = true;
-    if (!quiet) {
+    let settle = () => {};
+    if (quiet)
+      background.current = new Promise<void>((done) => (settle = done));
+    else {
       setSwitching(true);
       setError("");
       setMenu(undefined);
@@ -414,7 +423,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
     } finally {
       busy.current = false;
-      if (!quiet) setSwitching(false);
+      if (quiet) {
+        background.current = undefined;
+        settle();
+      } else setSwitching(false);
     }
     return true;
   };

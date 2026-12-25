@@ -210,6 +210,28 @@ export function App({
       event.stopPropagation();
     };
     node.addEventListener("copy", onCopy, true);
+    // The terminal looks for a link only when the pointer comes to a new
+    // cell. A dialog that opens over the pointer takes the link away, and
+    // the pointer is still in its cell when the dialog closes. Tell the
+    // terminal that the pointer came from the cell beside it. A program
+    // that reads the pointer gets only the real events.
+    const screen = node.querySelector<HTMLElement>(".xterm-screen");
+    let away = false;
+    const onLeave = () => void (away = true);
+    const onReturn = ({ clientX, clientY }: MouseEvent) => {
+      if (!away || !screen || term.modes.mouseTrackingMode !== "none") return;
+      away = false;
+      const cell = screen.clientWidth / term.cols;
+      const beside =
+        clientX + cell < screen.getBoundingClientRect().right ? cell : -cell;
+      for (const x of [clientX + beside, clientX])
+        screen.dispatchEvent(
+          new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY }),
+        );
+    };
+    screen?.addEventListener("mouseleave", onLeave);
+    node.addEventListener("mousemove", onReturn, true);
+    node.addEventListener("mousedown", onReturn, true);
     const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
@@ -534,6 +556,8 @@ export function App({
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
+      node.removeEventListener("mousemove", onReturn, true);
+      node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);
       field.removeEventListener("blur", highlights.clear);
       highlights.clear();

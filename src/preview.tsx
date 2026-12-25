@@ -126,9 +126,12 @@ export function Preview({
   }, [file]);
   // The name of a linked file that could not be read.
   const [lost, setLost] = useState("");
-  // Another file in the same dialog starts at its top.
+  // Another file in the same dialog starts at its top. The link that
+  // opened it is gone, and it had the keyboard: the document takes it.
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
+    if (!dialog.current?.contains(document.activeElement))
+      body.current?.focus();
     setLost("");
   }, [source]);
   // A link to another document or image opens it here.

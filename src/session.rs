@@ -314,7 +314,8 @@ fn restore_screen(
 }
 
 // Follows the pictures that a program draws: the inline image sequence of
-// iTerm2, and sixel images. The start of one can come in two pieces.
+// iTerm2, and sixel images. The start of one can come in two pieces. Each
+// part of an inline image that comes in parts counts as a picture.
 #[derive(Default)]
 struct Pictures {
     // The end of the output so far, from an escape character that may
@@ -384,7 +385,8 @@ impl Pictures {
                     .count();
                 body.get(parameters) == Some(&b'q')
             });
-            if sixel || after.starts_with(b"]1337;File=") {
+            let inline = after.starts_with(b"]1337;File=") || after.starts_with(b"]1337;FilePart=");
+            if sixel || inline {
                 return Some(from + at);
             }
             from += at + 1;
@@ -1404,6 +1406,37 @@ fn a_picture_waits_for_a_pane_that_reads_as_fast_as_it_comes() {
         );
         assert!(read == sent);
         // After the end of the picture, output is kept as before.
+        g.push(&vec![b'x'; 2 * LIMIT]);
+        assert_eq!(g.tail.len(), LIMIT);
+    }
+}
+
+#[test]
+fn a_picture_in_parts_waits_for_the_pane_to_read_it() {
+    // The imgcat of iTerm2 sends a picture as many short sequences.
+    let part = [&b"\x1b]1337;FilePart="[..], &[b'A'; 200], b"\x07"].concat();
+    let mut sent = b"\x1b]1337;MultipartFile=inline=1;size=9\x07".to_vec();
+    let start = sent.len();
+    sent.extend(part.repeat(5 * LIMIT / 200));
+    sent.extend(b"\x1b]1337;FileEnd\x07done\r\n");
+    // The pane reads all there is before the picture, inside its start,
+    // between two parts and inside a part.
+    for split in [0, 4, 15, start, start + part.len(), start + 90] {
+        let mut g = Grid::new(10, 40);
+        let ReplyV1::Frame { seq, .. } = g.read(None) else {
+            panic!()
+        };
+        g.push(&sent[..split]);
+        let (mut read, reset, _) = read_all(&mut g, seq);
+        assert!(!reset);
+        for piece in sent[split..].chunks(8192) {
+            g.push(piece);
+        }
+        let middle = g.read;
+        let (more, reset, _) = read_all(&mut g, middle);
+        read.extend(more);
+        assert!(!reset, "the pane got a snapshot in place of the picture");
+        assert!(read == sent);
         g.push(&vec![b'x'; 2 * LIMIT]);
         assert_eq!(g.tail.len(), LIMIT);
     }

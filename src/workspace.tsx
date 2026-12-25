@@ -852,8 +852,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         if (!several || zoom) return;
         const back = id === "pane.resize-left" || id === "pane.resize-up";
         const axis = id.endsWith("left") || id.endsWith("right") ? "x" : "y";
-        return () =>
-          resizeGroup(nudge(group.tree, active, axis, back ? -0.05 : 0.05));
+        return () => {
+          const area = document.querySelector(".splits")?.firstElementChild;
+          resizeGroup(
+            nudge(
+              group.tree,
+              active,
+              axis,
+              back ? -0.05 : 0.05,
+              area
+                ? { width: area.clientWidth, height: area.clientHeight }
+                : undefined,
+            ),
+          );
+        };
       }
       case "pane.equalize":
         return several && !zoom
@@ -910,7 +922,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       if (!run) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat && !switching) run();
+      // A held key repeats only where a person expects it: it keeps moving
+      // a divider.
+      if ((!event.repeat || id.startsWith("pane.resize-")) && !switching) run();
     };
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);

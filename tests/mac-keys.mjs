@@ -49,6 +49,34 @@ export async function macKeys(page, origin) {
     even,
   );
   assert((await width(2)) < even - 10);
+  // A held key keeps moving the divider, as it does in other terminals.
+  const once = await width(1);
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Meta");
+  for (let n = 0; n < 3; n++) await page.keyboard.down("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.up("Meta");
+  await page.keyboard.up("Control");
+  await page.waitForFunction(
+    (was) =>
+      document.querySelector('[data-pane="1"]').getBoundingClientRect().width >
+      was + 60,
+    once,
+  );
+  // The divider stops where the pane beside it has its smallest width. One
+  // press the other way moves it from there at once.
+  for (let n = 0; n < 12; n++) await press("Control+Meta+ArrowRight");
+  const least = await width(2);
+  const most = await width(1);
+  await press("Control+Meta+ArrowRight");
+  assert.equal(await width(1), most);
+  await press("Control+Meta+ArrowLeft");
+  await page.waitForFunction(
+    (was) =>
+      document.querySelector('[data-pane="2"]').getBoundingClientRect().width >
+      was + 10,
+    least,
+  );
   await press("Control+Meta+Equal");
   await page.waitForFunction(
     (was) =>

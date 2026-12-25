@@ -244,6 +244,12 @@ export async function panes(page, origin) {
         await find.getByLabel("Find terminal").inputValue(),
         "needle",
       );
+      // The field keeps the keyboard.
+      await page.keyboard.type("s");
+      assert.equal(
+        await find.getByLabel("Find terminal").inputValue(),
+        "needles",
+      );
     },
     async "a double-click on a zoomed tab with new output behind it keeps the zoom"() {
       await two();
@@ -340,6 +346,78 @@ export async function panes(page, origin) {
         () => window.canopyDesk.state().groups.join() === "5,6",
       );
       assert.deepEqual(await alerts(), []);
+    },
+    async "a tab whose release was lost comes down"() {
+      await two();
+      const { x, y } = await middle(1);
+      const lifted = page.locator(".tab[data-moving]");
+      // The pointer says that no button is down.
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 30, y, { steps: 3 });
+      await lifted.waitFor();
+      await tab(1).dispatchEvent("pointermove", {
+        bubbles: true,
+        buttons: 0,
+        clientX: x - 40,
+        clientY: y,
+      });
+      await lifted.waitFor({ state: "detached" });
+      await page.mouse.up();
+      // The tab no longer hears the pointer.
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 30, y, { steps: 3 });
+      await lifted.waitFor();
+      // A browser says that the capture went with the next move.
+      await tab(1).evaluate((tab) => tab.releasePointerCapture(1));
+      await page.mouse.move(x - 31, y);
+      await lifted.waitFor({ state: "detached" });
+      await page.mouse.up();
+      assert.deepEqual((await desk()).groups.length, 2);
+    },
+    async "a zoomed pane that moves to another tab shows the panes of that tab"() {
+      await two();
+      await press("Meta+1");
+      await focused(2);
+      await press("Meta+Shift+Enter");
+      await zoomed(true);
+      await page.getByRole("button", { name: "Pane actions" }).click();
+      await page.getByRole("menuitem", { name: /^Move to “.+”$/ }).click();
+      await page.waitForFunction(
+        () => typeof window.canopyDesk.state().groups[1] === "object",
+      );
+      await focused(2);
+      await zoomed(false);
+      assert.equal(await page.locator("[data-pane]:visible").count(), 2);
+    },
+    async "a pane that exits while the divider has the keyboard gives it to the terminal"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      await page.locator(".split-divider").focus();
+      await end(1);
+      await sessions(1);
+      await focused(2);
+      await page.keyboard.type("typed");
+      await page.waitForFunction(() => window.canopyDesk.typed(2) === "typed");
+    },
+    async "the close question counts the tabs that are left"() {
+      await open();
+      for (const id of [2, 3, 4]) {
+        await press("Meta+t");
+        await focused(id);
+      }
+      await tab(3).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+      const question = page.getByRole("dialog");
+      await question.getByText("Close 3 tabs?").waitFor();
+      await end(1);
+      await question.getByText("Close 2 tabs?").waitFor();
+      await end(2);
+      await question.getByText("Close Terminal 3?").waitFor();
+      await press("Escape");
+      await focused(4);
     },
   };
   for (const [name, run] of Object.entries(cases)) {

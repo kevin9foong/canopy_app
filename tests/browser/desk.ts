@@ -283,16 +283,37 @@ export function createDesk(shell: () => Fixture) {
           break;
         }
         case "move": {
-          // Only a move to a new window. As on the desktop, the pane goes
-          // with its shell, and this window falls back to its first tab.
-          if (action.window !== 0) throw Error("unsupported fixture move");
-          if (moveFails) throw Error("window unavailable");
+          // A move to a new window, or to a tab of this one. As on the
+          // desktop, the pane goes with its shell, and the keyboard stays
+          // here by the rule of a close.
+          const here = action.window === 1;
+          if (!here && action.window !== 0)
+            throw Error("unsupported fixture move");
+          if (!here && moveFails) throw Error("window unavailable");
           const at = index(action.id);
+          const near = beside(groups[at], action.id);
           const rest = without(groups[at], action.id);
           if (rest === undefined) groups.splice(at, 1);
           else groups[at] = rest;
+          used = used.filter((pane) => pane !== action.id);
+          if (here) {
+            if (action.target === null) groups.push(action.id);
+            else {
+              const to = index(action.target);
+              groups[to] = split(groups[to], action.target, action.id, "x");
+            }
+            focus(action.id);
+            break;
+          }
           away.push(action.id);
-          if (active === action.id) active = leaves(groups[0] ?? 0)[0] ?? 0;
+          if (active !== action.id) break;
+          const next = leaves(groups[Math.min(at, groups.length - 1)] ?? 0);
+          const pane =
+            near ??
+            [...used].reverse().find((id) => next.includes(id)) ??
+            next[0];
+          if (pane) focus(pane);
+          else active = 0;
           break;
         }
         case "resize":

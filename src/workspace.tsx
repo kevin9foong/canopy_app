@@ -412,6 +412,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return () => document.removeEventListener("pointerdown", back, true);
   }, []);
 
+  // A pane that goes without a word takes its divider with it, and the
+  // divider can have the keyboard. The terminal takes it then. The Find
+  // field of another pane keeps it.
+  useLayoutEffect(() => {
+    if (calm && document.activeElement === document.body) focus();
+  }, [group?.ids.length]);
   useLayoutEffect(() => {
     if (group && active)
       recent.current = [
@@ -532,6 +538,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )
         reveal();
       if (maximize) hide(next.active);
+      // A pane that moves to another tab shows with the panes of that tab.
+      if (action.kind === "move")
+        setZoomed((old) => old.filter((id) => id !== action.id));
       setCatalog(next);
       void refreshTitles();
     } catch (reason) {
@@ -689,8 +698,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const left = closing.ids.filter((id) =>
       groups.some((g) => g.ids.includes(id)),
     );
-    if (left.length < closing.ids.length)
-      setClosing(left.length ? { ...closing, ids: left } : undefined);
+    if (left.length === closing.ids.length) return;
+    const tabs = groups.filter((g) => g.ids.every((id) => left.includes(id)));
+    setClosing(
+      left.length
+        ? {
+            ids: left,
+            tab:
+              closing.tab === undefined
+                ? undefined
+                : tabs.length > 1
+                  ? tabs.length + " tabs"
+                  : tabs[0] && labelOf(tabs[0]).label,
+          }
+        : undefined,
+    );
   });
   // A shell that waits at its prompt has nothing to lose, so its pane closes
   // with no question. A shell that runs a program asks first, and so does

@@ -11,6 +11,18 @@ export async function panes(page, origin) {
       .waitFor({ state: "attached" });
   const tab = (index) => page.getByRole("tab").nth(index);
   const settle = () => page.waitForTimeout(250);
+  // The shell stops running a program, so its pane closes with no question.
+  const idle = (...ids) =>
+    page.evaluate(
+      (ids) => ids.forEach((id) => window.canopyDesk.idle(id)),
+      ids,
+    );
+  const end = (id) => page.evaluate((id) => window.canopyDesk.end(id), id);
+  const sessions = (count) =>
+    page.waitForFunction(
+      (count) => window.canopyDesk.state().sessions.length === count,
+      count,
+    );
   // The pane that has the keyboard, or the element that took it.
   const where = () =>
     page.evaluate(() => {
@@ -108,6 +120,61 @@ export async function panes(page, origin) {
           moved.x + moved.width <= list.x + list.width + 1,
         `the tab is at ${moved.x}, the strip starts at ${list.x}`,
       );
+    },
+    // Pane 1 at the left, and pane 2 over pane 3 at the right.
+    async "a closed pane gives the keyboard to the pane beside it"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      await press("Meta+Shift+d");
+      await focused(3);
+      await idle(3);
+      await press("Meta+w");
+      await focused(2);
+    },
+    async "a closed tab gives the keyboard to the pane that the next tab used last"() {
+      await two();
+      await idle(3);
+      await press("Meta+w");
+      await focused(2);
+    },
+    async "a tab keeps its last pane when its first pane exits out of view"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      await press("Meta+d");
+      await focused(3);
+      await press("Meta+t");
+      await focused(4);
+      await end(1);
+      await sessions(3);
+      await press("Meta+1");
+      await focused(3);
+    },
+    // A click on a part of the window that takes no keyboard gives it back
+    // to the terminal, so that typing is not lost.
+    async "the terminal keeps the keyboard after a click on an empty part"() {
+      await two();
+      await tab(0).click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await page.mouse.click(900, 19);
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await focused(3);
+      const footer = await page.locator(".workspace footer").boundingBox();
+      await page.mouse.click(
+        footer.x + footer.width / 2 + 50,
+        footer.y + footer.height / 2,
+      );
+      await settle();
+      assert.equal(await where(), "pane 3");
+      await press("Meta+b");
+      await focused(3);
+      const side = await page.getByRole("navigation").boundingBox();
+      await page.mouse.click(side.x + 80, side.y + side.height - 30);
+      await settle();
+      assert.equal(await where(), "pane 3");
+      await page.keyboard.type("typed");
+      await page.waitForFunction(() => window.canopyDesk.typed(3) === "typed");
     },
   };
   for (const [name, run] of Object.entries(cases)) {

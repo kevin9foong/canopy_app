@@ -409,6 +409,19 @@ export async function files(page, origin, capture) {
     await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
     await close();
 
+    // A link opened with the keyboard takes its document away. The
+    // keyboard stays in the dialog, so the arrow keys scroll the new one.
+    await page.mouse.move(40, 300);
+    await click("docs/report.md", modifier);
+    await dialog.getByRole("link", { name: "Plan" }).focus();
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement.className),
+      "preview-body",
+    );
+    await close();
+
     // The file of the last click shows. One that arrives after it does not
     // take its place.
     await page.evaluate(() => {

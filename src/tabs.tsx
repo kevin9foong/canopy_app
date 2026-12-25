@@ -57,14 +57,18 @@ export function TabStrip({
   doubleClickCreates?: boolean;
 }) {
   const current = useRef<HTMLDivElement>(null);
-  const currentId = tabs.find((tab) => tab.current)?.id;
+  const place = tabs.findIndex((tab) => tab.current);
+  const currentId = tabs[place]?.id;
+  // The tab in view stays in sight, also when the keyboard moves it.
   useLayoutEffect(() => {
     current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [currentId, tabs.length]);
+  }, [currentId, place, tabs.length]);
 
   const drag = useRef<Drag>(undefined);
   const dragged = useRef(false);
-  // The last click on a tab ended a drag.
+  // The press slid far enough to lift the tab, wherever it came down.
+  const slid = useRef(false);
+  // The last click on a tab ended such a press.
   const ended = useRef(false);
   const [offset, setOffset] = useState<{ id: number; x: number }>();
   // The tab in the hand. It can go while it is held: its shell can exit.
@@ -77,6 +81,10 @@ export function TabStrip({
     held ? dragSteps(tabs, held.index, Math.round(x / held.width)) : 0;
   const shift = lifted ? steps(lifted.x) : 0;
   const from = held?.index ?? 0;
+  const drop = () => {
+    drag.current = undefined;
+    setOffset(undefined);
+  };
 
   return (
     <div
@@ -137,7 +145,7 @@ export function TabStrip({
                 }
                 disabled={disabled}
                 onClick={() => {
-                  ended.current = dragged.current;
+                  ended.current = slid.current;
                   if (dragged.current) dragged.current = false;
                   else select(tab.id);
                 }}
@@ -180,7 +188,11 @@ export function TabStrip({
                   // A drag swallows only the click that ends it. That click
                   // does not come when the move turns the tabs off first.
                   dragged.current = false;
+                  slid.current = false;
                   if (event.button !== 0 || !move || disabled) return;
+                  // The pointer can leave the tab before its first move
+                  // and come up anywhere. The tab hears both.
+                  event.currentTarget.setPointerCapture(event.pointerId);
                   const box =
                     event.currentTarget.parentElement!.getBoundingClientRect();
                   drag.current = {
@@ -194,24 +206,25 @@ export function TabStrip({
                 onPointerMove={(event) => {
                   const active = drag.current;
                   if (!active || active.id !== tab.id) return;
+                  // No button is down: the release was lost.
+                  if (!(event.buttons & 1)) return drop();
                   const x = event.clientX - active.start;
                   if (!offset && Math.abs(x) < 6) return;
-                  event.currentTarget.setPointerCapture(event.pointerId);
                   setOffset({ id: tab.id, x });
                 }}
                 onPointerUp={() => {
-                  if (lifted) {
+                  // A tab that comes down in its own place was clicked
+                  // with a hand that slid.
+                  const by = lifted ? steps(lifted.x) : 0;
+                  slid.current = !!lifted;
+                  if (by) {
                     dragged.current = true;
-                    const by = steps(lifted.x);
-                    if (by) move!(tab.id, by);
+                    move!(tab.id, by);
                   }
-                  drag.current = undefined;
-                  setOffset(undefined);
+                  drop();
                 }}
-                onPointerCancel={() => {
-                  drag.current = undefined;
-                  setOffset(undefined);
-                }}
+                onPointerCancel={drop}
+                onLostPointerCapture={drop}
               >
                 {tab.bell ? (
                   <svg

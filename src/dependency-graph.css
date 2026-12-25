@@ -26,6 +26,11 @@
   gap: 10px;
   padding: 16px 20px 0;
 }
+.dependency-graph header kbd {
+  margin-left: 4px;
+  color: var(--muted, #aab3c2);
+  font: inherit;
+}
 .dependency-graph h2 {
   margin: 0 auto 0 0;
   font-size: 17px;

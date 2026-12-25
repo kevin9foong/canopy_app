@@ -117,7 +117,13 @@ export const DependencyGraph = memo(function DependencyGraph({
     >
       <header>
         <h2>Dependency graph</h2>
-        <button onClick={close}>Close graph</button>
+        <button
+          onClick={close}
+          aria-label="Close graph"
+          aria-keyshortcuts="Escape"
+        >
+          Close <kbd>Esc</kbd>
+        </button>
       </header>
       <div className="graph-nav">
         <button

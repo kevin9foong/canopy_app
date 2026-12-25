@@ -139,7 +139,13 @@ export function Morning({
     >
       <div className="evidence-bar">
         <h2>Morning report</h2>
-        <button onClick={close}>Close report</button>
+        <button
+          onClick={close}
+          aria-label="Close report"
+          aria-keyshortcuts="Escape"
+        >
+          Close <kbd>Esc</kbd>
+        </button>
       </div>
       <div className="attempts" tabIndex={0} ref={body}>
         {lost && (

@@ -11,6 +11,8 @@ import {
   themes,
   type Settings,
 } from "./settings";
+import { isLightPalette } from "./palette";
+import { colourThemes } from "./terminal-themes";
 import "./shortcuts.css";
 import "./settings-dialog.css";
 
@@ -52,6 +54,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     element.showModal();
     return () => element.close();
   }, []);
+  // The window is light or dark now. Each kind keeps its own colours.
+  const [light, setLight] = useState(isLightPalette);
+  useEffect(() => {
+    const update = () => setLight(isLightPalette());
+    window.addEventListener("canopy-palette", update);
+    return () => window.removeEventListener("canopy-palette", update);
+  }, []);
+  const coloursKey = light ? "lightColours" : "darkColours";
   const changed = (Object.keys(defaultSettings) as (keyof Settings)[]).some(
     (key) => settings[key] !== defaultSettings[key],
   );
@@ -98,6 +108,25 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 {themeNames[theme]}
               </label>
             ))}
+          </div>
+          <div className="settings-row">
+            <label htmlFor="settings-colours">Colours</label>
+            <select
+              id="settings-colours"
+              value={settings[coloursKey]}
+              onChange={(event) =>
+                change({ [coloursKey]: event.currentTarget.value })
+              }
+            >
+              <option value="">Canopy</option>
+              {colourThemes
+                .filter((colours) => colours.light === light)
+                .map((colours) => (
+                  <option key={colours.id} value={colours.id}>
+                    {colours.name}
+                  </option>
+                ))}
+            </select>
           </div>
           <div className="settings-row">
             <label htmlFor="settings-font">Font</label>

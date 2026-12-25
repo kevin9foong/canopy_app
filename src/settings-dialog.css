@@ -11,7 +11,7 @@
 }
 .settings :is(select, input[type="text"]) {
   box-sizing: border-box;
-  width: 13em;
+  width: 15.5em;
   min-height: 28px;
   padding: 0 8px;
   background: var(--graphite);
@@ -19,9 +19,6 @@
   font: inherit;
   border: 1px solid #525a68;
   border-radius: 4px;
-}
-.settings input[type="text"] {
-  width: 15.5em;
 }
 .settings input::placeholder {
   color: #8690a0;

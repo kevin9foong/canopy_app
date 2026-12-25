@@ -58,3 +58,22 @@ test("terminal options keep the built-in font as the fallback", () => {
     fontSize: 16,
   });
 });
+
+test("named colours stay only for the kind of window they are for", () => {
+  const parse = (stored: object) => {
+    const { darkColours, lightColours } = parseSettings(JSON.stringify(stored));
+    return [darkColours, lightColours];
+  };
+  expect(
+    parse({ darkColours: "dracula", lightColours: "gruvbox-light" }),
+  ).toEqual(["dracula", "gruvbox-light"]);
+  // A light set in the dark field, an unknown name and a wrong type all
+  // give the colours of Canopy.
+  expect(
+    parse({ darkColours: "gruvbox-light", lightColours: "dracula" }),
+  ).toEqual(["", ""]);
+  expect(parse({ darkColours: "no such colours", lightColours: 7 })).toEqual([
+    "",
+    "",
+  ]);
+});

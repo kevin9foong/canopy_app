@@ -52,6 +52,8 @@ export async function settings(page, origin, capture) {
   await dialog.getByLabel("Use Option as Meta").check();
   assert.deepEqual(await stored(), {
     theme: "light",
+    darkColours: "",
+    lightColours: "",
     font: "Menlo",
     fontSize: 16,
     cursor: "bar",
@@ -191,6 +193,124 @@ export async function settings(page, origin, capture) {
     true,
   );
   assert.equal(await theme("Dark").isChecked(), true);
+
+  // A terminal in a tab that is out of view keeps the colours of Canopy
+  // when a setting changes.
+  await press("Escape");
+  await focused(1);
+  const ink = await style(1, "color");
+  assert.equal(ink, "rgb(229, 233, 240)");
+  await press("Meta+t");
+  await focused(2);
+  await press("Meta+Comma");
+  await dialog.waitFor();
+  await size.getByRole("button", { name: "Larger font" }).click();
+  await size.getByRole("button", { name: "Smaller font" }).click();
+  await press("Escape");
+  await focused(2);
+  await page.evaluate(() => window.canopyDesk.idle(2));
+  await press("Meta+w");
+  await focused(1);
+  assert.equal(await style(1, "color"), ink);
+  await press("Meta+Comma");
+  await dialog.waitFor();
+
+  // Named colours change the terminal and the window around it. A dark
+  // window and a light window each keep their own.
+  const colours = dialog.getByLabel("Colours", { exact: true });
+  const shown = () =>
+    page.evaluate(() => ({
+      name: document.documentElement.dataset.colours ?? "",
+      window: getComputedStyle(document.body).backgroundColor,
+      strip: getComputedStyle(document.querySelector("footer")).backgroundColor,
+    }));
+  const canopy = await shown();
+  assert.deepEqual(
+    { name: canopy.name, window: canopy.window },
+    { name: "", window: "rgb(22, 24, 29)" },
+  );
+  const text = await style(1, "color");
+  const names = () => colours.locator("option").allInnerTexts();
+  assert.equal((await names())[0], "Canopy");
+  assert((await names()).includes("Dracula"));
+  assert(!(await names()).includes("Gruvbox Light"));
+  // Tokyo Night has a bright black that is faint on its background, at a
+  // contrast of 1.9 to 1. The terminal raises it to 3 to 1.
+  await page.evaluate(() => {
+    window.canopyFixture.reset("\x1b[90mfaint\x1b[0m plain");
+    window.canopyFixture.advance(50);
+  });
+  await rows(1)
+    .locator("span", { hasText: /^faint$/ })
+    .waitFor();
+  // The terminal draws its rows again for new colours, so each look finds
+  // the text again.
+  const readable = () =>
+    page.waitForFunction(() => {
+      const node = [
+        ...document.querySelectorAll('[data-pane="1"] .xterm-rows span'),
+      ].find((span) => span.textContent === "faint");
+      const parts = (colour) => colour.match(/[\d.]+/g)?.slice(0, 3);
+      const text = node && parts(getComputedStyle(node).color);
+      const back = parts(getComputedStyle(document.body).backgroundColor);
+      if (!text || !back) return false;
+      const light = (colour) => {
+        const [r, g, b] = colour.map((part) => {
+          const value = part / 255;
+          return value <= 0.03928
+            ? value / 12.92
+            : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [high, low] = [light(text), light(back)].sort((a, b) => b - a);
+      return (high + 0.05) / (low + 0.05) >= 2.95;
+    });
+  await colours.selectOption({ label: "Tokyo Night" });
+  assert.equal((await shown()).window, "rgb(26, 27, 38)");
+  await readable();
+  await colours.selectOption({ label: "Dracula" });
+  let now = await shown();
+  assert.deepEqual(
+    { name: now.name, window: now.window },
+    { name: "dracula", window: "rgb(40, 42, 54)" },
+  );
+  // The footer takes its shade from the new background.
+  assert.notEqual(now.strip, canopy.strip);
+  assert.equal(await style(1, "color"), "rgb(248, 248, 242)");
+  assert.equal((await stored()).darkColours, "dracula");
+  await theme("Light").check();
+  assert.equal(await colours.inputValue(), "");
+  assert.equal((await shown()).window, "rgb(250, 251, 253)");
+  assert((await names()).includes("Gruvbox Light"));
+  assert(!(await names()).includes("Dracula"));
+  await colours.selectOption({ label: "Gruvbox Light" });
+  assert.equal((await shown()).window, "rgb(251, 241, 199)");
+  await theme("Dark").check();
+  assert.equal(await colours.inputValue(), "dracula");
+  assert.equal((await shown()).window, "rgb(40, 42, 54)");
+  assert.deepEqual(
+    [(await stored()).darkColours, (await stored()).lightColours],
+    ["dracula", "gruvbox-light"],
+  );
+  // The colours are there after a relaunch, before Settings opens.
+  await page.reload();
+  await focused(1);
+  assert.equal((await shown()).window, "rgb(40, 42, 54)");
+  assert.equal(await style(1, "color"), "rgb(248, 248, 242)");
+  // A dialog keeps the colours of Canopy.
+  await press("Meta+Comma");
+  await dialog.waitFor();
+  assert.equal(
+    await dialog
+      .getByLabel("Font", { exact: true })
+      .evaluate((node) => getComputedStyle(node).backgroundColor),
+    "rgb(22, 24, 29)",
+  );
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  assert.deepEqual(await shown(), canopy);
+  assert.equal(await style(1, "color"), text);
+  assert.equal(await stored(), null);
   await press("Escape");
   await focused(1);
   await page.locator('[data-pane="1"] .xterm-cursor-block').waitFor();
@@ -250,6 +370,6 @@ export async function settings(page, origin, capture) {
   await press("Escape");
   await focused(1);
   console.log(
-    "Browser passed settings for theme, font, cursor, Option key and screen reader",
+    "Browser passed settings for theme, colours, font, cursor, Option key and screen reader",
   );
 }

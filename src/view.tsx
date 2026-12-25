@@ -1,5 +1,10 @@
-import { isLightPalette, lightTheme } from "./palette";
-import { loadSettings, settingsEvent, terminalOptions } from "./settings";
+import { darkTheme, isLightPalette, lightTheme } from "./palette";
+import {
+  chosenColours,
+  loadSettings,
+  settingsEvent,
+  terminalOptions,
+} from "./settings";
 import {
   useLayoutEffect,
   useRef,
@@ -112,36 +117,17 @@ export function App({
   const [notice, setNotice] = useState("");
   useLayoutEffect(() => {
     const node = host.current!;
-    const currentTheme = () => {
-      if (isLightPalette()) return lightTheme;
-      const surface = getComputedStyle(node);
-      return {
-        background: surface.backgroundColor,
-        foreground: surface.color,
-        cursor: surface.getPropertyValue("--accent").trim(),
-        cursorAccent: surface.backgroundColor,
-        selectionBackground: "#435671",
-        red: "#ff8c88",
-        green: "#91d6a1",
-        yellow: "#efcb82",
-        blue: "#89b4ff",
-        magenta: "#d5a2f3",
-        cyan: "#82d4da",
-        white: "#dcdfe5",
-        brightBlack: "#9098a6",
-        brightRed: "#ffa9a3",
-        brightGreen: "#aff0bb",
-        brightYellow: "#ffe1a2",
-        brightBlue: "#accbff",
-        brightMagenta: "#e6c0ff",
-        brightCyan: "#a7f3f6",
-      };
-    };
+    // Some named colours are faint on their background. The terminal lifts
+    // those to this contrast, and leaves the colours of Canopy as they are.
+    const namedContrast = 3;
+    const currentTheme = () =>
+      chosenColours()?.theme ?? (isLightPalette() ? lightTheme : darkTheme);
     const term = new Terminal({
       ...terminalOptions(loadSettings()),
       lineHeight: 1.05,
       cursorInactiveStyle: "outline",
       theme: currentTheme(),
+      minimumContrastRatio: chosenColours() ? namedContrast : 1,
       scrollback: 10_000,
       // The choice of the Unicode version below is a proposed API.
       allowProposedApi: true,
@@ -266,6 +252,7 @@ export function App({
     const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
+      term.options.minimumContrastRatio = chosenColours() ? namedContrast : 1;
     };
     window.addEventListener("canopy-palette", applyPalette);
     // A pane keeps its own zoom until the size in Settings changes.
@@ -276,6 +263,7 @@ export function App({
       if (settings.fontSize === settingsSize) delete options.fontSize;
       settingsSize = settings.fontSize;
       Object.assign(term.options, options);
+      applyPalette();
       resize();
     };
     window.addEventListener(settingsEvent, applySettings);

@@ -45,6 +45,7 @@ import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
 import "./workspace.css";
 import "./dialog.css";
+import "./colours.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
 

@@ -211,10 +211,15 @@ impl Launch {
     }
 
     pub fn command(&self) -> CommandBuilder {
-        self.command_for(
+        // A release build does not read the names of the debug profile.
+        #[cfg(debug_assertions)]
+        let (profile, isolated) = (
             env::var_os("CANOPY_TEST"),
             env::var_os("CANOPY_ISOLATED").is_some(),
-        )
+        );
+        #[cfg(not(debug_assertions))]
+        let (profile, isolated) = (None, false);
+        self.command_for(profile, isolated)
     }
 
     /// `profile` is the folder of a debug run's state. An `isolated` run

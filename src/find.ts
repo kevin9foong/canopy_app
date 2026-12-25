@@ -1,5 +1,15 @@
 import type { Terminal } from "@xterm/xterm";
 
+// A search with no capital letter ignores case, as in iTerm2 and WezTerm:
+// "error" finds "Error". A capital letter asks for the exact case. A letter
+// whose small form has another length stays as it is, so that every
+// character keeps its place in the line.
+const small = (text: string) =>
+  text.replace(/\p{Lu}/gu, (letter) => {
+    const lower = letter.toLowerCase();
+    return lower.length === letter.length ? lower : letter;
+  });
+
 // Search a fresh buffer on each gesture. Keep offsets for just one logical
 // line, since UTF-16 offsets and terminal columns differ for wide/combined cells.
 function scanMatches(
@@ -11,6 +21,7 @@ function scanMatches(
   skipped?: number[],
 ) {
   if (!query || top >= bottom) return;
+  const exact = /\p{Lu}/u.test(query);
   const buffer = term.buffer.active;
   const cell = buffer.getNullCell();
   // A wrapped row holds at least floor(cols / 2) characters, even
@@ -56,6 +67,7 @@ function scanMatches(
       row++;
     } while (row < bottom + extra && buffer.getLine(row)?.isWrapped);
 
+    if (!exact) text = small(text);
     for (
       let i = text.indexOf(query, skip);
       i >= 0;

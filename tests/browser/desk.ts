@@ -312,6 +312,14 @@ export function createDesk(shell: () => Fixture) {
       shells.get(id)!.ended = true;
       shells.get(id)!.controls.end();
     },
+    /** A pane beside the active one that never had the keys, as after a
+     * restart with a split. */
+    restoreBeside() {
+      const id = open();
+      const at = index(active);
+      groups[at] = split(groups[at], active, id, "x");
+      return id;
+    },
     /** A tab whose session had ended before this window opened it. */
     restoreEnded() {
       const id = open();

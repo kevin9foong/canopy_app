@@ -64,7 +64,32 @@ export async function links(page, origin) {
     await page.locator(".xterm-cursor-pointer").waitFor({ state: "detached" });
     assert.equal(await page.locator("main").getAttribute("title"), null);
   }
+
+  // A symbol that shells count as two columns takes two columns, so that
+  // the cursor is where the shell expects it. The terminal answers the
+  // question about the cursor position with the row and the column.
+  const asked = () =>
+    page.evaluate(() =>
+      window.canopyFixture
+        .inspect()
+        .requests.filter((request) => request.kind === "input")
+        .map((request) => request.data)
+        .filter((data) => /^\x1b\[\d+;\d+R$/.test(data)),
+    );
+  assert.deepEqual(await asked(), []);
+  await page.evaluate(() => {
+    window.canopyFixture.output("\r\n\u26a1\x1b[6n");
+    window.canopyFixture.advance(25);
+  });
+  await page.waitForFunction(() =>
+    window.canopyFixture
+      .inspect()
+      .requests.some(
+        (request) => request.kind === "input" && request.data.endsWith("R"),
+      ),
+  );
+  assert.match((await asked())[0], /;3R$/);
   console.log(
-    "Browser passed web links with the command key on both platforms",
+    "Browser passed web links with the command key on both platforms, and wide symbols",
   );
 }

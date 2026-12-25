@@ -4,19 +4,32 @@ const limit = 1000;
 
 export function promptMarks(term: Terminal) {
   let marks: IMarker[] = [];
+  // Where the output of the last command starts (OSC 133 C), and the prompt
+  // that came after it. No prompt yet: the command still runs.
+  let output: IMarker | undefined;
+  let ended: IMarker | undefined;
 
   const handler = term.parser.registerOscHandler(133, (data) => {
-    if (data !== "A" && !data.startsWith("A;")) return false;
+    const [kind] = data.split(";");
+    if (kind !== "A" && kind !== "C") return false;
     const buffer = term.buffer.active;
     if (buffer.type !== "normal") return false;
+    if (kind === "C") {
+      output?.dispose();
+      output = term.registerMarker();
+      ended = undefined;
+      return false;
+    }
 
     const line = buffer.baseY + buffer.cursorY;
     marks = marks.filter((mark) => !mark.isDisposed && mark.line >= 0);
-    if (!marks.some((mark) => mark.line === line)) {
-      const mark = term.registerMarker();
+    let mark = marks.find((mark) => mark.line === line);
+    if (!mark) {
+      mark = term.registerMarker();
       if (mark) marks.push(mark);
       if (marks.length > limit) marks.shift()?.dispose();
     }
+    if (output && !ended) ended = mark;
     // Observe prompt starts without blocking other OSC handlers.
     return false;
   });
@@ -26,6 +39,8 @@ export function promptMarks(term: Terminal) {
       if (!mark.isDisposed) mark.dispose();
     }
     marks = [];
+    output?.dispose();
+    output = ended = undefined;
   }
 
   // RIS replaces xterm's normal buffer without a transport reset.
@@ -57,6 +72,14 @@ export function promptMarks(term: Terminal) {
       if (!usable) return false;
       if (target >= 0 && target !== viewportY) term.scrollToLine(target);
       return true;
+    },
+    /** The buffer lines that the last finished command printed: from the
+     * first line to the line of the prompt after it, which is not a part. */
+    lastOutput(): { start: number; end: number } | undefined {
+      if (term.buffer.active.type !== "normal") return;
+      if (!output || !ended || output.isDisposed || ended.isDisposed) return;
+      const [start, end] = [output.line, ended.line];
+      return start >= 0 && start < end ? { start, end } : undefined;
     },
     clear,
     dispose() {

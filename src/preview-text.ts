@@ -20,6 +20,12 @@ export function tidy(text: string): string {
   return out.join("\n");
 }
 
+/** Terminal text for Preview, and where it came from. */
+export type ScreenText = { text: string; origin: "Screen" | "Last command" };
+
+/** The most lines of one command that Preview lays out as a document. */
+export const outputLimit = 5000;
+
 // The rows of a terminal screen as text. A row that wrapped at the edge of
 // the screen continues the row before it. The line that holds the cursor is
 // left out when no text follows it: there it is the prompt of the shell,

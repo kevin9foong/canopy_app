@@ -21,6 +21,7 @@ import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
+import type { ScreenText } from "./preview-text";
 import { fileKind, fileName } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
@@ -244,7 +245,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
-          screen: React.RefObject<(() => string) | null>;
+          screen: React.RefObject<(() => ScreenText) | null>;
           focus: React.RefObject<(() => void) | null>;
           paste: React.RefObject<((text: string) => void) | null>;
           host: HTMLElement;
@@ -258,7 +259,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       item = {
         client: manager.client(id),
         selection: createRef<() => string>(),
-        screen: createRef<() => string>(),
+        screen: createRef<() => ScreenText>(),
         focus: createRef<() => void>(),
         paste: createRef<(text: string) => void>(),
         host: Object.assign(document.createElement("div"), {
@@ -756,8 +757,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             selected.trim()
               ? { pane: active, text: selected, origin: "Selection" }
               : {
-                  text: view(active).screen.current?.() ?? "",
-                  origin: "Screen",
+                  ...(view(active).screen.current?.() ?? {
+                    text: "",
+                    origin: "Screen",
+                  }),
                   pane: active,
                 },
           );

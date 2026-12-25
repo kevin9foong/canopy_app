@@ -186,6 +186,58 @@ export async function preview(page, origin) {
       (await page.evaluate(() => window.canopyDesk.state())).groups.length,
       1,
     );
+
+    // A shell that marks its commands: the preview is all that the last
+    // command printed, also the part that scrolled away, and neither the
+    // command line nor the prompt. zsh ends an output that has no end of
+    // line with a reversed "%".
+    const printed = [
+      "# Long report",
+      "",
+      ...Array.from({ length: 40 }, (_, row) => "- item " + (row + 1)),
+      "",
+      "Last line",
+    ];
+    await page.evaluate((text) => {
+      window.canopyFixture.reset(
+        "old output\r\n\x1b]133;A\x07P> cat report.md\r\n\x1b]133;C\x07" +
+          text +
+          "\x1b[7m%\x1b[27m\r\n\x1b]133;A\x07P> ",
+      );
+      window.canopyFixture.advance(25);
+    }, printed.join("\r\n"));
+    await page.locator(".xterm-rows").filter({ hasText: "item 40" }).waitFor();
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(
+      await dialog.locator("h2 small").textContent(),
+      "Last command",
+    );
+    await body.getByRole("heading", { name: "Long report" }).waitFor();
+    assert.equal(await body.locator("li").count(), 40);
+    assert.equal(await body.getByText("cat report.md").count(), 0);
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await page.waitForFunction(
+      (text) => window.copied === text,
+      printed.join("\n"),
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+
+    // While a command runs, the preview is the screen.
+    await page.evaluate(() => {
+      window.canopyFixture.output("make\r\n\x1b]133;C\x07Building\r\n");
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "Building" }).waitFor();
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+    await body.getByText("Building").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
   }
   console.log("Browser passed the Markdown preview, code copy and inert HTML");
 }

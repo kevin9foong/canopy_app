@@ -25,6 +25,42 @@ export function split(tree: Tree, id: number, added: number, axis: Axis): Tree {
   return replace(tree, id, { axis, first: id, second: added, ratio: 0.5 });
 }
 
+/** Moves the divider of the innermost split that holds a pane on one
+ * axis. The step is a share of that split: negative moves left or up. */
+export function nudge(tree: Tree, id: number, axis: Axis, step: number): Tree {
+  let found: Branch | undefined;
+  const holds = (node: Tree): boolean => {
+    if (typeof node === "number") return node === id;
+    const inside = holds(node.first) || holds(node.second);
+    if (inside && !found && node.axis === axis) found = node;
+    return inside;
+  };
+  holds(tree);
+  if (!found) return tree;
+  const ratio = Math.min(0.9, Math.max(0.1, found.ratio + step));
+  return ratio === found.ratio
+    ? tree
+    : replace(tree, found, { ...found, ratio });
+}
+
+/** Gives the panes that share a row or a column the same share of it. */
+export function equalize(tree: Tree): Tree {
+  const count = (node: Tree, axis: Axis): number =>
+    typeof node === "number"
+      ? 1
+      : node.axis === axis
+        ? count(node.first, axis) + count(node.second, axis)
+        : Math.max(count(node.first, axis), count(node.second, axis));
+  if (typeof tree === "number") return tree;
+  const first = equalize(tree.first);
+  const second = equalize(tree.second);
+  const share = count(tree.first, tree.axis);
+  const ratio = share / (share + count(tree.second, tree.axis));
+  return first === tree.first && second === tree.second && ratio === tree.ratio
+    ? tree
+    : { ...tree, first, second, ratio };
+}
+
 const gap = 8;
 type Size = { width: number; height: number };
 type Box = Size & { left: number; top: number };

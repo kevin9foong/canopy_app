@@ -33,7 +33,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
 | Group work by folder | Choose **New project** in the sidebar |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
-| Focus, resize or zoom | Alt+Arrow, drag a divider or press Ctrl+Shift+Z |
+| Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
 | Type the path of a file | Drag the file from another app onto a pane. The path is quoted for the shell, and that pane takes the keyboard |
@@ -86,8 +86,12 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Next pane | ⌘] |
 | Zoom or restore | ⇧⌘↩ |
 | Close pane | ⌘W |
+| Resize pane | ⌃⌘Arrow |
+| Make panes equal | ⌃⌘= |
 | Resize focused divider | Arrow keys |
 | Find terminal | ⌘F |
+| Find next | ⌘G |
+| Find previous | ⇧⌘G |
 | Preview selection | ⇧⌘R |
 | Previous marked prompt | ⌘↑ |
 | Next marked prompt | ⌘↓ |

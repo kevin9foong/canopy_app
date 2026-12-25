@@ -1,5 +1,47 @@
 import { expect, it } from "vitest";
-import { layout, leaves, resize, split, type Tree } from "./splits";
+import {
+  equalize,
+  layout,
+  leaves,
+  nudge,
+  resize,
+  split,
+  type Tree,
+} from "./splits";
+
+it("moves the divider of the nearest split on an axis, within limits", () => {
+  // 1 | (2 above 3)
+  const tree = split(split(1, 1, 2, "x"), 2, 3, "y");
+  const ratios = (t: Tree): number[] =>
+    typeof t === "number"
+      ? []
+      : [t.ratio, ...ratios(t.first), ...ratios(t.second)];
+  // Pane 3 sits in the column split, and in the row split around it.
+  expect(ratios(nudge(tree, 3, "y", 0.05))).toEqual([0.5, 0.55]);
+  expect(ratios(nudge(tree, 3, "x", -0.05))).toEqual([0.45, 0.5]);
+  // Pane 1 has no split above or below it.
+  expect(nudge(tree, 1, "y", 0.05)).toBe(tree);
+  let pushed = tree;
+  for (let n = 0; n < 20; n++) pushed = nudge(pushed, 1, "x", 0.05);
+  expect(ratios(pushed)[0]).toBe(0.9);
+  expect(nudge(pushed, 1, "x", 0.05)).toBe(pushed);
+});
+
+it("gives panes in one row the same width", () => {
+  // 1 | 2 | 3, made by two splits: the first holds two of the three.
+  const row = split(split(1, 1, 2, "x"), 2, 3, "x");
+  const uneven = nudge(row, 1, "x", 0.2);
+  const spread = (t: Tree) => {
+    const widths = layout(t, 916, 300).panes.map((p) => p.width);
+    return Math.max(...widths) - Math.min(...widths);
+  };
+  expect(spread(uneven)).toBeGreaterThan(300);
+  const even = equalize(uneven);
+  // The dividers take a few pixels that the shares do not count.
+  expect(spread(even)).toBeLessThan(8);
+  expect(equalize(even)).toBe(even);
+  expect(equalize(1)).toBe(1);
+});
 
 it("adds siblings in reading order without mutating the original tree", () => {
   const original = split(1, 1, 2, "x");

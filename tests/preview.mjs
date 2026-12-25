@@ -190,7 +190,8 @@ export async function preview(page, origin) {
     // A shell that marks its commands: the preview is all that the last
     // command printed, also the part that scrolled away, and neither the
     // command line nor the prompt. zsh ends an output that has no end of
-    // line with a reversed "%".
+    // line with a reversed "%", fills the row with spaces and starts the
+    // prompt on the next row. These are the bytes that zsh 5.9 sends.
     const printed = [
       "# Long report",
       "",
@@ -199,13 +200,16 @@ export async function preview(page, origin) {
       "Last line",
     ];
     await page.evaluate((text) => {
+      const { cols } = window.canopyFixture.inspect();
       window.canopyFixture.reset(
         Array.from({ length: 30 }, (_, row) => "old line " + (row + 1)).join(
           "\r\n",
         ) +
           "\r\n\x1b]133;A\x07P> cat report.md\r\n\x1b]133;C\x07" +
           text +
-          "\x1b[7m%\x1b[27m\r\n\x1b]133;A\x07P> ",
+          "\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m" +
+          " ".repeat(cols - 1) +
+          "\r \r\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b]133;A\x07P> ",
       );
       window.canopyFixture.advance(25);
     }, printed.join("\r\n"));

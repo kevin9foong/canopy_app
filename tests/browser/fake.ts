@@ -87,6 +87,7 @@ export function createFixture() {
     },
     inspect: () => ({
       now,
+      cols,
       sequence: bytes.length,
       requests: structuredClone(requests),
     }),

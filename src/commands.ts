@@ -141,6 +141,16 @@ const specs = {
     mac: ["Cmd+Shift+Enter"],
     custom: "zoom",
   },
+  "pane.resize-left": nudgeTo("Left"),
+  "pane.resize-right": nudgeTo("Right"),
+  "pane.resize-up": nudgeTo("Up"),
+  "pane.resize-down": nudgeTo("Down"),
+  "pane.equalize": {
+    label: "Make panes equal",
+    group: "Panes",
+    mac: ["Ctrl+Cmd+Equal"],
+    other: ["Alt+Shift+Equal"],
+  },
   "pane.close": {
     label: "Close pane",
     group: "Panes",
@@ -152,6 +162,17 @@ const specs = {
     group: "Terminal",
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
+  },
+  // In the find field. Enter and Shift+Enter do the same on every platform.
+  "terminal.find-next": {
+    label: "Find next",
+    group: "Terminal",
+    mac: ["Cmd+G"],
+  },
+  "terminal.find-previous": {
+    label: "Find previous",
+    group: "Terminal",
+    mac: ["Cmd+Shift+G"],
   },
   "terminal.preview": {
     label: "Preview selection",
@@ -241,6 +262,16 @@ function focus(side: "Left" | "Right" | "Up" | "Down"): Spec {
     group: "Panes",
     mac: ["Cmd+Alt+Arrow" + side],
     other: ["Alt+Arrow" + side],
+  };
+}
+
+// The keys of Ghostty and iTerm on macOS, and of Windows Terminal elsewhere.
+function nudgeTo(side: "Left" | "Right" | "Up" | "Down"): Spec {
+  return {
+    label: "Move divider " + side.toLowerCase(),
+    group: "Panes",
+    mac: ["Ctrl+Cmd+Arrow" + side],
+    other: ["Alt+Shift+Arrow" + side],
   };
 }
 

@@ -520,6 +520,18 @@ export function App({
           ready = true;
           resize();
           syncReader();
+          // The terminal draws its cursor only after it had the keys once.
+          // A pane that came back without them shows its cursor as an
+          // outline too: tell the terminal that the keys came and went.
+          const keys = term.textarea;
+          if (
+            keys &&
+            keys !== document.activeElement &&
+            !term.modes.sendFocusMode
+          ) {
+            keys.dispatchEvent(new FocusEvent("focus"));
+            keys.dispatchEvent(new FocusEvent("blur"));
+          }
           if (
             quit.current &&
             !node.inert &&

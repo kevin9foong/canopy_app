@@ -39,6 +39,9 @@ export interface SessionManager {
   };
   drag?(): Promise<void>;
   zoom?(): Promise<void>;
+  /** Ask for attention in the Dock or the taskbar. Nothing happens while
+   * this window is in front. */
+  attention?(): Promise<void>;
   /** Hear of each drop of files on this window, from now on. */
   drops?(dropped: (drop: DropV1) => void): void;
   /** Hear when Quit in the menu bar wants an answer, from now on. */
@@ -77,6 +80,7 @@ export const sessions: SessionManager = {
   },
   drag: () => invoke("window_drag"),
   zoom: () => invoke("window_zoom"),
+  attention: () => invoke("window_attention"),
   readFile: (id, path) => invoke("preview_file", { id, path }),
   drops: (dropped) =>
     void invoke("watch_drops", { sink: new Channel<DropV1>(dropped) }).catch(

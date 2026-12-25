@@ -6,6 +6,7 @@
   --tab-text: #aab3c2;
   --tab-text-current: #eef1f6;
   --tab-activity: #83d4ac;
+  --tab-bell: #efcb82;
   grid-area: tabs;
   display: flex;
   align-items: center;
@@ -87,6 +88,12 @@
   border-radius: 50%;
   background: var(--tab-activity);
 }
+.tab-strip .tab-bell {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: var(--tab-bell);
+}
 .tab-strip .tab-panes {
   flex: none;
   min-width: 16px;
@@ -154,6 +161,7 @@
   --tab-text: #49596f;
   --tab-text-current: #202938;
   --tab-activity: #10603c;
+  --tab-bell: #926205;
 }
 :root[data-palette="light"] .tab-strip .tab[data-current] {
   box-shadow: 0 0 0 1px var(--tab-line);

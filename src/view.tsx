@@ -47,6 +47,7 @@ export function App({
   openLink,
   openFile,
   ended,
+  bell,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -70,6 +71,8 @@ export function App({
   openFile?: (path: string) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
+  /** The program in this terminal rang the bell. */
+  bell?: () => void;
 }) {
   const keymap = useRef(keys);
   keymap.current = keys;
@@ -79,6 +82,8 @@ export function App({
   show.current = openFile;
   const exited = useRef(ended);
   exited.current = ended;
+  const rings = useRef(bell);
+  rings.current = bell;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -332,6 +337,7 @@ export function App({
       if (!active || !ready || node.inert) return;
       void sendInput(client, pending).catch(fail);
     };
+    term.onBell(() => rings.current?.());
     term.onData((data) => {
       if (pasteBuffer) pasteBuffer.push(data);
       else enqueue(data);

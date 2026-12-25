@@ -272,6 +272,19 @@ async fn window_zoom(window: tauri::WebviewWindow) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Asks for the person's attention while they are in another app: one
+/// bounce of the Dock icon on macOS, a flash of the taskbar button on Windows.
+#[tauri::command]
+async fn window_attention(window: tauri::WebviewWindow) -> Result<(), String> {
+    authorize(&window)?;
+    if window.is_focused().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    window
+        .request_user_attention(Some(tauri::UserAttentionType::Informational))
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, String> {
     authorize(&window)?;
@@ -692,6 +705,7 @@ fn run() -> anyhow::Result<()> {
             usage_connect_claude,
             window_drag,
             window_zoom,
+            window_attention,
             preview_file,
             project_action,
             board_action,

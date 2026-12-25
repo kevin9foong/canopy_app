@@ -11,6 +11,8 @@ pub(super) struct Control {
     // and its folder in OSC 7 or OSC 9;9.
     pub(super) title: Option<String>,
     pub(super) cwd: Option<String>,
+    // The program rang the bell. A BEL that ends an OSC string is no bell.
+    pub(super) rang: bool,
 }
 
 const OSC_LIMIT: usize = 2048;
@@ -160,6 +162,7 @@ impl Control {
     fn scan(&mut self, data: &[u8], mut emit: impl FnMut(&[u8], Option<(u8, u8)>)) {
         use State::*;
         if matches!(self.state, Ground) && !data.contains(&0x1b) {
+            self.rang |= data.contains(&7);
             emit(data, None);
             return;
         }
@@ -182,6 +185,7 @@ impl Control {
                     }
                 }
                 (UntilSt, _) => {}
+                (_, 7) => self.rang = true,
                 (_, 0x1b) => {
                     self.osc_ending = false;
                     self.state = Escape;

@@ -12,7 +12,7 @@ type Fixture = {
     inspect(): { requests: { kind: string; data?: string }[] };
   };
 };
-type Shell = Fixture & { ended: boolean; unread: boolean };
+type Shell = Fixture & { ended: boolean; unread: boolean; bell: boolean };
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -82,7 +82,12 @@ export function createDesk(shell: () => Fixture) {
   let active = 0;
   let last = 0;
   const open = () => {
-    shells.set(++last, { ...shell(), ended: false, unread: false });
+    shells.set(++last, {
+      ...shell(),
+      ended: false,
+      unread: false,
+      bell: false,
+    });
     return last;
   };
   groups.push(open());
@@ -95,10 +100,11 @@ export function createDesk(shell: () => Fixture) {
     groups: structuredClone(groups),
     sessions: [...shells]
       .filter(([id]) => !away.includes(id))
-      .map(([id, { ended, unread }]) => ({
+      .map(([id, { ended, unread, bell }]) => ({
         id,
         ended,
         ...(unread && { unread }),
+        ...(bell && { bell }),
       })),
   });
   const manager: SessionManager = {
@@ -147,6 +153,7 @@ export function createDesk(shell: () => Fixture) {
     },
     drag: async () => void moves.push("drag"),
     zoom: async () => void moves.push("zoom"),
+    attention: async () => void moves.push("attention"),
     async readFile(id, path) {
       read.push(id + " " + path);
       if (held.has(path))
@@ -188,6 +195,7 @@ export function createDesk(shell: () => Fixture) {
           if (!shells.has(action.id)) throw Error("unknown pane");
           active = action.id;
           shells.get(active)!.unread = false;
+          shells.get(active)!.bell = false;
           break;
         case "close": {
           const at = index(action.id);
@@ -283,6 +291,10 @@ export function createDesk(shell: () => Fixture) {
     installs: () => [...installs],
     unread(id: number) {
       shells.get(id)!.unread = true;
+    },
+    /** A program in a pane that is not in view rang the bell. */
+    bell(id: number) {
+      shells.get(id)!.bell = true;
     },
     /** The shell waits at its prompt, or runs a program again. */
     idle(id: number, yes = true) {

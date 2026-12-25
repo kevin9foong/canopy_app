@@ -13,6 +13,7 @@
     "@tauri-apps/api": "2",
     "@xterm/xterm": "6",
     "@xterm/addon-fit": "0.11",
+    "@xterm/addon-image": "0.9",
     "@xterm/addon-unicode11": "0.9",
     "@xterm/addon-web-links": "0.12",
     "marked": "18",

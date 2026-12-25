@@ -79,10 +79,24 @@ function Picture({
 export type FileOpener = (href: string) => (() => void) | undefined;
 export const Files = createContext<FileOpener | undefined>(undefined);
 
-// A link to another document or image on this computer. Other links that
-// are not web addresses show their text only.
-function FileLink({ href, children }: { href: string; children: ReactNode }) {
-  const open = useContext(Files)?.(href);
+// True inside a link. An image or an address there is part of that link, so
+// that one click opens one thing.
+const Linked = createContext(false);
+
+// A link to a web address, or to another document or image on this
+// computer. Other links show their text only.
+function Link({
+  href,
+  follow,
+  children,
+}: {
+  href: string;
+  follow: Follow;
+  children: ReactNode;
+}) {
+  const file = useContext(Files)?.(href);
+  const open = follow && web.test(href) ? () => follow(href) : file;
+  if (useContext(Linked)) return children;
   return open ? (
     <a
       href={href}
@@ -92,11 +106,11 @@ function FileLink({ href, children }: { href: string; children: ReactNode }) {
         open();
       }}
     >
-      {children}
+      <Linked value={true}>{children}</Linked>
     </a>
   ) : (
     <span className="md-link" title={href}>
-      {children}
+      <Linked value={true}>{children}</Linked>
     </span>
   );
 }
@@ -245,34 +259,19 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
         return <br key={key} />;
       case "link":
       case "image": {
-        const label =
-          token.type === "image"
-            ? `Image: ${token.text || token.href}`
-            : inline(token.tokens, follow);
-        const named =
-          !follow || !web.test(token.href) ? (
-            <FileLink key={key} href={token.href}>
-              {label}
-            </FileLink>
-          ) : (
-            <a
-              key={key}
-              href={token.href}
-              title={token.href}
-              onClick={(event) => {
-                event.preventDefault();
-                follow(token.href);
-              }}
-            >
-              {label}
-            </a>
+        const href = decode(token.href);
+        if (token.type === "link")
+          return (
+            <Link key={key} href={href} follow={follow}>
+              {inline(token.tokens, follow)}
+            </Link>
           );
-        return token.type === "image" ? (
-          <Picture key={key} href={token.href} alt={token.text}>
-            {named}
+        return (
+          <Picture key={key} href={href} alt={token.text}>
+            <Link href={href} follow={follow}>
+              {`Image: ${token.text || token.href}`}
+            </Link>
           </Picture>
-        ) : (
-          named
         );
       }
       case "checkbox":

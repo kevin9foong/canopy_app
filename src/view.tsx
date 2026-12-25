@@ -23,7 +23,7 @@ import { unsizedImages } from "./unsized-images";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { outputLimit, screenText, type ScreenText } from "./preview-text";
-import { pathRanges, type Cell } from "./file-links";
+import { pathRanges, webAddress, type Cell } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -167,6 +167,7 @@ export function App({
     };
     term.loadAddon(
       new WebLinksAddon(openWebLink, {
+        urlRegex: webAddress,
         hover: () => hint(true),
         leave: () => hint(false),
       }),

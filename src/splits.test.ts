@@ -27,6 +27,20 @@ it("moves the divider of the nearest split on an axis, within limits", () => {
   expect(nudge(pushed, 1, "x", 0.05)).toBe(pushed);
 });
 
+it("stops a keyboard resize where the layout stops the divider", () => {
+  // 1 | 2 in a narrow window: each pane keeps its smallest width.
+  const size = { width: 400, height: 300 };
+  const at = (t: Tree) =>
+    layout(t, size.width, size.height).dividers[0].position;
+  let pushed: Tree = split(1, 1, 2, "x");
+  for (let n = 0; n < 20; n++) pushed = nudge(pushed, 1, "x", -0.05, size);
+  const stop = at(pushed);
+  expect(stop).toBe(160);
+  expect(nudge(pushed, 1, "x", -0.05, size)).toBe(pushed);
+  // One press the other way moves the divider at once.
+  expect(at(nudge(pushed, 1, "x", 0.05, size))).toBeGreaterThan(stop);
+});
+
 it("gives panes in one row the same width", () => {
   // 1 | 2 | 3, made by two splits: the first holds two of the three.
   const row = split(split(1, 1, 2, "x"), 2, 3, "x");

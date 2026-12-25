@@ -26,8 +26,16 @@ export function split(tree: Tree, id: number, added: number, axis: Axis): Tree {
 }
 
 /** Moves the divider of the innermost split that holds a pane on one
- * axis. The step is a share of that split: negative moves left or up. */
-export function nudge(tree: Tree, id: number, axis: Axis, step: number): Tree {
+ * axis. The step is a share of that split: negative moves left or up.
+ * With the size of the pane area, the divider stops where a drag stops it:
+ * at the smallest size of the panes on each side. */
+export function nudge(
+  tree: Tree,
+  id: number,
+  axis: Axis,
+  step: number,
+  area?: Size,
+): Tree {
   let found: Branch | undefined;
   const holds = (node: Tree): boolean => {
     if (typeof node === "number") return node === id;
@@ -37,6 +45,14 @@ export function nudge(tree: Tree, id: number, axis: Axis, step: number): Tree {
   };
   holds(tree);
   if (!found) return tree;
+  const divider =
+    area?.width && area.height
+      ? layout(tree, area.width, area.height).dividers.find(
+          (d) => d.node === found,
+        )
+      : undefined;
+  if (divider)
+    return resize(tree, divider, divider.position + step * divider.span);
   const ratio = Math.min(0.9, Math.max(0.1, found.ratio + step));
   return ratio === found.ratio
     ? tree

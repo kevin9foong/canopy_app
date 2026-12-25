@@ -34,3 +34,52 @@ dialog:not(.task-board)[open]::backdrop {
 :root[data-palette="light"] dialog:not(.task-board)::backdrop {
   background: #2a364866;
 }
+
+/* The header of each dialog that a person reads has the same title and the
+   same Close button, which names its key. The rules are more specific than
+   the button rules of each dialog. */
+dialog:not(.task-board) h2.dialog-title {
+  color: #e5e9f0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+dialog:not(.task-board) button.dialog-close {
+  min-height: 0;
+  padding: 5px 10px;
+  border: 1px solid #525a68;
+  border-radius: 5px;
+  background: transparent;
+  color: #e5e9f0;
+  font: inherit;
+  cursor: pointer;
+}
+dialog:not(.task-board) button.dialog-close:hover {
+  border-color: #525a68;
+  background: #ffffff14;
+  filter: none;
+}
+dialog:not(.task-board) button.dialog-close kbd {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: #aab3c2;
+  font: inherit;
+}
+:root[data-palette="light"] dialog:not(.task-board) h2.dialog-title {
+  color: var(--ink);
+}
+:root[data-palette="light"] dialog:not(.task-board) button.dialog-close {
+  border-color: var(--control);
+  background: transparent;
+  color: var(--ink);
+}
+:root[data-palette="light"] dialog:not(.task-board) button.dialog-close:hover {
+  border-color: var(--control);
+  background: var(--hover);
+}
+:root[data-palette="light"] dialog:not(.task-board) button.dialog-close kbd {
+  color: #56627a;
+}

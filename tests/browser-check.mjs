@@ -343,6 +343,8 @@ async function scenario(browser, files) {
   await drop(page, origin);
   const { newWindow } = await import("./window.mjs");
   await newWindow(page, origin);
+  const { dialogs } = await import("./dialogs.mjs");
+  await dialogs(page, origin);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);

@@ -142,7 +142,7 @@ export function Preview({
       }}
     >
       <header>
-        <h2 id="preview-title">
+        <h2 id="preview-title" className="dialog-title">
           Preview{" "}
           <small title={file?.path}>
             {file ? fileName(file.path) : (source as { origin: string }).origin}
@@ -167,7 +167,12 @@ export function Preview({
               text={text}
             />
           )}
-          <button type="button" onClick={onClose} aria-keyshortcuts="Escape">
+          <button
+            type="button"
+            className="dialog-close"
+            onClick={onClose}
+            aria-keyshortcuts="Escape"
+          >
             Close <kbd>Esc</kbd>
           </button>
         </div>

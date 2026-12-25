@@ -138,8 +138,9 @@ export function Morning({
       }}
     >
       <div className="evidence-bar">
-        <h2>Morning report</h2>
+        <h2 className="dialog-title">Morning report</h2>
         <button
+          className="dialog-close"
           onClick={close}
           aria-label="Close report"
           aria-keyshortcuts="Escape"

@@ -58,11 +58,11 @@ node dev.mjs bootstrap
 node dev.mjs run-isolated
 ```
 
-`bootstrap` checks your tools, installs dependencies and builds the app. `run-isolated` opens Canopy with a temporary profile, which is deleted when you quit.
+`bootstrap` checks your tools, installs dependencies and builds the app. `run-isolated` opens Canopy with a temporary profile, which is deleted when you quit. On macOS, each terminal is your own login shell in your home folder, with your prompt and your tools. On Windows, each terminal runs `cmd` with a temporary home folder.
 
 ### Use Canopy as your terminal on macOS
 
-On macOS, `run-isolated` is a test fixture: each terminal runs `bash` with a fixed prompt and a temporary home folder. To use Canopy with your own shell, build the app. You need Node.js 24, stable Rust and the Xcode command line tools.
+`run-isolated` forgets your tabs, panes and settings when you quit. To keep them, build the app. You need Node.js 24, stable Rust and the Xcode command line tools.
 
 ```sh
 node dev.mjs bootstrap

@@ -212,10 +212,10 @@ test("the last output runs from the command's start to the next prompt", () => {
   emit(1, "C");
   expect(prompts.lastOutput()).toBeUndefined();
   emit(4);
-  expect(prompts.lastOutput()).toEqual({ start: 1, end: 4 });
+  expect(prompts.lastOutput()).toEqual({ start: 1, end: 4, cut: false });
   // An empty Enter makes a prompt, and no output.
   emit(5);
-  expect(prompts.lastOutput()).toEqual({ start: 1, end: 4 });
+  expect(prompts.lastOutput()).toEqual({ start: 1, end: 4, cut: false });
   buffer.active = buffer.alternate;
   expect(prompts.lastOutput()).toBeUndefined();
   buffer.active = normal;
@@ -225,7 +225,21 @@ test("the last output runs from the command's start to the next prompt", () => {
   expect(prompts.lastOutput()).toBeUndefined();
   emit(7, "C");
   emit(9);
-  expect(prompts.lastOutput()).toEqual({ start: 7, end: 9 });
+  expect(prompts.lastOutput()).toEqual({ start: 7, end: 9, cut: false });
   prompts.clear();
   expect(prompts.lastOutput()).toBeUndefined();
+});
+
+test("an output that pushed out its own start runs from the first line", () => {
+  const { prompts, emit, markers } = fixture();
+  emit(0);
+  emit(1, "C");
+  emit(9);
+  const [prompt, output] = markers;
+  // The line went away and the prompt above it did not: a new width wrapped
+  // the text again, and where the output starts is not known.
+  output.dispose();
+  expect(prompts.lastOutput()).toBeUndefined();
+  prompt.dispose();
+  expect(prompts.lastOutput()).toEqual({ start: 0, end: 9, cut: true });
 });

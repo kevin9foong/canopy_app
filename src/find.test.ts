@@ -205,6 +205,26 @@ it("refreshes partial overlaps after replacing a wrapped line", () => {
   expect(findTerminal(term, "aba", 0)).toBe("1 of 4");
 });
 
+it("finds an accented letter in both of its forms", () => {
+  const lines = [line("cafe\u0301 界e\u0301x caf\u00e9 cafe")];
+  const { term, select } = terminal(24, lines);
+  for (const query of ["caf\u00e9", "cafe\u0301"]) {
+    expect(findTerminal(term, query, 0)).toBe("1 of 2");
+    expect(select).toHaveBeenLastCalledWith(0, 0, 4);
+    expect(findTerminal(term, query, 1)).toBe("2 of 2");
+    expect(select).toHaveBeenLastCalledWith(10, 0, 4);
+    expect(visibleMatches(term, query)).toEqual([
+      { row: 0, col: 0, width: 4 },
+      { row: 0, col: 10, width: 4 },
+    ]);
+  }
+  // The cells after a composed letter keep their columns.
+  expect(visibleMatches(term, "\u00e9x")).toEqual([
+    { row: 0, col: 7, width: 2 },
+  ]);
+  expect(findTerminal(term, "cafe", 0)).toBe("1 of 2");
+});
+
 it("ignores case until the search has a capital letter", () => {
   const { term } = terminal(24, [line("Error: error ERROR İstanbul")]);
   expect(findTerminal(term, "error", 0)).toBe("1 of 3");

@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { fenceDiagrams, isDiagram, screenText, tidy } from "./preview-text";
+import {
+  fenceDiagrams,
+  isDiagram,
+  outputEnd,
+  outputLimit,
+  screenText,
+  selectionText,
+  tidy,
+} from "./preview-text";
 
 test("tidy removes screen padding and the shared indent", () => {
   const text = [
@@ -13,8 +21,45 @@ test("tidy removes screen padding and the shared indent", () => {
     "",
   ].join("\r\n");
   expect(tidy(text)).toBe(
-    ["# Plan", "", "1. Read the code", "    - nested stays nested"].join("\n"),
+    [
+      "# Plan",
+      "",
+      "",
+      "",
+      "1. Read the code",
+      "    - nested stays nested",
+    ].join("\n"),
   );
+});
+
+test("tidy keeps every blank line inside code", () => {
+  const code = "```python\na = 1\n\n\nb = 2\n```";
+  expect(tidy(code)).toBe(code);
+});
+
+test("a selection from the first character gets its indent back", () => {
+  const plan = (text: string, indent: number) =>
+    tidy(selectionText(text, indent));
+  expect(plan("# Plan\r\n\r\n    - one\r\n      - two", 4)).toBe(
+    "# Plan\n\n- one\n  - two",
+  );
+  expect(plan("  # Plan\n    - one", 2)).toBe("# Plan\n- one");
+  expect(plan("one line", 4)).toBe("one line");
+  // From the first column nothing was left out, so the code stays code.
+  const steps = "Steps:\n\n    cargo build";
+  expect(plan(steps, 0)).toBe(steps);
+  // A column selection has no indent in the lines below.
+  expect(plan("one\ntwo", 4)).toBe("one\ntwo");
+});
+
+test("a long output keeps its end and says that its start is cut", () => {
+  const lines = Array.from({ length: outputLimit }, (_, row) => "row " + row);
+  const whole = lines.join("\n");
+  expect(outputEnd(whole)).toEqual({ text: whole, cut: false });
+  expect(outputEnd("# Top\n" + whole)).toEqual({ text: whole, cut: true });
+  // A cut inside a code block leaves a code block.
+  expect(outputEnd("# Top\n```sh\n" + whole).text).toBe("```sh\n" + whole);
+  expect(outputEnd("```sh\nls\n```\n" + whole).text).toBe(whole);
 });
 
 test("tidy keeps text that has no indent and survives empty input", () => {
@@ -92,6 +137,76 @@ test("fenced code, prose and a lone keyword are left alone", () => {
   expect(fenceDiagrams(shell)).toBe(shell);
   const prose = "graph theory is fun\npie is tasty\n\ngantt\n\nnext";
   expect(fenceDiagrams(prose)).toBe(prose);
+});
+
+const bare = ["flowchart LR", "  A --> B"];
+const drawn = ["```mermaid bare", ...bare, "```"];
+const fences = (...lines: string[]) =>
+  fenceDiagrams(lines.join("\n")).split("\n");
+
+test("a fence inside a longer or another fence is text", () => {
+  for (const [open, close] of [
+    ["````markdown", "````"],
+    ["~~~markdown", "~~~"],
+  ]) {
+    const doc = [open, "```mermaid", ...bare, "```", ...bare, close, ""];
+    expect(fences(...doc, ...bare)).toEqual([...doc, ...drawn]);
+  }
+});
+
+test("a fence on a list bullet ends with its mark or its item", () => {
+  const item = ["- ```sh", "  npm test"];
+  expect(fences(...item, "  ```", "", ...bare)).toEqual([
+    ...item,
+    "  ```",
+    "",
+    ...drawn,
+  ]);
+  expect(fences(...item, "", ...bare)).toEqual([...item, "", ...drawn]);
+});
+
+test("a bare diagram in a file with other line ends gets its fence", () => {
+  expect(fenceDiagrams("# T\r\n\r\n" + bare.join("\r\n") + "\r\n")).toBe(
+    ["# T", "", ...drawn, ""].join("\n"),
+  );
+  expect(fences("sequenceDiagram  ", "  A->>B: hi")).toEqual([
+    "```mermaid bare",
+    "sequenceDiagram  ",
+    "  A->>B: hi",
+    "```",
+  ]);
+});
+
+test("a text with more than its diagram is not a diagram", () => {
+  for (const rest of [
+    ["", "## Notes", "", "- one"],
+    ["## Notes"],
+    ["", "This shows **how** it starts."],
+  ]) {
+    expect(isDiagram([...bare, ...rest].join("\n"))).toBe(false);
+    expect(fences(...bare, ...rest)).toEqual([...drawn, ...rest]);
+  }
+});
+
+test("a diagram without an indent goes on after a blank line", () => {
+  for (const text of [
+    "sequenceDiagram\nparticipant A\n\nA->>B: hi\n\nNote over A: done",
+    "flowchart LR\nA[Plan it] --> B\n\nB -.-> C",
+    "erDiagram\nA {\n}\n\nCUSTOMER ||--o{ ORDER : places",
+    'classDiagram\nclass A\n\nA "1" *-- "n" B',
+    "stateDiagram-v2\n\n[*] --> Idle",
+    "flowchart LR\nsubgraph one\nA --> B\n\nend",
+    "sankey-beta\n\nA,B,10",
+  ])
+    expect(isDiagram(text), text).toBe(true);
+});
+
+test("a listing that starts with a diagram word is not a diagram", () => {
+  const listing = "architecture\ndocs\nsrc";
+  expect(isDiagram(listing)).toBe(false);
+  expect(fenceDiagrams(listing)).toBe(listing);
+  expect(isDiagram('pie\n"Dogs" : 3')).toBe(true);
+  expect(isDiagram("mindmap\n  root\n    leaf")).toBe(true);
 });
 
 test("a selection that starts with a diagram header is a diagram", () => {

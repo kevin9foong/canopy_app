@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // A web address in the output opens with the platform's command key held.
 export async function links(page, origin) {
-  const url = "https://example.com/docs?page=2&sort=asc#intro";
+  const url = "https://example.com/docs_(new)?page=2&sort=asc#intro_(short)";
   const opened = () => page.evaluate(() => window.canopyDesk.opened());
   const centre = () =>
     page.evaluate((needle) => {
@@ -33,7 +33,7 @@ export async function links(page, origin) {
     await page.evaluate((text) => {
       window.canopyFixture.output(text);
       window.canopyFixture.advance(25);
-    }, `\r\nDocs: ${url} (see also file:///etc/hosts)\r\n`);
+    }, `\r\n(Docs: ${url}) See also file:///etc/hosts\r\n`);
     await page
       .locator(".xterm-rows")
       .filter({ hasText: "example.com" })

@@ -33,20 +33,50 @@ export const imageType = (path: string) =>
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop()!;
 
+// Quotes and the lines of a drawn table enclose a name and are not in it. A
+// closing single quote is not here: it is also an apostrophe.
+const enclosing = "\u201c\u201d\u2018\u2500-\u259f";
+
 const pattern = new RegExp(
-  "[^\\s\"'`<>()\\[\\]{}|,;]+\\.(?:" +
+  `[^\\s"'\`<>()\\[\\]{}|,;${enclosing}]+\\.(?:` +
     Object.keys(kinds).join("|") +
-    ")(?![\\w/-]|\\.\\w)",
+    ")(?!_*(?:[a-z0-9/-]|\\.\\w))",
   "gi",
 );
+// Marks before a path: bold, a mention, or a word such as "file:". One
+// letter and a colon is a drive. An underscore can start a name, so it is
+// a mark only when one follows the path too.
+const marks = /^(?:[*@]|[a-z]{2,}:(?!\/\/))+/i;
+const italicMarks = /^(?:[*@_]|[a-z]{2,}:(?!\/\/))+/i;
 
 /** Paths in a line of terminal text that Preview can show. Web addresses
- * are not paths. */
+ * are not paths, and neither is an extension alone, as in "*.md". */
 export function findPaths(line: string): { path: string; start: number }[] {
   return [...line.matchAll(pattern)]
-    .filter((match) => !/^[a-z][a-z0-9+.-]*:\/\//i.test(match[0]))
-    .map((match) => ({ path: match[0], start: match.index }));
+    .map(({ 0: text, index }) => {
+      const italic = line[index + text.length] === "_";
+      const bare = text.replace(italic ? italicMarks : marks, "");
+      // A mention has an @ before its path, and a folder can have one in
+      // its name. The @ stays, and the reader tries the path both ways.
+      const path = text.slice(0, -bare.length || undefined).endsWith("@")
+        ? "@" + bare
+        : bare;
+      return { path, start: index + text.length - path.length };
+    })
+    .filter(({ path }) => !/^(?:[a-z][a-z0-9+.-]*:\/\/|\.\w+$)/i.test(path));
 }
+
+const part = `[^\\s"'*(){}|\\\\^<>\`${enclosing}]`;
+const group = `\\((?:${part}|\\(${part}*\\))*\\)`;
+
+/**
+ * A web address in terminal text. Parentheses that open and close inside
+ * the address belong to it. One that closes the text around it does not,
+ * and neither does the punctuation after it.
+ */
+export const webAddress = new RegExp(
+  `(?:https?|HTTPS?)://(?:${part}|${group})*(?:(?![:,.!?~\u2019[\\]])${part}|${group})`,
+);
 
 /** One cell of a terminal row: what it shows and how many columns it takes.
  * The cell after a wide character takes none. */
@@ -94,18 +124,23 @@ export function pathRanges(
 /**
  * The file that a document names, as a path that the pane can open, if
  * Preview shows that kind of file. A path that is not whole starts at the
- * folder of the document. A web address, or any other address with a
- * scheme, is not a file.
+ * folder of the document, and a line number after its name is left out. A
+ * web address, or any other address with a scheme, is not a file.
  */
 export function fileBeside(
   document: string | undefined,
   href: string,
 ): string | undefined {
+  // A webview skips these characters, so " java\nscript:" has a scheme.
+  href = href
+    .replace(/^[\0-\x20]+|[\t\r\n]/g, "")
+    .split(/[?#]/, 1)[0]
+    .replace(/:\d+(?:[:-]\d+)*$/, "");
   const drive = /^[a-z]:[\\/]/i.test(href);
   if (!drive && /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
   let path: string;
   try {
-    path = decodeURIComponent(href.split(/[?#]/, 1)[0]);
+    path = decodeURIComponent(href);
   } catch {
     return;
   }

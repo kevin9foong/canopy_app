@@ -74,12 +74,19 @@ export function promptMarks(term: Terminal) {
       return true;
     },
     /** The buffer lines that the last finished command printed: from the
-     * first line to the line of the prompt after it, which is not a part. */
-    lastOutput(): { start: number; end: number } | undefined {
+     * first line to the line of the prompt after it, which is not a part.
+     * `cut` says that the first lines left the buffer. */
+    lastOutput(): { start: number; end: number; cut: boolean } | undefined {
       if (term.buffer.active.type !== "normal") return;
-      if (!output || !ended || output.isDisposed || ended.isDisposed) return;
-      const [start, end] = [output.line, ended.line];
-      return start >= 0 && start < end ? { start, end } : undefined;
+      if (!output || !ended || ended.isDisposed) return;
+      const end = ended.line;
+      // An output longer than the buffer pushed out its own first line, and
+      // each prompt before it.
+      const cut = output.isDisposed;
+      if (cut && marks.some((mark) => !mark.isDisposed && mark.line < end))
+        return;
+      const start = cut ? 0 : output.line;
+      return start >= 0 && start < end ? { start, end, cut } : undefined;
     },
     clear,
     dispose() {

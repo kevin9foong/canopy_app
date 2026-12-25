@@ -142,6 +142,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [preview, setPreview] = useState<PreviewSource>();
   const previewed = useRef(preview);
   previewed.current = preview;
+  // Counts the files that Preview was asked to show.
+  const asked = useRef(0);
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -879,13 +881,26 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     void change((tab && lastOf(tab.ids)) ?? id);
   };
   // A document or an image, read through the pane that named it.
-  // A file that a document links to shows only if that document is still
-  // the one in view when the read ends.
-  const showFile = (pane: number, path: string, from?: PreviewSource) =>
-    manager.readFile!(pane, path).then((data) => {
-      if (from && previewed.current !== from) return;
-      setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+  // It shows only if no other file was asked for, and the preview did not
+  // change, before the read ends.
+  const showFile = (pane: number, path: string) => {
+    const from = previewed.current;
+    const turn = ++asked.current;
+    const read = async (path: string) => ({
+      path,
+      data: await manager.readFile!(pane, path),
     });
+    // "@docs/plan.md" is the file of that name, or a mention of
+    // "docs/plan.md".
+    return read(path)
+      .catch((reason) =>
+        path.startsWith("@") ? read(path.slice(1)) : Promise.reject(reason),
+      )
+      .then(({ path, data }) => {
+        if (asked.current !== turn || previewed.current !== from) return;
+        setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+      });
+  };
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
@@ -926,20 +941,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "help.shortcuts":
         return () => setHelp(true);
       case "terminal.preview":
-        return () => {
-          const selected = view(active).selection.current?.() ?? "";
-          setPreview(
-            selected.trim()
-              ? { pane: active, text: selected, origin: "Selection" }
-              : {
-                  ...(view(active).screen.current?.() ?? {
-                    text: "",
-                    origin: "Screen",
-                  }),
-                  pane: active,
-                },
-          );
-        };
+        return () =>
+          setPreview({
+            ...(view(active).screen.current?.() ?? {
+              text: "",
+              origin: "Screen",
+            }),
+            pane: active,
+          });
       case "settings.open":
         return () => setSettings(true);
       case "board.open":
@@ -1200,8 +1209,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ((path) => manager.readFile!(preview.pane, path))
           }
           openFile={
-            manager.readFile &&
-            ((path) => showFile(preview.pane, path, preview))
+            manager.readFile && ((path) => showFile(preview.pane, path))
           }
           onLink={
             manager.open &&

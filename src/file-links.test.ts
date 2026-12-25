@@ -6,6 +6,7 @@ import {
   fileBeside,
   imageType,
   pathRanges,
+  webAddress,
   type Cell,
 } from "./file-links";
 
@@ -30,6 +31,83 @@ test("other files and web addresses are left alone", () => {
   expect(paths("src/main.rs notes.txt archive.md.bak plan.mdx")).toEqual([]);
   expect(paths("https://example.com/logo.png")).toEqual([]);
   expect(paths("file:///etc/readme.md")).toEqual([]);
+});
+
+test("the marks around a path are not part of it", () => {
+  for (const shown of [
+    "**docs/plan.md**",
+    "*docs/plan.md*",
+    "_docs/plan.md_",
+    "__docs/plan.md__",
+    "**_docs/plan.md_**",
+    "\u201cdocs/plan.md\u201d",
+    "\u2018docs/plan.md\u2019",
+    "\u2502docs/plan.md\u2502",
+    "file:docs/plan.md",
+    "docs/plan.md:12:3",
+  ])
+    expect([shown, paths(`Wrote ${shown} now`)]).toEqual([
+      shown,
+      ["docs/plan.md"],
+    ]);
+  expect(paths("\u2502a.md\u2502docs/b.png\u2502")).toEqual([
+    "a.md",
+    "docs/b.png",
+  ]);
+  // The link covers the path and not its marks.
+  expect(findPaths("see **a.md**")).toEqual([{ path: "a.md", start: 6 }]);
+});
+
+test("an @ before a path stays, for the file can have it in its name", () => {
+  expect(paths("see @scope/pkg/README.md")).toEqual(["@scope/pkg/README.md"]);
+  expect(paths("Read @docs/plan.md now")).toEqual(["@docs/plan.md"]);
+  expect(paths("Read **@docs/plan.md** now")).toEqual(["@docs/plan.md"]);
+});
+
+test("a mark that belongs to a path stays in it", () => {
+  for (const path of [
+    "node_modules/@scope/pkg/readme.md",
+    "_drafts/plan.md",
+    "docs/_plan_.md",
+    "icon@2x.png",
+    "C:\\work\\plan.md",
+    "C:/work/plan.md",
+    "shot-2026-01-02T10:20:30.png",
+  ])
+    expect(paths(`Wrote ${path} now`)).toEqual([path]);
+  expect(paths("plan.md_old *.md **https://example.com/logo.png**")).toEqual(
+    [],
+  );
+});
+
+test("a web address keeps its own parentheses and no others", () => {
+  const address = (line: string) => webAddress.exec(line)?.[0];
+  const wiki = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
+  for (const line of [
+    wiki,
+    `See ${wiki}.`,
+    `(${wiki})`,
+    `(see ${wiki}, or not)`,
+    `[Rust](${wiki})`,
+    `**${wiki}**`,
+    `\u201c${wiki}\u201d`,
+    `\u2018${wiki}\u2019`,
+    `\u2502${wiki}\u2502`,
+  ])
+    expect([line, address(line)]).toEqual([line, wiki]);
+  for (const [line, url] of [
+    ["(see https://example.com/a)", "https://example.com/a"],
+    ["(see https://example.com/a).", "https://example.com/a"],
+    ["https://example.com/a(b", "https://example.com/a"],
+    ["https://example.com/a_(b_(c))/d?e=(f)#g", undefined],
+    ["https://example.com/#!/inbox", undefined],
+    ["Done: https://example.com/a!", "https://example.com/a"],
+    ["'https://example.com/a'", "https://example.com/a"],
+    ["\u2018https://example.com/a\u2019", "https://example.com/a"],
+    ["http://[::1]:8080/", undefined],
+    ["file:///etc/hosts", ""],
+  ] as const)
+    expect([line, address(line) ?? ""]).toEqual([line, url ?? line]);
 });
 
 test("the extension decides what Preview shows", () => {
@@ -123,6 +201,9 @@ test("a file that a document names starts at the folder of the document", () => 
   expect(fileBeside("docs/plan.md", "././chart.svg")).toBe("docs/chart.svg");
   expect(fileBeside("docs/plan.md", "design.md#goals")).toBe("docs/design.md");
   expect(fileBeside("docs/plan.md", "flow.mmd")).toBe("docs/flow.mmd");
+  // A line number after the name is not part of it.
+  for (const place of ["plan.md:12", "plan.md:12:3", "plan.md:12-20#goals"])
+    expect(fileBeside("docs/a.md", place)).toBe("docs/plan.md");
   // Text from the terminal has no document: the path starts at the pane.
   expect(fileBeside(undefined, "out/chart.png")).toBe("out/chart.png");
   // A whole path stays as it is.
@@ -140,6 +221,12 @@ test("an address that is not a file for Preview on this computer is not read", (
     "\\/server/share/logo.png",
     "%2F%2Fserver/share/logo.png",
     "\\\\server\\share\\logo.png",
+    // A webview skips these characters when it reads the scheme.
+    "\tjavascript:alert(1)//a.md",
+    "java\nscript:alert(1)//a.md",
+    " //server/share/logo.png",
+    "javascript:12",
+    "https://example.com/logo.png:12",
     "script.js",
     "notes.txt",
     "%E0%A4%A.png",

@@ -92,7 +92,8 @@ export async function files(page, origin, capture) {
           writeText: async (text) => void (window.copied = text),
           write: async ([item]) => {
             const blob = await item.getType("image/png");
-            window.copied = `${blob.type} ${blob.size > 0}`;
+            const { width, height } = await createImageBitmap(blob);
+            window.copied = `${blob.type} ${width}x${height}`;
           },
         },
       });
@@ -105,6 +106,14 @@ export async function files(page, origin, capture) {
       );
       desk.file("flow.mmd", "flowchart LR\n  A[Plan] --> B[Ship]\n");
       desk.file("deep.md", ">".repeat(5000) + " the last word\n");
+      desk.file("nested.md", ">".repeat(300) + " the last word\n");
+      desk.file(
+        "lists.md",
+        Array.from(
+          { length: 12 },
+          (_, level) => "  ".repeat(level) + "- level " + level,
+        ).join("\n") + "\n",
+      );
       desk.file("out/chart.png", png, true);
       desk.file(
         "report/trend.svg",
@@ -117,7 +126,7 @@ export async function files(page, origin, capture) {
       );
       window.canopyFixture.output(
         "\r\nWrote docs/plan.md, flow.mmd and out/chart.png. Not gone.md\r\n" +
-          "Chart saved to report/trend.svg and notes to deep.md\r\n",
+          "Chart saved to report/trend.svg and notes to deep.md nested.md lists.md\r\n",
       );
       window.canopyFixture.advance(25);
     }, png);
@@ -172,7 +181,7 @@ export async function files(page, origin, capture) {
     assert.equal(await image.getAttribute("alt"), "chart.png");
     await dialog.getByRole("button", { name: "Copy image" }).click();
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(await page.evaluate(() => window.copied), "image/png true");
+    assert.equal(await page.evaluate(() => window.copied), "image/png 1x1");
     await close();
 
     // A vector image is drawn to a PNG for the clipboard.
@@ -183,7 +192,7 @@ export async function files(page, origin, capture) {
     await page.evaluate(() => (window.copied = undefined));
     await dialog.getByRole("button", { name: "Copy image" }).click();
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(await page.evaluate(() => window.copied), "image/png true");
+    assert.equal(await page.evaluate(() => window.copied), "image/png 320x160");
     if (capture) await capture("files");
     await close();
 
@@ -220,6 +229,132 @@ export async function files(page, origin, capture) {
       /^>{5000} the last word$/,
     );
     await close();
+    // So does text that an engine can lay out, but that nests too deep to
+    // read: each level moves the text to the right, and out of the dialog.
+    await click("nested.md", modifier);
+    await dialog.locator("pre.md-plain").waitFor();
+    assert.match(
+      (await dialog.locator("pre.md-plain").innerText()).trim(),
+      /^>{300} the last word$/,
+    );
+    assert.equal(await dialog.locator("blockquote").count(), 0);
+    await close();
+    // A list of twelve levels is one that a person writes. It is a list.
+    await click("lists.md", modifier);
+    await dialog.getByText("level 11").waitFor();
+    assert.equal(await dialog.locator("ul").count(), 12);
+    await close();
+
+    // An @ before a path can be a part of the name of a folder, or the
+    // mark of a mention. The file with the @ opens if there is one, and
+    // the file without it if not.
+    await page.evaluate(() => {
+      window.canopyDesk.file("@app/notes.md", "# Scoped notes\n");
+      window.canopyFixture.output(
+        "\r\nSee @app/notes.md and @docs/plan.md\r\n",
+      );
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "@app" }).waitFor();
+    await click("@app/notes.md", modifier);
+    await dialog.getByRole("heading", { name: "Scoped notes" }).waitFor();
+    await close();
+    await click("@docs/plan.md", modifier);
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
+    await close();
+
+    // The front matter of a document is no heading. Its text shows, and the
+    // copy is the file as it is.
+    const skill =
+      "---\nname: deploy\ndescription: Use this skill when the user asks to " +
+      "deploy the app to staging or production, or to roll it back.\n---\n\n" +
+      "# Deploy\n\nText.\n";
+    await page.evaluate((skill) => {
+      const desk = window.canopyDesk;
+      desk.file("SKILL.md", skill);
+      // What "echo text > old.md" writes in Windows PowerShell 5.1.
+      const text = "\ufeff# Gr\u00fc\u00dfe\r\n";
+      const units = Uint16Array.from(text, (unit) => unit.charCodeAt(0));
+      desk.file(
+        "old.md",
+        btoa(String.fromCharCode(...new Uint8Array(units.buffer))),
+        true,
+      );
+      desk.file("bad.png", "<html>404 not found</html>");
+      desk.file("bad.md", "# Sales\n\n![Chart of sales](bad.png)\n");
+      desk.file(
+        "box.svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200"><rect width="800" height="200" fill="red"/></svg>',
+      );
+      window.canopyFixture.output(
+        "\r\nWrote SKILL.md, old.md, bad.png, bad.md and box.svg\r\n",
+      );
+      window.canopyFixture.advance(25);
+    }, skill);
+    await page.locator(".xterm-rows").filter({ hasText: "box.svg" }).waitFor();
+    await click("SKILL.md", modifier);
+    await dialog
+      .getByRole("heading", { name: "Deploy", exact: true })
+      .waitFor();
+    assert.deepEqual(
+      await dialog
+        .locator(".preview-body")
+        .getByRole("heading")
+        .allInnerTexts(),
+      ["Deploy"],
+    );
+    const matter = dialog.locator("pre").filter({ hasText: "name: deploy" });
+    assert.match(
+      await matter.innerText(),
+      /^name: deploy\ndescription: Use .*$/,
+    );
+    // A long description folds, so that all of it can be read.
+    assert.ok(
+      await matter.evaluate((pre) => pre.scrollWidth <= pre.clientWidth),
+    );
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await page.waitForFunction((skill) => window.copied === skill, skill);
+    await close();
+
+    // A UTF-16 file reads as text.
+    await click("old.md", modifier);
+    await dialog.getByRole("heading", { name: "Gr\u00fc\u00dfe" }).waitFor();
+    await close();
+
+    // A file that is no image says so, alone and in a document, and there is
+    // nothing to copy.
+    await click("bad.png", modifier);
+    await dialog
+      .getByRole("alert")
+      .filter({ hasText: "Could not show bad.png" })
+      .waitFor();
+    assert.equal(await dialog.locator("img").count(), 0);
+    assert.ok(
+      await dialog.getByRole("button", { name: "Copy image" }).isDisabled(),
+    );
+    await close();
+    await click("bad.md", modifier);
+    await dialog.getByText("Could not show bad.png").waitFor();
+    await dialog.getByText("Image: Chart of sales").waitFor();
+    assert.equal(await dialog.locator("img").count(), 0);
+    await close();
+
+    // A vector image with no size of its own copies as large as it shows.
+    await click("box.svg", modifier);
+    await image.waitFor();
+    const { width, height } = await image.evaluate((img) =>
+      img.decode().then(() => ({ width: img.width, height: img.height })),
+    );
+    assert.ok(width > 600, `shown ${width} pixels wide`);
+    await page.evaluate(() => (window.copied = undefined));
+    await dialog.getByRole("button", { name: "Copy image" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.copied),
+      `image/png ${width}x${height}`,
+    );
+    await close();
 
     // A document shows the images that it names. A path that is not whole
     // starts at the folder of the document. An image that is not there,
@@ -232,7 +367,7 @@ export async function files(page, origin, capture) {
         "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
           "![Gone](img/gone.png) ![Logo](https://example.com/logo.png)\n\n" +
           "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n\n" +
-          "[Lost](lost.md)\n",
+          "[Lost](lost.md) [Step](plan.md:3)\n",
       );
       window.canopyFixture.output("\r\nReport in docs/report.md\r\n");
       window.canopyFixture.advance(25);
@@ -259,6 +394,7 @@ export async function files(page, origin, capture) {
     );
     assert.match(await shown.first().getAttribute("src"), /^blob:/);
     await dialog.getByText("Image: Gone").waitFor();
+    await dialog.getByText("Could not show gone.png").waitFor();
     await dialog.getByText("Image: Logo").waitFor();
     // Each file is read one time, and the web address is not read.
     assert.deepEqual((await read()).slice(before).sort(), [
@@ -307,6 +443,64 @@ export async function files(page, origin, capture) {
     assert.equal((await read()).at(-1), "1 docs/plan.md");
     assert.equal(await dialog.getByRole("alert").count(), 0);
     await close();
+
+    // A link can name a line of the file.
+    await page.mouse.move(40, 300);
+    await click("docs/report.md", modifier);
+    await dialog.getByRole("link", { name: "Step" }).click();
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    await close();
+
+    // A link opened with the keyboard takes its document away. The
+    // keyboard stays in the dialog, so the arrow keys scroll the new one.
+    await page.mouse.move(40, 300);
+    await click("docs/report.md", modifier);
+    await dialog.getByRole("link", { name: "Plan" }).focus();
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement.className),
+      "preview-body",
+    );
+    await close();
+
+    // The file of the last click shows. One that arrives after it does not
+    // take its place.
+    await page.evaluate(() => {
+      window.canopyDesk.file("slow.md", "# Slow\n");
+      window.canopyDesk.file("fast.md", "# Fast\n");
+      window.canopyDesk.hold("slow.md");
+      window.canopyDesk.hold("fast.md");
+      window.canopyFixture.output("\r\nWrote slow.md and fast.md\r\n");
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "fast.md" }).waitFor();
+    for (const first of ["slow.md", "fast.md"]) {
+      await page.mouse.move(40, 300);
+      await click("slow.md", modifier);
+      await page.mouse.move(40, 300);
+      await click("fast.md", modifier);
+      await page.evaluate(
+        async (paths) => {
+          for (const path of paths) {
+            window.canopyDesk.unhold(path);
+            // Two frames: time for a wrong document to show.
+            for (let frame = 0; frame < 2; frame++)
+              await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+        },
+        [first, first === "slow.md" ? "fast.md" : "slow.md"],
+      );
+      assert.deepEqual(await dialog.getByRole("heading").allTextContents(), [
+        "Preview fast.md",
+        "Fast",
+      ]);
+      await close();
+      await page.evaluate(() => {
+        window.canopyDesk.hold("slow.md");
+        window.canopyDesk.hold("fast.md");
+      });
+    }
 
     // Text from the screen shows its images too, from the folder of the
     // pane.

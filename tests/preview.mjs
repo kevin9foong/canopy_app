@@ -303,9 +303,9 @@ export async function preview(page, origin) {
     await page.mouse.move(to.x + 90, to.y + 10, { steps: 6 });
     await page.mouse.up();
     assert.equal(await selected(), "Before text\nnpm test\nAfter text");
-    // The key of this host, which is a Mac.
+    // Select all has the key of the host that runs the browser.
     if (query) {
-      await page.keyboard.press("Meta+a");
+      await page.keyboard.press("ControlOrMeta+a");
       const all = await selected();
       assert.ok(all.startsWith("Before text\nnpm test\nAfter text\n"), all);
     }

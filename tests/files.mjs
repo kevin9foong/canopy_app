@@ -289,6 +289,43 @@ export async function files(page, origin, capture) {
     );
     assert.equal((await read()).at(-1), "1 out/chart.png");
     await close();
+
+    // A program draws a picture in the pane with the inline image sequence
+    // of iTerm2, or as a sixel image. A reset takes the picture away.
+    const say = (text) =>
+      page.evaluate((text) => {
+        window.canopyFixture.output(text);
+        window.canopyFixture.advance(25);
+      }, text);
+    const red = (shown) =>
+      page.waitForFunction((shown) => {
+        const layer = document.querySelector("canvas.xterm-image-layer");
+        if (!layer?.width) return !shown;
+        const { data } = layer
+          .getContext("2d")
+          .getImageData(0, 0, layer.width, layer.height);
+        for (let at = 0; at < data.length; at += 4)
+          if (data[at] > 200 && data[at + 1] < 50 && data[at + 3] === 255)
+            return shown;
+        return !shown;
+      }, shown);
+    await red(false);
+    await say(
+      `\x1b]1337;File=inline=1;size=${atob(png).length};width=4;height=2;preserveAspectRatio=0:${png}\x07`,
+    );
+    await red(true);
+    await say("\x1bc");
+    await red(false);
+    await say('\x1bPq"1;1;12;12#0;2;100;0;0#0!12~-!12~\x1b\\');
+    await red(true);
+    // The picture is still there after a visit to another tab.
+    await page.keyboard.press("Meta+t");
+    await page.locator('[data-pane="2"][data-focused=true]').waitFor();
+    await page.keyboard.press("Meta+1");
+    await focused();
+    await red(true);
   }
-  console.log("Browser passed Markdown, Mermaid and image files in Preview");
+  console.log(
+    "Browser passed Markdown, Mermaid and image files in Preview, and pictures in a pane",
+  );
 }

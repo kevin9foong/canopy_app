@@ -431,6 +431,36 @@ export async function tabs(page, origin) {
     [middle],
   );
 
+  // The two menus look the same: an item that closes has the colour of the
+  // other items. The question that follows marks the action that ends shells.
+  const colour = (item) =>
+    item.evaluate((node) => getComputedStyle(node).color);
+  await press("Meta+t");
+  await strip.waitFor();
+  await tab("Terminal " + middle).click({ button: "right" });
+  await menu.waitFor();
+  const plain = await colour(item("Close other tabs"));
+  assert.equal(await colour(item("Close tab")), plain);
+  await press("Escape");
+  await menu.waitFor({ state: "detached" });
+  await page.locator("[data-focused=true]").click({ button: "right" });
+  const actions = page.getByRole("menu", { name: "Pane actions" });
+  await actions.waitFor();
+  for (const name of ["Split down", "Close pane"])
+    assert.equal(
+      await colour(actions.getByRole("menuitem", { name, exact: true })),
+      plain,
+    );
+  await press("Escape");
+  await actions.waitFor({ state: "detached" });
+  await page.evaluate(
+    (id) => window.canopyDesk.idle(id),
+    (await desk()).active,
+  );
+  await press("Meta+w");
+  await focused(middle);
+  assert.equal(await strip.count(), 0);
+
   // Other platforms keep the sidebar until the person hides it.
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.goto(origin + "/index.html#tabs");

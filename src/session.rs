@@ -1149,6 +1149,58 @@ fn the_start_of_a_shell_is_not_unread_and_the_output_of_a_command_is() -> Result
     Ok(())
 }
 
+// PowerShell prints an inline image of 200 KB through the Windows console
+// while a pane reads. The console of Windows Server 2022 passes it whole. It
+// drops a sixel image, so this test sends none.
+#[cfg(windows)]
+#[test]
+fn a_pane_reads_a_whole_inline_image_from_the_windows_console() -> Result<()> {
+    let session = Session::start(&crate::launch::Launch {
+        shell: "powershell.exe".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let has = |read: &[u8], text: &[u8]| read.windows(text.len()).any(|bytes| bytes == text);
+    let (mut after, mut read, mut resets) = (None, vec![], 0);
+    let began = std::time::Instant::now();
+    let mut typed = false;
+    // The shell prints "end-2", and the line as typed has no such text.
+    while !has(&read, b"end-2") {
+        assert!(began.elapsed().as_secs() < 120, "the command did not end");
+        let ReplyV1::Frame {
+            seq, bytes, reset, ..
+        } = session.handle(RequestV1::Read { after })?
+        else {
+            panic!()
+        };
+        resets += usize::from(reset);
+        read.extend(bytes);
+        after = Some(seq);
+        // Type at the first prompt, or after a while if it has another form.
+        if !typed && (has(&read, b"PS ") || began.elapsed().as_secs() >= 20) {
+            typed = true;
+            session.handle(RequestV1::Input {
+                data: "[Console]::Write([char]27 + \"]1337;File=inline=1;size=9:\" + ('A'*200000) + [char]7); echo (\"end-\" + (1+1))\r"
+                    .into(),
+            })?;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    // The one snapshot is the first frame.
+    assert_eq!(resets, 1);
+    let mark = b"\x1b]1337;File=inline=1;size=9:A";
+    let picture = read
+        .windows(mark.len())
+        .position(|bytes| bytes == mark)
+        .expect("the start of the picture did not reach the pane");
+    let data = &read[picture + mark.len() - 1..];
+    assert_eq!(
+        data.iter().take_while(|&&byte| byte == b'A').count(),
+        200_000
+    );
+    assert_eq!(data[200_000], 0x07);
+    Ok(())
+}
+
 // A real shell prints a picture of 400 KB while a pane reads.
 #[cfg(unix)]
 #[test]

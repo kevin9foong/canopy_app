@@ -194,8 +194,13 @@ export function Queue({
             {goalCount} local Codex {goalCount === 1 ? "goal" : "goals"}
           </span>
         )}
-        <button disabled={busy} onClick={close}>
-          Close preview
+        <button
+          disabled={busy}
+          onClick={close}
+          aria-label="Close preview"
+          aria-keyshortcuts="Escape"
+        >
+          Close <kbd>Esc</kbd>
         </button>
       </div>
       <ol aria-label="Selected tasks">

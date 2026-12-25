@@ -1499,22 +1499,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           New ({pending.length})
                         </button>
                       )}
-                      {multiple && (
+                      {multiple && zoom && (
+                        // The pane menu and the key zoom a pane. This button
+                        // says that one pane hides the others.
                         <button
                           className="zoom"
                           disabled={switching}
-                          aria-label={zoom ? "Restore panes" : "Zoom pane"}
-                          aria-pressed={zoom}
+                          aria-label="Restore panes"
+                          aria-pressed
                           aria-keyshortcuts={aria("pane.zoom")}
-                          title={`${zoom ? "Restore panes" : "Zoom pane"} (${hint("pane.zoom")})`}
+                          title={`Restore panes (${hint("pane.zoom")})`}
                           onClick={() => choose("zoom")}
                         >
                           <svg aria-hidden="true" viewBox="0 0 16 16">
-                            {zoom ? (
-                              <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
-                            ) : (
-                              <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
-                            )}
+                            <path d="M6.5 2.5v4h-4M9.5 13.5v-4h4M6.5 6.5 2 2M9.5 9.5 14 14" />
                           </svg>
                         </button>
                       )}

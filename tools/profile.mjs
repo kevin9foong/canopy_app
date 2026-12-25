@@ -75,6 +75,26 @@ export async function createProfile(root, label, { debug = true } = {}) {
   }
 }
 
+// What macOS gives an app that a person opens from Finder. Their login shell
+// makes the rest from their own startup files, as it does in the built app.
+export function ownShellEnvironment(env = process.env) {
+  const own = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
+  for (const key of [
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "SSH_AUTH_SOCK",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "__CF_USER_TEXT_ENCODING",
+  ])
+    if (env[key]) own[key] = env[key];
+  return own;
+}
+
 export function platformEnvironment() {
   if (process.platform === "darwin")
     return { PATH: process.env.PATH, LANG: "en_US.UTF-8" };

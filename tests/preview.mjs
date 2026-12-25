@@ -177,6 +177,38 @@ export async function preview(page, origin) {
       "src/main.rs",
     );
 
+    // One click opens one page: an image in a link is part of the link. A
+    // character reference in an address reads as its character, and none
+    // of them makes an address that Preview opens but does not show.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await page.evaluate(
+      (text) => {
+        window.canopyFixture.reset(text);
+        window.canopyFixture.advance(25);
+      },
+      [
+        "[![npm](https://example.com/npm.svg)](https://example.com/package)",
+        "",
+        "[query](https://example.com/?a=1&amp;b=2)",
+        "",
+        "[one](javascript&#58;alert`1`//a.md) [two](&#9;vbscript:x//a.md)",
+        "[three](data&#58;text/html,a.md) [four](file&#58;///etc/a.md)",
+      ].join("\r\n") + "\r\n",
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "four" }).waitFor();
+    await page.keyboard.press(chord);
+    await body.getByText("Image: npm").click();
+    await body.getByRole("link", { name: "query" }).click();
+    for (const name of ["one", "two", "three", "four"])
+      await body.getByText(name, { exact: true }).click();
+    assert.deepEqual(
+      (await page.evaluate(() => window.canopyDesk.opened())).slice(1),
+      ["https://example.com/package", "https://example.com/?a=1&b=2"],
+    );
+    assert.equal(await body.locator("a").count(), 2);
+    assert.deepEqual(await page.evaluate(() => window.canopyDesk.read()), []);
+
     // Workspace shortcuts wait while the preview is open.
     await page.keyboard.press(query ? "Meta+t" : "Control+Shift+T");
     await page.getByRole("button", { name: /Close/ }).click();
@@ -228,6 +260,80 @@ export async function preview(page, origin) {
       (text) => window.copied === text,
       printed.join("\n"),
     );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+
+    // Selected text of the document holds no label and no button. A table
+    // with many columns keeps its words whole and scrolls sideways.
+    const columns =
+      "Component Description Owner Priority Status Dependencies Estimate Milestone Reviewer Environment Notes".split(
+        " ",
+      );
+    await page.evaluate(
+      (text) => {
+        window.canopyFixture.output(
+          "report\r\n\x1b]133;C\x07" + text + "\r\n\x1b]133;A\x07P> ",
+        );
+        window.canopyFixture.advance(25);
+      },
+      [
+        "Before text",
+        "",
+        "```sh",
+        "npm test",
+        "```",
+        "",
+        "After text",
+        "",
+        "| " + columns.join(" | ") + " |",
+        "|" + " --- |".repeat(columns.length),
+        "| " + columns.join(" | ").toLowerCase() + " |",
+      ].join("\r\n"),
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "After" }).waitFor();
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    const selected = () =>
+      page.evaluate(() => getSelection().toString().replace(/\n+/g, "\n"));
+    const from = await body.getByText("Before text").boundingBox();
+    const to = await body.getByText("After text").boundingBox();
+    await page.mouse.move(from.x + 1, from.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 90, to.y + 10, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await selected(), "Before text\nnpm test\nAfter text");
+    // The key of this host, which is a Mac.
+    if (query) {
+      await page.keyboard.press("Meta+a");
+      const all = await selected();
+      assert.ok(all.startsWith("Before text\nnpm test\nAfter text\n"), all);
+    }
+    const table = body.locator(".md-table");
+    assert.deepEqual(
+      await table.locator("th").evaluateAll((cells) =>
+        cells
+          .filter((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return range.getClientRects().length > 1;
+          })
+          .map((cell) => cell.textContent),
+      ),
+      [],
+    );
+    assert.ok(await body.evaluate((all) => all.scrollWidth <= all.clientWidth));
+    await table.hover();
+    await page.mouse.wheel(4000, 0);
+    await page.waitForFunction(() => {
+      const table = document.querySelector(".md-table");
+      const last = table.querySelector("th:last-child");
+      return (
+        table.scrollLeft > 0 &&
+        last.getBoundingClientRect().right <=
+          table.getBoundingClientRect().right + 1
+      );
+    });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await terminal();

@@ -8,6 +8,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
+import { fileBeside, fileName } from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -21,10 +22,35 @@ export function Markdown({
   // Text can nest deeper than the reader of Markdown can follow, such as
   // a line of a thousand quote marks. It then shows as it was written.
   try {
-    return <>{blocks(lexer(source, { gfm: true }), onLink)}</>;
+    const [matter, rest] = frontMatter(source);
+    return (
+      <>
+        {matter && <CodeBlock lang="yaml" text={matter} wrapped />}
+        {blocks(lexer(rest, { gfm: true }), onLink)}
+      </>
+    );
   } catch {
     return <pre className="md-plain md-wrapped">{source}</pre>;
   }
+}
+
+const yamlKey = /^[^\s#-].*?:(?:\s|$)/;
+const yamlOther = /^(?:\s|#|-\s|[\]}]|$)/;
+
+/**
+ * The YAML at the start of a document, and the document after it. Markdown
+ * reads the line that ends the YAML as the underline of a heading. A
+ * document can also start with a rule, so each line must look like YAML.
+ */
+export function frontMatter(source: string): [string, string] {
+  const found = /^---[ \t]*\r?\n([^]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
+  const lines = found?.[1].split(/\r?\n/) ?? [];
+  return found &&
+    lines[0].trim() &&
+    lines.some((line) => yamlKey.test(line)) &&
+    lines.every((line) => yamlKey.test(line) || yamlOther.test(line))
+    ? [lines.join("\n"), source.slice(found[0].length)]
+    : ["", source];
 }
 
 /**
@@ -36,7 +62,7 @@ export const Images = createContext<ImageLoader | undefined>(undefined);
 
 // An image of the document. The image shows from a blob address, which can
 // run no script and load nothing. Until it is read, and when it cannot be
-// read, its place shows what the source says.
+// shown, its place shows what the source says.
 function Picture({
   href,
   alt,
@@ -48,6 +74,7 @@ function Picture({
 }) {
   const load = useContext(Images);
   const [url, setUrl] = useState<string>();
+  const [lost, setLost] = useState(false);
   useEffect(() => {
     let made: string | undefined;
     let gone = false;
@@ -57,18 +84,33 @@ function Picture({
         made = URL.createObjectURL(blob);
         setUrl(made);
       },
-      () => {},
+      () => gone || setLost(true),
     );
     return () => {
       gone = true;
       setUrl(undefined);
+      setLost(false);
       if (made) URL.revokeObjectURL(made);
     };
   }, [load, href]);
-  return url ? (
-    <img className="md-image" src={url} alt={alt} title={href} />
+  return url && !lost ? (
+    <img
+      className="md-image"
+      src={url}
+      alt={alt}
+      title={href}
+      onError={() => setLost(true)}
+    />
   ) : (
-    children
+    <>
+      {children}
+      {lost && (
+        <span className="md-lost">
+          {" "}
+          Could not show {fileName(fileBeside(undefined, href) ?? href)}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -79,10 +121,24 @@ function Picture({
 export type FileOpener = (href: string) => (() => void) | undefined;
 export const Files = createContext<FileOpener | undefined>(undefined);
 
-// A link to another document or image on this computer. Other links that
-// are not web addresses show their text only.
-function FileLink({ href, children }: { href: string; children: ReactNode }) {
-  const open = useContext(Files)?.(href);
+// True inside a link. An image or an address there is part of that link, so
+// that one click opens one thing.
+const Linked = createContext(false);
+
+// A link to a web address, or to another document or image on this
+// computer. Other links show their text only.
+function Link({
+  href,
+  follow,
+  children,
+}: {
+  href: string;
+  follow: Follow;
+  children: ReactNode;
+}) {
+  const file = useContext(Files)?.(href);
+  const open = follow && web.test(href) ? () => follow(href) : file;
+  if (useContext(Linked)) return children;
   return open ? (
     <a
       href={href}
@@ -92,11 +148,11 @@ function FileLink({ href, children }: { href: string; children: ReactNode }) {
         open();
       }}
     >
-      {children}
+      <Linked value={true}>{children}</Linked>
     </a>
   ) : (
     <span className="md-link" title={href}>
-      {children}
+      <Linked value={true}>{children}</Linked>
     </span>
   );
 }
@@ -199,7 +255,7 @@ function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {
         );
       };
       return (
-        <div key={key} className="md-table">
+        <div key={key} className="md-table" tabIndex={0}>
           <table>
             <thead>
               <tr>{table.header.map(cell)}</tr>
@@ -245,34 +301,19 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
         return <br key={key} />;
       case "link":
       case "image": {
-        const label =
-          token.type === "image"
-            ? `Image: ${token.text || token.href}`
-            : inline(token.tokens, follow);
-        const named =
-          !follow || !web.test(token.href) ? (
-            <FileLink key={key} href={token.href}>
-              {label}
-            </FileLink>
-          ) : (
-            <a
-              key={key}
-              href={token.href}
-              title={token.href}
-              onClick={(event) => {
-                event.preventDefault();
-                follow(token.href);
-              }}
-            >
-              {label}
-            </a>
+        const href = decode(token.href);
+        if (token.type === "link")
+          return (
+            <Link key={key} href={href} follow={follow}>
+              {inline(token.tokens, follow)}
+            </Link>
           );
-        return token.type === "image" ? (
-          <Picture key={key} href={token.href} alt={token.text}>
-            {named}
+        return (
+          <Picture key={key} href={href} alt={token.text}>
+            <Link href={href} follow={follow}>
+              {`Image: ${token.text || token.href}`}
+            </Link>
           </Picture>
-        ) : (
-          named
         );
       }
       case "checkbox":
@@ -291,7 +332,15 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
   });
 }
 
-function CodeBlock({ lang, text }: { lang: string; text: string }) {
+function CodeBlock({
+  lang,
+  text,
+  wrapped,
+}: {
+  lang: string;
+  text: string;
+  wrapped?: boolean;
+}) {
   const name = lang.split(/\s/)[0];
   if (/^(mermaid|mmd)$/i.test(name))
     return <Diagram source={text} bare={/\sbare$/.test(lang)} />;
@@ -301,7 +350,7 @@ function CodeBlock({ lang, text }: { lang: string; text: string }) {
         <span>{name || "text"}</span>
         <CopyButton label="Copy" text={text} />
       </figcaption>
-      <pre tabIndex={0}>
+      <pre tabIndex={0} className={wrapped ? "md-wrapped" : undefined}>
         <code>{text}</code>
       </pre>
     </figure>

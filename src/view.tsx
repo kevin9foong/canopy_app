@@ -28,7 +28,7 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
-import { pathRanges, type Cell } from "./file-links";
+import { pathRanges, webAddress, type Cell } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -172,6 +172,7 @@ export function App({
     };
     term.loadAddon(
       new WebLinksAddon(openWebLink, {
+        urlRegex: webAddress,
         hover: () => hint(true),
         leave: () => hint(false),
       }),

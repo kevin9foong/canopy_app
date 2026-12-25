@@ -44,6 +44,11 @@ const specs = {
     mac: ["Cmd+T"],
     custom: "new",
   },
+  "group.reopen": {
+    label: "Reopen closed tab",
+    group: "Workspace",
+    mac: ["Cmd+Shift+T"],
+  },
   "window.new": {
     label: "New window",
     group: "Workspace",

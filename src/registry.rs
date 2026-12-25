@@ -16,6 +16,8 @@ use std::{
 
 const MAX_SESSIONS: usize = 32;
 const MAX_WINDOWS: usize = 32;
+/// How many closed tabs of a window can come back.
+const MAX_CLOSED: usize = 10;
 
 impl Tree {
     fn visit_ids(&self, visit: &mut impl FnMut(u32)) {
@@ -39,6 +41,24 @@ impl Tree {
         match self {
             Self::Leaf(i) => *i,
             Self::Branch { first, .. } => first.leftmost(),
+        }
+    }
+
+    /// The same split with other panes in it.
+    fn renamed(&self, ids: &BTreeMap<u32, u32>) -> Self {
+        match self {
+            Self::Leaf(id) => Self::Leaf(ids[id]),
+            Self::Branch {
+                axis,
+                ratio,
+                first,
+                second,
+            } => Self::Branch {
+                axis: axis.clone(),
+                ratio: *ratio,
+                first: Box::new(first.renamed(ids)),
+                second: Box::new(second.renamed(ids)),
+            },
         }
     }
 
@@ -157,6 +177,22 @@ impl Entry {
     }
 }
 
+/// A tab as it was when it closed: where it was in the strip, its split,
+/// and for each pane the folder of its shell and its project.
+#[derive(Clone)]
+struct ClosedTab {
+    index: usize,
+    tree: Tree,
+    panes: Vec<ClosedPane>,
+}
+
+#[derive(Clone)]
+struct ClosedPane {
+    id: u32,
+    cwd: Option<PathBuf>,
+    repository: Option<(u32, u32)>,
+}
+
 #[derive(Clone)]
 struct State {
     projects: Vec<ProjectV1>,
@@ -164,6 +200,9 @@ struct State {
     last_window: u32,
     sessions: BTreeMap<u32, Arc<Entry>>,
     last_id: u32,
+    // The tabs of each window that closed, oldest first. They are gone
+    // when Canopy ends.
+    closed: BTreeMap<u32, Vec<ClosedTab>>,
 }
 
 impl State {
@@ -406,6 +445,7 @@ impl Registry {
                 last_id: sessions.keys().next_back().copied().unwrap_or(0),
                 windows,
                 sessions,
+                closed: BTreeMap::new(),
             }),
             launch: Mutex::new(Some(launch)),
         }
@@ -491,6 +531,7 @@ impl Registry {
             last_window: 1,
             sessions: BTreeMap::new(),
             last_id: 0,
+            closed: BTreeMap::new(),
         };
         state.insert(1, None, "x", Session::start(&launch)?, None)?;
         Ok(Self {
@@ -556,6 +597,152 @@ impl Registry {
 
     pub fn apply(&self, window: u32, action: ActionV1) -> Result<WindowStateV1> {
         self.apply_scoped(window, action, None)
+    }
+
+    /// Keeps the tab of this pane as it is now, for `reopen`. The window
+    /// calls this before it closes the panes of the tab. Returns how many
+    /// tabs of the window can come back.
+    pub fn remember(&self, window: u32, id: u32) -> Result<u32> {
+        let (index, tree, entries) = {
+            let state = self.state.lock().unwrap();
+            let groups = &state.window(window)?.groups;
+            let index = groups
+                .iter()
+                .position(|g| g.contains(id))
+                .context("unknown pane")?;
+            let mut entries = vec![];
+            groups[index].visit_ids(&mut |id| entries.push((id, state.sessions.get(&id).cloned())));
+            (index, groups[index].clone(), entries)
+        };
+        // Read the sessions only after releasing the registry lock.
+        let panes = entries
+            .into_iter()
+            .map(|(id, entry)| ClosedPane {
+                id,
+                cwd: entry.as_ref().and_then(|e| e.session.as_ref()?.cwd()),
+                repository: entry.and_then(|e| e.repository),
+            })
+            .collect();
+        let mut state = self.state.lock().unwrap();
+        let open: Vec<u32> = state.windows.keys().copied().collect();
+        state.closed.retain(|window, _| open.contains(window));
+        let closed = state.closed.entry(window).or_default();
+        closed.push(ClosedTab { index, tree, panes });
+        if closed.len() > MAX_CLOSED {
+            closed.remove(0);
+        }
+        Ok(closed.len() as u32)
+    }
+
+    /// Opens the tab that closed last in this window again: the same split
+    /// in the same place, with a new shell in each pane that starts in the
+    /// folder the old shell was in. Returns the window and how many more
+    /// tabs can come back, or nothing when no tab can.
+    pub fn reopen(&self, window: u32) -> Result<Option<(WindowStateV1, u32)>> {
+        let mut state = self.state.lock().unwrap();
+        state.window(window)?;
+        let tab = loop {
+            let Some(tab) = state.closed.get_mut(&window).and_then(Vec::pop) else {
+                return Ok(None);
+            };
+            // A tab that stayed open after all is not a closed tab.
+            if !tab
+                .panes
+                .iter()
+                .any(|pane| state.sessions.contains_key(&pane.id))
+            {
+                break tab;
+            }
+        };
+        let opened = self.open_closed(state, window, &tab);
+        if opened.is_err() {
+            // The tab can still come back once the cause is gone.
+            let mut state = self.state.lock().unwrap();
+            state.closed.entry(window).or_default().push(tab);
+        }
+        opened.map(Some)
+    }
+
+    fn open_closed(
+        &self,
+        state: std::sync::MutexGuard<State>,
+        window: u32,
+        tab: &ClosedTab,
+    ) -> Result<(WindowStateV1, u32)> {
+        ensure!(
+            state.sessions.len() + tab.panes.len() <= MAX_SESSIONS,
+            "session limit reached ({MAX_SESSIONS})"
+        );
+        let launch = self
+            .launch
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("session launch busy"))?;
+        let settings = launch.as_ref().context("runtime shutting down")?;
+        // A pane of a project that is gone comes back as a plain terminal.
+        let homes: Vec<_> = tab
+            .panes
+            .iter()
+            .map(|pane| {
+                let (id, folder) = pane.repository?;
+                let project = state.projects.iter().find(|p| p.id == id)?;
+                Some(((id, folder), project.cwd(folder).ok()?))
+            })
+            .collect();
+        drop(state);
+        // Start the shells only after releasing the registry lock.
+        let mut sessions = vec![];
+        for (pane, home) in tab.panes.iter().zip(&homes) {
+            let cwd = pane.cwd.clone().filter(|dir| dir.is_dir());
+            let started = match (home, cwd) {
+                (Some((_, home)), cwd) => Session::start(&Launch {
+                    shell: settings.shell.clone(),
+                    cwd: inside(home.clone(), cwd),
+                }),
+                (None, Some(cwd)) => Session::start(&Launch {
+                    shell: settings.shell.clone(),
+                    cwd,
+                }),
+                (None, None) => Session::start(settings),
+            };
+            match started {
+                Ok(session) => sessions.push(session),
+                Err(error) => {
+                    sessions.iter().for_each(Session::shutdown);
+                    return Err(error);
+                }
+            }
+        }
+        let mut state = self.state.lock().unwrap();
+        if state.window(window).is_err() {
+            sessions.iter().for_each(Session::shutdown);
+            anyhow::bail!("unknown window");
+        }
+        let mut ids = BTreeMap::new();
+        for ((pane, home), session) in tab.panes.iter().zip(homes).zip(sessions) {
+            let id = state
+                .last_id
+                .checked_add(1)
+                .context("session IDs exhausted")?;
+            state.last_id = id;
+            state.sessions.insert(
+                id,
+                Arc::new(Entry {
+                    session: Some(session),
+                    repository: home.map(|(repository, _)| repository),
+                    access: RwLock::new(()),
+                }),
+            );
+            ids.insert(pane.id, id);
+        }
+        let tree = tab.tree.renamed(&ids);
+        let local = state.windows.get_mut(&window).unwrap();
+        local.active = tree.leftmost();
+        let index = tab.index.min(local.groups.len());
+        local.groups.insert(index, tree);
+        let left = state.closed.get(&window).map_or(0, Vec::len) as u32;
+        let snapshot = state.clone();
+        drop(state);
+        Ok((snapshot.snapshot(window)?, left))
     }
 
     /// Titles of this window's sessions that report one.
@@ -1024,6 +1211,153 @@ fn reorder_swaps_whole_groups_within_sidebar_section() -> Result<()> {
             .collect::<Vec<_>>(),
         [(4, 1, 1), (6, 1, 0), (8, 1, 0), (12, 1, 0)]
     );
+    Ok(())
+}
+
+// Real shells: /bin/sh, and cmd.exe on Windows. The folders are read on
+// macOS, where the folder of the shell process is known.
+#[cfg(test)]
+#[test]
+fn a_closed_tab_comes_back_with_its_split_in_its_place() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("canopy-reopen-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("deep dir"))?;
+    let root = root.canonicalize()?;
+    #[cfg(windows)]
+    let shell =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+    #[cfg(not(windows))]
+    let shell = std::path::PathBuf::from("/bin/sh");
+    let registry = Registry::open(Launch {
+        shell,
+        cwd: root.clone(),
+    })?;
+    let apply = |action| registry.apply(1, action);
+    // Nothing closed yet.
+    assert!(registry.reopen(1)?.is_none());
+    #[cfg(target_os = "macos")]
+    let folder = |id: u32| {
+        let entry = registry.state.lock().unwrap().sessions[&id].clone();
+        entry.session.as_ref().unwrap().cwd()
+    };
+    #[cfg(target_os = "macos")]
+    {
+        registry.route(
+            1,
+            1,
+            RequestV1::Input {
+                data: "cd 'deep dir'\n".into(),
+            },
+        )?;
+        let moved = std::time::Instant::now();
+        while folder(1) != Some(root.join("deep dir")) {
+            ensure!(
+                moved.elapsed().as_secs() < 10,
+                "shell did not change folder"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    // Tab one is panes 1 and 2, one above the other. Tab two is pane 3,
+    // which starts in the folder of pane 2 and goes back up from there.
+    apply(ActionV1::Create {
+        target: Some(1),
+        axis: Some("y".into()),
+    })?;
+    apply(ActionV1::Create {
+        target: None,
+        axis: None,
+    })?;
+    apply(ActionV1::Resize {
+        tree: Tree::Branch {
+            axis: "y".into(),
+            ratio: 0.3,
+            first: Box::new(Tree::Leaf(1)),
+            second: Box::new(Tree::Leaf(2)),
+        },
+    })?;
+    assert_eq!(registry.remember(1, 2)?, 1);
+    apply(ActionV1::Close { id: 1 })?;
+    let after = apply(ActionV1::Close { id: 2 })?;
+    assert_eq!(after.groups, vec![Tree::Leaf(3)]);
+
+    let (state, left) = registry.reopen(1)?.context("no tab came back")?;
+    assert_eq!(left, 0);
+    // The tab is first again, with new panes in the same split.
+    assert_eq!(
+        state.groups,
+        vec![
+            Tree::Branch {
+                axis: "y".into(),
+                ratio: 0.3,
+                first: Box::new(Tree::Leaf(4)),
+                second: Box::new(Tree::Leaf(5)),
+            },
+            Tree::Leaf(3),
+        ]
+    );
+    assert_eq!(state.active, 4);
+    assert_eq!(state.sessions.len(), 3);
+    assert!(state.sessions.iter().all(|session| !session.ended));
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(folder(4), Some(root.join("deep dir")));
+        assert_eq!(folder(5), Some(root.join("deep dir")));
+    }
+    assert!(registry.reopen(1)?.is_none());
+
+    // A tab that the window kept, and did not close, does not come back.
+    assert_eq!(registry.remember(1, 3)?, 1);
+    assert!(registry.reopen(1)?.is_none());
+    assert_eq!(registry.list(1)?.groups.len(), 2);
+
+    // The oldest of more than ten closed tabs is let go, and the newest
+    // comes back first.
+    for _ in 0..MAX_CLOSED + 1 {
+        let tab = apply(ActionV1::Create {
+            target: None,
+            axis: None,
+        })?
+        .active;
+        registry.remember(1, tab)?;
+        apply(ActionV1::Close { id: tab })?;
+    }
+    let before = registry.list(1)?.groups.len();
+    let (state, left) = registry.reopen(1)?.context("no tab came back")?;
+    assert_eq!(left as usize, MAX_CLOSED - 1);
+    assert_eq!(state.groups.len(), before + 1);
+
+    // A pane whose folder is gone starts where a new terminal starts.
+    #[cfg(target_os = "macos")]
+    {
+        let lost = root.join("lost");
+        std::fs::create_dir(&lost)?;
+        let tab = state.active;
+        registry.route(
+            1,
+            tab,
+            RequestV1::Input {
+                data: "cd ../lost 2>/dev/null || cd lost\n".into(),
+            },
+        )?;
+        let moved = std::time::Instant::now();
+        while folder(tab) != Some(lost.clone()) {
+            ensure!(
+                moved.elapsed().as_secs() < 10,
+                "shell did not change folder"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        registry.remember(1, tab)?;
+        apply(ActionV1::Close { id: tab })?;
+        std::fs::remove_dir(&lost)?;
+        let (state, _) = registry.reopen(1)?.context("no tab came back")?;
+        assert_eq!(folder(state.active), Some(root.clone()));
+    }
+    for session in registry.list(1)?.sessions {
+        apply(ActionV1::Close { id: session.id })?;
+    }
+    // A shell on Windows can hold its folder for a moment after it ends.
+    let _ = std::fs::remove_dir_all(&root);
     Ok(())
 }
 

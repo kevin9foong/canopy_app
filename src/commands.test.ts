@@ -351,3 +351,13 @@ test("the platform comes from the browser's own report", () => {
   expect(detectPlatform({ platform: "Win32" })).toBe("other");
   expect(detectPlatform({ platform: "Linux x86_64" })).toBe("other");
 });
+
+test("Command+Shift+T reopens a closed tab on macOS, and Command+T still opens a new one", () => {
+  expect(match("Cmd+Shift+T", "mac")).toBe("group.reopen");
+  expect(match("Cmd+T", "mac")).toBe("terminal.new");
+  expect(shortcutLabel("group.reopen", "mac", defaults)).toBe("⇧⌘T");
+  // Control+Shift+T is New tab on every platform, so the other platforms
+  // reopen a tab from the menu of a tab.
+  expect(match("Ctrl+Shift+T", "other")).toBe("terminal.new");
+  expect(shortcutLabel("group.reopen", "other", defaults)).toBe("");
+});

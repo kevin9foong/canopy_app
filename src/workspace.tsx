@@ -114,6 +114,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return () => window.clearInterval(interval);
   }, [manager]);
   const [switching, setSwitching] = useState(false);
+  // How many closed tabs of this window can come back.
+  const [reopenable, setReopenable] = useState(0);
   const [creating, setCreating] = useState(false);
   const [board, setBoard] = useState<{
     initialText?: string;
@@ -424,7 +426,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     action:
       | ActionV1
       | ProjectActionV1
-      | { kind: "reorder"; id: number; step: number },
+      | { kind: "reorder"; id: number; step: number }
+      | { kind: "reopen" },
     maximize = false,
     // A change the person did not ask for, in a tab that is not in view:
     // it leaves the pane in use as it is.
@@ -451,12 +454,19 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return true;
       }
       version.current++;
-      const next =
-        action.kind === "reorder"
+      const reopened =
+        action.kind === "reopen" ? await manager.reopen!() : undefined;
+      if (action.kind === "reopen") {
+        setReopenable(reopened?.[1] ?? 0);
+        if (!reopened) return true;
+      }
+      const next = reopened
+        ? reopened[0]
+        : action.kind === "reorder"
           ? await manager.reorder!(action.id, action.step)
           : action.kind === "add" || action.kind === "open"
             ? await manager.project!(action)
-            : await manager.apply(action);
+            : await manager.apply(action as ActionV1);
       if (action.kind === "add") setCreating(false);
       if (action.kind !== "select" && manager.projects) {
         try {
@@ -469,6 +479,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       }
       if (
         action.kind === "open" ||
+        action.kind === "reopen" ||
         (action.kind === "create" && !action.target) ||
         (action.kind === "move" && action.window === next.window)
       )
@@ -482,7 +493,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ? String(reason)
           : String(reason).includes("window unavailable")
             ? "Pane moved. Reopen Canopy to recover its window."
-            : "Could not " + action.kind + " pane",
+            : action.kind === "reopen"
+              ? "Could not reopen the tab"
+              : "Could not " + action.kind + " pane",
       );
     } finally {
       busy.current = false;
@@ -601,6 +614,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } else void change(undefined, action === "right" ? "x" : "y", target);
   };
   const closeAll = async (ids: number[]) => {
+    // A tab that closes whole can come back.
+    if (manager.remember)
+      for (const g of groups)
+        if (g.ids.every((id) => ids.includes(id)))
+          await manager.remember(g.ids[0]).then(setReopenable, () => {});
     for (const id of ids) await apply({ kind: "close", id });
   };
   // A shell that waits at its prompt has nothing to lose, so its pane closes
@@ -718,6 +736,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     // The tab can go while its menu is open: its shell can exit.
     if (index < 0 || switching) return focus();
     if (action === "new") return void change();
+    if (action === "reopen") return void apply({ kind: "reopen" });
     const targets =
       action === "close"
         ? [groups[index]]
@@ -754,6 +773,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
+    // The tab that closed last comes back, in an empty window too.
+    if (id === "group.reopen")
+      return manager.reopen && reopenable
+        ? () => void apply({ kind: "reopen" })
+        : undefined;
     // A window with no terminal can still open one.
     if (!active || !group)
       return native && id === "terminal.new" ? () => void change() : undefined;
@@ -966,6 +990,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             "New terminal"
           )}
         </button>
+        {manager.reopen && reopenable > 0 && (
+          <button
+            disabled={switching}
+            aria-keyshortcuts={
+              mac ? ariaShortcut("group.reopen", "mac", keys) : undefined
+            }
+            onClick={() => void apply({ kind: "reopen" })}
+          >
+            Reopen closed tab
+            {mac && <kbd>{shortcutLabel("group.reopen", "mac", keys)}</kbd>}
+          </button>
+        )}
         <button
           className="quit"
           title="Quit Canopy and end all sessions"
@@ -1436,6 +1472,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <TabMenu
           keys={keys}
           position={menu}
+          reopen={!!manager.reopen && reopenable > 0}
           others={groups.length > 1}
           right={groups.findIndex((g) => g.id === menu.id) < groups.length - 1}
           choose={(action) => chooseTab(action, menu.id)}

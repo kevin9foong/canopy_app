@@ -20,7 +20,7 @@ export interface MenuPosition {
   /** The menu is for the tab with this id, not for a pane. */
   tab?: boolean;
 }
-export type TabAction = "new" | "close" | "others" | "right";
+export type TabAction = "new" | "reopen" | "close" | "others" | "right";
 
 /** A menu at a point of the window. The arrow keys move through its items,
  * and Escape, Tab or a press outside it closes it. */
@@ -90,6 +90,7 @@ function Menu({
 export function TabMenu({
   keys,
   position,
+  reopen,
   others,
   right,
   choose,
@@ -97,6 +98,8 @@ export function TabMenu({
 }: {
   keys: Keymap;
   position: MenuPosition;
+  // A closed tab can come back.
+  reopen: boolean;
   // There are other tabs, and tabs to the right of this one.
   others: boolean;
   right: boolean;
@@ -119,6 +122,18 @@ export function TabMenu({
             "Ctrl ⇧ ",
           )}
         </kbd>
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Reopen closed tab"
+        aria-keyshortcuts={ariaShortcut("group.reopen", platform, keys)}
+        disabled={!reopen}
+        onClick={() => choose("reopen")}
+      >
+        Reopen closed tab{" "}
+        {shortcutLabel("group.reopen", platform, keys) && (
+          <kbd>{shortcutLabel("group.reopen", platform, keys)}</kbd>
+        )}
       </button>
       <hr />
       <button role="menuitem" onClick={() => choose("close")}>

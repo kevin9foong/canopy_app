@@ -79,6 +79,8 @@ export function createDesk(shell: () => Fixture) {
   const read: string[] = [];
   const held = new Map<string, () => void>();
   let groups: Tree[] = [];
+  // The tabs that closed, oldest first.
+  const closed: { index: number; tree: Tree }[] = [];
   let active = 0;
   let last = 0;
   const open = () => {
@@ -169,6 +171,28 @@ export function createDesk(shell: () => Fixture) {
         throw Error("cannot reorder");
       [groups[from], groups[to]] = [groups[to], groups[from]];
       return state();
+    },
+    async remember(id) {
+      const at = index(id);
+      if (at < 0) throw Error("unknown pane");
+      closed.push({ index: at, tree: structuredClone(groups[at]) });
+      if (closed.length > 10) closed.shift();
+      return closed.length;
+    },
+    async reopen() {
+      let tab = closed.pop();
+      // A tab that stayed open after all is not a closed tab.
+      while (tab && leaves(tab.tree).some((id) => shells.has(id)))
+        tab = closed.pop();
+      if (!tab) return null;
+      const fresh = (tree: Tree): Tree =>
+        typeof tree === "number"
+          ? open()
+          : { ...tree, first: fresh(tree.first), second: fresh(tree.second) };
+      const tree = fresh(tab.tree);
+      groups.splice(Math.min(tab.index, groups.length), 0, tree);
+      active = leaves(tree)[0];
+      return [state(), closed.length];
     },
     async apply(action: ActionV1) {
       if (action.kind === "close" && gate) {

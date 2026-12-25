@@ -203,6 +203,37 @@ async fn reorder_group(
     Ok(state)
 }
 
+/// Keeps the tab of a pane, so that it can come back after it closes.
+#[tauri::command]
+async fn remember_tab(window: tauri::WebviewWindow, id: u32) -> Result<u32, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        window
+            .state::<Registry>()
+            .remember(owner, id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens the tab that closed last again. The number is how many more can
+/// come back.
+#[tauri::command]
+async fn reopen_tab(window: tauri::WebviewWindow) -> Result<Option<(WindowStateV1, u32)>, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let reopened = window
+            .state::<Registry>()
+            .reopen(owner)
+            .map_err(|e| e.to_string())?;
+        window.state::<Recovery>().changed();
+        Ok(reopened)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn window_state(window: tauri::WebviewWindow) -> Result<WindowStateV1, String> {
     let owner = authorize(&window)?;
@@ -718,6 +749,8 @@ fn run() -> anyhow::Result<()> {
             update::update_check,
             update::update_install,
             reorder_group,
+            remember_tab,
+            reopen_tab,
             list_sessions,
             select_session,
             create_session

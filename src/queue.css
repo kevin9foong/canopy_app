@@ -9,14 +9,10 @@ dialog.task-queue {
   max-width: 96vw;
   max-height: 96dvh;
   border: 1px solid var(--edge);
-  border-radius: 10px;
   overflow-wrap: anywhere;
   font:
     13px/1.45 system-ui,
     sans-serif;
-}
-.task-queue::backdrop {
-  background: #080b11ac;
 }
 .task-queue[open] {
   display: flex;

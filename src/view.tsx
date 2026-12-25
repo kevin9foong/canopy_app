@@ -161,7 +161,7 @@ export function App({
     // On a dense display the pictures use the device pixels.
     sharpImages(images);
     // A picture that comes without the size of its file is shown too.
-    unsizedImages(term, images);
+    unsizedImages(images);
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";

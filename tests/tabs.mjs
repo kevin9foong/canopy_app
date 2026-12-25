@@ -48,8 +48,10 @@ export async function tabs(page, origin) {
   await focused(1);
   await selected("app");
 
-  // A pane keeps its place in the scrollback during a visit to another tab.
+  // A pane keeps its place in the scrollback and its selection during a
+  // visit to another tab.
   const rows = page.locator('[data-pane="1"] .xterm-rows');
+  const marked = page.locator('[data-pane="1"] .xterm-selection div');
   await page.evaluate(() => {
     window.canopyFixture.output(
       "first row\r\n" +
@@ -60,12 +62,16 @@ export async function tabs(page, origin) {
   await rows.filter({ hasText: "row 80" }).waitFor();
   await press("Meta+Home");
   await rows.filter({ hasText: "first row" }).waitFor();
+  await press("Meta+a");
+  await marked.first().waitFor();
   await press("Meta+2");
   await focused(2);
   await press("Meta+1");
   await focused(1);
   await rows.filter({ hasText: "first row" }).waitFor();
   assert.equal(await rows.filter({ hasText: "row 80" }).count(), 0);
+  assert.ok((await marked.count()) > 0);
+  await press("Escape");
   await press("Meta+End");
   await rows.filter({ hasText: "row 80" }).waitFor();
 

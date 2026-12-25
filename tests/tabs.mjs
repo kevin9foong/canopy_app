@@ -71,6 +71,26 @@ export async function tabs(page, origin) {
   await rows.filter({ hasText: "first row" }).waitFor();
   assert.equal(await rows.filter({ hasText: "row 80" }).count(), 0);
   assert.ok((await marked.count()) > 0);
+  // A new width wraps the text again, so the cells of the selection hold
+  // other text. The selection goes; a stale one would copy the wrong text.
+  const size = page.viewportSize();
+  const width = () =>
+    page
+      .locator('[data-pane="1"] .xterm-screen')
+      .evaluate((screen) => screen.clientWidth);
+  const wide = await width();
+  await page.setViewportSize({ width: size.width - 200, height: size.height });
+  await marked.first().waitFor({ state: "detached" });
+  assert.ok((await width()) < wide);
+  await page.setViewportSize(size);
+  await assert.doesNotReject(
+    page.waitForFunction(
+      (wide) =>
+        document.querySelector('[data-pane="1"] .xterm-screen').clientWidth ===
+        wide,
+      wide,
+    ),
+  );
   await press("Escape");
   await press("Meta+End");
   await rows.filter({ hasText: "row 80" }).waitFor();

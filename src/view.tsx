@@ -398,6 +398,9 @@ export function App({
       const rows = Math.min(200, Math.max(2, d.rows)),
         cols = Math.min(500, Math.max(2, d.cols));
       if (rows === term.rows && cols === term.cols) return;
+      // A new width wraps the text again, and the selection stays on its old
+      // cells. xterm clears it only for a new height.
+      if (cols !== term.cols) term.clearSelection();
       term.resize(cols, rows);
       resizes = resizes
         .then(async () => {

@@ -62,7 +62,7 @@
   flex: none;
 }
 .workspace nav button,
-.workspace footer button[aria-label] {
+.workspace footer > button:not(.quit) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -79,14 +79,12 @@
   margin-bottom: 2px;
 }
 .workspace nav button:hover,
-.workspace footer button[aria-label]:hover {
+.workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
 .workspace nav button[aria-current] {
-  background: #2c3848;
-  color: var(--accent);
-  box-shadow: inset 2px 0 var(--accent);
-  font-weight: 600;
+  background: #313846;
+  color: #eef1f6;
 }
 .workspace nav button:focus-visible {
   outline: 2px solid var(--accent);
@@ -243,6 +241,21 @@
 .empty-window button:hover,
 .pane-confirm button:hover {
   background: #414956;
+}
+/* The empty window has no tab strip, so it draws the band that holds the
+   window buttons and moves the window. */
+:root[data-titlebar="overlay"] .empty-window::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--titlebar);
+  box-sizing: border-box;
+  background: var(--frame, #1c1f25);
+  border-bottom: 1px solid var(--frame-line, #30353e);
+}
+:root[data-titlebar="overlay"][data-palette="light"] .empty-window::before {
+  background: var(--frame, var(--panel));
+  border-color: var(--frame-line, #b8c3d1);
 }
 .pane-menu button {
   display: flex;

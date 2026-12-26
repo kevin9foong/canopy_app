@@ -61,6 +61,79 @@ export async function titlebar(page, origin) {
   await strip.waitFor();
   await page.evaluate(() => localStorage.removeItem("canopy.navigation.v1"));
 
+  // Tabs that fill the strip leave the New tab button in view, with room
+  // after it that moves the window.
+  const width = page.viewportSize().width;
+  for (let n = (await groups()) + 1; n <= 8; n++) {
+    await page.keyboard.press("Meta+t");
+    await page.waitForFunction(
+      (n) => window.canopyDesk.state().groups.length === n,
+      n,
+    );
+  }
+  const plus = await page
+    .getByRole("button", { name: "New tab" })
+    .boundingBox();
+  assert.ok(
+    plus.x + plus.width <= width - 48,
+    `the New tab button ends at ${plus.x + plus.width} of ${width}`,
+  );
+  const dragged = (await moves()).length;
+  await page.mouse.click(width - 24, 19);
+  assert.deepEqual((await moves()).slice(dragged), ["drag"]);
+
+  // A window with no tabs keeps the band that holds the window buttons.
+  await page.evaluate(() => {
+    for (const { id } of window.canopyDesk.state().sessions)
+      window.canopyDesk.end(id);
+  });
+  const none = page.locator(".empty-window");
+  await none.waitFor();
+  assert.deepEqual(
+    await none.evaluate((node) => {
+      const band = getComputedStyle(node, "::before");
+      return [band.content, band.height];
+    }),
+    ['""', "38px"],
+  );
+
+  // The footer's buttons have one look: no border, and one width for the
+  // icons, so their centres are as far apart as each other.
+  await page.goto(origin + "/index.html?platform=mac&titlebar#overnight");
+  await page.reload();
+  const board = page.getByRole("button", { name: "Board", exact: true });
+  await board.waitFor();
+  const buttons = await page
+    .locator(".workspace footer button:not(.quit, .usage):visible")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        name: node.ariaLabel ?? node.textContent,
+        border: getComputedStyle(node).borderTopWidth,
+        width: node.getBoundingClientRect().width,
+        icon: !node.textContent.trim(),
+      })),
+    );
+  for (const button of buttons)
+    assert.equal(button.border, "0px", `${button.name} has a border`);
+  const icons = buttons.filter((button) => button.icon);
+  assert.equal(icons.length, 4, JSON.stringify(buttons));
+  assert.equal(new Set(icons.map((button) => button.width)).size, 1);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Toggle sidebar" })
+      .getAttribute("title"),
+    "Show or hide sidebar (⌘B)",
+  );
+
+  // The board's toolbar fills the top of the window, and its buttons clear
+  // the window buttons.
+  await board.click();
+  const tools = page.locator(".board-tools");
+  await tools.waitFor();
+  assert.equal((await tools.boundingBox()).y, 0);
+  const back = await tools.getByRole("button").first().boundingBox();
+  assert.ok(back.y >= 38, `the toolbar's first button is at ${back.y}`);
+
   // Without the overlay nothing is reserved and one terminal has no strip.
   await page.goto(origin + "/index.html?platform=mac#tabs");
   await page.reload();

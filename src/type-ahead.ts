@@ -16,13 +16,14 @@ export type Typing = {
  * Takes the keyboard while tabs or panes change. No pane may have it then:
  * the pane that will get the keys may not exist yet, and the old pane must
  * not get them. A small terminal out of sight turns the keys into the bytes
- * that a new shell reads, and they wait here for their pane.
+ * that a new shell reads, and they wait here for their pane. A command waits
+ * between them, as the press that it was.
  */
 export function typeAhead(keys: () => Keymap) {
   const host = document.createElement("div");
   host.className = "type-ahead";
   let term: Terminal | undefined;
-  let held: ((to: Typing) => void)[] | undefined;
+  let held: (((to: Typing) => void) | KeyboardEvent)[] | undefined;
   let receiver: Typing | undefined;
   // The text of an input method can come just after the keyboard moved on.
   const take = (input: (to: Typing) => void) => {
@@ -43,7 +44,8 @@ export function typeAhead(keys: () => Keymap) {
       event.stopPropagation();
       if (command === "terminal.paste") {
         if (!event.repeat) take((to) => to.pasteClipboard());
-      } else if (!command) term?.input(text!);
+      } else if (command) held?.push(new KeyboardEvent("keydown", event));
+      else term?.input(text!);
     },
     true,
   );
@@ -58,9 +60,10 @@ export function typeAhead(keys: () => Keymap) {
     true,
   );
   return {
+    /** Keys and commands wait from now on, after what waits already. */
     start() {
-      if (held) return;
-      held = [];
+      if (host.isConnected) return;
+      held ??= [];
       receiver = undefined;
       document.body.append(host);
       if (!term) {
@@ -71,15 +74,28 @@ export function typeAhead(keys: () => Keymap) {
       term.options.macOptionIsMeta = loadSettings().optionIsMeta;
       term.focus();
     },
-    /** Give what waits to the pane that has the keyboard now. With no pane
-     * it is dropped: it was meant for a pane that did not come. */
-    finish(to?: Typing) {
+    /** Whether this key is one that waits. */
+    has: (event: KeyboardEvent) => host.contains(event.target as Node),
+    /** Give what waits to the pane that has the keyboard now, up to the next
+     * command. That one is returned, and the rest waits until it ran. With
+     * no pane the input is dropped: it was meant for a pane that did not
+     * come. */
+    finish(to?: Typing): KeyboardEvent | undefined {
       if (!held) return;
-      const waiting = held;
-      held = undefined;
       receiver = to;
-      if (to) for (const input of waiting) input(to);
+      let command: KeyboardEvent | undefined;
+      while (!command && held.length) {
+        const next = held.shift()!;
+        if (next instanceof KeyboardEvent) command = next;
+        else if (to) next(to);
+      }
+      if (!command) held = undefined;
       host.remove();
+      return command;
+    },
+    /** What waits was for another window. */
+    drop() {
+      if (held) held = [];
     },
     dispose() {
       held = receiver = undefined;

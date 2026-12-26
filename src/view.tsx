@@ -36,7 +36,7 @@ import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
 import { pasteable, pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
-import { macTextKey, resizeFont } from "./keys";
+import { cursorKey, macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
@@ -411,7 +411,7 @@ export function App({
 
     const input = inputWake();
     const unwatch = watchInput(client, input.wake);
-    let pasteBuffer: string[] | undefined;
+    let emitted: string[] | undefined;
     // Before the screen is drawn, the terminal does not know the modes of
     // its program, such as bracketed paste. Input waits for them, in order.
     let drawn = () => {};
@@ -432,20 +432,22 @@ export function App({
     term.onData((data) => {
       const person = typed;
       typed = false;
-      if (pasteBuffer) pasteBuffer.push(data);
+      if (emitted) emitted.push(data);
       // An old question in the restored output has had its answer.
       else if (ready || person) enqueue(() => data);
     });
-    // xterm emits normalized, optionally bracketed paste via onData.
-    const pasted = (text: string) => {
-      pasteBuffer = [];
+    // The bytes that the terminal makes of an input in its modes of now.
+    const made = (input: () => void) => {
+      emitted = [];
       try {
-        term.paste(pasteable(text));
-        return pasteBuffer.join("");
+        input();
+        return emitted.join("");
       } finally {
-        pasteBuffer = undefined;
+        emitted = undefined;
       }
     };
+    // xterm emits normalized, optionally bracketed paste via onData.
+    const pasted = (text: string) => made(() => term.paste(pasteable(text)));
     const onPaste = (event: ClipboardEvent) => {
       if (event.target === field || !event.clipboardData) return;
       event.preventDefault();
@@ -456,7 +458,12 @@ export function App({
     node.addEventListener("paste", onPaste, true);
     if (typing)
       typing.current = {
-        text: (data) => enqueue(() => data),
+        text: (data) =>
+          enqueue(() =>
+            made(() =>
+              term.input(cursorKey(data, term.modes.applicationCursorKeysMode)),
+            ),
+          ),
         paste: (text) => enqueue(() => pasted(text)),
         pasteClipboard: () => enqueue(() => clipboard("paste")),
       };

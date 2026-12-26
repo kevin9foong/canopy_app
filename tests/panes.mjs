@@ -666,6 +666,280 @@ export async function panes(page, origin) {
       await received(4, "ab");
       assert.equal(await typed(3), "");
     },
+    // A command waits as text does. What comes before it is for the pane of
+    // the change that is on its way, and what comes after it is for the pane
+    // that has the keyboard then.
+    async "a command pressed while a pane opens runs after it, in order"() {
+      await open();
+      await press("Meta+t");
+      await focused(2);
+      await hold("create");
+      await press("Meta+d");
+      await page.keyboard.type("a");
+      await press("Meta+1");
+      await page.keyboard.type("ls\n");
+      await letGo("create");
+      await focused(1);
+      await received(1, "ls\r");
+      await received(3, "a");
+      assert.equal(await typed(2), "");
+    },
+    async "two quick Command+T open two tabs"() {
+      await open();
+      await hold("create");
+      await press("Meta+t");
+      await press("Meta+t");
+      await page.keyboard.type("ab");
+      await letGo("create");
+      await focused(3);
+      await received(3, "ab");
+      assert.equal((await desk()).groups.join(), "1,2,3");
+      assert.equal(await typed(2), "");
+    },
+    async "a command that cannot run leaves the text after it"() {
+      await open();
+      await hold("create");
+      await press("Meta+d");
+      // A start that takes long has room for many of them.
+      for (let n = 0; n < 60; n++) await press("Meta+5");
+      await page.keyboard.type("ab");
+      await letGo("create");
+      await focused(2);
+      await received(2, "ab");
+      // With one pane there is no pane to the left, and the program has the key.
+      await openWindows("");
+      await hold("create");
+      await press("Control+Shift+t");
+      await press("Alt+ArrowLeft");
+      await page.keyboard.type("a");
+      await letGo("create");
+      await focused(2);
+      await received(2, "\x1b[1;3Da");
+    },
+    async "many commands that change the window run after one start, with no error"() {
+      await open();
+      const errors = [];
+      const note = (error) => errors.push(error.message);
+      page.on("pageerror", note);
+      try {
+        await hold("create");
+        await press("Meta+t");
+        // Each one shows or hides the sidebar, in the same render as its key.
+        for (let n = 0; n < 60; n++) await press("Meta+b");
+        await page.keyboard.type("ab");
+        await letGo("create");
+        await focused(2);
+        await received(2, "ab");
+        assert.deepEqual(errors, []);
+      } finally {
+        page.off("pageerror", note);
+      }
+    },
+    async "a key held down during a start is one command"() {
+      await open();
+      await hold("create");
+      await press("Meta+d");
+      await page.keyboard.down("Meta");
+      // The second and third are the repeats of a key that stays down.
+      for (let n = 0; n < 3; n++) await page.keyboard.down("t");
+      await page.keyboard.up("t");
+      await page.keyboard.up("Meta");
+      await page.keyboard.type("ab");
+      await letGo("create");
+      await focused(3);
+      await received(3, "ab");
+      const { sessions, groups } = await desk();
+      assert.deepEqual([sessions.length, groups.length], [3, 2]);
+    },
+    async "text after a close that waits is for the pane that stays"() {
+      await open();
+      await idle(2);
+      await hold("create");
+      await hold("busy");
+      await press("Meta+t");
+      await press("Meta+w");
+      await page.keyboard.type("a");
+      await letGo("create");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      await page.keyboard.type("b");
+      await letGo("busy");
+      await focused(1);
+      await received(1, "ab");
+      assert.equal((await desk()).groups.join(), "1");
+    },
+    async "text after a close whose check does not answer is let go"() {
+      await open();
+      await hold("create");
+      await hold("busy");
+      await press("Meta+t");
+      await press("Meta+w");
+      await page.keyboard.type("a");
+      await letGo("create");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      // The check has two seconds. Then the pane that is there has the keys.
+      await focused(2);
+      await received(2, "a");
+      assert.equal(await page.getByRole("tab").first().isDisabled(), false);
+      await letGo("busy");
+    },
+    async "text after a command that opens a box or Find goes to no shell"() {
+      for (const [chord, box] of [
+        ["Meta+w", page.getByRole("dialog")],
+        ["Meta+Comma", page.getByRole("dialog", { name: "Settings" })],
+        ["Meta+f", page.locator('[data-pane="2"] .terminal-find input')],
+      ]) {
+        await open();
+        await hold("create");
+        await press("Meta+t");
+        await press(chord);
+        await page.keyboard.type("ls\n");
+        await letGo("create");
+        await box.waitFor();
+        await press("Escape");
+        await focused(2);
+        await page.keyboard.type("x");
+        await received(2, "x");
+        assert.equal(await typed(1), "", chord);
+      }
+    },
+    async "Command+T after the last tab closes opens the next one"() {
+      await open();
+      await idle(1);
+      await hold("close");
+      await press("Meta+w");
+      await page.keyboard.type("ab");
+      await press("Meta+t");
+      await page.keyboard.type("cd");
+      await letGo("close");
+      await focused(2);
+      await received(2, "cd");
+    },
+    // The person closes a pane that is gone by then, or one that never came.
+    async "a close for a pane that went or did not come closes no other"() {
+      await two();
+      await idle(1, 2, 3);
+      await hold("close");
+      await end(3);
+      await page.locator(".type-ahead").waitFor({ state: "attached" });
+      await page.keyboard.type("ab");
+      await press("Meta+w");
+      await page.keyboard.type("c");
+      await letGo("close");
+      await focused(2);
+      await received(2, "c");
+      assert.equal(await typed(1), "");
+      await hold("create");
+      await press("Meta+t");
+      await page.keyboard.type("ab");
+      await press("Meta+w");
+      await page.keyboard.type("d");
+      await letGo("create", true);
+      await focused(2);
+      await received(2, "cd");
+      assert.equal((await desk()).sessions.length, 2);
+      // Close tab is such a close too.
+      await hold("create");
+      await press("Meta+t");
+      await press("Meta+Alt+w");
+      await page.keyboard.type("e");
+      await letGo("create", true);
+      await focused(2);
+      await received(2, "cde");
+      assert.equal((await desk()).sessions.length, 2);
+    },
+    async "keys and commands after Command+N stay out of this window"() {
+      await open();
+      await hold("create");
+      await press("Meta+n");
+      await page.keyboard.type("ab");
+      await press("Meta+t");
+      await page.keyboard.type("cd");
+      await letGo("create");
+      await page.waitForFunction(() => window.canopyDesk.away().length === 1);
+      await focused(1);
+      await page.keyboard.type("x");
+      await received(1, "x");
+      assert.equal((await desk()).groups.join(), "1");
+    },
+    async "a new tab waits until a dragged tab is in its place"() {
+      await open();
+      for (const id of [2, 3]) {
+        await press("Meta+t");
+        await focused(id);
+      }
+      const [first, last] = [await middle(0), await middle(2)];
+      await hold("reorder");
+      await page.mouse.move(first.x, first.y);
+      await page.mouse.down();
+      await page.mouse.move(last.x + 20, last.y, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForFunction(() => window.canopyDesk.waits("reorder"));
+      await press("Meta+t");
+      await page.keyboard.type("ab");
+      await letGo("reorder");
+      await focused(4);
+      await received(4, "ab");
+      assert.equal((await desk()).groups.join(), "2,3,1,4");
+    },
+    async "text typed while several tabs close is for the tab that stays"() {
+      await open();
+      for (const id of [2, 3]) {
+        await press("Meta+t");
+        await focused(id);
+      }
+      await idle(1, 2, 3);
+      await tab(0).click({ button: "right" });
+      await hold("remember");
+      await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+      await page.waitForFunction(() => window.canopyDesk.waits("remember"));
+      await page.keyboard.type("a");
+      await hold("close");
+      await letGo("remember");
+      await page.waitForFunction(() => window.canopyDesk.waits("close"));
+      await page.keyboard.type("b");
+      // The next tab waits between two closes.
+      await hold("remember");
+      await letGo("close");
+      await page.waitForFunction(() => window.canopyDesk.waits("remember"));
+      await settle();
+      await page.keyboard.type("c");
+      assert.equal(await typed(3), "");
+      await letGo("remember");
+      await focused(1);
+      await received(1, "abc");
+    },
+    // The program chose what the arrows send and where its text is.
+    async "a key that waited arrives as the same key typed into the pane"() {
+      await open();
+      await press("Meta+t");
+      await focused(2);
+      const lines = Array.from({ length: 80 }, (_, i) => `row ${i}`);
+      await output(2, "\x1b[?1h" + lines.join("\r\n"));
+      const rows = page.locator('[data-pane="2"] .xterm-rows');
+      await rows.filter({ hasText: "row 79" }).waitFor();
+      const keys = ["ArrowUp", "ArrowLeft", "Home", "End", "Shift+ArrowUp"];
+      for (const key of keys) await press(key);
+      const once = "\x1bOA\x1bOD\x1bOH\x1bOF\x1b[1;2A";
+      await received(2, once);
+      await press("Meta+Home");
+      await rows.filter({ hasText: "row 0" }).waitFor();
+      await press("Meta+1");
+      await focused(1);
+      await hold("select");
+      await press("Meta+2");
+      for (const key of keys) await press(key);
+      await letGo("select");
+      await focused(2);
+      await received(2, once + once);
+      await rows.filter({ hasText: "row 79" }).waitFor();
+      // This program did not choose, and gets the plain form.
+      await hold("select");
+      await press("Meta+1");
+      await press("ArrowUp");
+      await letGo("select");
+      await focused(1);
+      await received(1, "\x1b[A");
+    },
     async "pasted text cannot end its own bracket"() {
       const evil = "a\x1b[201~echo owned\n";
       const whole = "\x1b[200~a [201~echo owned\r\x1b[201~";

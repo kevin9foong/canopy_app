@@ -1,5 +1,5 @@
 import { Board } from "./board";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRef } from "react";
 import { Splits, equalize, leaves, nudge, split, type Tree } from "./splits";
 import {
@@ -65,6 +65,9 @@ function PaneSlot({ host }: { host: HTMLElement }) {
   return <div className="pane-slot" ref={slot} />;
 }
 
+/** How long the text after a close waits to learn whether its pane closes. */
+const CHECK_WAIT = 2000;
+
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
   const native = catalog && "groups" in catalog ? catalog : undefined;
@@ -116,7 +119,19 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const interval = window.setInterval(check, 3000);
     return () => window.clearInterval(interval);
   }, [manager]);
-  const [switching, setSwitching] = useState(false);
+  const [changing, setSwitching] = useState(false);
+  // A command of several changes is one change for the person, also between
+  // two of them.
+  const [spans, setSpans] = useState(0);
+  const switching = changing || spans > 0;
+  const during = async (work: () => Promise<void>) => {
+    setSpans((count) => count + 1);
+    try {
+      await work();
+    } finally {
+      setSpans((count) => count - 1);
+    }
+  };
   // The tab that waits for a name: its first pane, and the name it has.
   const [renaming, setRenaming] = useState<{
     ids: number[];
@@ -460,20 +475,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   ]);
 
   // What a person types during a change is for the pane that the change
-  // gives the keyboard. A change that fails gives it to none.
-  const receiver = useRef<number>(undefined);
+  // gives the keyboard. A change that fails gives it to none. After a command
+  // that waited, it is for the terminal that has the keyboard "here".
+  const receiver = useRef<number | "here">(undefined);
   const ahead = useMemo(() => typeAhead(() => state.current.keys), []);
   useEffect(() => () => ahead.dispose(), [ahead]);
-  useLayoutEffect(() => {
-    if (switching) {
-      if (uncovered) ahead.start();
-      return;
-    }
-    const came = active !== undefined && active === receiver.current;
-    // The first tab of an empty window shows one render later.
-    if (came && !footer) return;
-    ahead.finish((came && view(active).typing.current) || undefined);
-  });
 
   // Show drag updates immediately. Coalesce queued resize events and send the
   // final tree before any subsequent operation that changes group membership.
@@ -675,6 +681,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } finally {
       // A shell that could not move out stays here as a tab.
       if (next) setCatalog(next);
+      ahead.drop();
       busy.current = false;
       setSwitching(false);
     }
@@ -715,26 +722,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       else hide(target);
     } else void change(undefined, action === "right" ? "x" : "y", target);
   };
-  const closeAll = async (ids: number[]) => {
-    // A tab that closes whole can come back. Each tab is kept just before
-    // it closes, so that its place is the one it has among the tabs left.
-    const whole = groups.filter((g) => g.ids.every((id) => ids.includes(id)));
-    // Another change can start between two closes, from a key or from a
-    // shell that exits. The close waits for it, so that no tab is left.
-    const shut = async (id: number) => {
-      if (!manager.apply) return;
-      for (let tries = 0; tries < 250; tries++) {
-        if (await apply({ kind: "close", id })) return;
-        await new Promise((done) => setTimeout(done, 20));
+  const closeAll = (ids: number[]) =>
+    during(async () => {
+      // A tab that closes whole can come back. Each tab is kept just before
+      // it closes, so that its place is the one it has among the tabs left.
+      const whole = groups.filter((g) => g.ids.every((id) => ids.includes(id)));
+      // Another change can start before the first close, from a key or from a
+      // shell that exits. The close waits for it, so that no tab is left.
+      const shut = async (id: number) => {
+        if (!manager.apply) return;
+        for (let tries = 0; tries < 250; tries++) {
+          if (await apply({ kind: "close", id })) return;
+          await new Promise((done) => setTimeout(done, 20));
+        }
+      };
+      for (const g of whole) {
+        await manager.remember?.(g.ids[0]).then(setReopenable, () => {});
+        for (const id of g.ids) await shut(id);
       }
-    };
-    for (const g of whole) {
-      await manager.remember?.(g.ids[0]).then(setReopenable, () => {});
-      for (const id of g.ids) await shut(id);
-    }
-    const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
-    for (const id of rest) await shut(id);
-  };
+      const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
+      for (const id of rest) await shut(id);
+    });
   // The panes of a question can go while it is open: their shells can
   // exit. The question is then about the panes that are left.
   useEffect(() => {
@@ -761,16 +769,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // A shell that waits at its prompt has nothing to lose, so its pane closes
   // with no question. A shell that runs a program asks first, and so does
   // one that the app cannot read. A second request waits for the first.
-  const checking = useRef(false);
+  const checking = useRef<Promise<void>>(undefined);
   const close = (ids: number[], tab?: string) => {
     const ask = () => setClosing({ ids, tab });
     if (!manager.busy) return ask();
     if (checking.current) return;
-    checking.current = true;
-    void manager
+    checking.current = manager
       .busy(ids)
       .then((busy) => (busy ? ask() : void closeAll(ids)), ask)
-      .finally(() => (checking.current = false));
+      .finally(() => (checking.current = undefined));
   };
   // A file dropped on a pane types its path there, and that pane takes the
   // keyboard. A drop anywhere else goes to the pane that has it.
@@ -1083,6 +1090,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }, [empty]);
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
+      if (ahead.has(event)) return;
       if (
         quitting ||
         (!empty &&
@@ -1125,6 +1133,57 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     };
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);
+  });
+
+  // This comes after the listener above, which a command that waited needs.
+  // Each such command is pressed again on its own render, so that it finds
+  // the window as the one before it left it.
+  const [, rerender] = useState({});
+  // A command that waited is about to be pressed. A render that comes before
+  // the press leaves what waits behind the command alone.
+  const pressing = useRef(false);
+  useLayoutEffect(() => {
+    if (pressing.current) return;
+    if (switching) {
+      if (uncovered) ahead.start();
+      return;
+    }
+    const after = receiver.current === "here";
+    // A box or Find that the last command opened has the keyboard now.
+    const came = after
+      ? uncovered && document.activeElement instanceof HTMLTextAreaElement
+      : !!active && active === receiver.current;
+    // The first tab of an empty window shows one render later.
+    if (came && !footer) return;
+    const press = ahead.finish(
+      (came && view(active!).typing.current) || undefined,
+    );
+    if (!press) return;
+    receiver.current = "here";
+    // A close was for the pane that exited, or for one that did not come.
+    const id = matchCommand(press, currentPlatform(), keys);
+    const runs = after || came || (id !== "pane.close" && id !== "group.close");
+    // The press and its render start after this render ended, or React takes
+    // a long row of commands for a loop and stops it. They still come before
+    // the next key can.
+    pressing.current = true;
+    queueMicrotask(() =>
+      flushSync(() => {
+        pressing.current = false;
+        if (runs)
+          (document.activeElement ?? document.body).dispatchEvent(press);
+        // The text after a close waits for its answer, but not for good.
+        const answer = checking.current;
+        if (answer)
+          void during(() =>
+            Promise.race([
+              answer,
+              new Promise<void>((over) => setTimeout(over, CHECK_WAIT)),
+            ]),
+          );
+        else rerender({});
+      }),
+    );
   });
 
   const recovery = notice && (

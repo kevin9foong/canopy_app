@@ -389,12 +389,9 @@
 }
 
 /* macOS quits from the menu bar or with Command+Q, and the tab strip has
-   its own New tab button. The footer does not repeat them. */
+   its own New tab button. The footer does not repeat either. */
 :root[data-platform="mac"] .workspace footer button.quit,
 :root[data-platform="mac"] .empty-window button.quit,
-:root[data-platform="mac"]
-  .workspace[data-strip]
-  footer
-  button[aria-label="New terminal"] {
+.workspace[data-strip] footer button[aria-label="New tab"] {
   display: none;
 }

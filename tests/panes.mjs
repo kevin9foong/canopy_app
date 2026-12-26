@@ -217,6 +217,50 @@ export async function panes(page, origin) {
     },
     // A click on a part of the window that takes no keyboard gives it back
     // to the terminal, so that typing is not lost.
+    async "a pane that comes back with a new size on a busy page follows its output"() {
+      await open();
+      const rows = page.locator('[data-pane="1"] .xterm-rows');
+      const lines = Array.from({ length: 80 }, (_, i) => `Line ${i}.`);
+      await output(1, "\r\n" + lines.join("\r\n") + "\r\nCANOPY> ");
+      await rows.filter({ hasText: "Line 79." }).waitFor();
+      await press("Meta+t");
+      await focused(2);
+      await page.waitForFunction(() => window.canopyPage.inView(1) === false);
+      // The requests of the first shell.
+      const asked = () =>
+        page.evaluate(() => window.canopyFixture.inspect().requests.length);
+      const size = page.viewportSize();
+      try {
+        // The window gets a new size while the first pane is out of view.
+        await page.setViewportSize({ ...size, height: size.height - 90 });
+        // From here the page is busy: it does not yet tell the terminal
+        // that the pane is back, and it has no idle time.
+        await page.evaluate(() => window.canopyPage.hold());
+        const before = await asked();
+        await press("Meta+Shift+BracketLeft");
+        await focused(1);
+        await page.waitForFunction(
+          (before) =>
+            window.canopyFixture
+              .inspect()
+              .requests.slice(before)
+              .some((request) => request.kind === "resize"),
+          before,
+        );
+        await output(1, "\r\nIt comes later\r\nCANOPY> ");
+        // A read from the end of the output: the terminal has it all.
+        await page.waitForFunction(() => {
+          const { requests, sequence } = window.canopyFixture.inspect();
+          const last = requests.at(-1);
+          return last.kind === "read" && last.after === sequence;
+        });
+        await page.evaluate(() => window.canopyPage.letGo());
+        await rows.filter({ hasText: "It comes later" }).waitFor();
+      } finally {
+        await page.evaluate(() => window.canopyPage.letGo());
+        await page.setViewportSize(size);
+      }
+    },
     async "the terminal keeps the keyboard after a click on an empty part"() {
       await two();
       await tab(0).click({ button: "right" });

@@ -1,8 +1,10 @@
-//! How much of each agent's usage limit is left.
+//! How much of each agent's usage limit is left, and what each agent wrote
+//! last.
 //!
 //! Canopy holds no account credentials and makes no network request for
 //! this. It reads what the agent tools write on this machine:
 //!
+//! - Codex and Claude Code record every reply in a session log.
 //! - Codex records its rate limits in every session log.
 //! - Claude Code passes its rate limits to a status line command. When the
 //!   person connects it, Canopy installs a command that saves them.
@@ -51,13 +53,24 @@ pub struct UsageV1 {
     pub claude: String,
 }
 
+/// What an agent wrote last in one of its sessions.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentReplyV1 {
+    /// "codex" or "claude".
+    pub agent: String,
+    /// The Markdown of the reply, as the agent wrote it.
+    pub text: String,
+}
+
 #[test]
 fn usage_bindings_match() {
     let source = format!(
-        "// Generated from src/usage.rs\nexport {}\nexport {}\nexport {}\n",
+        "// Generated from src/usage.rs\nexport {}\nexport {}\nexport {}\nexport {}\n",
         LimitV1::decl(),
         AgentUsageV1::decl(),
-        UsageV1::decl()
+        UsageV1::decl(),
+        AgentReplyV1::decl()
     );
     if std::env::var_os("UPDATE_BINDINGS").is_some() {
         fs::write("src/usage.ts", &source).unwrap();
@@ -110,7 +123,48 @@ impl Sources {
         }
     }
 
-    fn codex_usage(&self) -> Option<AgentUsageV1> {
+    /// What each agent wrote last in the sessions it wrote to most
+    /// recently, newest first. An agent draws a reply on the terminal
+    /// without its Markdown. Its session log has the reply as written.
+    pub fn replies(&self) -> Vec<AgentReplyV1> {
+        const SESSIONS: usize = 4;
+        let reply = |agent: &str, pick: fn(&Value) -> Option<String>, path: &Path| {
+            let text = tail(path)
+                .lines()
+                .rev()
+                .filter(|line| line.starts_with('{') && line.contains("\"assistant\""))
+                .find_map(|line| pick(&serde_json::from_str(line).ok()?))?;
+            Some(AgentReplyV1 {
+                agent: agent.into(),
+                text,
+            })
+        };
+        let mut found: Vec<_> = (self.claude_logs().into_iter().rev().take(SESSIONS))
+            .filter_map(|(at, path)| Some((at, reply("claude", claude_reply, &path)?)))
+            .chain(
+                (self.codex_logs().into_iter().rev().take(SESSIONS))
+                    .filter_map(|(at, path)| Some((at, reply("codex", codex_reply, &path)?))),
+            )
+            .collect();
+        found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        found.into_iter().map(|(_, reply)| reply).collect()
+    }
+
+    /// Claude Code's session logs, oldest first:
+    /// projects/<folder>/<session>.jsonl.
+    fn claude_logs(&self) -> Vec<(u32, PathBuf)> {
+        let mut logs: Vec<_> = newest(&self.claude.join("projects"), usize::MAX)
+            .iter()
+            .flat_map(|project| newest(project, usize::MAX))
+            .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+            .filter_map(|path| Some((modified(&path)?, path)))
+            .collect();
+        logs.sort();
+        logs
+    }
+
+    /// Codex's newest session logs, oldest first.
+    fn codex_logs(&self) -> Vec<(u32, PathBuf)> {
         // sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl. A session
         // can run past midnight, so look at the last few days.
         let mut days = vec![self.codex.join("sessions")];
@@ -124,6 +178,11 @@ impl Sources {
             .filter_map(|path| Some((modified(&path)?, path)))
             .collect();
         logs.sort();
+        logs
+    }
+
+    fn codex_usage(&self) -> Option<AgentUsageV1> {
+        let logs = self.codex_logs();
         logs.iter().rev().take(8).find_map(|(updated, path)| {
             let limits = tail(path)
                 .lines()
@@ -360,6 +419,32 @@ fn percent(value: &Value) -> Option<f32> {
 
 fn seconds(value: &Value) -> Option<u32> {
     value.as_u64()?.try_into().ok()
+}
+
+/// The text of a reply in a line of a Claude Code session log. A subagent's
+/// words are not what the person reads on the screen.
+fn claude_reply(entry: &Value) -> Option<String> {
+    (entry["type"] == "assistant" && entry["isSidechain"] != true)
+        .then(|| written(&entry["message"]["content"], "text"))?
+}
+
+/// The text of a reply in a line of a Codex session log.
+fn codex_reply(entry: &Value) -> Option<String> {
+    let item = &entry["payload"];
+    (entry["type"] == "response_item" && item["type"] == "message" && item["role"] == "assistant")
+        .then(|| written(&item["content"], "output_text"))?
+}
+
+/// The parts of one kind in the content of a message, as one text.
+fn written(content: &Value, kind: &str) -> Option<String> {
+    let parts: Vec<_> = content
+        .as_array()?
+        .iter()
+        .filter(|part| part["type"] == kind)
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    let text = parts.join("\n\n");
+    (!text.trim().is_empty()).then_some(text)
 }
 
 fn modified(path: &Path) -> Option<u32> {
@@ -667,6 +752,78 @@ mod tests {
         s.connect_claude(true).unwrap();
         s.connect_claude(false).unwrap();
         assert_eq!(fs::read_to_string(s.settings()).unwrap(), "{}");
+        done(s);
+    }
+    /// Writes a session log and sets when it was last written to.
+    fn log(path: PathBuf, lines: &[&str], seconds: u64) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let at = UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000 + seconds);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    #[test]
+    fn replies_are_the_last_words_of_the_newest_sessions_as_written() {
+        let s = sources("replies");
+        assert_eq!(s.replies(), []);
+        let plan = "## Plan\n\n```rust\nfn main() {}\n```";
+        let said = |text: &str| {
+            serde_json::json!({"type": "assistant", "isSidechain": false,
+                "message": {"content": [{"type": "text", "text": text}]}})
+            .to_string()
+        };
+        log(
+            s.claude.join("projects/-work-app/one.jsonl"),
+            &[
+                "cut in the middle of a line\"}",
+                r#"{"type":"user","message":{"content":"assistant, write the plan"}}"#,
+                &said("An earlier reply"),
+                &said(plan),
+                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}"#,
+                r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"A subagent"}]}}"#,
+                r#"{"type":"system","subtype":"turn_duration"}"#,
+            ],
+            30,
+        );
+        // A session with no reply yet, and one older than the newest four.
+        log(
+            s.claude.join("projects/-work-app/two.jsonl"),
+            &[r#"{"type":"user","message":{"content":"hello"}}"#],
+            40,
+        );
+        for (at, name) in ["three", "four", "five"].iter().enumerate() {
+            log(
+                s.claude.join(format!("projects/-work-other/{name}.jsonl")),
+                &[&said(name)],
+                at as u64,
+            );
+        }
+        log(
+            s.codex.join("sessions/2026/12/25/rollout-a.jsonl"),
+            &[
+                r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"assistant?"}]}}"#,
+                r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Codex wrote this"}]}}"#,
+                r#"{"type":"event_msg","payload":{"type":"token_count"}}"#,
+            ],
+            35,
+        );
+        let replies: Vec<_> = (s.replies().into_iter())
+            .map(|reply| (reply.agent, reply.text))
+            .collect();
+        assert_eq!(
+            replies,
+            [
+                ("codex".to_owned(), "Codex wrote this".to_owned()),
+                ("claude".to_owned(), plan.to_owned()),
+                ("claude".to_owned(), "five".to_owned()),
+                ("claude".to_owned(), "four".to_owned()),
+            ]
+        );
         done(s);
     }
 }

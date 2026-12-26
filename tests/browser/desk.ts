@@ -2,7 +2,7 @@ import type { Client, SessionManager } from "../../src/client";
 import type { ActionV1, WindowStateV1 } from "../../src/layout";
 import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
-import type { UsageV1 } from "../../src/usage";
+import type { AgentReplyV1, UsageV1 } from "../../src/usage";
 import type { DropV1 } from "../../src/drops";
 
 type Fixture = {
@@ -49,6 +49,7 @@ export function createDesk(shell: () => Fixture) {
     }[];
   };
   let report: Report = { claude: "missing", agents: [] };
+  let replies: AgentReplyV1[] | undefined = [];
   const usage = (): UsageV1 => {
     const now = Math.floor(Date.now() / 1000);
     return {
@@ -189,6 +190,10 @@ export function createDesk(shell: () => Fixture) {
     },
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
+    async agentReplies() {
+      if (!replies) throw Error("No session files");
+      return replies;
+    },
     drops(handler) {
       dropped = handler;
     },
@@ -426,6 +431,10 @@ export function createDesk(shell: () => Fixture) {
       report = next;
     },
     usageState: () => report.claude,
+    /** What the agents wrote last. Nothing makes the call fail. */
+    replies(next?: AgentReplyV1[]) {
+      replies = next;
+    },
     release(version: string) {
       release = version;
     },

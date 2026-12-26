@@ -28,7 +28,7 @@ export function selectionText(text: string, indent: number): string {
 /** Terminal text for Preview, and where it came from. */
 export type ScreenText = {
   text: string;
-  origin: "Selection" | "Screen" | "Last command";
+  origin: "Selection" | "Screen" | "Last command" | "Last reply";
   /** The start of the output is not in the text. */
   cut?: boolean;
 };
@@ -181,4 +181,37 @@ export function fenceDiagrams(text: string): string {
     i = end;
   }
   return out.join("\n");
+}
+
+// The letters and digits of a text. An agent draws its reply without the
+// marks of Markdown and breaks its lines to fit the screen, so only these
+// are the same in what it wrote and in what the screen shows.
+const letters = (text: string) =>
+  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Fewer letters than this say too little to tell one reply from another. */
+const probe = 40;
+
+/**
+ * The reply that a screen shows, of the replies that agents wrote last.
+ * A stretch of letters near its end or near its start is on the screen.
+ * One stretch can differ, where the agent drew an address its own way or
+ * left out the language of a code block, so a few are tried. A short reply needs no document.
+ */
+export function replyOnScreen<Reply extends { text: string }>(
+  replies: Reply[],
+  screen: string,
+): Reply | undefined {
+  const shown = letters(screen);
+  return replies.find(({ text }) => {
+    const wrote = letters(text);
+    const count = Math.min(4, Math.floor(wrote.length / probe));
+    return Array.from({ length: count }, (_, at) => at * probe).some(
+      (at) =>
+        shown.includes(wrote.slice(at, at + probe)) ||
+        shown.includes(
+          wrote.slice(wrote.length - at - probe, wrote.length - at),
+        ),
+    );
+  });
 }

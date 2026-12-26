@@ -24,7 +24,7 @@ import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import type { ScreenText } from "./preview-text";
+import { replyOnScreen, type ScreenText } from "./preview-text";
 import { fileKind, fileName } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
@@ -67,6 +67,9 @@ function PaneSlot({ host }: { host: HTMLElement }) {
 
 /** How long the text after a close waits to learn whether its pane closes. */
 const CHECK_WAIT = 2000;
+// How long Preview waits for what the agents wrote before it shows the
+// screen as it is.
+const REPLY_WAIT = 300;
 
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
@@ -688,11 +691,29 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // The selection of a pane, or the output of its last command, or its
   // screen, as a document.
-  const showScreen = (pane: number) =>
+  const showScreen = async (pane: number) => {
+    const shown: ScreenText = view(pane).screen.current?.() ?? {
+      text: "",
+      origin: "Screen",
+    };
+    // An agent draws its reply without the Markdown that it wrote. Its
+    // session file has the reply as written: the code in its fences and
+    // the diagram as a diagram.
+    const reply =
+      shown.origin === "Screen"
+        ? replyOnScreen(await agentReplies(), shown.text)
+        : undefined;
     setPreview({
-      ...(view(pane).screen.current?.() ?? { text: "", origin: "Screen" }),
+      ...(reply ? { text: reply.text, origin: "Last reply" } : shown),
       pane,
     });
+  };
+  // Preview does not wait long for the files, and opens without them.
+  const agentReplies = () =>
+    Promise.race([
+      manager.agentReplies?.().catch(() => []) ?? [],
+      new Promise<[]>((resolve) => setTimeout(resolve, REPLY_WAIT, [])),
+    ]);
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) {
@@ -703,7 +724,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
     else if (action === "rename") renameGroup(group);
-    else if (action === "preview") showScreen(target);
+    else if (action === "preview") void showScreen(target);
     else if (action === "close") {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
@@ -1000,7 +1021,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "help.shortcuts":
         return () => setHelp(true);
       case "terminal.preview":
-        return () => showScreen(active);
+        return () => void showScreen(active);
       case "settings.open":
         return () => setSettings(true);
       case "board.open":

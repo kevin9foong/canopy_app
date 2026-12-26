@@ -9,7 +9,7 @@ import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
-import type { UsageV1 } from "./usage";
+import type { AgentReplyV1, UsageV1 } from "./usage";
 import type { UpdateV1 } from "./update";
 import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
@@ -40,6 +40,8 @@ export interface SessionManager {
   open?(url: string): Promise<void>;
   usage?(): Promise<UsageV1>;
   connectClaude?(connect: boolean): Promise<UsageV1>;
+  /** What each agent wrote last in its newest sessions, newest first. */
+  agentReplies?(): Promise<AgentReplyV1[]>;
   update?: {
     check(): Promise<UpdateV1 | null>;
     /** Restarts the app, so it resolves only in a fake. */
@@ -85,6 +87,7 @@ export const sessions: SessionManager = {
   open: (url) => invoke("open_link", { url }),
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
+  agentReplies: () => invoke("agent_replies"),
   update: {
     check: () => invoke("update_check"),
     install: () => invoke("update_install"),

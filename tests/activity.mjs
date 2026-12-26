@@ -144,7 +144,7 @@ async function exercise(root, scale) {
       await prompt(id);
     }
     async function addProject(name, path) {
-      await button("New project").click();
+      await button("New project…").click();
       await dialog.getByRole("textbox", { name: "Project name" }).fill(name);
       if (path)
         await dialog

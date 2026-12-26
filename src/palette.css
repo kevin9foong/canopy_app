@@ -51,7 +51,6 @@
   .pane-menu hr {
     border-color: var(--divider);
   }
-  .workspace nav button[aria-current],
   .workspace nav button:hover,
   .workspace footer button:hover,
   .empty-window button:hover,
@@ -60,6 +59,12 @@
   .task-editor .te-links label:hover,
   .pane-menu button:is(:hover, :focus):enabled {
     background: var(--hover);
+  }
+  /* The current row has the look of the current tab in the strip. */
+  .workspace nav button[aria-current] {
+    background: #fff;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--divider);
   }
   footer button:hover,
   .pane-menu button:is(:hover, :focus):enabled {

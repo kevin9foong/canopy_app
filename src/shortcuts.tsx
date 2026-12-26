@@ -87,7 +87,7 @@ export function ShortcutHelp({
         )}
         {failed && (
           <p role="alert">
-            Couldn’t save shortcuts. Your previous keys are still active.
+            Could not save shortcuts. Your previous keys are still active.
           </p>
         )}
         {Object.entries(rows).map(([group, items]) => (

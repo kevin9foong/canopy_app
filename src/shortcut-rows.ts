@@ -10,6 +10,7 @@ export const rows: Record<string, Row[]> = {
     "group.reopen",
     "group.close",
     "window.new",
+    "window.close",
     "group.previous",
     "group.next",
     "group.move-up",

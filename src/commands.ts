@@ -113,7 +113,7 @@ const specs = {
     shared: ["Ctrl+Comma"],
   },
   "help.shortcuts": {
-    label: "Show shortcuts",
+    label: "Keyboard shortcuts",
     group: "Workspace",
     mac: ["Cmd+Slash", "Cmd+Shift+Slash"],
     shared: ["Ctrl+Shift+Slash"],
@@ -168,7 +168,7 @@ const specs = {
     other: ["Ctrl+Shift+W"],
   },
   "terminal.find": {
-    label: "Find terminal",
+    label: "Find",
     group: "Terminal",
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
@@ -185,7 +185,7 @@ const specs = {
     mac: ["Cmd+Shift+G"],
   },
   "terminal.preview": {
-    label: "Preview selection",
+    label: "Preview output",
     group: "Terminal",
     mac: ["Cmd+Shift+R"],
     shared: ["Ctrl+Shift+R"],

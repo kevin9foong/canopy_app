@@ -31,7 +31,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
 | See which tab wants you | A tab that is not in view shows a dot when it has new output. It shows a bell when its program rang the terminal bell, as an agent does when it waits for an answer. A bell while Canopy is behind another app also marks the tab of the pane in view, and bounces the Dock icon once on macOS or flashes the taskbar button on Windows. |
 | Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
-| Group work by folder | Choose **New project** in the sidebar |
+| Group work by folder | Choose **New project…** in the sidebar |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
@@ -79,7 +79,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
 | Settings | ⌘, |
-| Show shortcuts | ⌘/ |
+| Keyboard shortcuts | ⌘/ |
 | Pane actions | ⌃⇧P |
 | Split right | ⌘D |
 | Split down | ⇧⌘D |
@@ -91,10 +91,10 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Resize pane | ⌃⌘Arrow |
 | Make panes equal | ⌃⌘= |
 | Resize focused divider | Arrow keys |
-| Find terminal | ⌘F |
+| Find | ⌘F |
 | Find next | ⌘G |
 | Find previous | ⇧⌘G |
-| Preview selection | ⇧⌘R |
+| Preview output | ⇧⌘R |
 | Previous marked prompt | ⌘↑ |
 | Next marked prompt | ⌘↓ |
 | Copy selection | ⌘C |

@@ -284,54 +284,56 @@ fn a_size_that_waited_for_a_move_does_not_reach_the_pane() -> Result<()> {
     Ok(())
 }
 
-/// Sizes come from both windows without a pause while the pane goes back
-/// and forth. After a move and one size from its new window, the pane has
-/// the width that this window asks for.
+/// The move has the pane from the time that a resize lets go of it until
+/// the pane is in its new window. A size from the old window that comes in
+/// between is refused.
 #[test]
-fn a_size_from_the_old_window_never_lands_after_a_move() -> Result<()> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    let root = Folder::new("late-sizes")?;
+fn a_move_keeps_the_pane_until_it_has_moved() -> Result<()> {
+    let root = Folder::new("kept")?;
     let registry = Arc::new(Registry::open(launch(&root.0))?);
-    let second = tab(&registry, 1)?;
-    shift(&registry, 1, second, 0, None)?;
     tab(&registry, 1)?;
     let entry = registry.state.lock().unwrap().sessions[&1].clone();
-    let stop = Arc::new(AtomicBool::new(false));
-    for window in [1u32, 2] {
-        for _ in 0..3 {
-            let (registry, stop) = (registry.clone(), stop.clone());
-            thread::spawn(move || {
-                let cols = 40 + window as u16;
-                while !stop.load(Ordering::Relaxed) {
-                    // The window that does not have the pane is refused.
-                    let _ = registry.route(window, 1, RequestV1::Resize { rows: 20, cols });
-                }
-            });
-        }
-    }
-    let (tell, told) = mpsc::channel();
+    let held = Arc::strong_count(&entry);
+    // A resize of the pane is under way.
+    let resizing = entry.resizing.read().unwrap();
+    let (tell, moved) = mpsc::channel();
     let mover = registry.clone();
-    thread::spawn(move || {
-        let walk = || -> Result<()> {
-            for round in 0..200 {
-                for (from, to) in [(1u32, 2u32), (2, 1)] {
-                    shift(&mover, from, 1, to, None)?;
-                    let cols = 40 + to as u16;
-                    mover.route(to, 1, RequestV1::Resize { rows: 20, cols })?;
-                    for _ in 0..50 {
-                        let has = entry.session.as_ref().unwrap().size().1;
-                        ensure!(has == cols, "round {round}: {has} columns in window {to}");
-                        thread::yield_now();
-                    }
-                }
-            }
-            Ok(())
-        };
-        tell.send(walk())
+    thread::spawn(move || tell.send(shift(&mover, 1, 1, 0, None).map(drop)));
+    until("no move started", || Arc::strong_count(&entry) > held)?;
+    // The move waits for the resize, and after it for the registry here.
+    let asked = Instant::now();
+    let state = loop {
+        if let Ok(state) = registry.state.try_lock() {
+            break state;
+        }
+        ensure!(
+            asked.elapsed() < BUDGET,
+            "the move has the registry while it waits for a resize"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    drop(resizing);
+    let kept = until("the move let go of the pane before it moved", || {
+        entry.resizing.try_read().is_err()
     });
-    let walked = told.recv_timeout(3 * BUDGET);
-    stop.store(true, Ordering::Relaxed);
-    walked.context("the moves did not end")?
+    let (tell, sized) = mpsc::channel();
+    let old = registry.clone();
+    thread::spawn(move || {
+        let size = RequestV1::Resize { rows: 20, cols: 70 };
+        tell.send(old.route(1, 1, size))
+    });
+    drop(state);
+    kept?;
+    moved
+        .recv_timeout(BUDGET)
+        .context("the pane did not move")??;
+    let sized = sized
+        .recv_timeout(BUDGET)
+        .context("the resize did not end")?;
+    ensure!(sized.is_err(), "the old window gave the pane a size");
+    let size = entry.session.as_ref().unwrap().size();
+    assert_eq!(size, crate::session::START);
+    Ok(())
 }
 
 #[test]

@@ -147,8 +147,11 @@
   height: 12px;
   fill: var(--tab-bell);
 }
-.tab-strip .tab-panes {
+/* How many panes a tab has, in the strip and in the sidebar. */
+.tab-strip .tab-panes,
+.workspace nav .tab-panes {
   flex: none;
+  color: inherit;
   min-width: 16px;
   padding: 0 4px;
   box-sizing: border-box;
@@ -162,8 +165,14 @@
 /* In light, 0.7 leaves the text of a tab out of view at 3.25:1. */
 :root[data-palette="light"]
   .tab-strip
-  :is(.tab-panes, .tab[data-ended] .tab-label) {
+  :is(.tab-panes, .tab[data-ended] .tab-label),
+:root[data-palette="light"] .workspace nav .tab-panes {
+  color: inherit;
   opacity: 0.86;
+}
+/* A word about the tab comes first, and the count stays at the edge. */
+.workspace nav span + .tab-panes {
+  margin-left: 0;
 }
 .tab-strip svg {
   width: 14px;

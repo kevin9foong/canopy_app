@@ -17,7 +17,7 @@
   background: var(--graphite);
   color: inherit;
   font: inherit;
-  border: 1px solid #525a68;
+  border: 1px solid var(--control);
   border-radius: var(--r-control);
 }
 .settings input::placeholder {
@@ -78,7 +78,7 @@
   height: 46px;
   padding: 0 9px;
   background: var(--paper);
-  border: 1px solid #525a68;
+  border: 1px solid var(--control);
   border-radius: 5px;
 }
 .theme-swatch.light {
@@ -108,7 +108,7 @@
 }
 .settings-segments {
   display: flex;
-  border: 1px solid #525a68;
+  border: 1px solid var(--control);
   border-radius: var(--r-control);
   overflow: hidden;
 }
@@ -121,7 +121,7 @@
   font-size: 12px;
 }
 .settings-segments label + label {
-  border-left: 1px solid #525a68;
+  border-left: 1px solid var(--control);
 }
 .settings-segments label:has(:checked) {
   background: color-mix(in srgb, var(--accent) 22%, transparent);

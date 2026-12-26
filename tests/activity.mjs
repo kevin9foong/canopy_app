@@ -184,7 +184,7 @@ async function exercise(root, scale) {
       () => fs.existsSync(ready) && Number(fs.readFileSync(ready, "utf8")),
     );
     for (let id = 2; id <= 20; id++) {
-      await button("New terminal").click();
+      await button("New tab").click();
       await probe(id);
     }
     assert.equal(new Set(pids).size, 20);

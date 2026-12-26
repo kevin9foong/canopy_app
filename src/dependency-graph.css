@@ -6,10 +6,11 @@
   padding: 0;
   color: inherit;
   font: inherit;
-  background: var(--graphite);
-  border: 1px solid var(--edge);
-  --node: var(--panel, #21252e);
-  --line: var(--control, #515c70);
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  --edge: var(--box-line);
+  --node: var(--panel, var(--graphite));
+  --line: var(--control);
 }
 .dependency-graph[open] {
   display: flex;
@@ -26,7 +27,7 @@
 }
 .dependency-graph header kbd {
   margin-left: 4px;
-  color: var(--muted, #aab3c2);
+  color: var(--muted);
   font: inherit;
 }
 .dependency-graph h2 {

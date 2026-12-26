@@ -6,6 +6,12 @@
   /* One radius for controls and one for boxes that float. */
   --r-control: 6px;
   --r-pop: 8px;
+  /* One fill and one line for a dialog, a menu and a floating box, one line
+     for a control, and one colour for quiet text. */
+  --box: #242830;
+  --box-line: #48505e;
+  --control: #525a68;
+  --muted: #aab3c2;
   --gutter: 16px;
   --titlebar: 0px;
 }
@@ -58,8 +64,8 @@ main {
   max-width: calc(100% - 8px);
   box-sizing: border-box;
   padding: 6px 10px;
-  background: #242830;
-  border: 1px solid #48505e;
+  background: var(--box);
+  border: 1px solid var(--box-line);
   border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
   white-space: nowrap;
@@ -120,7 +126,7 @@ main.ended::after {
   /* The margins of main are 12px wider on the left than on the right. */
   padding-right: 12px;
   pointer-events: none;
-  color: #aab3c2;
+  color: var(--muted);
   text-align: center;
 }
 footer {
@@ -154,7 +160,7 @@ footer button {
   color: inherit;
   font: inherit;
   background: transparent;
-  border: 1px solid #525a68;
+  border: 1px solid var(--control);
   border-radius: var(--r-control);
   min-height: 24px;
   padding: 0 12px;

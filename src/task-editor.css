@@ -1,6 +1,6 @@
 dialog.task-editor {
-  --te-line: #404752;
-  --te-muted: #b4becc;
+  --te-line: var(--box-line);
+  --te-muted: var(--muted);
   --te-gap: 12px;
   color-scheme: dark;
   width: min(720px, 96vw);
@@ -9,7 +9,7 @@ dialog.task-editor {
   margin: auto;
   padding: 0;
   border: 1px solid var(--te-line);
-  background: #20232a;
+  background: var(--box);
   color: #ebeff6;
   font:
     13px/1.4 system-ui,

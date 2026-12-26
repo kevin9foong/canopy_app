@@ -1142,7 +1142,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     </span>
   );
   if (native && !active) {
-    // macOS calls this a tab everywhere else, and shows its key.
+    // macOS shows the key beside the name.
     const mac = currentPlatform() === "mac";
     return (
       <div className="empty-window">
@@ -1160,7 +1160,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               New tab <kbd>{shortcutLabel("terminal.new", "mac", keys)}</kbd>
             </>
           ) : (
-            "New terminal"
+            "New tab"
           )}
         </button>
         {manager.reopen && reopenable > 0 && (
@@ -1569,7 +1569,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         </svg>
                       </button>
                       <button
-                        aria-label="New terminal"
+                        aria-label="New tab"
                         aria-keyshortcuts={aria("terminal.new")}
                         title={`New tab (${hint("terminal.new")})`}
                         disabled={switching}
@@ -1598,8 +1598,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       >
                         <svg aria-hidden="true" viewBox="0 0 16 16">
                           <path
-                            d="M3.5 8h.01M8 8h.01M12.5 8h.01"
-                            strokeWidth="2.2"
+                            d="M3 8h.01M8 8h.01M13 8h.01"
+                            strokeWidth="2.6"
                             strokeLinecap="round"
                           />
                         </svg>

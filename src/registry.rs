@@ -25,6 +25,7 @@ const MAX_CLOSED: usize = 10;
 /// than this hangs, as one on a dead network drive does.
 const START_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
 /// How long Quit waits for them.
+#[cfg(target_os = "macos")]
 const QUIT_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 3 });
 
 impl Tree {

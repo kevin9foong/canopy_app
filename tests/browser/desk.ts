@@ -183,7 +183,10 @@ export function createDesk(shell: () => Fixture) {
       return shell ? shell.client(request) : { kind: "ok" };
     },
     titles: async () => [...titles.values()],
-    busy: async (ids) => ids.some((id) => shells.has(id) && !idle.has(id)),
+    async busy(ids) {
+      await pass("busy");
+      return ids.some((id) => shells.has(id) && !idle.has(id));
+    },
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
     drops(handler) {
@@ -227,6 +230,7 @@ export function createDesk(shell: () => Fixture) {
       return data.slice().buffer;
     },
     async reorder(id, step) {
+      await pass("reorder");
       const from = index(id);
       const to = from + step;
       if (from < 0 || Math.abs(step) !== 1 || !groups[to])
@@ -262,6 +266,7 @@ export function createDesk(shell: () => Fixture) {
       return closed.length;
     },
     async reopen() {
+      await pass("reopen");
       let tab = closed.pop();
       // A tab that stayed open after all is not a closed tab.
       while (tab && leaves(tab.tree).some((id) => shells.has(id)))
@@ -381,7 +386,8 @@ export function createDesk(shell: () => Fixture) {
     },
     /** True while a close waits. */
     closeWaits: () => waits > 0,
-    /** Every "remember", "read" or action of this kind waits until letGo. */
+    /** Every "remember", "reopen", "read", "busy", "reorder" or action of
+     * this kind waits until letGo. */
     holdStep(step: string) {
       let go = () => {};
       let refuse = () => {};

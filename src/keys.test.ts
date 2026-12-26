@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { defaultFontSize, macTextKey, resizeFont } from "./keys";
+import { cursorKey, defaultFontSize, macTextKey, resizeFont } from "./keys";
 
 test("zoom in single steps within bounds and reset", () => {
   expect(resizeFont("terminal.font-bigger", 14)).toBe(15);
@@ -47,4 +47,13 @@ test("Option edits by word and Shift+Enter adds a line, each with no other modif
       macTextKey({ ...none, shiftKey: true, [extra]: true, key: "Enter" }),
     ).toBeUndefined();
   }
+});
+
+test("only a plain cursor key has a form for application cursor keys", () => {
+  for (const key of "ABCDHF") {
+    expect(cursorKey("\x1b[" + key, true)).toBe("\x1bO" + key);
+    expect(cursorKey("\x1b[" + key, false)).toBe("\x1b[" + key);
+  }
+  for (const data of ["\x1b[1;2A", "\x1b[3~", "\x1b[Z", "[A", "a"])
+    expect(cursorKey(data, true)).toBe(data);
 });

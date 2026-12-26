@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 // A walk of tab and pane commands, by key and by pointer. Each seed gives
 // the same commands every time. After each command the window must be one a
 // person can use: one pane has the keyboard, the strip shows one tab for each
-// group, and a typed word reaches that pane and no other.
+// group, and a typed word reaches that pane and no other. Now and then a
+// second command comes right after the first, with the word right after it.
 export async function walk(page, origin) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error.message)));
@@ -97,6 +98,22 @@ export async function walk(page, origin) {
         .sessions.map(({ id }) => [id, window.canopyDesk.typed(id)]),
     );
   let count = 0;
+  let pairs = 0;
+  const keyed = /^(Meta|Control)\+/;
+  // How many panes a command leaves. A closed or reopened tab can have any
+  // number of them.
+  const leaves = (panes, { name }) => {
+    if (/^Meta\+(Alt\+w|Shift\+t)$/.test(name)) return NaN;
+    if (name === "Meta+t") return panes + 1;
+    if (panes && /^Meta\+(Shift\+)?d$/.test(name)) return panes + 1;
+    return panes && name === "Meta+w" ? panes - 1 : panes;
+  };
+  // The steps of a change wait, so that the next keys come before its end.
+  const slow = (step) =>
+    page.evaluate((step) => {
+      for (const kind of ["create", "select", "remember", "close", "reopen"])
+        window.canopyDesk[step](kind);
+    }, step);
   for (const seed of seeds) {
     let state = Number(seed) * 7919;
     const next = () => {
@@ -106,35 +123,49 @@ export async function walk(page, origin) {
     await page.goto(origin + "/index.html?platform=mac&titlebar=1#tabs");
     await page.evaluate(() => localStorage.clear());
     await page.reload();
+    // No shell runs a program, so a close asks nothing.
+    await page.evaluate((most) => {
+      for (let id = 1; id < most; id++) window.canopyDesk.idle(id);
+    }, steps * 10);
     const trail = [];
     const told = () => `seed ${seed}: ${trail.join(", ")}`;
     for (let step = 0; step < steps; step++) {
       const before = await rest();
       assert.ok(before.good, `${told()} left ${JSON.stringify(before)}`);
-      // No shell runs a program, so a close asks nothing.
-      await page.evaluate(() => {
-        for (const { id } of window.canopyDesk.state().sessions)
-          window.canopyDesk.idle(id);
-      });
-      let pick = next() * total;
-      let move = moves.find((move) => (pick -= move.weight) < 0);
+      const choose = () => {
+        let pick = next() * total;
+        return moves.find((move) => (pick -= move.weight) < 0);
+      };
+      let move = choose();
       const opens = /^(Meta\+t|Meta\+d|Meta\+Shift\+d|click \+)$/;
       if (before.sessions === 0)
         move = moves[next() < 0.7 ? 0 : 5]; // New tab, or Reopen closed tab.
       else if (before.sessions >= 7 && opens.test(move.name)) move = moves[3];
       // Now and then the word comes at once, before the window is at rest.
       const early = next() < 0.3 && /^(Meta|Control)\+[^A]*$/.test(move.name);
+      let second = next() < 0.25 && keyed.test(move.name) && choose();
+      if (second && !keyed.test(second.name)) second = moves[0];
       const word = `w${seed}x${step}`;
       const was = await typed();
-      trail.push(early ? move.name + " and type at once" : move.name);
+      const at = second ? " and at once " + second.name : "";
+      trail.push(move.name + at + (early || second ? " and type at once" : ""));
+      if (second) await slow("holdStep");
       await move.run(next);
-      if (early) await page.keyboard.type(word);
+      if (second) await second.run();
+      if (early || second) await page.keyboard.type(word);
+      if (second) {
+        await slow("letGo");
+        pairs++;
+      }
       const after = await rest();
       assert.ok(after.good, `${told()} left ${JSON.stringify(after)}`);
       assert.deepEqual(errors, [], told());
       count++;
+      const left = second && leaves(leaves(before.sessions, move), second);
+      if (second && !Number.isNaN(left))
+        assert.equal(after.sessions, left, `${told()}: panes left`);
       if (after.sessions === 0) continue;
-      if (!early) await page.keyboard.type(word);
+      if (!early && !second) await page.keyboard.type(word);
       const got = await page
         .waitForFunction(
           ([id, word]) => window.canopyDesk.typed(id).endsWith(word),
@@ -153,5 +184,7 @@ export async function walk(page, origin) {
           assert.equal(now.get(id), text, `${told()}: pane ${id} got keys`);
     }
   }
-  console.log(`Browser passed a walk of ${count} tab and pane commands`);
+  console.log(
+    `Browser passed a walk of ${count} tab and pane commands, ${pairs} of them with a second one at once`,
+  );
 }

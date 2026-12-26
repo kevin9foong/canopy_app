@@ -41,3 +41,8 @@ export function macTextKey(event: Key): string | undefined {
   ];
   return macTextKeys[chord.filter(Boolean).join("+")];
 }
+
+/** A cursor key in the form that a program asked for with application cursor
+ * keys (DECCKM). A key with a modifier has one form, and so has other input. */
+export const cursorKey = (data: string, application: boolean) =>
+  application ? data.replace(/^\x1b\[([A-DFH])$/, "\x1bO$1") : data;

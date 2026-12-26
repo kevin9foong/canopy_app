@@ -37,7 +37,7 @@
   flex: 0 1 auto;
   width: 190px;
   min-width: 96px;
-  border-radius: 6px;
+  border-radius: var(--r-control);
   color: var(--tab-text);
   transition:
     background 0.12s,
@@ -82,7 +82,7 @@
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-control);
   background: none;
   color: inherit;
   font: inherit;

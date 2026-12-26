@@ -629,6 +629,81 @@ export async function tabs(page, origin) {
   );
   await focused((await desk()).active);
 
+  // A full strip keeps each tab at its smallest width. A name such as
+  // "Terminal 12" still shows whole there: the close button takes the end
+  // of a tab only while it shows.
+  while ((await desk()).groups.length < 14) {
+    const count = (await desk()).groups.length;
+    await press("Meta+t");
+    await page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length > count,
+      count,
+    );
+  }
+  const room = (name) =>
+    tab(name).evaluate((node) => {
+      const label = node.querySelector(".tab-label").getBoundingClientRect();
+      const close = node.parentElement.querySelector(".tab-close");
+      return {
+        whole:
+          node.querySelector(".tab-label").scrollWidth <=
+          Math.ceil(label.width),
+        shows: getComputedStyle(close).opacity !== "0",
+        clear: label.right <= close.getBoundingClientRect().left,
+      };
+    });
+  const rest = (await names()).at(-4);
+  assert.equal(rest.length, "Terminal 12".length);
+  await page.mouse.move(400, 300);
+  let look = await room(rest);
+  assert.deepEqual([look.whole, look.shows], [true, false]);
+  // Under the pointer the button shows, and the name ends before it.
+  await tab(rest).hover();
+  look = await room(rest);
+  assert.deepEqual([look.shows, look.clear], [true, true]);
+  await page.mouse.move(400, 300);
+  const last = (await names()).at(-1);
+  await selected(last);
+  // The tab in view keeps its button, and is wider so that its name is
+  // whole beside it.
+  look = await room(last);
+  assert.deepEqual(look, { whole: true, shows: true, clear: true });
+  // The strip scrolls when it is full. Its edge fades on each side where
+  // tabs are out of view, and the tab in view stays clear of the fade.
+  const more = (side) =>
+    page.waitForFunction(
+      (side) =>
+        (document.querySelector("[role=tablist]").dataset.more ?? "none") ===
+        side,
+      side,
+    );
+  await more("start");
+  await press("Meta+1");
+  await more("end");
+  for (let step = 0; step < 12; step++) {
+    await press("Meta+Shift+BracketRight");
+    if ((await strip.getAttribute("data-more")) === "both") break;
+  }
+  await more("both");
+  const clear = await strip.evaluate((list) => {
+    const tab = list.querySelector(".tab[data-current]");
+    return Math.round(
+      list.getBoundingClientRect().right - tab.getBoundingClientRect().right,
+    );
+  });
+  assert(clear >= 24, `the tab in view is ${clear}px from the faded edge`);
+  // The fade follows a scroll by the wheel, and goes when all tabs fit.
+  await strip.evaluate((list) => (list.scrollLeft = 0));
+  await more("end");
+  await strip.evaluate((list) => (list.scrollLeft = list.scrollWidth));
+  await more("start");
+  for (const id of (await desk()).groups) await idle(id);
+  await open((await desk()).groups[1]);
+  await item("Close tabs to the right").click();
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 2,
+  );
+  await more("none");
   // Other platforms keep the sidebar until the person hides it.
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.goto(origin + "/index.html#tabs");
@@ -641,6 +716,8 @@ export async function tabs(page, origin) {
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await strip.waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
+  // A strip with all its tabs in view has no faded edge.
+  assert.equal(await strip.getAttribute("data-more"), null);
   // Windows keeps Quit in the footer, and the Live label. New tab shows
   // once here too, in the strip.
   await create.waitFor();

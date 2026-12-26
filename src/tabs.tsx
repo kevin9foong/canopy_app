@@ -64,6 +64,29 @@ export function TabStrip({
     current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [currentId, place, tabs.length]);
 
+  // The strip scrolls when it is full. Its edge fades where tabs are out
+  // of view on that side.
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = list.current;
+    if (!strip) return;
+    const mark = () => {
+      const start = strip.scrollLeft > 1;
+      const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      if (start || end)
+        strip.dataset.more = start && end ? "both" : start ? "start" : "end";
+      else delete strip.dataset.more;
+    };
+    mark();
+    strip.addEventListener("scroll", mark, { passive: true });
+    const sized = new ResizeObserver(mark);
+    sized.observe(strip);
+    return () => {
+      strip.removeEventListener("scroll", mark);
+      sized.disconnect();
+    };
+  }, [currentId, place, tabs.length]);
+
   const drag = useRef<Drag>(undefined);
   const dragged = useRef(false);
   // The press slid far enough to lift the tab, wherever it came down.
@@ -99,7 +122,7 @@ export function TabStrip({
           create();
       }}
     >
-      <div role="tablist" aria-label="Terminal tabs">
+      <div ref={list} role="tablist" aria-label="Terminal tabs">
         {tabs.map((tab, index) => {
           const moving = lifted?.id === tab.id;
           // Tabs between the old and the new place make room.

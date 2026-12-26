@@ -25,11 +25,30 @@
   padding-left: 84px;
 }
 .tab-strip [role="tablist"] {
+  --fade: 28px;
   display: flex;
   gap: 4px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* The tab in view stops short of an edge that fades. */
+  scroll-padding-inline: var(--fade);
+}
+/* Where tabs are out of view, that edge of the strip fades. */
+.tab-strip [role="tablist"][data-more="start"] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade));
+}
+.tab-strip [role="tablist"][data-more="end"] {
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+}
+.tab-strip [role="tablist"][data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade),
+    #000 calc(100% - var(--fade)),
+    transparent
+  );
 }
 .tab-strip .tab {
   position: relative;
@@ -64,7 +83,10 @@
 .tab-strip .tab:hover {
   background: var(--tab-hover);
 }
+/* The tab in view always shows its close button, so in a full strip it is
+   wider than the others, as in a browser, and its name stays whole. */
 .tab-strip .tab[data-current] {
+  min-width: 116px;
   background: var(--tab-current);
   color: var(--tab-text-current);
 }
@@ -91,8 +113,15 @@
   flex: 1;
   min-width: 0;
   height: 28px;
-  padding: 0 28px 0 10px;
+  padding: 0 10px;
   text-align: start;
+}
+/* The close button takes the end of a tab only while it shows, so that a
+   narrow tab at rest has that room for its name. */
+.tab-strip
+  .tab:is(:hover, [data-current], :has(.tab-close:focus-visible))
+  [role="tab"] {
+  padding-right: 28px;
 }
 .tab-strip .tab-label {
   flex: 1;

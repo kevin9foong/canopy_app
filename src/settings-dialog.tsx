@@ -56,7 +56,27 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   }, []);
   // The window is light or dark now. Each kind keeps its own colours.
   const light = useLightPalette();
-  const coloursKey = light ? "lightColours" : "darkColours";
+  // A window that follows the computer shows the colours of both kinds, so
+  // that a person chooses the ones for the night in the day.
+  const colours = (key: "lightColours" | "darkColours", label: string) => (
+    <div className="settings-row">
+      <label htmlFor={"settings-" + key}>{label}</label>
+      <select
+        id={"settings-" + key}
+        value={settings[key]}
+        onChange={(event) => change({ [key]: event.currentTarget.value })}
+      >
+        <option value="">Canopy</option>
+        {colourThemes
+          .filter((theme) => theme.light === (key === "lightColours"))
+          .map((theme) => (
+            <option key={theme.id} value={theme.id}>
+              {theme.name}
+            </option>
+          ))}
+      </select>
+    </div>
+  );
   const changed = (Object.keys(defaultSettings) as (keyof Settings)[]).some(
     (key) => settings[key] !== defaultSettings[key],
   );
@@ -104,25 +124,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               </label>
             ))}
           </div>
-          <div className="settings-row">
-            <label htmlFor="settings-colours">Colours</label>
-            <select
-              id="settings-colours"
-              value={settings[coloursKey]}
-              onChange={(event) =>
-                change({ [coloursKey]: event.currentTarget.value })
-              }
-            >
-              <option value="">Canopy</option>
-              {colourThemes
-                .filter((colours) => colours.light === light)
-                .map((colours) => (
-                  <option key={colours.id} value={colours.id}>
-                    {colours.name}
-                  </option>
-                ))}
-            </select>
-          </div>
+          {settings.theme === "system" ? (
+            <>
+              {colours("lightColours", "Light mode colours")}
+              {colours("darkColours", "Dark mode colours")}
+            </>
+          ) : (
+            colours(light ? "lightColours" : "darkColours", "Colours")
+          )}
           <div className="settings-row">
             <label htmlFor="settings-font">Font</label>
             <input

@@ -293,6 +293,37 @@ export async function settings(page, origin, capture) {
     [(await stored()).darkColours, (await stored()).lightColours],
     ["dracula", "gruvbox-light"],
   );
+  // A window that follows the computer shows both, so that a person sets
+  // the colours for the night in the day.
+  await theme("Match system").check();
+  assert.equal(await colours.count(), 0);
+  const day = dialog.getByLabel("Light mode colours");
+  const night = dialog.getByLabel("Dark mode colours");
+  assert.deepEqual(
+    [await day.inputValue(), await night.inputValue()],
+    ["gruvbox-light", "dracula"],
+  );
+  const listed = (select) => select.locator("option").allInnerTexts();
+  assert((await listed(day)).includes("Gruvbox Light"));
+  assert(!(await listed(day)).includes("Dracula"));
+  assert((await listed(night)).includes("Dracula"));
+  assert(!(await listed(night)).includes("Gruvbox Light"));
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.body).backgroundColor === "rgb(251, 241, 199)",
+  );
+  // The colours for the dark window change while the window is light.
+  await night.selectOption({ label: "Tokyo Night" });
+  assert.equal((await stored()).darkColours, "tokyo-night");
+  assert.equal((await shown()).window, "rgb(251, 241, 199)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(
+    () => getComputedStyle(document.body).backgroundColor === "rgb(26, 27, 38)",
+  );
+  await night.selectOption({ label: "Dracula" });
+  await theme("Dark").check();
+  assert.equal(await colours.inputValue(), "dracula");
   // The colours are there after a relaunch, before Settings opens.
   await page.reload();
   await focused(1);

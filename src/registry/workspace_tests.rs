@@ -347,6 +347,30 @@ fn a_request_behind_a_shell_start_that_hangs_gives_up() -> Result<()> {
 }
 
 #[test]
+fn quit_does_not_wait_for_a_shell_start_that_hangs() -> Result<()> {
+    let root = Folder::new("hung-quit")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let starting = registry.launch.lock().unwrap();
+    let done = thread::scope(|scope| {
+        let (tell, told) = mpsc::channel();
+        let registry = &registry;
+        scope.spawn(move || {
+            registry.shutdown();
+            tell.send(())
+        });
+        let done = told.recv_timeout(BUDGET);
+        drop(starting);
+        done
+    });
+    done.context("Quit still waits for the start")?;
+    until("the shell of the first pane ends", || {
+        registry
+            .list(1)
+            .is_ok_and(|state| state.sessions.iter().all(|s| s.ended))
+    })
+}
+
+#[test]
 fn a_new_tab_waits_for_a_shell_that_starts_in_another_window() -> Result<()> {
     let root = Folder::new("starting")?;
     let registry = Registry::open(launch(&root.0))?;

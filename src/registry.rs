@@ -1275,7 +1275,11 @@ impl Registry {
 
     #[cfg(target_os = "macos")]
     pub fn shutdown(&self) {
-        self.launch.lock().unwrap().take();
+        // Quit does not wait for a shell start that hangs. The process ends
+        // after this, so that start can open nothing a person would see.
+        if let Ok(mut launch) = self.turn() {
+            launch.take();
+        }
         let sessions = self.state.lock().unwrap().sessions.clone();
         for entry in sessions.values() {
             entry.shutdown();

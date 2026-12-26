@@ -129,6 +129,47 @@ export async function tabs(page, origin) {
     await tab("Terminal 1").getAttribute("aria-description"),
     /2 panes/,
   );
+  // A tab with more than one pane says how many in one way, in the strip
+  // and in the sidebar: a quiet badge in the colour of the tab's name.
+  const badge = (root) =>
+    root.locator(".tab-panes").evaluate((node) => {
+      const look = getComputedStyle(node);
+      return {
+        text: node.textContent,
+        line: look.borderTopWidth + " " + look.borderRadius,
+        size: look.fontSize,
+        quiet: look.color === getComputedStyle(node.closest("button")).color,
+      };
+    });
+  const stripBadge = await badge(strip);
+  assert.deepEqual(stripBadge, {
+    text: "2",
+    line: "1px 4px",
+    size: "11px",
+    quiet: true,
+  });
+  await press("Meta+b");
+  assert.deepEqual(await badge(sidebar), stripBadge);
+  // The light palette colours the words of the sidebar, and not the badge.
+  const palette = (name) =>
+    page.evaluate((name) => {
+      const root = document.documentElement;
+      const before = root.dataset.palette;
+      if (name) root.dataset.palette = name;
+      else delete root.dataset.palette;
+      return before;
+    }, name);
+  const dark = await palette("light");
+  assert.equal((await badge(sidebar)).quiet, true);
+  await palette(dark);
+  assert.equal(
+    await sidebar
+      .getByRole("button", { name: "Terminal 1" })
+      .getAttribute("aria-description"),
+    "2 panes",
+  );
+  await press("Meta+b");
+  await strip.waitFor();
 
   // Output in a background tab marks it. Selecting the tab clears the mark.
   await page.evaluate(() => window.canopyDesk.unread(2));

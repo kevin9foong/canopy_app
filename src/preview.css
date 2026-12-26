@@ -36,9 +36,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 10px 8px var(--gutter);
   background: var(--raised);
-  border-bottom: 1px solid var(--line);
 }
 .preview header h2 {
   margin: 0;
@@ -62,6 +60,13 @@
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 4px 10px;
+}
+/* Every button of the header has the line of Close. */
+.preview header button {
+  border-color: #525a68;
+}
+:root[data-palette="light"] .preview header button {
+  border-color: var(--control);
 }
 .preview button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 16%, transparent);

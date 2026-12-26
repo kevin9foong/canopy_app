@@ -1,15 +1,19 @@
+import { useSyncExternalStore } from "react";
 import type { ITheme } from "@xterm/xterm";
 
 export function isLightPalette() {
   return document.documentElement.dataset.palette === "light";
 }
 
-export function setLightPalette(enabled: boolean) {
-  const root = document.documentElement;
-  if (enabled) root.dataset.palette = "light";
-  else delete root.dataset.palette;
-  window.dispatchEvent(new Event("canopy-palette"));
+function onPalette(changed: () => void) {
+  window.addEventListener("canopy-palette", changed);
+  return () => window.removeEventListener("canopy-palette", changed);
 }
+
+/** Whether the window is light now. The theme can change under an open
+ * dialog, from another window or with the appearance of the computer. */
+export const useLightPalette = () =>
+  useSyncExternalStore(onPalette, isLightPalette);
 
 // The dark colours are values, and not read from the page: a terminal in a
 // tab that is out of view is not in the page, and has no colours to read.

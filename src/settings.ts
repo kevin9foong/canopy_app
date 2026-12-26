@@ -61,7 +61,7 @@ export function parseSettings(raw: string | null): Settings {
     options.find((option) => option === value);
   const flag = (value: unknown, fallback: boolean) =>
     typeof value === "boolean" ? value : fallback;
-  const size = Number(stored.fontSize);
+  const size = stored.fontSize;
   const colours = (value: unknown, light: boolean) =>
     typeof value === "string" ? (findColours(value, light)?.id ?? "") : "";
   return {
@@ -69,9 +69,10 @@ export function parseSettings(raw: string | null): Settings {
     darkColours: colours(stored.darkColours, false),
     lightColours: colours(stored.lightColours, true),
     font: typeof stored.font === "string" ? fontName(stored.font) : "",
-    fontSize: Number.isFinite(size)
-      ? Math.min(fontSizes.max, Math.max(fontSizes.min, Math.round(size)))
-      : defaultSettings.fontSize,
+    fontSize:
+      typeof size === "number" && Number.isFinite(size)
+        ? Math.min(fontSizes.max, Math.max(fontSizes.min, Math.round(size)))
+        : defaultSettings.fontSize,
     cursor: choice(cursors, stored.cursor) ?? defaultSettings.cursor,
     cursorBlink: flag(stored.cursorBlink, defaultSettings.cursorBlink),
     optionIsMeta: flag(stored.optionIsMeta, defaultSettings.optionIsMeta),
@@ -94,11 +95,8 @@ export function loadSettings(): Settings {
 /** Apply the settings to every open terminal, and keep them for the next
  * launch. They still apply to this window when they cannot be stored. */
 export function saveSettings(next: Settings): boolean {
-  const theme = loadSettings().theme;
   current = parseSettings(JSON.stringify(next));
-  // Only a new theme sets the palette. The palette of a window can also
-  // come from the Light palette choice, which another setting must keep.
-  if (current.theme !== theme) applyTheme(current);
+  applyTheme(current);
   applyColours();
   window.dispatchEvent(new Event(settingsEvent));
   try {

@@ -38,6 +38,7 @@ export async function rename(page, origin) {
   await item("Tab actions").click();
   await dialog.waitFor();
   // The heading says what the field is for, so no label repeats it.
+  await dialog.getByRole("heading", { name: "Rename tab" }).waitFor();
   assert.equal(await dialog.getByText("Tab name", { exact: true }).count(), 0);
   assert.equal(await field.inputValue(), "");
   assert.equal(await field.getAttribute("placeholder"), "vim notes.md");

@@ -11,7 +11,7 @@ import {
   themes,
   type Settings,
 } from "./settings";
-import { isLightPalette } from "./palette";
+import { useLightPalette } from "./palette";
 import { colourThemes } from "./terminal-themes";
 import "./shortcuts.css";
 import "./settings-dialog.css";
@@ -55,12 +55,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     return () => element.close();
   }, []);
   // The window is light or dark now. Each kind keeps its own colours.
-  const [light, setLight] = useState(isLightPalette);
-  useEffect(() => {
-    const update = () => setLight(isLightPalette());
-    window.addEventListener("canopy-palette", update);
-    return () => window.removeEventListener("canopy-palette", update);
-  }, []);
+  const light = useLightPalette();
   const coloursKey = light ? "lightColours" : "darkColours";
   const changed = (Object.keys(defaultSettings) as (keyof Settings)[]).some(
     (key) => settings[key] !== defaultSettings[key],
@@ -75,7 +70,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="settings-title" className="dialog-title">
           Settings
         </h2>
@@ -245,7 +240,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </section>
         {failed && (
           <p role="alert">
-            Couldn’t save the settings. They apply until this window closes.
+            Could not save the settings. They apply until this window closes.
           </p>
         )}
         <button

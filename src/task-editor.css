@@ -26,10 +26,10 @@ dialog.task-editor {
 }
 .task-editor fieldset {
   min-width: 0;
-  padding: var(--te-gap) 18px 18px;
+  padding: var(--te-gap) var(--gutter) 18px;
   margin: 0;
   border: 0;
-  border-block: 1px solid var(--te-line);
+  border-bottom: 1px solid var(--te-line);
 }
 .task-editor .te-grid {
   display: grid;
@@ -52,7 +52,7 @@ dialog.task-editor {
   flex: 1 1 155px;
 }
 .task-editor .te-bar {
-  padding: var(--te-gap) 18px;
+  padding: var(--te-gap) var(--gutter);
   flex-wrap: wrap;
 }
 .task-editor .te-bar span:first-child {

@@ -48,17 +48,21 @@ main {
   position: absolute;
   z-index: 5;
   top: 0;
-  right: 14px;
+  right: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100% - 14px);
+  max-width: calc(100% - 8px);
   box-sizing: border-box;
   padding: 6px 10px;
-  background: #222732;
-  border: 1px solid #525a68;
-  border-radius: 5px;
+  background: #242830;
+  border: 1px solid #48505e;
+  border-radius: 7px;
+  box-shadow: 0 6px 18px #0006;
   white-space: nowrap;
+}
+:root[data-palette="light"] .terminal-find:not([hidden]) {
+  box-shadow: 0 6px 18px #0003;
 }
 .terminal-find span {
   font-variant-numeric: tabular-nums;
@@ -102,7 +106,7 @@ main {
   background: var(--graphite);
   color: inherit;
   border: 1px solid var(--accent);
-  border-radius: 3px;
+  border-radius: 6px;
 }
 main.ended::after {
   content: "Session ended";
@@ -110,6 +114,8 @@ main.ended::after {
   inset: 0;
   display: grid;
   place-content: center;
+  /* The margins of main are 12px wider on the left than on the right. */
+  padding-right: 12px;
   pointer-events: none;
   color: #aab3c2;
   text-align: center;

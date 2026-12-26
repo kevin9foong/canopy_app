@@ -54,7 +54,7 @@ Use a disposable terminal and enlarge it beyond 120 columns. Print a known marke
 
 ## Screen reader mode
 
-Start VoiceOver on a disposable desktop if available. Open Keyboard shortcuts with Ctrl+Shift+/ and Tab to Screen reader mode. Use Space to enable it and Escape to return. Print a unique line. Check readable terminal rows, fresh spoken output and typing without duplicate characters. Split the terminal and switch focus. Only the focused pane should announce output. Check that Find reads the result count and that closing the board restores the same pane. Disable the option and confirm announcements stop. Reopening a destroyed window should start with the option off. Keep VoiceOver, keyboard-only and accessibility-tree observations separate. Report any unsupported shortcuts, duplicate speech, stale text or missing input.
+Start VoiceOver on a disposable desktop if available. Open Settings with ⌘, and Tab to Screen reader mode. Use Space to enable it and Escape to return. Print a unique line. Check readable terminal rows, fresh spoken output and typing without duplicate characters. Split the terminal and switch focus. Only the focused pane should announce output. Check that Find reads the result count and that closing the board restores the same pane. Disable the option and confirm announcements stop. Reopening a destroyed window should start with the option off. Keep VoiceOver, keyboard-only and accessibility-tree observations separate. Report any unsupported shortcuts, duplicate speech, stale text or missing input.
 
 ## Checks to repeat
 

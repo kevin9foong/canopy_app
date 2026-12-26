@@ -8,11 +8,13 @@ export async function reader(page) {
   const screen = pane(1).locator(".xterm-rows");
   const regions = page.locator(".xterm [aria-live]");
   const trees = page.locator(".xterm-accessibility-tree");
-  const mode = page.getByRole("checkbox", { name: "Screen reader mode" });
+  // The mode is a switch in Settings, and the keyboard reaches it.
+  const mode = page.getByRole("switch", { name: "Screen reader mode" });
   async function toggle(enabled) {
-    await page.keyboard.press("Control+Shift+Slash");
+    await page.keyboard.press("Control+Comma");
+    await mode.waitFor();
     assert.equal(await mode.isChecked(), !enabled);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 14; i++) {
       if (await mode.evaluate((input) => input.matches(":focus"))) break;
       await page.keyboard.press("Tab");
     }

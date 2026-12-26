@@ -259,18 +259,27 @@ async function exercise(root, scale) {
     await capture(name + "-prompt");
   }
 
+  // The theme is in Settings. The choice has the keyboard when the capture
+  // is taken, so the capture shows its focus ring.
   async function toggle(light) {
-    await button("Keyboard shortcuts").click();
-    const help = dialog("Keyboard shortcuts");
-    const choice = help.getByRole("checkbox", { name: "Light palette" });
-    await choice.waitFor();
-    assert.equal(await choice.isChecked(), !light);
-    await choice.focus();
-    await key("Space");
-    assert.equal(await choice.isChecked(), light);
+    await button("Settings").click();
+    const settings = dialog("Settings");
+    const was = settings.getByRole("radio", {
+      name: light ? "Dark" : "Light",
+      exact: true,
+    });
+    const next = settings.getByRole("radio", {
+      name: light ? "Light" : "Dark",
+      exact: true,
+    });
+    await was.waitFor();
+    assert.equal(await was.isChecked(), true);
+    await was.focus();
+    await key(light ? "ArrowRight" : "ArrowLeft");
+    assert.equal(await next.isChecked(), true);
     await capture((light ? "light" : "dark") + "-focus");
     await key("Escape");
-    await hidden(help);
+    await hidden(settings);
   }
 
   async function openBoard(count) {

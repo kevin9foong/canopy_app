@@ -76,12 +76,7 @@
   gap: 4px;
 }
 .shortcut-help .shortcut-options {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-.shortcut-help .shortcut-options .palette-choice {
-  margin-top: 0;
+  margin-top: 16px;
 }
 .shortcut-binding select {
   color: inherit;

@@ -191,14 +191,16 @@ export async function parity({
       ),
     );
     report.abandonedPaste = "resumed before clipboard completion";
+    // The theme is in Settings: Dark and Light take turns.
     const togglePalette = async () => {
-      await page
-        .getByRole("button", { name: "Keyboard shortcuts", exact: true })
-        .click();
-      const palette = page.getByRole("checkbox", { name: "Light palette" });
-      await palette.click();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      const dark = settings.getByRole("radio", { name: "Dark", exact: true });
+      await dark.waitFor();
+      const next = (await dark.isChecked()) ? "Light" : "Dark";
+      await settings.getByRole("radio", { name: next, exact: true }).check();
       await press("Escape");
-      await palette.waitFor({ state: "hidden" });
+      await settings.waitFor({ state: "hidden" });
       await prompt();
     };
     await togglePalette();

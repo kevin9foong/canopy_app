@@ -41,7 +41,7 @@ import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
-import { loadSettings, saveSettings, settingsEvent } from "./settings";
+import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
 import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
@@ -1326,10 +1326,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {help && (
         <ShortcutHelp
           keys={keys}
-          screenReader={screenReader}
-          onScreenReader={(screenReader) =>
-            saveSettings({ ...loadSettings(), screenReader })
-          }
           onChange={setKeys}
           onClose={() => setHelp(false)}
         />

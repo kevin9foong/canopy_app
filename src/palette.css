@@ -169,6 +169,11 @@
     color: var(--ink);
     background: var(--hover);
   }
+  /* The hover of the board's other buttons darkens them. These two show
+     it another way, as in the dark palette. */
+  .task-board .board-lanes .task-choice button:enabled:hover {
+    filter: none;
+  }
   .task-board .board-tools button.board-new,
   .task-editor button[type="submit"],
   .task-queue .queue-start,

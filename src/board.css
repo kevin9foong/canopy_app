@@ -26,7 +26,6 @@
   border-bottom: 1px solid var(--edge);
 }
 .board-tools > div,
-.board-meta,
 .board-lanes h2 {
   display: flex;
   align-items: center;
@@ -212,7 +211,11 @@
   border-color: var(--accent, #a6d4ff);
   background: #232b38;
 }
+/* The box lies on the card, so the strip under it is the card too. */
 .task-board .board-lanes .task-choice > input {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 1;
   align-self: start;
   width: 16px;
   height: 16px;
@@ -222,7 +225,7 @@
   accent-color: #abd7ff;
 }
 .task-board .board-lanes .task-choice button.board-card {
-  grid-column: 2;
+  grid-area: 1 / 1 / auto / -1;
   margin: 0;
   border: 0;
   background: none;
@@ -232,10 +235,7 @@
   filter: none;
 }
 .task-board .board-lanes .task-choice > input + button.board-card {
-  padding-left: 10px;
-}
-.task-board .board-lanes .task-choice > button.board-card:first-child {
-  grid-column: 1 / -1;
+  padding-left: 38px;
 }
 /* WebKit cuts off a ring that reaches outside the choice around the card. */
 .task-board .task-choice button.board-card:focus-visible {
@@ -246,6 +246,9 @@
 .task-actions {
   grid-column: 1 / -1;
   display: flex;
+  /* In a narrow card with three actions, Run now takes a line of its own
+     at the end, so no label breaks. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 0 6px 6px;
@@ -257,6 +260,9 @@
   background: none;
   color: var(--muted);
   font-size: 12px;
+  /* An action that is off for a moment, while the queue is written, does
+     not blink. */
+  transition: opacity 0.12s;
 }
 .task-board .board-lanes .task-actions button:enabled:hover {
   background: #ffffff14;
@@ -265,6 +271,7 @@
 }
 .task-board .board-lanes .task-actions button:disabled {
   opacity: 0.5;
+  transition-delay: 0.25s;
 }
 .task-actions .task-run {
   margin-left: auto;
@@ -272,5 +279,8 @@
 @media (prefers-reduced-motion: reduce) {
   .task-choice {
     transition: none;
+  }
+  .task-board .board-lanes .task-actions button {
+    transition-duration: 0s;
   }
 }

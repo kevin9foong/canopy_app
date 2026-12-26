@@ -419,6 +419,23 @@ export async function panes(page, origin) {
       await press("Escape");
       await focused(4);
     },
+    // The tabs are off while a move is on its way, so the click that ends
+    // a drag does not come. The next click can be one from the keyboard.
+    async "Enter on a tab selects it after a drag moved a tab"() {
+      await two();
+      const { x, y } = await middle(0);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 200, y, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForFunction(
+        () => typeof window.canopyDesk.state().groups[1] === "object",
+      );
+      await focused(3);
+      await tab(1).focus();
+      await press("Enter");
+      await focused(2);
+    },
   };
   for (const [name, run] of Object.entries(cases)) {
     try {

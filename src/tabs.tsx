@@ -144,10 +144,13 @@ export function TabStrip({
                     .join(", ") || undefined
                 }
                 disabled={disabled}
-                onClick={() => {
+                onClick={(event) => {
                   ended.current = slid.current;
-                  if (dragged.current) dragged.current = false;
-                  else select(tab.id);
+                  // A drag swallows the click of its own release. A click
+                  // from the keyboard is never that one.
+                  const release = dragged.current && event.detail > 0;
+                  dragged.current = false;
+                  if (!release) select(tab.id);
                 }}
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);

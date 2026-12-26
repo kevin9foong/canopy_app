@@ -34,13 +34,20 @@ import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
-import { pasteReads } from "./paste";
+import { pasteable, pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
 import { macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
 import { promptMarks } from "./prompt-marks";
+import type { Typing } from "./type-ahead";
+
+// xterm says only inside that data came from a person. The rest is what the
+// terminal answers to a program.
+type Internals = {
+  _core?: { coreService?: { onUserInput?(listener: () => void): unknown } };
+};
 
 export function App({
   client,
@@ -50,7 +57,7 @@ export function App({
   switching,
   shown = true,
   focusTerminal,
-  pasteText,
+  typing,
   readSelection,
   readScreen,
   focused = true,
@@ -73,8 +80,9 @@ export function App({
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
-  /** Type text as a paste does, such as the path of a dropped file. */
-  pasteText?: RefObject<((text: string) => void) | null>;
+  /** Input that did not come through the keyboard of this terminal, such as
+   * the path of a dropped file. */
+  typing?: RefObject<Typing | null>;
   focused?: boolean;
   screenReader?: boolean;
   footerHost?: HTMLElement;
@@ -370,7 +378,6 @@ export function App({
       focusTerminal.current = () => {
         if (quit.current && !node.inert) term.focus();
       };
-    if (pasteText) pasteText.current = (text) => term.paste(text);
     const reads = pasteReads();
     let focusGeneration = 0;
     const invalidatePaste = () => {
@@ -380,6 +387,7 @@ export function App({
     const fail = () => {
       if (!active) return;
       active = false;
+      drawn();
       invalidatePaste();
       term.options.disableStdin = true;
       term.write("\x18\x1b[?25l");
@@ -389,15 +397,54 @@ export function App({
     const input = inputWake();
     const unwatch = watchInput(client, input.wake);
     let pasteBuffer: string[] | undefined;
-    const enqueue = (pending: string | Promise<string>) => {
-      if (!active || !ready || node.inert) return;
+    // Before the screen is drawn, the terminal does not know the modes of
+    // its program, such as bracketed paste. Input waits for them, in order.
+    let drawn = () => {};
+    const redraw = () => new Promise<void>((done) => (drawn = done));
+    let drawing = redraw();
+    const enqueue = (input: () => string | Promise<string>) => {
+      if (!active || node.inert) return;
+      const pending = ready
+        ? input()
+        : drawing.then(() => (active ? input() : ""));
       void sendInput(client, pending).catch(fail);
     };
     term.onBell(() => rings.current?.());
+    let typed = false;
+    (term as unknown as Internals)._core?.coreService?.onUserInput?.(
+      () => (typed = true),
+    );
     term.onData((data) => {
+      const person = typed;
+      typed = false;
       if (pasteBuffer) pasteBuffer.push(data);
-      else enqueue(data);
+      // An old question in the restored output has had its answer.
+      else if (ready || person) enqueue(() => data);
     });
+    // xterm emits normalized, optionally bracketed paste via onData.
+    const pasted = (text: string) => {
+      pasteBuffer = [];
+      try {
+        term.paste(pasteable(text));
+        return pasteBuffer.join("");
+      } finally {
+        pasteBuffer = undefined;
+      }
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.target === field || !event.clipboardData) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const text = event.clipboardData.getData("text/plain");
+      enqueue(() => pasted(text));
+    };
+    node.addEventListener("paste", onPaste, true);
+    if (typing)
+      typing.current = {
+        text: (data) => enqueue(() => data),
+        paste: (text) => enqueue(() => pasted(text)),
+        pasteClipboard: () => enqueue(() => clipboard("paste")),
+      };
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
     const resize = () => {
@@ -450,16 +497,8 @@ export function App({
             text &&
             generation === focusGeneration &&
             term.textarea === document.activeElement
-          ) {
-            // xterm emits normalized, optionally bracketed paste via onData.
-            pasteBuffer = [];
-            try {
-              term.paste(text);
-              return pasteBuffer.join("");
-            } finally {
-              pasteBuffer = undefined;
-            }
-          }
+          )
+            return pasted(text);
         }
       } catch {
         if (!active) return "";
@@ -552,7 +591,7 @@ export function App({
           taken();
           if (event.repeat) return;
           if (command === "terminal.copy") void clipboard("copy");
-          else enqueue(clipboard("paste"));
+          else enqueue(() => clipboard("paste"));
           return;
         case "terminal.select-all":
           taken();
@@ -560,7 +599,7 @@ export function App({
           return;
         case "terminal.clear":
           taken();
-          term.clear();
+          prompts.clearTerminal();
           return;
         case "terminal.scroll-top":
           taken();
@@ -574,7 +613,7 @@ export function App({
       const text = platform === "mac" ? macTextKey(event) : undefined;
       if (text && event.target === term.textarea) {
         taken();
-        enqueue(text);
+        term.input(text);
       }
     };
     node.addEventListener("keydown", onShortcut, true);
@@ -587,6 +626,7 @@ export function App({
         if (frame.reset) {
           // The snapshot may paint history and a hidden primary buffer.
           // Build the readable rows only after the final screen is drawn.
+          if (ready) drawing = redraw();
           ready = false;
           syncReader();
           prompts.clear();
@@ -602,6 +642,7 @@ export function App({
         }
         if (!ready && active) {
           ready = true;
+          drawn();
           resize();
           syncReader();
           // The terminal draws its cursor only after it had the keys once.
@@ -636,6 +677,7 @@ export function App({
       .then(() => {
         if (active) {
           active = false;
+          drawn();
           invalidatePaste();
           term.options.disableStdin = true;
           prompts.clear();
@@ -648,6 +690,7 @@ export function App({
       .catch(fail);
     return () => {
       active = false;
+      drawn();
       comeBack.current?.();
       invalidatePaste();
       unwatch();
@@ -655,11 +698,12 @@ export function App({
       if (readSelection) readSelection.current = null;
       if (readScreen) readScreen.current = null;
       if (focusTerminal) focusTerminal.current = null;
-      if (pasteText) pasteText.current = null;
+      if (typing) typing.current = null;
       observer.disconnect();
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
+      node.removeEventListener("paste", onPaste, true);
       node.removeEventListener("mousemove", onReturn, true);
       node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);
@@ -674,7 +718,7 @@ export function App({
       applyReader.current = null;
       term.dispose();
     };
-  }, [client, sleep, focusTerminal, pasteText, readSelection, readScreen]);
+  }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);
   // Change only the accessibility tree. Restarting the pump would lose
   // selection and reset the scroll position on every pane switch.
   useLayoutEffect(() => {

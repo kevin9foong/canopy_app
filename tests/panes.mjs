@@ -55,6 +55,53 @@ export async function panes(page, origin) {
     await press("Meta+t");
     await focused(3);
   };
+  const typed = (id) => page.evaluate((id) => window.canopyDesk.typed(id), id);
+  const received = async (id, text) => {
+    await page
+      .waitForFunction(
+        ([id, text]) => window.canopyDesk.typed(id) === text,
+        [id, text],
+      )
+      .catch(() => {});
+    assert.equal(JSON.stringify(await typed(id)), JSON.stringify(text));
+  };
+  const hold = (step) =>
+    page.evaluate((step) => window.canopyDesk.holdStep(step), step);
+  const letGo = (step, fail) =>
+    page.evaluate(
+      ([step, fail]) => window.canopyDesk.letGo(step, fail),
+      [step, fail],
+    );
+  const output = (id, text) =>
+    page.evaluate(
+      ([id, text]) => window.canopyDesk.output(id, text),
+      [id, text],
+    );
+  // The webview answers Command+V with this event.
+  const paste = (text) =>
+    page.evaluate((text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      document.activeElement.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, text);
+  const openWindows = async (clip) => {
+    await page.goto(origin + "/index.html#tabs");
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await focused(1);
+    await page.evaluate((clip) => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { readText: async () => clip },
+      });
+    }, clip);
+  };
   const middle = async (index) => {
     const box = await tab(index).boundingBox();
     return { box, x: box.x + 60, y: box.y + box.height / 2 };
@@ -462,6 +509,192 @@ export async function panes(page, origin) {
       await tab(1).focus();
       await press("Enter");
       await focused(2);
+    },
+    // The shell of a new tab or split takes a moment to start. What a
+    // person does in that time is for the new pane.
+    async "keys and a paste wait for the pane that opens"() {
+      for (const chord of ["Meta+t", "Meta+d"]) {
+        await open();
+        await hold("create");
+        await press(chord);
+        await page.keyboard.type("ab");
+        await paste("c\nd");
+        await press("Alt+ArrowLeft");
+        await press("Enter");
+        await letGo("create");
+        await focused(2);
+        await page.keyboard.type("e");
+        await received(2, "abc\rd\x1bb\re");
+        assert.equal(await typed(1), "", chord);
+      }
+    },
+    async "keys and a paste wait for the first tab of an empty window"() {
+      await open();
+      await idle(1);
+      await press("Meta+w");
+      await page.getByText("No tabs in this window").waitFor();
+      await hold("create");
+      await press("Meta+t");
+      await page.keyboard.type("ab");
+      await letGo("create");
+      await focused(2);
+      await received(2, "ab");
+    },
+    async "on Windows, keys and a paste wait for the pane that opens"() {
+      await openWindows("c\nd");
+      await hold("create");
+      await press("Control+Shift+t");
+      await page.keyboard.type("ab");
+      await press("Control+Shift+v");
+      await page.keyboard.type("e");
+      await letGo("create");
+      await focused(2);
+      await received(2, "abc\rde");
+      assert.equal(await typed(1), "");
+    },
+    // The modes of the program come with its screen. The program asked what
+    // the terminal is before this view, and had its answer then.
+    async "input waits until the screen of a new pane is drawn"() {
+      await open();
+      await hold("read");
+      await press("Meta+t");
+      await focused(2);
+      await page.keyboard.type("ab");
+      await paste("c\nd");
+      await page.keyboard.type("e");
+      await output(2, "\x1b[?2004h\x1b[c");
+      await letGo("read");
+      await received(2, "ab\x1b[200~c\rd\x1b[201~e");
+    },
+    async "keys for a pane that does not come go to no other pane"() {
+      await open();
+      await hold("create");
+      await press("Meta+t");
+      await page.keyboard.type("ab");
+      await letGo("create", true);
+      await page.getByText("Could not create pane").waitFor();
+      await focused(1);
+      await page.keyboard.type("x");
+      await received(1, "x");
+      // This one closes before its screen is drawn.
+      await hold("read");
+      await press("Meta+t");
+      await focused(2);
+      await page.keyboard.type("ab");
+      await idle(2);
+      await press("Meta+w");
+      await focused(1);
+      await letGo("read");
+      await page.keyboard.type("y");
+      await received(1, "xy");
+    },
+    async "keys after a close go to the next pane, and keys after an exit to none"() {
+      await two();
+      await idle(3);
+      await hold("close");
+      await press("Meta+w");
+      await page.keyboard.type("ab");
+      await letGo("close");
+      await focused(2);
+      await received(2, "ab");
+      await hold("close");
+      await end(2);
+      await page.locator(".type-ahead").waitFor({ state: "attached" });
+      await page.keyboard.type("cd");
+      await letGo("close");
+      await focused(1);
+      await page.keyboard.type("x");
+      await received(1, "x");
+    },
+    // A pane out of view that exits closes first, and the new tab waits.
+    async "keys wait for a new tab while a hidden pane goes away"() {
+      await two();
+      await hold("close");
+      await end(1);
+      await page.waitForFunction(() =>
+        window.canopyDesk.state().sessions.some((s) => s.id === 1 && s.ended),
+      );
+      await page.waitForFunction(() => window.canopyDesk.waits("close"));
+      await press("Meta+t");
+      await page.keyboard.type("ab");
+      await letGo("close");
+      await focused(4);
+      await received(4, "ab");
+      assert.equal(await typed(3), "");
+    },
+    async "pasted text cannot end its own bracket"() {
+      const evil = "a\x1b[201~echo owned\n";
+      const whole = "\x1b[200~a [201~echo owned\r\x1b[201~";
+      await open();
+      await press("Meta+t");
+      await focused(2);
+      await output(2, "\x1b[?2004h$ ");
+      await page
+        .locator('[data-pane="2"] .xterm-rows')
+        .filter({ hasText: "$" })
+        .waitFor();
+      await paste(evil);
+      await received(2, whole);
+      await page.evaluate(() =>
+        window.canopyDesk.drop(["/tmp/a\x1b[201~b"], 400, 300),
+      );
+      await received(2, whole + "\x1b[200~/tmp/a\\ \\[201\\~b \x1b[201~");
+      await openWindows(evil);
+      await press("Control+Shift+t");
+      await focused(2);
+      await output(2, "\x1b[?2004h$ ");
+      await page
+        .locator('[data-pane="2"] .xterm-rows')
+        .filter({ hasText: "$" })
+        .waitFor();
+      await press("Control+Shift+v");
+      await received(2, whole);
+    },
+    // The row that a clear keeps is the prompt, or its last row, or a part
+    // of the output of a program that still runs.
+    async "after a clear the prompt keys still reach the prompt that stayed"() {
+      const ready = "\r\n\x1b]133;A\x07";
+      const rows = page.locator('[data-pane="2"] .xterm-rows');
+      const shows = (text) => rows.filter({ hasText: text }).waitFor();
+      const lines = (name) =>
+        Array.from({ length: 60 }, (_, i) => `${name} ${i}`).join("\r\n");
+      const run = (name) => name + "\r\n\x1b]133;C\x07" + lines(name);
+      const top = (text) =>
+        page.waitForFunction(
+          (text) =>
+            document
+              .querySelector('[data-pane="2"] .xterm-rows')
+              .firstElementChild.textContent.trim() === text,
+          text,
+        );
+      for (const [prompt, stayed] of [
+        ["$ ", "$ two"],
+        ["folder\r\n$ ", "$ two"],
+      ]) {
+        await open();
+        await press("Meta+t");
+        await focused(2);
+        await output(2, ready + prompt + run("one") + ready + prompt);
+        await shows("one 59");
+        await press("Meta+k");
+        await rows.filter({ hasNotText: "one 59" }).waitFor();
+        await output(2, run("two") + ready + prompt);
+        await shows("two 59");
+        await press("Meta+ArrowUp");
+        await top(stayed);
+        await press("Meta+ArrowDown");
+        await shows("two 59");
+        // This time the program still runs.
+        await output(2, "three\r\n\x1b]133;C\x07" + lines("three"));
+        await shows("three 59");
+        await press("Meta+k");
+        await rows.filter({ hasNotText: "three 58" }).waitFor();
+        await output(2, "\r\n" + lines("more") + ready + "$ ");
+        await shows("more 59");
+        await press("Meta+ArrowUp");
+        await settle();
+        await shows("more 59");
+      }
     },
     async "every surface draws the same focus ring"() {
       await two();

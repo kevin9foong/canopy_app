@@ -36,6 +36,7 @@ import {
 } from "./commands";
 import { hasPendingInput } from "./input";
 import { TabStrip } from "./tabs";
+import { typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
@@ -273,7 +274,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           selection: React.RefObject<(() => string) | null>;
           screen: React.RefObject<(() => ScreenText) | null>;
           focus: React.RefObject<(() => void) | null>;
-          paste: React.RefObject<((text: string) => void) | null>;
+          typing: React.RefObject<Typing | null>;
           host: HTMLElement;
         }
       >(),
@@ -287,7 +288,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         selection: createRef<() => string>(),
         screen: createRef<() => ScreenText>(),
         focus: createRef<() => void>(),
-        paste: createRef<(text: string) => void>(),
+        typing: createRef<Typing>(),
         host: Object.assign(document.createElement("div"), {
           className: "pane-host",
         }),
@@ -391,9 +392,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     }
   }, [active, footer, switching, manager, native?.window]);
 
-  // No menu, dialog or board is open, so the terminal has the keyboard.
-  const calm =
-    !switching &&
+  // No menu, dialog or board is open.
+  const uncovered =
     !menu &&
     !closing &&
     !renaming &&
@@ -402,8 +402,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     !preview &&
     !settings &&
     (!board || board.hidden);
-  const state = useRef({ calm, focus });
-  state.current = { calm, focus };
+  // The terminal has the keyboard.
+  const calm = uncovered && !switching;
+  const state = useRef({ calm, focus, keys });
+  state.current = { calm, focus, keys };
   useEffect(() => {
     // A press on an empty part of the window takes the keyboard from the
     // terminal and gives it to nothing, and so does a press that shuts a
@@ -457,6 +459,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     closing,
   ]);
 
+  // What a person types during a change is for the pane that the change
+  // gives the keyboard. A change that fails gives it to none.
+  const receiver = useRef<number>(undefined);
+  const ahead = useMemo(() => typeAhead(() => state.current.keys), []);
+  useEffect(() => () => ahead.dispose(), [ahead]);
+  useLayoutEffect(() => {
+    if (switching) {
+      if (uncovered) ahead.start();
+      return;
+    }
+    const came = active !== undefined && active === receiver.current;
+    // The first tab of an empty window shows one render later.
+    if (came && !footer) return;
+    ahead.finish((came && view(active).typing.current) || undefined);
+  });
+
   // Show drag updates immediately. Coalesce queued resize events and send the
   // final tree before any subsequent operation that changes group membership.
   const resizeGroup = (tree: Tree) => {
@@ -494,13 +512,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!manager.apply) return false;
     // A quiet change takes one round trip. What the person asks for in that
     // time waits for it, and is not lost.
-    if (!quiet && background.current) await background.current;
+    while (!quiet && background.current) {
+      receiver.current = undefined;
+      setSwitching(true);
+      await background.current;
+    }
     if (busy.current) return false;
     busy.current = true;
     let settle = () => {};
     if (quiet)
       background.current = new Promise<void>((done) => (settle = done));
     else {
+      receiver.current = undefined;
       setSwitching(true);
       setError("");
       setMenu(undefined);
@@ -547,6 +570,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       if (action.kind === "move")
         setZoomed((old) => old.filter((id) => id !== action.id));
       setCatalog(next);
+      // The keys after "exit" were for the shell that went, not for the pane
+      // that has the keyboard next.
+      if (!quiet && !(action.kind === "close" && exited.includes(action.id)))
+        receiver.current = next.active;
       void refreshTitles();
     } catch (reason) {
       setError(
@@ -590,6 +617,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         maximize,
       );
     if (!group || !target) return;
+    receiver.current = undefined;
     setSwitching(true);
     setError("");
     try {
@@ -604,6 +632,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       } else if (id === undefined) reveal();
       if (maximize) hide(next.active);
       setCatalog(next);
+      receiver.current = next.active;
     } catch {
       setError(
         id === undefined
@@ -620,6 +649,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const openWindow = async () => {
     if (busy.current || !manager.apply || !native) return;
     busy.current = true;
+    // The keys are for the new window, which is not this one.
+    receiver.current = undefined;
     setSwitching(true);
     setError("");
     setMenu(undefined);
@@ -764,7 +795,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         ?.dataset.pane,
     );
     const target = group.ids.includes(under) ? under : active;
-    view(target).paste.current?.(dropText(paths, currentPlatform()));
+    view(target).typing.current?.paste(dropText(paths, currentPlatform()));
     if (target === active) focus();
     else void change(target);
   };
@@ -1490,7 +1521,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
-                  pasteText={view(id).paste}
+                  typing={view(id).typing}
                   keys={keys}
                   ended={() => exit(id)}
                   openLink={

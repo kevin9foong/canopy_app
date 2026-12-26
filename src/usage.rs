@@ -123,11 +123,15 @@ impl Sources {
         }
     }
 
-    /// What each agent wrote last in its newest sessions in a folder,
-    /// newest first. An agent draws a reply on the terminal without its
-    /// Markdown. Its session log has the reply as written.
+    /// What each agent wrote last in its newest sessions in a folder, or
+    /// in a folder inside it, newest first. An agent draws a reply on the
+    /// terminal without its Markdown. Its session log has the reply as
+    /// written.
     pub fn replies(&self, folder: &Path) -> Vec<AgentReplyV1> {
-        const SESSIONS: usize = 8;
+        // The sessions of one folder that can be on a screen are few. Those
+        // of other folders are between them, and each costs a read.
+        const SESSIONS: usize = 4;
+        const LOGS: usize = 32;
         let folder = real(folder);
         let reply = |agent: &str, pick: Pick, (at, path): (u32, PathBuf)| {
             let log = tail(&path);
@@ -140,13 +144,16 @@ impl Sources {
                 .or_else(|| lines().find_map(codex_folder))
                 .or_else(|| codex_folder(&first_line(&path)))?;
             let agent = agent.into();
-            (real(&place) == folder).then_some((at, AgentReplyV1 { agent, text }))
+            (real(&place).starts_with(&folder)).then_some((at, AgentReplyV1 { agent, text }))
         };
-        let newest = |logs: Vec<(u32, PathBuf)>| logs.into_iter().rev().take(SESSIONS);
-        let mut found: Vec<_> = newest(self.claude_logs())
-            .filter_map(|log| reply("claude", claude_reply, log))
-            .chain(newest(self.codex_logs()).filter_map(|log| reply("codex", codex_reply, log)))
-            .collect();
+        let newest = |agent: &str, pick: Pick, logs: Vec<(u32, PathBuf)>| -> Vec<_> {
+            (logs.into_iter().rev().take(LOGS))
+                .filter_map(|log| reply(agent, pick, log))
+                .take(SESSIONS)
+                .collect()
+        };
+        let mut found = newest("claude", claude_reply, self.claude_logs());
+        found.extend(newest("codex", codex_reply, self.codex_logs()));
         found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         found.into_iter().map(|(_, reply)| reply).collect()
     }
@@ -805,7 +812,8 @@ mod tests {
         let s = sources("replies");
         let app = s.profile.join("app");
         let other = s.profile.join("other");
-        for folder in [&app, &other] {
+        let part = app.join("part");
+        for folder in [&part, &other] {
             fs::create_dir_all(folder).unwrap();
         }
         assert_eq!(s.replies(&app), []);
@@ -840,6 +848,21 @@ mod tests {
             &[&said(&other, "Written in another folder")],
             50,
         );
+        // The agent went into a folder of the project and wrote from there.
+        log(
+            s.claude.join("projects/-work-app-part/four.jsonl"),
+            &[&said(&part, "Written in a folder of the project")],
+            20,
+        );
+        // Many newer sessions of other folders do not hide those of this one.
+        for at in 0..12 {
+            log(
+                s.claude
+                    .join(format!("projects/-work-other/more-{at}.jsonl")),
+                &[r#"{"type":"user","message":{"content":"hello"}}"#],
+                60 + at,
+            );
+        }
         let codex = |name: &str, lines: &[&str], at| {
             log(s.codex.join("sessions/2026/12/25").join(name), lines, at);
         };
@@ -880,7 +903,18 @@ mod tests {
             [
                 ("codex".to_owned(), "Codex wrote this".to_owned()),
                 ("claude".to_owned(), plan.to_owned()),
+                (
+                    "claude".to_owned(),
+                    "Written in a folder of the project".to_owned()
+                ),
             ]
+        );
+        assert_eq!(
+            replies(&part),
+            [(
+                "claude".to_owned(),
+                "Written in a folder of the project".to_owned()
+            )]
         );
         assert_eq!(
             replies(&other),

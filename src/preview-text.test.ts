@@ -299,6 +299,24 @@ test("a reply with a newer short one under it is not the last one", () => {
   expect(replyOnScreen([{ text: wrote }], drew + asked)?.text).toBe(wrote);
 });
 
+test("a reply that only ends like the one on the screen is not taken", () => {
+  const ask =
+    "Let me know if you want me to open a pull request for these changes.";
+  const first = {
+    text: `The retry step now waits twice as long before each new attempt, and the scheduler logs why it skipped a task. I ran the whole suite and every test passed on the second run. ${ask}`,
+  };
+  const newer = {
+    text: `The lint step is clean and the build takes half the time now, since the cache key no longer holds the date. Nothing else changed in the workflow file. ${ask}`,
+  };
+  const screen = (text: string) => `❯ go\n\n⏺ ${text}\n\n❯ `;
+  expect(replyOnScreen([newer, first], screen(first.text))).toBe(first);
+  expect(replyOnScreen([newer], screen(first.text))).toBeUndefined();
+  // A short reply that is the end of a longer one.
+  const short = { text: ask };
+  expect(replyOnScreen([short, first], screen(first.text))).toBe(first);
+  expect(replyOnScreen([first, short], screen(ask))).toBe(short);
+});
+
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
 });

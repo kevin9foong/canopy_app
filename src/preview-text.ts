@@ -216,30 +216,38 @@ const under = 240;
 const goesOn = /^[ \t]*[⏺●•][ \t]+\S/m;
 
 /**
- * The reply that ends a screen, of the replies that agents wrote last. A
- * stretch of letters near its end is on the screen, and under the place
+ * The reply that ends a screen, of the replies that agents wrote last.
+ * Stretches of letters from its end are on the screen, and under the place
  * where the reply then ends is little text and nothing more from the
  * agent. One stretch can differ, where the agent drew an address or a
- * label its own way, so a few are tried. A reply with more under it is an
- * older one, or one that the agent has gone on from. A short reply needs
- * no document.
+ * label its own way. More that differ make it another reply, which ends
+ * with the same words. A reply with more under it is an older one, or one
+ * that the agent has gone on from. A short reply needs no document.
  */
 export function replyOnScreen<Reply extends { text: string }>(
   replies: Reply[],
   screen: string,
 ): Reply | undefined {
   const shown = letters(screen);
-  return replies.find(({ text }) => {
-    const wrote = letters(text.replace(fences, "")).text;
+  const ends = (wrote: string, left: number) => {
+    const end = wrote.length - left;
+    const at = shown.text.lastIndexOf(wrote.slice(end - probe, end));
+    if (at < 0) return false;
+    // The last letter of the reply on the screen, and what is under it.
+    const last = Math.min(at + probe + left, shown.text.length) - 1;
+    const rest = screen.slice(shown.at[last] + 1);
+    return letters(rest).text.length <= under && !goesOn.test(rest);
+  };
+  let found: Reply | undefined;
+  let most = 0;
+  for (const reply of replies) {
+    const wrote = letters(reply.text.replace(fences, "")).text;
     const count = Math.min(4, Math.floor(wrote.length / probe));
-    return Array.from({ length: count }, (_, at) => at * probe).some((left) => {
-      const end = wrote.length - left;
-      const at = shown.text.lastIndexOf(wrote.slice(end - probe, end));
-      if (at < 0) return false;
-      // The last letter of the reply on the screen, and what is under it.
-      const last = Math.min(at + probe + left, shown.text.length) - 1;
-      const rest = screen.slice(shown.at[last] + 1);
-      return letters(rest).text.length <= under && !goesOn.test(rest);
-    });
-  });
+    const hits = Array.from({ length: count }, (_, at) => at * probe).filter(
+      (left) => ends(wrote, left),
+    ).length;
+    // Of two replies that end the screen, the one with more of it there.
+    if (hits > most && hits >= count - 1) [found, most] = [reply, hits];
+  }
+  return found;
 }

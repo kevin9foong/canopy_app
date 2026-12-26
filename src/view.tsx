@@ -104,7 +104,9 @@ export function App({
   const [finding, setFinding] = useState(false);
   // Moves to the next match, which is newer (1), or to the previous one
   // (-1), or closes the bar.
-  const findControl = useRef<((step: 1 | -1 | "close") => void) | null>(null);
+  const findControl = useRef<
+    ((step: 1 | -1 | "close" | "stop") => void) | null
+  >(null);
   const [result, setResult] = useState("");
   const inView = useRef(shown);
   const comeBack = useRef<(() => void) | undefined>(undefined);
@@ -113,8 +115,12 @@ export function App({
     if (shown) comeBack.current?.();
   }, [shown]);
   useLayoutEffect(() => {
-    if (!focused || switching) setFinding(false);
-    else if (finding) {
+    if (!focused || switching) {
+      setFinding(false);
+      // WebKit sends no blur to a field that goes inert, so the search
+      // would go on after the bar is gone.
+      findControl.current?.("stop");
+    } else if (finding) {
       // The last search stays in the field, selected: typing replaces it.
       find.current?.focus();
       find.current?.select();
@@ -481,6 +487,7 @@ export function App({
     const { navigate } = highlights;
     const search = () => navigate(0);
     findControl.current = (step) => {
+      if (step === "stop") return highlights.clear();
       if (step !== "close") return navigate(step);
       setFinding(false);
       term.focus();

@@ -311,6 +311,59 @@ export async function find(page, origin) {
       await resized(half);
       await at("3 of 6", "Needle 2.");
     },
+    async "a new size with Find closed leaves the pane at its prompt"() {
+      await open();
+      const tail = Array.from(
+        { length: 20 },
+        (_, i) => `tail ${i} ` + "wrap ".repeat(20),
+      );
+      await print(needles(40) + "\r\nOne here\r\n" + tail.join("\r\n"));
+      await send("\r\nCANOPY> ");
+      await search("one here");
+      await at("1 of 1", "One here");
+      await press("Escape");
+      await focused(1);
+      await press("Meta+End");
+      // The last row with text in view: the prompt, when the pane follows
+      // its output.
+      const ends = async () => {
+        let last;
+        for (let n = 0; n < 60 && last !== "CANOPY>"; n++) {
+          if (n) await page.waitForTimeout(50);
+          last = await rows.locator("div").evaluateAll((all) =>
+            all
+              .map((row) => row.textContent.trimEnd())
+              .filter(Boolean)
+              .at(-1),
+          );
+        }
+        assert.equal(last, "CANOPY>");
+      };
+      await ends();
+      await resizeTo({ width: 560, height: 600 });
+      await ends();
+    },
+    async "a search ends when a change of tab hides Find"() {
+      await open();
+      await print(needles(30));
+      await search();
+      await at("30 of 30", "Needle 29.");
+      await press("Meta+t");
+      await focused(2);
+      await press("Meta+Shift+BracketLeft");
+      await focused(1);
+      await page.keyboard.type("x");
+      await typed("x");
+      assert.equal(await copied(), "");
+      await print("\r\nNeedle later\r\nCANOPY> ");
+      // A count comes at most 250 ms after the output.
+      await page.waitForTimeout(600);
+      assert.equal(await copied(), "");
+      assert.equal(
+        await page.locator('[data-pane="1"] .terminal-match').count(),
+        0,
+      );
+    },
     async "the place and the count stay true while output arrives"() {
       await open();
       await print(needles(3));

@@ -104,7 +104,8 @@ export function searchHighlights(
     hold() {
       const selectMatch = holdMatch(term, field.value);
       // A match that still waits to come back in view counts as in view.
-      const seen = !!reveal || matchInView(term);
+      // With Find closed the pane follows its output, not an old match.
+      const seen = !!render && (!!reveal || matchInView(term));
       return () => {
         selectMatch();
         if (!seen) return;

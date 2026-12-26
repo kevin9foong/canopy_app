@@ -774,10 +774,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const ask = () => setClosing({ ids, tab });
     if (!manager.busy) return ask();
     if (checking.current) return;
-    checking.current = manager
+    const check = manager
       .busy(ids)
       .then((busy) => (busy ? ask() : void closeAll(ids)), ask)
       .finally(() => (checking.current = undefined));
+    checking.current = check;
+    // What a person types now is not for a pane that closes. It waits for
+    // the answer, but not for good.
+    receiver.current = "here";
+    void during(() =>
+      Promise.race([
+        check,
+        new Promise<void>((over) => setTimeout(over, CHECK_WAIT)),
+      ]),
+    );
   };
   // A file dropped on a pane types its path there, and that pane takes the
   // keyboard. A drop anywhere else goes to the pane that has it.
@@ -1178,16 +1188,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         pressing.current = false;
         if (runs)
           (document.activeElement ?? document.body).dispatchEvent(press);
-        // The text after a close waits for its answer, but not for good.
-        const answer = checking.current;
-        if (answer)
-          void during(() =>
-            Promise.race([
-              answer,
-              new Promise<void>((over) => setTimeout(over, CHECK_WAIT)),
-            ]),
-          );
-        else rerender({});
+        // A close that checks its shell holds the keys by itself.
+        if (!checking.current) rerender({});
       }),
     );
   });

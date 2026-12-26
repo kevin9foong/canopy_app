@@ -1481,6 +1481,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         label !== `Terminal ${id}` && label,
                         bell ? "Bell" : activity && "New output",
                         ended && "Session ended",
+                        ids.length > 1 && ids.length + " panes",
                         path,
                       ]
                         .filter(Boolean)
@@ -1536,10 +1537,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <span className="new-output bell">Bell</span>
                     ) : activity ? (
                       <span className="new-output">New</span>
-                    ) : ids.length > 1 ? (
-                      <span>{ids.length} panes</span>
                     ) : (
                       ended && <span>Ended</span>
+                    )}
+                    {ids.length > 1 && (
+                      <span className="tab-panes" aria-hidden="true">
+                        {ids.length}
+                      </span>
                     )}
                   </button>
                 );

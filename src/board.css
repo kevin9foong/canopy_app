@@ -124,16 +124,22 @@
 }
 .task-board .board-lanes button.board-card {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   margin-top: 10px;
   width: 100%;
   text-align: left;
   background: #21252d;
   border-color: var(--edge);
   border-radius: var(--r-pop);
-  padding: 12px;
+  padding: 11px 12px;
   font-size: 12px;
+  line-height: 1.45;
   color: var(--muted);
+}
+/* One line of facts under the title: the number, the project, the agent,
+   the session and the dependencies. */
+.board-meta {
+  display: block;
 }
 .board-meta span {
   font-family: monospace;
@@ -142,13 +148,13 @@
   color: var(--accent, #a6d4ff);
 }
 .board-card strong {
-  margin-bottom: 3px;
   font-size: 14px;
+  line-height: 1.35;
   color: #f1f4fa;
   font-weight: 600;
 }
 .board-reason {
-  margin-top: 3px;
+  margin-top: 5px;
   padding-top: 7px;
   border-top: 1px solid var(--edge);
   color: var(--marker, #d4dce7);
@@ -182,35 +188,89 @@
     margin-left: 0;
   }
 }
+/* A task reads from its title down: the box that selects it beside the
+   title, one line of facts, and one quiet row of actions. */
 .task-choice {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 172px;
+  contain-intrinsic-block-size: auto 104px;
   overflow-clip-margin: 4px;
-  margin-top: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin-top: 10px;
   border: 1px solid var(--edge);
   border-radius: var(--r-pop);
   background: #21252d;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
 }
-.task-choice > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px;
+.task-choice:hover {
+  border-color: #566072;
 }
-.task-choice input {
-  accent-color: #abd7ff;
+/* A selected task shows it on the whole card. */
+.task-choice:has(> input:checked) {
+  border-color: var(--accent, #a6d4ff);
+  background: #232b38;
+}
+.task-board .board-lanes .task-choice > input {
+  align-self: start;
   width: 16px;
   height: 16px;
+  min-height: 0;
+  margin: 13px 0 0 12px;
+  padding: 0;
+  accent-color: #abd7ff;
 }
 .task-board .board-lanes .task-choice button.board-card {
+  grid-column: 2;
   margin: 0;
   border: 0;
+  background: none;
+}
+/* Its own hover is the card's: the line of the card, not a brighter patch. */
+.task-board .board-lanes .task-choice button.board-card:enabled:hover {
+  filter: none;
+}
+.task-board .board-lanes .task-choice > input + button.board-card {
+  padding-left: 10px;
+}
+.task-board .board-lanes .task-choice > button.board-card:first-child {
+  grid-column: 1 / -1;
 }
 /* WebKit cuts off a ring that reaches outside the choice around the card. */
 .task-board .task-choice button.board-card:focus-visible {
   outline-offset: -2px;
 }
-.task-board .task-choice > div button {
+/* The actions are one row at the foot of the card. They have no frame of
+   their own, so a lane of cards is not a lane of buttons. */
+.task-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 6px;
+}
+.task-board .board-lanes .task-actions button {
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
   font-size: 12px;
-  padding: 4px 8px;
+}
+.task-board .board-lanes .task-actions button:enabled:hover {
+  background: #ffffff14;
+  color: #f1f4fa;
+  filter: none;
+}
+.task-board .board-lanes .task-actions button:disabled {
+  opacity: 0.5;
+}
+.task-actions .task-run {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-choice {
+    transition: none;
+  }
 }

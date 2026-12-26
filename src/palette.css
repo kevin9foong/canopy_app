@@ -151,6 +151,24 @@
     background: #fff;
     border-color: var(--edge);
   }
+  .task-board .board-lanes .task-choice button.board-card {
+    background: none;
+  }
+  .task-choice:hover {
+    border-color: var(--control);
+  }
+  .task-choice:has(> input:checked) {
+    border-color: var(--accent);
+    background: #eef5fd;
+  }
+  .task-board .board-lanes .task-actions button {
+    color: var(--muted);
+    background: none;
+  }
+  .task-board .board-lanes .task-actions button:enabled:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
   .task-board .board-tools button.board-new,
   .task-editor button[type="submit"],
   .task-queue .queue-start,

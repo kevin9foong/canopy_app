@@ -17,7 +17,7 @@ export async function dense(page) {
   await select.check();
   assert(await select.isChecked());
   await select.focus();
-  for (const action of ["Run now", "Edit", "Details"]) {
+  for (const action of ["Edit", "Details", "Run now"]) {
     await page.keyboard.press("Tab");
     assert(
       await last

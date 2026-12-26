@@ -2,9 +2,13 @@
 use super::*;
 use std::{
     os::unix::fs::PermissionsExt,
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
+
+/// How long a test waits for something before it fails.
+const BUDGET: Duration = Duration::from_secs(10);
 
 struct Folder(PathBuf);
 
@@ -133,7 +137,7 @@ fn name(registry: &Registry, window: u32, id: u32) -> Result<Option<String>> {
 fn until(what: &str, done: impl Fn() -> bool) -> Result<()> {
     let start = Instant::now();
     while !done() {
-        ensure!(start.elapsed().as_secs() < 10, "{what}");
+        ensure!(start.elapsed() < BUDGET, "{what}");
         thread::sleep(Duration::from_millis(10));
     }
     Ok(())
@@ -203,15 +207,18 @@ fn a_pane_moves_while_its_output_is_read() -> Result<()> {
         // The read waits for the screen, as it does while the program prints.
         let read = scope.spawn(|| registry.route(1, 1, RequestV1::Read { after: None }));
         let started = until("no read started", || Arc::strong_count(&entry) > held);
-        let moved = scope.spawn(|| shift(&registry, 1, 1, 0, None));
-        // The move is done before the read ends.
-        let done = until("the pane did not move", || {
-            moved.is_finished() || registry.windows() == [1, 2]
+        let (tell, told) = mpsc::channel();
+        scope.spawn(|| {
+            let tell = tell;
+            tell.send(shift(&registry, 1, 1, 0, None))
         });
+        // The move is done before the read ends. A call to the registry here
+        // could wait with the move, and then this test would never fail.
+        let moved = told.recv_timeout(BUDGET);
         drop(screen);
         assert!(read.join().unwrap().is_ok());
-        moved.join().unwrap()?;
-        started.and(done)
+        started?;
+        moved.context("the pane did not move")?
     })?;
     assert_eq!(registry.list(2)?.active, 1);
     Ok(())
@@ -223,13 +230,12 @@ fn a_move_does_not_pass_a_new_size_from_the_old_window() -> Result<()> {
     let registry = Registry::open(launch(&root.0))?;
     tab(&registry, 1)?;
     let entry = registry.state.lock().unwrap().sessions[&1].clone();
-    let held = Arc::strong_count(&entry);
     let screen = entry.session.as_ref().unwrap().hold_screen();
     let mut passed = false;
     thread::scope(|scope| {
         let size = RequestV1::Resize { rows: 20, cols: 70 };
         let resized = scope.spawn(|| registry.route(1, 1, size));
-        let started = until("no resize started", || Arc::strong_count(&entry) > held);
+        let started = until("no resize started", || entry.resizing.try_write().is_err());
         let moved = scope.spawn(|| shift(&registry, 1, 1, 0, None));
         // A move that does not wait is over in this time.
         let start = Instant::now();
@@ -244,6 +250,99 @@ fn a_move_does_not_pass_a_new_size_from_the_old_window() -> Result<()> {
         started
     })?;
     assert!(!passed, "the pane moved before its old window was done");
+    Ok(())
+}
+
+#[test]
+fn a_size_that_waited_for_a_move_does_not_reach_the_pane() -> Result<()> {
+    let root = Folder::new("late-size")?;
+    let registry = Registry::open(launch(&root.0))?;
+    tab(&registry, 1)?;
+    let entry = registry.state.lock().unwrap().sessions[&1].clone();
+    let held = Arc::strong_count(&entry);
+    // The move has the pane, and it is not over yet.
+    let moving = entry.resizing.write().unwrap();
+    thread::scope(|scope| {
+        let size = RequestV1::Resize { rows: 20, cols: 70 };
+        let resized = scope.spawn(|| registry.route(1, 1, size));
+        let started = until("no resize started", || Arc::strong_count(&entry) > held);
+        let (tell, told) = mpsc::channel();
+        scope.spawn(|| {
+            let tell = tell;
+            tell.send(registry.state.lock().unwrap().transfer(1, 1, 0, None))
+        });
+        let moved = told.recv_timeout(BUDGET);
+        drop(moving);
+        let resized = resized.join().unwrap();
+        started?;
+        moved.context("the pane did not move")??;
+        ensure!(resized.is_err(), "the old window gave the pane a size");
+        Ok(())
+    })?;
+    let size = entry.session.as_ref().unwrap().size();
+    assert_eq!(size, crate::session::START);
+    Ok(())
+}
+
+#[test]
+fn a_move_that_waits_for_a_resize_holds_up_no_other_pane() -> Result<()> {
+    let root = Folder::new("stall")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let other = tab(&registry, 1)?;
+    let entry = registry.state.lock().unwrap().sessions[&1].clone();
+    let held = Arc::strong_count(&entry);
+    let screen = entry.session.as_ref().unwrap().hold_screen();
+    thread::scope(|scope| {
+        let size = RequestV1::Resize { rows: 20, cols: 70 };
+        let resized = scope.spawn(|| registry.route(1, 1, size));
+        let started = until("no resize started", || entry.resizing.try_write().is_err());
+        let moved = scope.spawn(|| shift(&registry, 1, 1, 0, None));
+        let waits = until("no move started", || Arc::strong_count(&entry) > held + 1);
+        let (tell, told) = mpsc::channel();
+        scope.spawn(|| {
+            let tell = tell;
+            tell.send(registry.route(1, other, RequestV1::Read { after: None }))
+        });
+        let read = told.recv_timeout(BUDGET);
+        drop(screen);
+        resized.join().unwrap()?;
+        moved.join().unwrap()?;
+        started.and(waits)?;
+        read.context("a read of another pane waited for the move")?
+    })?;
+    assert_eq!(registry.windows(), [1, 2]);
+    Ok(())
+}
+
+#[test]
+fn a_request_behind_a_shell_start_that_hangs_gives_up() -> Result<()> {
+    let root = Folder::new("hung-start")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let second = tab(&registry, 1)?;
+    close_tab(&registry, 1, second)?;
+    let starting = registry.launch.lock().unwrap();
+    let replies = thread::scope(|scope| {
+        let (tell, told) = mpsc::channel();
+        for request in [
+            |registry: &Registry| tab(registry, 1),
+            |registry: &Registry| split(registry, 1, 1, "x"),
+            |registry: &Registry| Ok(reopen(registry, 1)?.active),
+        ] {
+            let (tell, registry) = (tell.clone(), &registry);
+            scope.spawn(move || tell.send(request(registry)));
+        }
+        let replies: Vec<_> = (0..3).map(|_| told.recv_timeout(BUDGET)).collect();
+        drop(starting);
+        replies
+    });
+    for reply in replies {
+        let reply = reply.context("a request still waits for the start")?;
+        assert!(reply.is_err(), "a shell started beside the one that hangs");
+    }
+    // Each of them works once the start is over.
+    split(&registry, 1, 1, "x")?;
+    tab(&registry, 1)?;
+    assert_eq!(reopen(&registry, 1)?.groups.len(), 3);
     Ok(())
 }
 
@@ -950,5 +1049,39 @@ fn closed_tabs_come_back_in_order_when_the_later_one_closed_first() -> Result<()
     let expected = ["1", "2", "3", "4"].map(|label| Some(label.to_string()));
     assert_eq!(names, expected);
     registry.shutdown();
+    Ok(())
+}
+
+/// A shell exits after the page keeps a tab and before that tab closes. The
+/// tab that closed earlier still comes back to its place.
+#[test]
+fn closed_tabs_keep_their_places_when_a_shell_exits_during_a_close() -> Result<()> {
+    let root = Folder::new("between")?;
+    // The tab that exits is before, or after, the one that closes.
+    for (exits, expected) in [
+        ("X", ["A", "T", "B", "U", "D"]),
+        ("A", ["T", "B", "X", "U", "D"]),
+    ] {
+        let registry = Registry::open(launch(&root.0))?;
+        let mut ids = BTreeMap::from([("A", 1)]);
+        for label in ["T", "B", "X", "U", "D"] {
+            ids.insert(label, tab(&registry, 1)?);
+        }
+        for (label, id) in &ids {
+            registry.rename(1, *id, label)?;
+        }
+        close_tab(&registry, 1, ids["U"])?;
+        registry.remember(1, ids["T"])?;
+        close(&registry, 1, ids[exits])?;
+        close(&registry, 1, ids["T"])?;
+        reopen(&registry, 1)?;
+        let state = reopen(&registry, 1)?;
+        let mut names = vec![];
+        for group in &state.groups {
+            names.extend(name(&registry, 1, group.leftmost())?);
+        }
+        assert_eq!(names, expected, "{exits} exits");
+        registry.shutdown();
+    }
     Ok(())
 }

@@ -11,13 +11,22 @@ use anyhow::{ensure, Context, Result};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock},
+    sync::{Arc, Mutex, MutexGuard, RwLock, TryLockError},
+    time::{Duration, Instant},
 };
 
 const MAX_SESSIONS: usize = 32;
 const MAX_WINDOWS: usize = 32;
 /// How many closed tabs of a window can come back.
 const MAX_CLOSED: usize = 10;
+/// How long a new tab, a split or a reopened tab waits for the shells that
+/// another request starts. A tab of 31 panes takes about 1.5 seconds on a
+/// Mac, and Windows starts a shell more slowly. A start that takes longer
+/// than this hangs, as one on a dead network drive does.
+const START_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
+/// How long Quit waits for them.
+#[cfg(target_os = "macos")]
+const QUIT_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 3 });
 
 impl Tree {
     fn visit_ids(&self, visit: &mut impl FnMut(u32)) {
@@ -188,7 +197,8 @@ struct Entry {
     // The folder from the saved file. A pane whose shell did not start gives
     // it to the next one.
     folder: Option<PathBuf>,
-    // Held while the pane takes a new size.
+    // Held while the pane takes a new size, and while it moves. Take it
+    // before the registry lock.
     resizing: RwLock<()>,
 }
 
@@ -318,7 +328,7 @@ impl State {
         if local.groups[index].remove(id) {
             local.groups.remove(index);
             if let Some(closed) = self.closed.get_mut(&window) {
-                shift_places(closed, index, id);
+                shift_places(closed, index, id, &self.sessions);
             }
         }
         local.used.retain(|pane| *pane != id);
@@ -332,11 +342,6 @@ impl State {
 
     fn transfer(&mut self, source: u32, id: u32, dest: u32, target: Option<u32>) -> Result<()> {
         self.window(source)?.check(id)?;
-        // A size from the old window must not land after one from the new
-        // window. A resize never waits for the program in the pane, so this
-        // wait is short. A read or a write of the pane can go on.
-        let entry = self.sessions[&id].clone();
-        let _settled = entry.resizing.write().unwrap();
         let destination = if dest == 0 {
             ensure!(target.is_none(), "fresh window cannot have a target");
             // The saved file has a place for window 1 also when it is gone.
@@ -500,17 +505,19 @@ fn start_shell(
 /// Keeps the places of the closed tabs right when the tab of this pane
 /// leaves the strip from `index`. The place of a closed tab counts the tabs
 /// before it as they were when it closed.
-fn shift_places(closed: &mut [ClosedTab], index: usize, id: u32) {
-    // A tab that comes back is put before the older ones come back, so it
-    // still counts for them.
-    if closed
-        .iter()
-        .any(|tab| tab.panes.iter().any(|pane| pane.id == id))
-    {
-        return;
-    }
+fn shift_places(closed: &mut [ClosedTab], index: usize, id: u32, open: &BTreeMap<u32, Arc<Entry>>) {
     let mut gone = index;
     for tab in closed.iter_mut().rev() {
+        // A tab that comes back is put before the older ones come back, so
+        // it still counts for them.
+        if tab.panes.iter().any(|pane| pane.id == id) {
+            tab.index = gone;
+            return;
+        }
+        // A tab that is kept and did not close yet is still in the strip.
+        if tab.panes.iter().any(|pane| open.contains_key(&pane.id)) {
+            continue;
+        }
         if tab.index <= gone {
             gone += 1;
         } else {
@@ -739,14 +746,40 @@ impl Registry {
         })
     }
 
-    pub fn route(&self, window: u32, id: u32, request: RequestV1) -> Result<ReplyV1> {
+    /// Waits for the shells that another request starts, because shells start
+    /// one at a time. Take this before the registry lock, which the request
+    /// that starts them needs at its end.
+    fn turn(&self, limit: Duration) -> Result<MutexGuard<'_, Option<Launch>>> {
+        let asked = Instant::now();
+        loop {
+            match self.launch.try_lock() {
+                Ok(turn) => return Ok(turn),
+                Err(TryLockError::WouldBlock) if asked.elapsed() < limit => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(TryLockError::WouldBlock) => anyhow::bail!("session launch busy"),
+                Err(TryLockError::Poisoned(_)) => anyhow::bail!("session launch failed"),
+            }
+        }
+    }
+
+    fn entry(&self, window: u32, id: u32) -> Result<Arc<Entry>> {
         let state = self.state.lock().unwrap();
         state.window(window)?.check(id)?;
-        let entry = state.sessions[&id].clone();
-        // A move of the pane waits for the end of this resize.
-        let _sizing =
-            matches!(request, RequestV1::Resize { .. }).then(|| entry.resizing.read().unwrap());
-        drop(state);
+        Ok(state.sessions[&id].clone())
+    }
+
+    pub fn route(&self, window: u32, id: u32, request: RequestV1) -> Result<ReplyV1> {
+        let entry = self.entry(window, id)?;
+        // A move of the pane waits for the end of this resize. A move that
+        // came first can have given the pane to another window.
+        let _sizing = if matches!(request, RequestV1::Resize { .. }) {
+            let sizing = entry.resizing.read().unwrap();
+            self.state.lock().unwrap().window(window)?.check(id)?;
+            Some(sizing)
+        } else {
+            None
+        };
         match (&entry.session, request) {
             (Some(session), request) => session.handle(request),
             (None, RequestV1::Read { .. }) => Ok(ReplyV1::Ended),
@@ -921,7 +954,7 @@ impl Registry {
     /// folder the old shell was in. Returns the window and how many more
     /// tabs can come back, or nothing when no tab can.
     pub fn reopen(&self, window: u32) -> Result<Option<(WindowStateV1, u32)>> {
-        let launch = self.launch.lock().unwrap();
+        let launch = self.turn(START_WAIT)?;
         let settings = launch.as_ref().context("runtime shutting down")?;
         let mut state = self.state.lock().unwrap();
         state.window(window)?;
@@ -1136,10 +1169,18 @@ impl Registry {
         action: ActionV1,
         requested: Option<(u32, u32)>,
     ) -> Result<WindowStateV1> {
-        // Shells start one at a time, and routing continues while one
-        // starts. A second request waits here, before it holds the registry
-        // lock, which the shell that starts needs at its end.
-        let launch = matches!(action, ActionV1::Create { .. }).then(|| self.launch.lock().unwrap());
+        let launch = match action {
+            ActionV1::Create { .. } => Some(self.turn(START_WAIT)?),
+            _ => None,
+        };
+        // A size from the old window must not land after one from the new
+        // window, so a move waits for a resize of its pane. It does not hold
+        // the registry lock then. A read or a write of the pane can go on.
+        let moving = match action {
+            ActionV1::Move { id, .. } => Some(self.entry(window, id)?),
+            _ => None,
+        };
+        let _settled = moving.as_ref().map(|entry| entry.resizing.write().unwrap());
         let mut state = self.state.lock().unwrap();
         let local = state.window(window)?;
         let mut removed = None;
@@ -1240,7 +1281,11 @@ impl Registry {
 
     #[cfg(target_os = "macos")]
     pub fn shutdown(&self) {
-        self.launch.lock().unwrap().take();
+        // Quit does not wait for a shell start that hangs. The process ends
+        // after this, so that start can open nothing a person would see.
+        if let Ok(mut launch) = self.turn(QUIT_WAIT) {
+            launch.take();
+        }
         let sessions = self.state.lock().unwrap().sessions.clone();
         for entry in sessions.values() {
             entry.shutdown();

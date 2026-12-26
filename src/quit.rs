@@ -68,6 +68,13 @@ impl<Sink: Ask> Quits<Sink> {
     }
 }
 
+/// True when Quit can end the app. When the save of the workspace fails, the
+/// windows show instead: each says so, and offers to quit without saving.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn may_end(save: impl FnOnce() -> bool, show: impl FnOnce() -> bool) -> bool {
+    save() || !show()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +145,19 @@ mod tests {
         let first = page(true);
         quits.watch(1, first.clone());
         assert_eq!(first.asked.get(), 0);
+    }
+
+    #[test]
+    fn quit_stays_when_the_save_fails_and_a_window_can_say_so() {
+        let shown = Cell::new(0);
+        let show = |can: bool| {
+            shown.set(shown.get() + 1);
+            can
+        };
+        assert!(may_end(|| true, || show(true)));
+        assert_eq!(shown.get(), 0);
+        assert!(!may_end(|| false, || show(true)));
+        assert_eq!(shown.get(), 1);
+        assert!(may_end(|| false, || show(false)));
     }
 }

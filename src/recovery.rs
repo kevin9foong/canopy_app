@@ -194,15 +194,12 @@ impl Recovery {
             for w in &mut state.windows {
                 w.bounds = desktop.bounds.get(&w.id).copied();
             }
-            state.focused = if state
-                .windows
-                .iter()
-                .any(|w| w.id == desktop.focused && (w.active != 0 || w.id == 1))
-            {
-                desktop.focused
-            } else {
-                1
-            };
+            // Only a window with a tab comes back.
+            let back = || state.windows.iter().filter(|w| w.active != 0);
+            state.focused = back()
+                .find(|w| w.id == desktop.focused)
+                .or(back().next())
+                .map_or(1, |w| w.id);
         }
         let failed = storage::save(&self.profile, &state).is_err();
         self.failed.store(failed, Ordering::Release);
@@ -253,6 +250,18 @@ fn fit(b: Bounds, areas: &[Bounds], primary: Bounds) -> Bounds {
             let y = i64::from(b.y) - i64::from(m.y);
             (0..i64::from(m.width)).contains(&x) && (0..i64::from(m.height)).contains(&y)
         })
+        // The corner of a window that hangs over the edge of a display is on
+        // none. The window is then on the display that shows most of it.
+        .or_else(|| {
+            let shown = |m: &&Bounds| {
+                let span = |a: i32, size: u32, b: i32, other: u32| {
+                    let end = (i64::from(a) + i64::from(size)).min(i64::from(b) + i64::from(other));
+                    (end - i64::from(a.max(b))).max(0)
+                };
+                span(b.x, b.width, m.x, m.width) * span(b.y, b.height, m.y, m.height)
+            };
+            areas.iter().filter(|m| shown(m) > 0).max_by_key(shown)
+        })
         .copied()
         .unwrap_or(primary);
     // Reserve a border and title bar around the stored inner size.
@@ -270,15 +279,12 @@ fn fit(b: Bounds, areas: &[Bounds], primary: Bounds) -> Bounds {
     }
 }
 
-#[test]
-fn a_sealed_workspace_keeps_the_panes_that_close_during_exit() -> anyhow::Result<()> {
-    use crate::layout::ActionV1;
-    let profile = std::env::temp_dir().join(format!("canopy-seal-{}", std::process::id()));
-    std::fs::create_dir_all(&profile)?;
-    let recovery = Recovery {
-        profile: profile.clone(),
+#[cfg(test)]
+fn recovery(profile: &Path, focused: u32) -> Recovery {
+    Recovery {
+        profile: profile.into(),
         desktop: Mutex::new(Desktop {
-            focused: 1,
+            focused,
             bounds: BTreeMap::new(),
         }),
         notice: None,
@@ -286,7 +292,41 @@ fn a_sealed_workspace_keeps_the_panes_that_close_during_exit() -> anyhow::Result
         failed: AtomicBool::new(false),
         writer: Mutex::new(()),
         sealed: AtomicBool::new(false),
-    };
+    }
+}
+
+#[test]
+fn the_window_in_front_at_the_next_launch_is_one_that_comes_back() -> anyhow::Result<()> {
+    use crate::layout::ActionV1;
+    let profile = std::env::temp_dir().join(format!("canopy-front-{}", std::process::id()));
+    std::fs::create_dir_all(&profile)?;
+    let registry = crate::registry::plain_workspace(&[1, 2]);
+    for id in [1, 2] {
+        registry.apply(
+            1,
+            ActionV1::Move {
+                id,
+                window: 0,
+                target: None,
+            },
+        )?;
+    }
+    // Window 1 has no tab now, and it is the one in use at Quit.
+    for (used, front) in [(1, 2), (3, 3)] {
+        assert!(recovery(&profile, used).flush(&registry, true));
+        let saved = storage::load(&profile)?.map(|s| s.focused);
+        assert_eq!(saved, Some(front));
+    }
+    std::fs::remove_dir_all(profile)?;
+    Ok(())
+}
+
+#[test]
+fn a_sealed_workspace_keeps_the_panes_that_close_during_exit() -> anyhow::Result<()> {
+    use crate::layout::ActionV1;
+    let profile = std::env::temp_dir().join(format!("canopy-seal-{}", std::process::id()));
+    std::fs::create_dir_all(&profile)?;
+    let recovery = recovery(&profile, 1);
     let registry = crate::registry::plain_workspace(&[4, 2, 6, 9]);
     let panes = |saved: Option<Saved>| saved.map(|s| s.windows[0].groups.len());
 
@@ -332,6 +372,11 @@ fn missing_monitor_and_extreme_coordinates() {
     };
     assert_eq!(fit(b, &[left, main], main).x, -1100);
     assert_eq!(fit(b, &[main], main).x, 0);
+    // The corner is over the outer edge of the left display, or above both.
+    for (x, y, back) in [(-1300, 20, -1280), (-1100, -9, -1100), (-200, -9, 0)] {
+        let over = fit(Bounds { x, y, ..b }, &[left, main], main);
+        assert_eq!((over.x, over.y), (back, y.max(0)));
+    }
     let big = fit(
         Bounds {
             x: i32::MAX,

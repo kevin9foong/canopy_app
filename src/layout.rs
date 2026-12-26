@@ -22,6 +22,10 @@ pub struct WindowStateV1 {
     pub sessions: Vec<SessionInfoV1>,
     pub groups: Vec<Tree>,
     pub windows: Vec<u32>,
+    // The panes that had the keyboard, the latest last. A page that is new,
+    // as after a relaunch, did not see them have it.
+    #[ts(optional)]
+    pub used: Option<Vec<u32>>,
 }
 
 impl From<WindowStateV1> for CatalogV1 {

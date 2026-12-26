@@ -858,6 +858,12 @@ impl Session {
         self.job.lock().unwrap().take();
     }
 
+    /// Keeps each read of the screen waiting, as output that arrives does.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn hold_screen(&self) -> impl Drop + '_ {
+        self.grid.lock().unwrap()
+    }
+
     pub fn ended(&self) -> bool {
         self.grid.lock().unwrap().ended
     }

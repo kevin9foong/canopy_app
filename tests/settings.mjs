@@ -359,16 +359,83 @@ export async function settings(page, origin, capture) {
   assert.ok(await copy.isChecked());
   await copy.uncheck();
   assert.equal(await stored(), null);
-  // The Light palette choice of this window stays when a setting changes.
-  await page.getByRole("checkbox", { name: "Light palette" }).check();
-  assert.equal(await palette(), "light");
+  // Light palette is the theme of Settings. Each place shows and changes
+  // what the other set, and a relaunch keeps it.
+  const light = page.getByRole("checkbox", { name: "Light palette" });
+  const open = async (keys, what) => {
+    await press(keys);
+    await what.waitFor();
+  };
+  const leave = async () => {
+    await press("Escape");
+    await focused(1);
+  };
+  const openHelp = () => open("Control+Shift+Slash", light);
+  const agree = async (name, wanted) => {
+    for (const relaunch of [false, true]) {
+      if (relaunch) await page.reload();
+      await focused(1);
+      assert.equal(await palette(), wanted);
+      await open("Control+Comma", dialog);
+      assert.ok(await theme(name).isChecked(), name + " in Settings");
+      await leave();
+      await openHelp();
+      assert.equal(await light.isChecked(), wanted === "light");
+      await leave();
+    }
+  };
+  await light.check();
   await copy.check();
   assert.equal(await palette(), "light");
   await copy.uncheck();
-  await page.getByRole("checkbox", { name: "Light palette" }).uncheck();
-  assert.equal(await palette(), "dark");
-  await press("Escape");
+  await leave();
+  await agree("Light", "light");
+  await open("Control+Comma", dialog);
+  await theme("Dark").click();
+  await leave();
+  await agree("Dark", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await open("Control+Comma", dialog);
+  await theme("Match system").check();
+  await leave();
+  await agree("Match system", "light");
+  await openHelp();
+  // The checkbox follows the computer while it shows.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(
+    () => !document.querySelector(".palette-choice input").checked,
+  );
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(
+    () => document.querySelector(".palette-choice input").checked,
+  );
+  await light.uncheck();
+  await leave();
+  await agree("Dark", "dark");
+  assert.equal(await stored(), null);
+
+  // A theme that an older build stored is still the theme.
+  await page.evaluate(
+    (key) => localStorage.setItem(key, '{"theme":"light"}'),
+    key,
+  );
+  await page.reload();
+  await agree("Light", "light");
+
+  // Damaged values start the app with the defaults and with its keys.
+  await page.evaluate((key) => {
+    localStorage.setItem(key, '{"fontSize":null,"theme":[],"font":{}}');
+    localStorage.setItem("canopy.shortcuts.v1", '{"right":null}');
+    localStorage.setItem("canopy.navigation.v1", "{");
+    localStorage.setItem("canopy.update.skipped.v1", "[]");
+  }, key);
+  await page.reload();
   await focused(1);
+  assert.equal(await style(1, "fontSize"), "14px");
+  assert.equal(await palette(), "dark");
+  await press("Control+Shift+d");
+  await focused(2);
+  await page.evaluate(() => localStorage.clear());
   console.log(
     "Browser passed settings for theme, colours, font, cursor, Option key and screen reader",
   );

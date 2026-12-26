@@ -4,6 +4,7 @@ import {
   fontName,
   parseSettings,
   terminalOptions,
+  type Settings,
 } from "./settings";
 
 test("missing and invalid stored fields fall back one by one", () => {
@@ -27,10 +28,41 @@ test("missing and invalid stored fields fall back one by one", () => {
   expect(parseSettings('{"screenReader":true}').screenReader).toBe(true);
 });
 
+test("each stored field of a wrong type or an unknown name gets its default", () => {
+  const wrong = [null, [], ["16"], {}, "", "no such name", 7, true, "16"];
+  const accepts: Record<keyof Settings, unknown[]> = {
+    theme: [],
+    darkColours: [],
+    lightColours: [],
+    // Any text can be the name of a font.
+    font: ["no such name", "16"],
+    fontSize: [7],
+    cursor: [],
+    cursorBlink: [true],
+    optionIsMeta: [true],
+    screenReader: [true],
+  };
+  // A field with a good value beside the damaged one keeps it.
+  const beside = (field: keyof Settings) =>
+    field === "cursor" ? { cursorBlink: true } : { cursor: "bar" as const };
+  for (const field of Object.keys(defaultSettings) as (keyof Settings)[])
+    for (const value of wrong.filter((v) => !accepts[field].includes(v)))
+      expect(
+        parseSettings(JSON.stringify({ ...beside(field), [field]: value })),
+        field + ": " + JSON.stringify(value),
+      ).toEqual({ ...defaultSettings, ...beside(field) });
+});
+
 test("the font size stays inside the range a terminal can show", () => {
   const size = (fontSize: unknown) =>
     parseSettings(JSON.stringify({ fontSize })).fontSize;
-  expect([3, 8, 15.6, 32, 400].map(size)).toEqual([8, 8, 16, 32, 32]);
+  expect([-1e9, 3, 8, 15.6, 32, 400, 1e300].map(size)).toEqual([
+    8, 8, 8, 16, 32, 32, 32,
+  ]);
+  // JSON has no NaN: it stores null. A number too large for a double reads
+  // as Infinity.
+  expect([NaN, Infinity].map(size)).toEqual([14, 14]);
+  expect(parseSettings('{"fontSize":1e999}').fontSize).toBe(14);
 });
 
 test("a font name cannot break out of the font list", () => {

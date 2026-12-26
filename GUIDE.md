@@ -40,7 +40,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |
 | Set the theme, colours, font, font size and cursor for every terminal | Ctrl+, or the sliders button in the footer opens **Settings**. On macOS press ⌘,. Changes apply at once and stay after a relaunch. **Colours** offers named sets of terminal colours, such as Dracula, Nord, Tokyo Night and Catppuccin, and the tab strip, the sidebar and the footer take their shade from the set. A dark window and a light window each keep their own choice. With a named set, Canopy raises text that is faint on its background to a contrast of 3 to 1, also where a program chooses the colour itself. The font field lists the common monospace fonts that the computer has, and takes the name of any other installed font. |
 | Read terminal output with assistive technology | Ctrl+Shift+/ opens **Keyboard shortcuts**. Tab to **Screen reader mode**, press Space, then Escape. Only the active pane exposes rows and announces new output. Turn it off the same way. On macOS, the checkbox is in **Settings**. The setting stays for later launches. |
-| Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette** for this window. The setting resets when the view is recreated. |
+| Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette**. It is the **Light** theme of **Settings**, so it applies to every window and stays after a relaunch. On macOS, choose the theme in **Settings**. |
 
 In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/ or the question mark in the terminal footer. Choose a letter for New tab, Pane actions, Split right, Split down or Zoom or restore. The modifier stays Ctrl+Shift. A letter already in use is unavailable. To swap two bindings, move one to a spare letter first. Changes apply across windows in the same profile. **Reset shortcuts** restores all five defaults. Press Escape to return to the terminal.
 
@@ -110,11 +110,11 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Delete to start of line | ⌘⌫ |
 <!-- /mac-keys -->
 
-A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
+A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog or the agent usage panel that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
 
 ## See how much agent usage is left
 
-The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. The footer has no meter when no agent has reported a limit on this computer.
+The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. Escape closes that panel, and so does the key that closes a pane. The footer has no meter when no agent has reported a limit on this computer.
 
 | Agent | Where the numbers come from |
 | --- | --- |

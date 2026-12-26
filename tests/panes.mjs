@@ -505,7 +505,7 @@ export async function panes(page, origin) {
       await open();
       await idle(1);
       await press("Meta+w");
-      await page.getByText("No terminals in this window").waitFor();
+      await page.getByText("No tabs in this window").waitFor();
       await hold("create");
       await press("Meta+t");
       await page.keyboard.type("ab");

@@ -12,25 +12,45 @@ export type Typing = {
   pasteClipboard(): void;
 };
 
-/** The text that waited goes into a field, such as the one of Find. Keys
- * that are not text, such as an arrow or Enter, have no place there. */
+/** The text that waited goes into a field, such as the one of Find. A key
+ * that is not text, such as an arrow or Enter, has no place there. Backspace
+ * takes back the character before it, as it does in the field. */
 export function intoField(field: HTMLInputElement): Typing {
-  const add = (text: string) => {
-    const plain = text.replace(
-      /\x1b(\[[0-9;]*[ -/]*[@-~]|O.|.)|[\0-\x1f\x7f]/g,
-      "",
-    );
-    if (!plain) return;
-    const end = field.value.length;
-    field.setRangeText(
-      plain,
-      field.selectionStart ?? end,
-      field.selectionEnd ?? end,
-      "end",
-    );
+  const put = (text: string, from: number, to: number) => {
+    field.setRangeText(text, from, to, "end");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  return { text: add, paste: add, pasteClipboard() {} };
+  const range = (): [number, number] => {
+    const end = field.value.length;
+    return [field.selectionStart ?? end, field.selectionEnd ?? end];
+  };
+  const keys = (text: string) => {
+    const typed = text.replace(/\x1b(\[[0-9;]*[ -/]*[@-~]|O.|.)/g, "");
+    for (const part of typed.split(/([\0-\x1f\x7f])/)) {
+      const [from, to] = range();
+      if (part === "\x7f" || part === "\b") {
+        if (from < to) put("", from, to);
+        else if (from) {
+          const before = [...field.value.slice(0, from)];
+          put("", from - before[before.length - 1].length, from);
+        }
+      } else if (part && part >= " ") put(part, from, to);
+    }
+  };
+  // A line break or a tab between pasted words stays a space.
+  const paste = (text: string) => {
+    const plain = text.replace(/[\0-\x1f\x7f]+/g, " ");
+    if (plain) put(plain, ...range());
+  };
+  return {
+    text: keys,
+    paste,
+    pasteClipboard: () =>
+      void navigator.clipboard.readText().then(
+        (text) => document.activeElement === field && paste(text),
+        () => {},
+      ),
+  };
 }
 
 /**

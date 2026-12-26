@@ -808,9 +808,13 @@ export async function panes(page, origin) {
       await press("Meta+t");
       await press("Meta+f");
       // The arrow and Enter are not text for a field.
-      await page.keyboard.type("can");
+      // Backspace takes back the character before it.
+      await page.keyboard.type("cat");
+      await press("Backspace");
+      await page.keyboard.type("n");
       await press("ArrowUp");
-      await page.keyboard.type("opy\n");
+      await paste("op");
+      await page.keyboard.type("y\n");
       await letGo("create");
       const find = page.locator('[data-pane="2"] .terminal-find');
       await find.locator("input").waitFor();
@@ -822,6 +826,21 @@ export async function panes(page, origin) {
       await find.locator("span").filter({ hasText: "1 of 1" }).waitFor();
       assert.equal(await typed(2), "");
       assert.equal(await typed(1), "");
+    },
+    async "a paste after Command+F during a start keeps its words apart"() {
+      await open();
+      await hold("create");
+      await press("Meta+t");
+      await press("Meta+f");
+      await paste("two\nwords");
+      await letGo("create");
+      const field = page.locator('[data-pane="2"] .terminal-find input');
+      await field.waitFor();
+      await page
+        .waitForFunction(() => document.activeElement.value === "two words")
+        .catch(() => {});
+      assert.equal(await field.inputValue(), "two words");
+      assert.equal(await typed(2), "");
     },
     async "Command+T after the last tab closes opens the next one"() {
       await open();

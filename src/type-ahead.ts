@@ -12,6 +12,27 @@ export type Typing = {
   pasteClipboard(): void;
 };
 
+/** The text that waited goes into a field, such as the one of Find. Keys
+ * that are not text, such as an arrow or Enter, have no place there. */
+export function intoField(field: HTMLInputElement): Typing {
+  const add = (text: string) => {
+    const plain = text.replace(
+      /\x1b(\[[0-9;]*[ -/]*[@-~]|O.|.)|[\0-\x1f\x7f]/g,
+      "",
+    );
+    if (!plain) return;
+    const end = field.value.length;
+    field.setRangeText(
+      plain,
+      field.selectionStart ?? end,
+      field.selectionEnd ?? end,
+      "end",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  return { text: add, paste: add, pasteClipboard() {} };
+}
+
 /**
  * Takes the keyboard while tabs or panes change. No pane may have it then:
  * the pane that will get the keys may not exist yet, and the old pane must

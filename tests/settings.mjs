@@ -339,7 +339,6 @@ export async function settings(page, origin, capture) {
     () => getComputedStyle(document.body).backgroundColor === "rgb(26, 27, 38)",
   );
   await night.selectOption({ label: "Dracula" });
-  await page.emulateMedia({ colorScheme: null });
   await theme("Dark").check();
   assert.equal(await colours.inputValue(), "dracula");
   // The colours are there after a relaunch, before Settings opens.

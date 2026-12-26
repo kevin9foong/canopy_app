@@ -46,7 +46,10 @@ import type { Typing } from "./type-ahead";
 // xterm says only inside that data came from a person. The rest is what the
 // terminal answers to a program.
 type Internals = {
-  _core?: { coreService?: { onUserInput?(listener: () => void): unknown } };
+  _core?: {
+    coreService?: { onUserInput?(listener: () => void): unknown };
+    _renderService?: { _pausedResizeTask?: { flush?(): void } };
+  };
 };
 
 export function App({
@@ -464,6 +467,17 @@ export function App({
         paste: (text) => enqueue(() => pasted(text)),
         pasteClipboard: () => enqueue(() => clipboard("paste")),
       };
+    // xterm puts off the new size of its renderer while it takes the pane to
+    // be out of view, and a busy page tells it late that the pane is back.
+    // Until then its scroll area has the old height, and the next scroll
+    // leaves the pane above its newest output for good. tests/panes.mjs has
+    // the case, for when xterm renames what this reaches for.
+    const grid = (cols: number, rows: number) => {
+      term.resize(cols, rows);
+      (
+        term as unknown as Internals
+      )._core?._renderService?._pausedResizeTask?.flush?.();
+    };
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
     const resize = () => {
@@ -494,7 +508,7 @@ export function App({
       // A new width wraps the text again, and the selection stays on its old
       // cells. xterm clears it only for a new height.
       if (cols !== term.cols) term.clearSelection();
-      term.resize(cols, rows);
+      grid(cols, rows);
       selectMatch();
       resizes = resizes
         .then(async () => {
@@ -661,7 +675,7 @@ export function App({
           syncReader();
           prompts.clear();
           resetTerminal(term);
-          term.resize(frame.cols, frame.rows);
+          grid(frame.cols, frame.rows);
         }
         for (const bytes of utf8.parts(
           new Uint8Array(frame.bytes),

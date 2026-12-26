@@ -7,6 +7,7 @@ import { createFixture } from "./fake";
 import { createDesk } from "./desk";
 import { overnight } from "./overnight";
 import { Workspace } from "../../src/workspace";
+import { latePage } from "./late";
 import type { SessionManager } from "../../src/client";
 
 if (import.meta.env.MODE !== "canopy-fixture")
@@ -20,8 +21,10 @@ document.documentElement.dataset.platform =
 if (new URLSearchParams(location.search).has("titlebar"))
   document.documentElement.dataset.titlebar = "overlay";
 startSettings();
+// Before the first terminal, which asks at once what is in view.
+const late = latePage();
 const { client, sleep, controls } = createFixture();
-Object.assign(window, { canopyFixture: controls });
+Object.assign(window, { canopyFixture: controls, canopyPage: late });
 const container = createRoot(document.getElementById("root")!);
 const root = {
   render: (view: ReactNode) =>

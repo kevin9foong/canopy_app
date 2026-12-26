@@ -169,6 +169,14 @@ export async function preview(page, origin) {
       await clipboard(),
       "cargo test --workspace\n  node dev.mjs check",
     );
+    const [copyLine, closeLine] = await Promise.all(
+      ["Copy Markdown", "Close"].map((name) =>
+        dialog
+          .getByRole("button", { name })
+          .evaluate((button) => getComputedStyle(button).borderTopColor),
+      ),
+    );
+    assert.equal(copyLine, closeLine);
     await dialog.getByRole("button", { name: "Copy Markdown" }).click();
     await dialog.getByRole("button", { name: "Copied" }).first().waitFor();
     const copied = await clipboard();

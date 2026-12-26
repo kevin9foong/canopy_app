@@ -314,6 +314,27 @@ export async function panes(page, origin) {
       await focused(2);
       await zoomed(true);
     },
+    async "the close question and Rename have one title and one answer button"() {
+      await two();
+      const look = async (title, answer) => {
+        const dialog = page.getByRole("dialog", { name: title });
+        await dialog.getByRole("heading", { name: title }).waitFor();
+        const style = await dialog
+          .getByRole("button", { name: answer })
+          .evaluate((button) => {
+            const { backgroundColor, fontWeight } = getComputedStyle(button);
+            return { backgroundColor, fontWeight };
+          });
+        await press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        return style;
+      };
+      await press("Meta+w");
+      const close = await look("Close Terminal 3?", "End session");
+      await tab(0).dblclick();
+      assert.deepEqual(await look("Rename tab", "Rename"), close);
+      assert.equal(close.fontWeight, "600");
+    },
     // A shell can exit while a question or a menu about it is open.
     async "a close question goes when its tab has gone"() {
       await two();
@@ -668,6 +689,103 @@ export async function panes(page, origin) {
         await settle();
         await shows("more 59");
       }
+    },
+    async "every surface draws the same focus ring"() {
+      await two();
+      const ring = (control) =>
+        control.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [
+            document.activeElement === node,
+            style.outlineStyle,
+            style.outlineColor,
+            style.outlineWidth,
+            style.outlineOffset,
+          ].join(" ");
+        });
+      await press("Meta+w");
+      const question = page.getByRole("dialog");
+      const close = await ring(
+        question.getByRole("button", { name: "End session" }),
+      );
+      await press("Escape");
+      await focused(3);
+      await tab(1).dblclick();
+      const rename = await ring(question.getByRole("textbox"));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+f");
+      const find = await ring(page.getByRole("textbox", { name: /find/i }));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+Comma");
+      const settings = await ring(
+        question.getByRole("button", { name: "Close" }),
+      );
+      assert.match(close, /^true solid .+ 2px 2px$/);
+      assert.deepEqual([rename, find, settings], [close, close, close]);
+    },
+    async "controls have one corner radius and floating boxes another"() {
+      await two();
+      const radius = (node) =>
+        node.evaluate((n) => getComputedStyle(n).borderTopLeftRadius);
+      const dialog = page.getByRole("dialog");
+      const controls = [
+        await radius(page.getByRole("button", { name: "Settings" })),
+        await radius(tab(1)),
+      ];
+      await press("Meta+w");
+      controls.push(
+        await radius(dialog.getByRole("button", { name: "End session" })),
+      );
+      await press("Escape");
+      await focused(3);
+      await tab(1).dblclick();
+      controls.push(await radius(dialog.getByRole("textbox")));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+f");
+      const field = page.getByRole("textbox", { name: /find/i });
+      controls.push(await radius(field));
+      const boxes = [
+        await radius(page.locator(".terminal-find:not([hidden])")),
+      ];
+      await press("Escape");
+      await focused(3);
+      await tab(1).click({ button: "right" });
+      boxes.push(await radius(page.getByRole("menu")));
+      await press("Escape");
+      await press("Meta+Comma");
+      // WebKit draws a select as the system does, with its own corners.
+      controls.push(
+        await radius(dialog.getByRole("button", { name: "Close" })),
+      );
+      assert.deepEqual([...new Set(controls)], ["6px"], controls.join(" "));
+      assert.deepEqual([...new Set(boxes)], ["8px"], boxes.join(" "));
+    },
+    async "an error has one colour in the footer and in Settings"() {
+      await two();
+      await page.evaluate(() => window.canopyDesk.failMoves(true));
+      await press("Meta+n");
+      const footer = page.locator("footer [role=alert]");
+      await footer.waitFor();
+      // Settings at their defaults are removed, so both calls must fail.
+      await page.evaluate(() => {
+        Storage.prototype.setItem = Storage.prototype.removeItem = () => {
+          throw new Error("The storage is full");
+        };
+      });
+      await press("Meta+Comma");
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+      const color = (node) => node.evaluate((n) => getComputedStyle(n).color);
+      const seen = [];
+      for (const theme of ["Light", "Dark"]) {
+        await dialog.getByRole("radio", { name: theme, exact: true }).check();
+        const settings = await color(dialog.getByRole("alert"));
+        assert.equal(await color(footer), settings, theme);
+        seen.push(settings);
+      }
+      assert.notEqual(seen[0], seen[1]);
     },
   };
   for (const [name, run] of Object.entries(cases)) {

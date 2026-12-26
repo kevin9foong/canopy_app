@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { currentPlatform, matchCommand } from "./commands";
+import { defaults } from "./keymap";
 import type { AgentUsageV1, UsageV1 } from "./usage";
 import {
   age,
@@ -101,20 +103,29 @@ export function UsageMeter({
       if (!node.contains(target) && !button.current!.contains(target))
         setOpen(false);
     };
-    // Focus leaves the panel when a button in it goes away, so Escape is
-    // read from the document.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+    // Focus leaves the panel when a button in it goes away, so its keys are
+    // read from the window. There they come before the commands of the
+    // workspace: the key that closes a pane closes this panel first.
+    const leave = (event: KeyboardEvent) => {
+      // A dialog or a menu that opened over the panel has the keys.
+      if (document.querySelector("dialog[open], [role=menu]")) return;
+      if (
+        event.key !== "Escape" &&
+        matchCommand(event, currentPlatform(), defaults) !== "pane.close"
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
+      // A held key closes one thing.
+      if (event.repeat) return;
       setOpen(false);
       finish.current();
     };
     document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", leave, true);
     return () => {
       document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", leave, true);
     };
   }, [open]);
 

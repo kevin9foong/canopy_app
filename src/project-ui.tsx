@@ -59,7 +59,9 @@ export function ProjectDialog({
           );
         }}
       >
-        <h2 id="project-title">New project</h2>
+        <h2 id="project-title" className="dialog-title">
+          New project
+        </h2>
         <label htmlFor="project-name">Project name</label>
         <input id="project-name" name="name" required readOnly={busy} />
         <label htmlFor="project-folders">Repository folders</label>

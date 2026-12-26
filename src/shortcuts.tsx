@@ -4,7 +4,8 @@ import { commands, currentPlatform, shortcutLabel } from "./commands";
 import { rows, type Row } from "./shortcut-rows";
 import "./shortcuts.css";
 import "./palette.css";
-import { isLightPalette, setLightPalette } from "./palette";
+import { useLightPalette } from "./palette";
+import { loadSettings, saveSettings } from "./settings";
 
 export function ShortcutHelp({
   keys,
@@ -21,6 +22,7 @@ export function ShortcutHelp({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
+  const light = useLightPalette();
   const platform = currentPlatform();
   function apply(next: Keymap) {
     const saved = saveKeymap(next);
@@ -43,7 +45,7 @@ export function ShortcutHelp({
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="shortcut-title" className="dialog-title">
           Keyboard shortcuts
         </h2>
@@ -63,9 +65,12 @@ export function ShortcutHelp({
             <label className="palette-choice">
               <input
                 type="checkbox"
-                defaultChecked={isLightPalette()}
+                checked={light}
                 onChange={(event) =>
-                  setLightPalette(event.currentTarget.checked)
+                  saveSettings({
+                    ...loadSettings(),
+                    theme: event.currentTarget.checked ? "light" : "dark",
+                  })
                 }
               />
               Light palette

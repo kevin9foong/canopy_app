@@ -115,7 +115,7 @@ export const DependencyGraph = memo(function DependencyGraph({
         close();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 className="dialog-title">Dependency graph</h2>
         <button
           className="dialog-close"

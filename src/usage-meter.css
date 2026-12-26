@@ -13,10 +13,6 @@
 .workspace footer button.usage + button {
   margin-left: 4px;
 }
-.workspace footer button.usage:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .workspace footer .usage span {
   margin-left: 0;
 }
@@ -85,7 +81,7 @@
   padding: 6px 14px 12px;
   background: #242830;
   border: 1px solid #48505e;
-  border-radius: 7px;
+  border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -140,7 +136,7 @@
   font: inherit;
   background: transparent;
   border: 1px solid #525a68;
-  border-radius: 4px;
+  border-radius: var(--r-control);
   min-height: 26px;
   padding: 0 12px;
 }
@@ -160,13 +156,9 @@
   color: white;
   background: #343b46;
 }
-.usage-panel button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .usage-panel [role="alert"] {
   margin: 8px 0 0;
-  color: #efcb82;
+  color: var(--danger);
 }
 
 :root[data-palette="light"] {
@@ -182,11 +174,12 @@
     background: #fff;
     color: var(--ink);
     border-color: #c3ceda;
+    box-shadow: 0 6px 18px #0003;
   }
   .usage-panel section + section {
     border-color: #dde4ec;
   }
-  .usage-panel :is(small, p, button.quiet) {
+  .usage-panel :is(small, p:not([role="alert"]), button.quiet) {
     color: #49596f;
   }
   .usage-panel button {
@@ -198,9 +191,6 @@
   }
   .usage-panel button.quiet:hover {
     background: transparent;
-  }
-  .usage-panel [role="alert"] {
-    color: var(--warning);
   }
 }
 

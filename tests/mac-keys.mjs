@@ -111,7 +111,11 @@ export async function macKeys(page, origin) {
     if (expected !== undefined) assert.equal(data, expected, keys);
     await focused(1);
   };
-  await sent("Alt+ArrowLeft");
+  await sent("Alt+ArrowLeft", "\x1bb");
+  await sent("Alt+ArrowRight", "\x1bf");
+  await sent("Alt+Backspace", "\x1b\x7f");
+  await sent("Alt+Delete", "\x1bd");
+  await sent("Shift+Enter", "\n");
   await sent("Meta+ArrowLeft", "\x01");
   await sent("Meta+ArrowRight", "\x05");
   await sent("Meta+Backspace", "\x15");

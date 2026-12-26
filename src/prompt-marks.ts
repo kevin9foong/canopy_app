@@ -50,6 +50,17 @@ export function promptMarks(term: Terminal) {
   });
 
   return {
+    /** Clear the terminal. It keeps the row of the cursor and drops every
+     * mark, also the one of the prompt that this row is a part of. */
+    clearTerminal() {
+      const live = () => marks.some((mark) => !mark.isDisposed);
+      const running = output && !ended;
+      const prompt = term.buffer.active.type === "normal" && !running && live();
+      term.clear();
+      if (!prompt || live()) return;
+      const mark = term.registerMarker();
+      marks = mark ? [mark] : [];
+    },
     jump(direction: -1 | 1): boolean {
       const buffer = term.buffer.active;
       if (buffer.type !== "normal") return false;

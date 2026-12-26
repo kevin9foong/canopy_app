@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Client } from "./client";
 import { hasPendingInput, sendInput } from "./input";
-import { pasteReads } from "./paste";
+import { pasteable, pasteReads } from "./paste";
 
 function clipboard() {
   let resolve!: (value: string) => void;
@@ -35,6 +35,20 @@ function nextTurn() {
     port2.postMessage(null);
   });
 }
+
+test("a pasted control character becomes a space, and text stays as it is", () => {
+  // One pass is enough: no removal can join two halves to a new mark.
+  for (const text of [
+    "a\x1b[201~echo owned\n",
+    "a\x1b[20\x1b[201~1~echo owned\n",
+    "a\x9b201~echo owned\n",
+  ])
+    expect(pasteable(text)).not.toMatch(/[\x1b\x9b]/);
+  expect(pasteable("a\x1b[201~b")).toBe("a [201~b");
+  expect(pasteable("\x00\x03\x04\x15\x7f")).toBe("     ");
+  const plain = "\tif x:\r\n  東京 é 👩‍💻 [201~\n";
+  expect(pasteable(plain)).toBe(plain);
+});
 
 test("blur releases every pending paste and the following key before clipboard completion", async () => {
   const reads = pasteReads();

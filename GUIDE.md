@@ -44,6 +44,8 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 
 In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/ or the question mark in the terminal footer. Choose a letter for New tab, Pane actions, Split right, Split down or Zoom or restore. The modifier stays Ctrl+Shift. A letter already in use is unavailable. To swap two bindings, move one to a spare letter first. Changes apply across windows in the same profile. **Reset shortcuts** restores all five defaults. Press Escape to return to the terminal.
 
+In pasted text, each control character other than a tab or an end of line becomes a space. A program that tells pasted text from typed text, as zsh does, then waits for your Enter. A program that does not runs each pasted line at once.
+
 If a clipboard read stalls, open Find with Ctrl+Shift+F and press Esc to return to the terminal. Leaving the terminal cancels pending clipboard reads. Text already accepted for input stays queued.
 
 Use Ctrl+Shift+F for a literal search in the current terminal. The search ignores case until you type a capital letter: `error` also finds `Error`, and `Error` finds only `Error`. Enter advances, Shift+Enter goes back and Esc closes search. While the search field has focus, Canopy highlights visible matches and selects the current one for copying. The count refreshes when you type or navigate. When you reconnect to a running shell, Canopy restores up to 1,000 physical rows of scrollback within a 256 KiB limit. Wrapped lines can return as separate rows. Narrower panes can clip old lines. If a pattern of rows repeats after a history clear or reset, some newer rows may be hidden. Quit discards terminal history. Clearing scrollback hides prior rows from the restored view but does not securely erase the underlying memory.
@@ -110,7 +112,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Delete to start of line | ⌘⌫ |
 <!-- /mac-keys -->
 
-A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
+A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell. ⌥← and ⌥→ move by word. ⌥⌫ deletes the word before the cursor, and ⌥⌦ the word after it. ⇧↩ adds a line to the message that you write in Claude Code or Codex. In a shell it runs the command, as ↩ does.
 
 ## See how much agent usage is left
 

@@ -9,6 +9,7 @@ type Fixture = {
   client: Client;
   controls: {
     end(): void;
+    output(text: string): void;
     inspect(): { requests: { kind: string; data?: string }[] };
   };
 };
@@ -81,7 +82,15 @@ export function createDesk(shell: () => Fixture) {
   let ungate = () => {};
   let waits = 0;
   // The steps that wait, by name, each with what lets it go on.
-  const slow = new Map<string, { wait: Promise<void>; go: () => void }>();
+  const slow = new Map<
+    string,
+    { wait: Promise<void>; go: () => void; refuse: () => void; met?: true }
+  >();
+  const pass = (step: string) => {
+    const held = slow.get(step);
+    if (held) held.met = true;
+    return held?.wait;
+  };
   const moves: string[] = [];
   // The panes that moved out to windows of their own.
   const away: number[] = [];
@@ -131,10 +140,11 @@ export function createDesk(shell: () => Fixture) {
       manager.apply!({ kind: "create", target: null, axis: null }),
     select: async (id) => manager.apply!({ kind: "select", id }),
     // Quit goes to the app, so it works with no shell left.
-    client: (id) => (request) => {
+    client: (id) => async (request) => {
       if (request.kind === "quit") quits++;
+      if (request.kind === "read") await pass("read");
       const shell = shells.get(id);
-      return shell ? shell.client(request) : Promise.resolve({ kind: "ok" });
+      return shell ? shell.client(request) : { kind: "ok" };
     },
     titles: async () => [...titles.values()],
     busy: async (ids) => ids.some((id) => shells.has(id) && !idle.has(id)),
@@ -203,7 +213,7 @@ export function createDesk(shell: () => Fixture) {
       }
     },
     async remember(id) {
-      await slow.get("remember")?.wait;
+      await pass("remember");
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
       closed.push({
@@ -238,7 +248,7 @@ export function createDesk(shell: () => Fixture) {
         await gate;
         waits--;
       }
-      await slow.get(action.kind)?.wait;
+      await pass(action.kind);
       switch (action.kind) {
         case "create": {
           const id = open();
@@ -354,15 +364,28 @@ export function createDesk(shell: () => Fixture) {
     },
     /** True while a close waits. */
     closeWaits: () => waits > 0,
-    /** Every "remember" or action of this kind waits until letGo. */
+    /** Every "remember", "read" or action of this kind waits until letGo. */
     holdStep(step: string) {
       let go = () => {};
-      const wait = new Promise<void>((resolve) => (go = resolve));
-      slow.set(step, { wait, go });
+      let refuse = () => {};
+      const wait = new Promise<void>((resolve, reject) => {
+        go = resolve;
+        refuse = () => reject(Error("refused"));
+      });
+      slow.set(step, { wait, go, refuse });
     },
-    letGo(step: string) {
-      slow.get(step)?.go();
+    /** True when a step of this kind waits. */
+    waits: (step: string) => !!slow.get(step)?.met,
+    /** The steps that wait go on, or fail. */
+    letGo(step: string, fail = false) {
+      const held = slow.get(step);
+      if (fail) held?.refuse();
+      else held?.go();
       slow.delete(step);
+    },
+    /** The program in a pane prints this. */
+    output(id: number, text: string) {
+      shells.get(id)!.controls.output(text);
     },
     /** The next read of this file waits until unhold. */
     hold(path: string) {

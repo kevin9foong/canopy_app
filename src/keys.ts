@@ -14,11 +14,30 @@ type Key = Pick<
   "key" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"
 >;
 
-// macOS line editing keys. Shells have no Cmd key, so send what the
-// equivalent readline and zsh bindings expect.
-export function macTextKey(event: Key) {
-  if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  if (event.key === "ArrowLeft") return "\x01";
-  if (event.key === "ArrowRight") return "\x05";
-  if (event.key === "Backspace") return "\x15";
+// macOS text editing keys. Send what the equivalent readline and zsh bindings
+// expect: a shell does not know the form that xterm gives a key with a
+// modifier, and types a part of it. The mode of the program changes nothing,
+// as in Ghostty: tmux and many zsh setups use the modes of a full-screen
+// program, and need these keys in their prompt too.
+const macTextKeys: Readonly<Record<string, string>> = {
+  "Cmd+ArrowLeft": "\x01",
+  "Cmd+ArrowRight": "\x05",
+  "Cmd+Backspace": "\x15",
+  "Option+ArrowLeft": "\x1bb",
+  "Option+ArrowRight": "\x1bf",
+  "Option+Delete": "\x1bd",
+  // The byte of Ctrl+J, a new line in the message of Claude Code and Codex.
+  // Shells, vim and less take it as Enter.
+  "Shift+Enter": "\n",
+};
+
+export function macTextKey(event: Key): string | undefined {
+  const chord = [
+    event.ctrlKey && "Ctrl",
+    event.altKey && "Option",
+    event.shiftKey && "Shift",
+    event.metaKey && "Cmd",
+    event.key,
+  ];
+  return macTextKeys[chord.filter(Boolean).join("+")];
 }

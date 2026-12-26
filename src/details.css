@@ -65,7 +65,7 @@
   overscroll-behavior: contain;
   background: var(--graphite);
   padding: var(--pad);
-  border-block: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
 }
 .task-evidence article {
   padding: var(--pad);

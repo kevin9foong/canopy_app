@@ -267,6 +267,27 @@ export async function panes(page, origin) {
       await focused(2);
       await zoomed(true);
     },
+    async "the close question and Rename have one title and one answer button"() {
+      await two();
+      const look = async (title, answer) => {
+        const dialog = page.getByRole("dialog", { name: title });
+        await dialog.getByRole("heading", { name: title }).waitFor();
+        const style = await dialog
+          .getByRole("button", { name: answer })
+          .evaluate((button) => {
+            const { backgroundColor, fontWeight } = getComputedStyle(button);
+            return { backgroundColor, fontWeight };
+          });
+        await press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        return style;
+      };
+      await press("Meta+w");
+      const close = await look("Close Terminal 3?", "End session");
+      await tab(0).dblclick();
+      assert.deepEqual(await look("Rename tab", "Rename"), close);
+      assert.equal(close.fontWeight, "600");
+    },
     // A shell can exit while a question or a menu about it is open.
     async "a close question goes when its tab has gone"() {
       await two();

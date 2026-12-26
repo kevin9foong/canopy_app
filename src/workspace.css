@@ -235,9 +235,6 @@
 .pane-confirm > div {
   text-align: right;
 }
-.pane-confirm button:last-child {
-  color: #ffb3ac;
-}
 .empty-window button:hover,
 .pane-confirm button:hover {
   background: #414956;
@@ -256,6 +253,16 @@
 :root[data-titlebar="overlay"][data-palette="light"] .empty-window::before {
   background: var(--frame, var(--panel));
   border-color: var(--frame-line, #b8c3d1);
+}
+/* The answer is the default button, which Enter presses. */
+.pane-confirm button:last-child {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--graphite);
+  font-weight: 600;
+}
+.pane-confirm button:last-child:hover {
+  filter: brightness(1.08);
 }
 .pane-menu button {
   display: flex;
@@ -327,10 +334,11 @@
   gap: 8px;
   grid-template-columns: minmax(0, 1fr);
 }
-.project-dialog h2 {
+.pane-confirm h2 {
   margin: 0 0 8px;
-  color: inherit;
-  font-size: 16px;
+}
+.pane-confirm p {
+  margin: 0 0 16px;
 }
 .project-dialog input,
 .project-dialog textarea {
@@ -344,6 +352,10 @@
   margin-bottom: 8px;
   resize: vertical;
 }
+/* A hint belongs to the field above it. */
+.project-dialog input:has(+ small) {
+  margin-bottom: 0;
+}
 .project-dialog small {
   font-size: 12px;
   color: #aab3c2;
@@ -355,9 +367,8 @@
 .project-dialog form div {
   text-align: right;
 }
-.project-dialog button:last-child {
-  background: var(--accent);
-  color: var(--graphite);
+.project-dialog form > div {
+  margin-top: 8px;
 }
 .empty-project {
   margin: 8px;

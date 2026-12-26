@@ -43,7 +43,7 @@ export function ShortcutHelp({
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="shortcut-title" className="dialog-title">
           Keyboard shortcuts
         </h2>

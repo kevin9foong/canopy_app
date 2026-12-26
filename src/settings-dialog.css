@@ -137,9 +137,12 @@
 .cursor-shape.underline {
   border-bottom: 2px solid;
 }
+/* The note starts where its field starts. The field is 15.5em of the
+   dialog's text, and the note's text is smaller. */
 .settings p.settings-note {
-  margin: 0 0 8px;
-  text-align: right;
+  margin: 0 0 8px auto;
+  width: calc(15.5em * 13 / 12);
+  text-align: left;
 }
 .settings section > label.settings-check {
   justify-content: start;

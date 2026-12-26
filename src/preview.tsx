@@ -166,7 +166,7 @@ export function Preview({
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="preview-title" className="dialog-title">
           Preview{" "}
           <small title={file?.path}>

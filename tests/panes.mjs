@@ -885,6 +885,24 @@ export async function panes(page, origin) {
       assert.equal(await field.inputValue(), "two words");
       assert.equal(await typed(2), "");
     },
+    async "on Windows, a paste after Find during a start goes into its field"() {
+      await openWindows("two\nwords");
+      await hold("create");
+      await press("Control+Shift+t");
+      await press("Control+Shift+f");
+      await page.keyboard.type("my ");
+      await press("Control+Shift+v");
+      // The text after the paste stays after it.
+      await page.keyboard.type("!");
+      await letGo("create");
+      const field = page.locator('[data-pane="2"] .terminal-find input');
+      await field.waitFor();
+      await page
+        .waitForFunction(() => document.activeElement.value === "my two words!")
+        .catch(() => {});
+      assert.equal(await field.inputValue(), "my two words!");
+      assert.equal(await typed(2), "");
+    },
     async "Command+T after the last tab closes opens the next one"() {
       await open();
       await idle(1);

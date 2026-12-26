@@ -923,3 +923,32 @@ fn many_changes_in_any_order_keep_the_workspace_whole() -> Result<()> {
     }
     Ok(())
 }
+
+/// Two tabs close, the later one first, and a pane of a split closes in
+/// between. Each tab comes back to its place.
+#[test]
+fn closed_tabs_come_back_in_order_when_the_later_one_closed_first() -> Result<()> {
+    let root = Folder::new("order")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let second = tab(&registry, 1)?;
+    let third = tab(&registry, 1)?;
+    let fourth = tab(&registry, 1)?;
+    for (id, label) in [(1, "1"), (second, "2"), (third, "3"), (fourth, "4")] {
+        registry.rename(1, id, label)?;
+    }
+    let pane = split(&registry, 1, 1, "x")?;
+    close_tab(&registry, 1, fourth)?;
+    // A pane of a split closes. No tab leaves the strip.
+    close(&registry, 1, pane)?;
+    close_tab(&registry, 1, second)?;
+    reopen(&registry, 1)?;
+    let state = reopen(&registry, 1)?;
+    let mut names = Vec::new();
+    for group in &state.groups {
+        names.push(name(&registry, 1, group.leftmost())?);
+    }
+    let expected = ["1", "2", "3", "4"].map(|label| Some(label.to_string()));
+    assert_eq!(names, expected);
+    registry.shutdown();
+    Ok(())
+}

@@ -256,32 +256,82 @@ fn a_move_does_not_pass_a_new_size_from_the_old_window() -> Result<()> {
 #[test]
 fn a_size_that_waited_for_a_move_does_not_reach_the_pane() -> Result<()> {
     let root = Folder::new("late-size")?;
-    let registry = Registry::open(launch(&root.0))?;
+    let registry = Arc::new(Registry::open(launch(&root.0))?);
     tab(&registry, 1)?;
     let entry = registry.state.lock().unwrap().sessions[&1].clone();
     let held = Arc::strong_count(&entry);
     // The move has the pane, and it is not over yet.
     let moving = entry.resizing.write().unwrap();
-    thread::scope(|scope| {
+    // No thread is joined here, so a wait that never ends fails the test.
+    let (tell, sized) = mpsc::channel();
+    let asked = registry.clone();
+    thread::spawn(move || {
         let size = RequestV1::Resize { rows: 20, cols: 70 };
-        let resized = scope.spawn(|| registry.route(1, 1, size));
-        let started = until("no resize started", || Arc::strong_count(&entry) > held);
-        let (tell, told) = mpsc::channel();
-        scope.spawn(|| {
-            let tell = tell;
-            tell.send(registry.state.lock().unwrap().transfer(1, 1, 0, None))
-        });
-        let moved = told.recv_timeout(BUDGET);
-        drop(moving);
-        let resized = resized.join().unwrap();
-        started?;
-        moved.context("the pane did not move")??;
-        ensure!(resized.is_err(), "the old window gave the pane a size");
-        Ok(())
-    })?;
+        tell.send(asked.route(1, 1, size))
+    });
+    until("no resize started", || Arc::strong_count(&entry) > held)?;
+    let (tell, moved) = mpsc::channel();
+    let asked = registry.clone();
+    thread::spawn(move || tell.send(asked.state.lock().unwrap().transfer(1, 1, 0, None)));
+    let moved = moved.recv_timeout(BUDGET);
+    drop(moving);
+    let sized = sized.recv_timeout(BUDGET);
+    moved.context("the pane did not move")??;
+    let sized = sized.context("the resize did not end")?;
+    ensure!(sized.is_err(), "the old window gave the pane a size");
     let size = entry.session.as_ref().unwrap().size();
     assert_eq!(size, crate::session::START);
     Ok(())
+}
+
+/// Sizes come from both windows without a pause while the pane goes back
+/// and forth. After a move and one size from its new window, the pane has
+/// the width that this window asks for.
+#[test]
+fn a_size_from_the_old_window_never_lands_after_a_move() -> Result<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let root = Folder::new("late-sizes")?;
+    let registry = Arc::new(Registry::open(launch(&root.0))?);
+    let second = tab(&registry, 1)?;
+    shift(&registry, 1, second, 0, None)?;
+    tab(&registry, 1)?;
+    let entry = registry.state.lock().unwrap().sessions[&1].clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    for window in [1u32, 2] {
+        for _ in 0..3 {
+            let (registry, stop) = (registry.clone(), stop.clone());
+            thread::spawn(move || {
+                let cols = 40 + window as u16;
+                while !stop.load(Ordering::Relaxed) {
+                    // The window that does not have the pane is refused.
+                    let _ = registry.route(window, 1, RequestV1::Resize { rows: 20, cols });
+                }
+            });
+        }
+    }
+    let (tell, told) = mpsc::channel();
+    let mover = registry.clone();
+    thread::spawn(move || {
+        let walk = || -> Result<()> {
+            for round in 0..200 {
+                for (from, to) in [(1u32, 2u32), (2, 1)] {
+                    shift(&mover, from, 1, to, None)?;
+                    let cols = 40 + to as u16;
+                    mover.route(to, 1, RequestV1::Resize { rows: 20, cols })?;
+                    for _ in 0..50 {
+                        let has = entry.session.as_ref().unwrap().size().1;
+                        ensure!(has == cols, "round {round}: {has} columns in window {to}");
+                        thread::yield_now();
+                    }
+                }
+            }
+            Ok(())
+        };
+        tell.send(walk())
+    });
+    let walked = told.recv_timeout(3 * BUDGET);
+    stop.store(true, Ordering::Relaxed);
+    walked.context("the moves did not end")?
 }
 
 #[test]
@@ -343,6 +393,48 @@ fn a_request_behind_a_shell_start_that_hangs_gives_up() -> Result<()> {
     split(&registry, 1, 1, "x")?;
     tab(&registry, 1)?;
     assert_eq!(reopen(&registry, 1)?.groups.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn a_tab_kept_before_another_closed_comes_back_in_its_place() -> Result<()> {
+    let root = Folder::new("kept-first")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let second = tab(&registry, 1)?;
+    let third = tab(&registry, 1)?;
+    for (id, label) in [(1, "A"), (second, "B"), (third, "C")] {
+        registry.rename(1, id, label)?;
+    }
+    // B is kept first, and A closes before B does.
+    registry.remember(1, second)?;
+    close_tab(&registry, 1, 1)?;
+    close(&registry, 1, second)?;
+    reopen(&registry, 1)?;
+    let state = reopen(&registry, 1)?;
+    let mut names = Vec::new();
+    for group in &state.groups {
+        names.push(name(&registry, 1, group.leftmost())?);
+    }
+    assert_eq!(names, ["A", "B", "C"].map(|label| Some(label.to_string())));
+    Ok(())
+}
+
+#[test]
+fn no_shell_starts_after_quit() -> Result<()> {
+    let root = Folder::new("after-quit")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let second = tab(&registry, 1)?;
+    close_tab(&registry, 1, second)?;
+    registry.shutdown();
+    assert!(tab(&registry, 1).is_err(), "a new tab started a shell");
+    assert!(
+        split(&registry, 1, 1, "x").is_err(),
+        "a split started a shell"
+    );
+    assert!(
+        registry.reopen(1).is_err(),
+        "a reopened tab started a shell"
+    );
     Ok(())
 }
 

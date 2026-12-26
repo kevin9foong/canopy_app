@@ -19,10 +19,13 @@ const MAX_SESSIONS: usize = 32;
 const MAX_WINDOWS: usize = 32;
 /// How many closed tabs of a window can come back.
 const MAX_CLOSED: usize = 10;
-/// How long a request waits for the shells that another one starts. The
-/// largest tab, of 31 panes, takes about 1.5 seconds on a Mac. A start that
-/// takes longer than this hangs, as one on a dead network drive does.
-const START_WAIT: Duration = Duration::from_secs(5);
+/// How long a new tab, a split or a reopened tab waits for the shells that
+/// another request starts. A tab of 31 panes takes about 1.5 seconds on a
+/// Mac, and Windows starts a shell more slowly. A start that takes longer
+/// than this hangs, as one on a dead network drive does.
+const START_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
+/// How long Quit waits for them.
+const QUIT_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 3 });
 
 impl Tree {
     fn visit_ids(&self, visit: &mut impl FnMut(u32)) {
@@ -745,14 +748,16 @@ impl Registry {
     /// Waits for the shells that another request starts, because shells start
     /// one at a time. Take this before the registry lock, which the request
     /// that starts them needs at its end.
-    fn turn(&self) -> Result<MutexGuard<'_, Option<Launch>>> {
+    fn turn(&self, limit: Duration) -> Result<MutexGuard<'_, Option<Launch>>> {
         let asked = Instant::now();
         loop {
             match self.launch.try_lock() {
-                Err(TryLockError::WouldBlock) if asked.elapsed() < START_WAIT => {
+                Ok(turn) => return Ok(turn),
+                Err(TryLockError::WouldBlock) if asked.elapsed() < limit => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                turn => return turn.map_err(|_| anyhow::anyhow!("session launch busy")),
+                Err(TryLockError::WouldBlock) => anyhow::bail!("session launch busy"),
+                Err(TryLockError::Poisoned(_)) => anyhow::bail!("session launch failed"),
             }
         }
     }
@@ -948,7 +953,7 @@ impl Registry {
     /// folder the old shell was in. Returns the window and how many more
     /// tabs can come back, or nothing when no tab can.
     pub fn reopen(&self, window: u32) -> Result<Option<(WindowStateV1, u32)>> {
-        let launch = self.turn()?;
+        let launch = self.turn(START_WAIT)?;
         let settings = launch.as_ref().context("runtime shutting down")?;
         let mut state = self.state.lock().unwrap();
         state.window(window)?;
@@ -1164,7 +1169,7 @@ impl Registry {
         requested: Option<(u32, u32)>,
     ) -> Result<WindowStateV1> {
         let launch = match action {
-            ActionV1::Create { .. } => Some(self.turn()?),
+            ActionV1::Create { .. } => Some(self.turn(START_WAIT)?),
             _ => None,
         };
         // A size from the old window must not land after one from the new
@@ -1277,7 +1282,7 @@ impl Registry {
     pub fn shutdown(&self) {
         // Quit does not wait for a shell start that hangs. The process ends
         // after this, so that start can open nothing a person would see.
-        if let Ok(mut launch) = self.turn() {
+        if let Ok(mut launch) = self.turn(QUIT_WAIT) {
             launch.take();
         }
         let sessions = self.state.lock().unwrap().sessions.clone();

@@ -30,6 +30,10 @@ pub struct Saved {
     /// The name that a person gave to the tab of each pane.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<SavedName>,
+    /// The pane that a split tab out of view used last, for each such tab
+    /// where it is not the first pane.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,6 +182,11 @@ fn validate(saved: &Saved) -> Result<()> {
         ensure!(panes.contains_key(&name.id) && names.insert(name.id));
         ensure!(valid_name(&name.name));
     }
+    let mut used = HashSet::new();
+    ensure!(saved
+        .used
+        .iter()
+        .all(|id| panes.contains_key(id) && used.insert(*id)));
     Ok(())
 }
 
@@ -328,6 +337,7 @@ mod tests {
             }],
             folders: vec![],
             names: vec![],
+            used: vec![],
         }
     }
 
@@ -500,6 +510,33 @@ mod tests {
             change(&mut bad);
             fs::write(root.join(FILE), serde_json::to_vec(&bad)?)?;
             assert!(malformed(&load(&root).unwrap_err()));
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_from_before_folders_and_names_opens_whole() -> Result<()> {
+        let root = profile("old")?;
+        fs::write(
+            root.join(FILE),
+            br#"{"version":1,"focused":2,"windows":[
+                {"id":1,"active":0,"groups":[],"bounds":null},
+                {"id":2,"active":4,"groups":[3,{"axis":"y","ratio":0.25,"first":4,"second":{"axis":"x","ratio":0.5,"first":5,"second":6}}],"bounds":{"x":-10,"y":0,"width":900,"height":600}}
+            ],"projects":[],"bindings":[]}"#,
+        )?;
+        let saved = load(&root)?.unwrap();
+        assert_eq!((saved.windows.len(), saved.focused), (2, 2));
+        assert_eq!(saved.windows[1].groups.len(), 2);
+        // The file that this version writes for it reads the same.
+        save(&root, &saved)?;
+        let again = load(&root)?.unwrap();
+        assert_eq!(serde_json::to_value(again)?, serde_json::to_value(&saved)?);
+        // Each pane in the order of use is a pane of the workspace, one time.
+        for used in [vec![7], vec![5, 5]] {
+            let mut bad = saved.clone();
+            bad.used = used;
+            assert!(save(&root, &bad).is_err());
         }
         fs::remove_dir_all(root)?;
         Ok(())

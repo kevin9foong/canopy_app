@@ -456,10 +456,7 @@ fn quit_asked(app: &tauri::AppHandle) {
             None => show(app).is_ok(),
         }
     };
-    if !asked {
-        if let Err(error) = save_workspace(app) {
-            eprintln!("{error}");
-        }
+    if !asked && quit::may_end(|| save_workspace(app).is_ok(), || show(app).is_ok()) {
         app.exit(0);
     }
 }
@@ -625,18 +622,11 @@ fn observe_fixture(app: tauri::AppHandle) {
 }
 
 fn show(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let mut ids = app.state::<Registry>().windows();
+    let mut ids = app.state::<Registry>().to_show();
     let selected = app.state::<Recovery>().focused();
     ids.sort_by_key(|id| *id == selected);
     for id in ids {
-        if id == 1
-            || app
-                .state::<Registry>()
-                .list(id)
-                .is_ok_and(|s| !s.sessions.is_empty())
-        {
-            show_window(app, id, true)?;
-        }
+        show_window(app, id, true)?;
     }
     Ok(())
 }

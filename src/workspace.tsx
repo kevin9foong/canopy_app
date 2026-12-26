@@ -169,9 +169,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
   // The panes that had the keyboard, the latest last.
   const recent = useRef<number[]>([]);
-  // The pane of a tab that had the keyboard last.
+  // The pane of a tab that had the keyboard last. The runtime knows it for
+  // a tab that this page has not shown yet, as after a relaunch.
   const lastOf = (ids: number[]) =>
-    [...recent.current].reverse().find((id) => ids.includes(id));
+    [...(native?.used ?? []), ...recent.current]
+      .reverse()
+      .find((id) => ids.includes(id));
   const active = catalog?.active;
   const zoom = active !== undefined && zoomed.includes(active);
   const hide = (pane: number) =>

@@ -99,7 +99,12 @@ export function createDesk(shell: () => Fixture) {
   const held = new Map<string, () => void>();
   let groups: Tree[] = [];
   // The tabs that closed, oldest first.
-  const closed: { index: number; tree: Tree; name?: string }[] = [];
+  const closed: {
+    index: number;
+    tree: Tree;
+    active: number;
+    name?: string;
+  }[] = [];
   let active = 0;
   // The panes that had the keyboard, the latest last, as in registry.rs.
   let used: number[] = [];
@@ -120,10 +125,41 @@ export function createDesk(shell: () => Fixture) {
   groups.push(open());
   focus(1);
   const index = (id: number) => groups.findIndex((g) => leaves(g).includes(id));
+  // The pane of a tab that had the keyboard last.
+  const lastUsed = (tree: Tree) => {
+    const panes = leaves(tree);
+    return [...used].reverse().find((id) => panes.includes(id)) ?? panes[0];
+  };
+  // Takes a pane out of the window by the rules of registry.rs. This desk
+  // has no projects, so the strip shows the tabs in the order of `groups`.
+  const leave = (id: number) => {
+    const at = index(id);
+    const near = beside(groups[at], id);
+    const rest = without(groups[at], id);
+    if (rest !== undefined) groups[at] = rest;
+    else {
+      groups.splice(at, 1);
+      // A tab that goes without being kept is one less before each closed
+      // tab that was after it.
+      if (!closed.some((tab) => leaves(tab.tree).includes(id))) {
+        let gone = at;
+        for (const tab of [...closed].reverse())
+          if (tab.index <= gone) gone++;
+          else tab.index--;
+      }
+    }
+    used = used.filter((pane) => pane !== id);
+    if (active !== id) return;
+    const next = groups[at] ?? groups.at(-1);
+    const pane = near ?? (next === undefined ? 0 : lastUsed(next));
+    if (pane) focus(pane);
+    else active = 0;
+  };
   const state = (): WindowStateV1 => ({
     window: 1,
     active,
     windows: [1],
+    used: [...used],
     groups: structuredClone(groups),
     sessions: [...shells]
       .filter(([id]) => !away.includes(id))
@@ -219,6 +255,7 @@ export function createDesk(shell: () => Fixture) {
       closed.push({
         index: at,
         tree: structuredClone(groups[at]),
+        active: lastUsed(groups[at]),
         name: titles.get(id)?.name,
       });
       if (closed.length > 10) closed.shift();
@@ -230,16 +267,23 @@ export function createDesk(shell: () => Fixture) {
       while (tab && leaves(tab.tree).some((id) => shells.has(id)))
         tab = closed.pop();
       if (!tab) return null;
-      const fresh = (tree: Tree): Tree =>
-        typeof tree === "number"
-          ? open()
-          : { ...tree, first: fresh(tree.first), second: fresh(tree.second) };
+      const ids = new Map<number, number>();
+      const fresh = (tree: Tree): Tree => {
+        if (typeof tree !== "number")
+          return {
+            ...tree,
+            first: fresh(tree.first),
+            second: fresh(tree.second),
+          };
+        ids.set(tree, open());
+        return ids.get(tree)!;
+      };
       const tree = fresh(tab.tree);
       // The tab comes back with the name it had.
       const { name } = tab;
       if (name) for (const id of leaves(tree)) titles.set(id, { id, name });
       groups.splice(Math.min(tab.index, groups.length), 0, tree);
-      focus(leaves(tree)[0]);
+      focus(ids.get(tab.active)!);
       return [state(), closed.length];
     },
     async apply(action: ActionV1) {
@@ -273,25 +317,11 @@ export function createDesk(shell: () => Fixture) {
           shells.get(active)!.unread = false;
           shells.get(active)!.bell = false;
           break;
-        case "close": {
-          const at = index(action.id);
-          const near = beside(groups[at], action.id);
-          const rest = without(groups[at], action.id);
-          if (rest === undefined) groups.splice(at, 1);
-          else groups[at] = rest;
+        case "close":
+          leave(action.id);
           shells.delete(action.id);
           titles.delete(action.id);
-          used = used.filter((pane) => pane !== action.id);
-          if (active !== action.id) break;
-          const next = leaves(groups[Math.min(at, groups.length - 1)] ?? 0);
-          const pane =
-            near ??
-            [...used].reverse().find((id) => next.includes(id)) ??
-            next[0];
-          if (pane) focus(pane);
-          else active = 0;
           break;
-        }
         case "move": {
           // A move to a new window, or to a tab of this one. As on the
           // desktop, the pane goes with its shell, and the keyboard stays
@@ -300,30 +330,17 @@ export function createDesk(shell: () => Fixture) {
           if (!here && action.window !== 0)
             throw Error("unsupported fixture move");
           if (!here && moveFails) throw Error("window unavailable");
-          const at = index(action.id);
-          const near = beside(groups[at], action.id);
-          const rest = without(groups[at], action.id);
-          if (rest === undefined) groups.splice(at, 1);
-          else groups[at] = rest;
-          used = used.filter((pane) => pane !== action.id);
-          if (here) {
-            if (action.target === null) groups.push(action.id);
-            else {
-              const to = index(action.target);
-              groups[to] = split(groups[to], action.target, action.id, "x");
-            }
-            focus(action.id);
+          leave(action.id);
+          if (!here) {
+            away.push(action.id);
             break;
           }
-          away.push(action.id);
-          if (active !== action.id) break;
-          const next = leaves(groups[Math.min(at, groups.length - 1)] ?? 0);
-          const pane =
-            near ??
-            [...used].reverse().find((id) => next.includes(id)) ??
-            next[0];
-          if (pane) focus(pane);
-          else active = 0;
+          if (action.target === null) groups.push(action.id);
+          else {
+            const to = index(action.target);
+            groups[to] = split(groups[to], action.target, action.id, "x");
+          }
+          focus(action.id);
           break;
         }
         case "resize":
@@ -456,6 +473,14 @@ export function createDesk(shell: () => Fixture) {
       const at = index(active);
       groups[at] = split(groups[at], active, id, "x");
       return id;
+    },
+    /** A tab of two panes from before this page, as after a restart. The
+     * second pane had the keyboard last. */
+    restoreSplit() {
+      const [first, second] = [open(), open()];
+      groups.push(split(first, first, second, "x"));
+      used.unshift(first, second);
+      return second;
     },
     /** A tab whose session had ended before this window opened it. */
     restoreEnded() {

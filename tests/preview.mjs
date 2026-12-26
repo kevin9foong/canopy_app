@@ -611,7 +611,9 @@ export async function preview(page, origin) {
   await body.getByText("step 6 of", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   await close();
-  await print(drawn, "Sautéed");
+  // The same reply again, under a line that the screen did not have, so
+  // that the wait is for this screen and not for the one before it.
+  await print(drawn.replace("Sautéed for 1s", "Brewed for 2s"), "Brewed");
   // No session ends with what the screen shows: Preview shows the screen.
   await replies([other]);
   await page.keyboard.press("Control+Shift+R");

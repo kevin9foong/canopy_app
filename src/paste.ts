@@ -1,3 +1,12 @@
+/**
+ * Text from outside as a paste types it: a control character other than a tab
+ * or an end of line becomes a space, as in xterm and Ghostty. The mark that
+ * ends a bracketed paste starts with one. With that mark in it, the rest of
+ * the text would run as typed commands.
+ */
+export const pasteable = (text: string) =>
+  text.replace(/[^\P{Cc}\t\n\r]/gu, " ");
+
 type Read = {
   resolve(text: string): void;
   reject(error: unknown): void;

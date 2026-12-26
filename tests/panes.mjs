@@ -149,6 +149,12 @@ export async function panes(page, origin) {
       await press("Meta+w");
       await focused(2);
     },
+    async "a split tab from before a relaunch shows the pane it used last"() {
+      await open();
+      const last = await page.evaluate(() => window.canopyDesk.restoreSplit());
+      await tab(1).click();
+      await focused(last);
+    },
     async "a tab keeps its last pane when its first pane exits out of view"() {
       await open();
       await press("Meta+d");

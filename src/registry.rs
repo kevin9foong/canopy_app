@@ -10,7 +10,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
 };
 
@@ -174,27 +174,10 @@ impl Window {
         self.active = id;
     }
 
-    fn remove(&mut self, id: u32) {
-        let index = self.groups.iter().position(|g| g.contains(id)).unwrap();
-        // A pane of a split leaves the keyboard to the pane beside it.
-        let beside = self.groups[index].beside(id);
-        if self.groups[index].remove(id) {
-            self.groups.remove(index);
-        }
-        self.used.retain(|pane| *pane != id);
-        if self.active != id {
-            return;
-        }
-        // A tab leaves it to the pane that the next tab used last.
-        let next = beside.or_else(|| {
-            let tab = self.groups.get(index).or_else(|| self.groups.last())?;
-            let last = self.used.iter().rev().find(|pane| tab.contains(**pane));
-            Some(last.copied().unwrap_or_else(|| tab.leftmost()))
-        });
-        match next {
-            Some(pane) => self.focus(pane),
-            None => self.active = 0,
-        }
+    /// The pane of this tab that had the keyboard last.
+    fn last_used(&self, tab: &Tree) -> u32 {
+        let last = self.used.iter().rev().find(|pane| tab.contains(**pane));
+        last.copied().unwrap_or_else(|| tab.leftmost())
     }
 }
 
@@ -202,7 +185,11 @@ struct Entry {
     // Only panes created in this process have a PTY.
     session: Option<Session>,
     repository: Option<(u32, u32)>,
-    access: RwLock<()>,
+    // The folder from the saved file. A pane whose shell did not start gives
+    // it to the next one.
+    folder: Option<PathBuf>,
+    // Held while the pane takes a new size.
+    resizing: RwLock<()>,
 }
 
 impl Entry {
@@ -219,6 +206,8 @@ impl Entry {
 struct ClosedTab {
     index: usize,
     tree: Tree,
+    /// The pane that had the keyboard last.
+    active: u32,
     panes: Vec<ClosedPane>,
 }
 
@@ -289,7 +278,8 @@ impl State {
             Arc::new(Entry {
                 session: Some(session),
                 repository,
-                access: RwLock::new(()),
+                folder: None,
+                resizing: RwLock::new(()),
             }),
         );
         self.windows.get_mut(&window).unwrap().add(id, target, axis);
@@ -300,17 +290,58 @@ impl State {
         Ok(())
     }
 
+    /// The tab beside this one in the strip: the one after it, or the one
+    /// before it at the end. The strip shows the tabs of no project first,
+    /// and then those of each project. This is `sections` in workspace.tsx.
+    fn beside<'a>(&self, tabs: &'a [Tree], index: usize) -> Option<&'a Tree> {
+        let mut strip: Vec<usize> = (0..tabs.len()).collect();
+        strip.sort_by_key(|&tab| {
+            let entry = &self.sessions[&tabs[tab].leftmost()];
+            entry.repository.map(|(project, _)| project)
+        });
+        let place = strip.iter().position(|&tab| tab == index)?;
+        let next = strip.get(place + 1).or(strip.get(place.wrapping_sub(1)))?;
+        tabs.get(*next)
+    }
+
+    /// Takes a pane out of its window.
+    fn leave(&mut self, window: u32, id: u32) {
+        let local = &self.windows[&window];
+        let index = local.groups.iter().position(|g| g.contains(id)).unwrap();
+        // A pane of a split leaves the keyboard to the pane beside it. A
+        // tab leaves it to the pane that the tab beside it used last.
+        let next = local.groups[index].beside(id).or_else(|| {
+            let tab = self.beside(&local.groups, index)?;
+            Some(local.last_used(tab))
+        });
+        let local = self.windows.get_mut(&window).unwrap();
+        if local.groups[index].remove(id) {
+            local.groups.remove(index);
+            if let Some(closed) = self.closed.get_mut(&window) {
+                shift_places(closed, index, id);
+            }
+        }
+        local.used.retain(|pane| *pane != id);
+        if local.active == id {
+            match next {
+                Some(pane) => local.focus(pane),
+                None => local.active = 0,
+            }
+        }
+    }
+
     fn transfer(&mut self, source: u32, id: u32, dest: u32, target: Option<u32>) -> Result<()> {
         self.window(source)?.check(id)?;
-        // Never wait on PTY writes under the registry lock. A blocked
-        // session must remain closable even while a move is attempted.
-        let _exclusive = self.sessions[&id]
-            .access
-            .try_write()
-            .map_err(|_| anyhow::anyhow!("session busy, retry move"))?;
+        // A size from the old window must not land after one from the new
+        // window. A resize never waits for the program in the pane, so this
+        // wait is short. A read or a write of the pane can go on.
+        let entry = self.sessions[&id].clone();
+        let _settled = entry.resizing.write().unwrap();
         let destination = if dest == 0 {
             ensure!(target.is_none(), "fresh window cannot have a target");
-            ensure!(self.windows.len() < MAX_WINDOWS, "window limit reached");
+            // The saved file has a place for window 1 also when it is gone.
+            let others = self.windows.keys().filter(|id| **id != 1).count();
+            ensure!(others + 1 < MAX_WINDOWS, "window limit reached");
             let next = self
                 .last_window
                 .checked_add(1)
@@ -349,7 +380,7 @@ impl State {
             }
             None => {}
         }
-        self.windows.get_mut(&source).unwrap().remove(id);
+        self.leave(source, id);
         self.windows
             .get_mut(&destination)
             .unwrap()
@@ -389,6 +420,7 @@ impl State {
             sessions,
             groups: local.groups,
             windows,
+            used: Some(local.used),
         })
     }
 }
@@ -429,6 +461,64 @@ fn inside(home: PathBuf, wanted: Option<PathBuf>) -> PathBuf {
         .unwrap_or(home)
 }
 
+/// Starts a shell in the folder it wants. When no shell can enter that
+/// folder, it starts in the nearest folder around it that lets one in. A
+/// project pane stays inside its project folder. Any other pane whose folder
+/// is gone, or has no such folder around it, starts where a new terminal
+/// does.
+fn start_shell(
+    launch: &Launch,
+    project: Option<&Path>,
+    wanted: Option<PathBuf>,
+    size: (u16, u16),
+) -> Result<Session> {
+    let mut places: Vec<PathBuf> = vec![];
+    if let Some(home) = project {
+        let dir = inside(home.to_owned(), wanted);
+        let around = dir.ancestors().take_while(|dir| dir.starts_with(home));
+        places.extend(around.map(Path::to_owned));
+    } else {
+        if let Some(dir) = wanted.filter(|dir| dir.is_dir()) {
+            // The root of the disk is no better place than the home folder.
+            let around = dir.ancestors().skip(1).filter(|d| d.parent().is_some());
+            places.push(dir.clone());
+            places.extend(around.map(Path::to_owned));
+        }
+        places.push(launch.cwd.clone());
+    }
+    let mut failure = anyhow::anyhow!("no folder for the shell");
+    for cwd in places {
+        let shell = launch.shell.clone();
+        match Session::start_sized(&Launch { shell, cwd }, size) {
+            Ok(session) => return Ok(session),
+            Err(error) => failure = error,
+        }
+    }
+    Err(failure)
+}
+
+/// Keeps the places of the closed tabs right when the tab of this pane
+/// leaves the strip from `index`. The place of a closed tab counts the tabs
+/// before it as they were when it closed.
+fn shift_places(closed: &mut [ClosedTab], index: usize, id: u32) {
+    // A tab that comes back is put before the older ones come back, so it
+    // still counts for them.
+    if closed
+        .iter()
+        .any(|tab| tab.panes.iter().any(|pane| pane.id == id))
+    {
+        return;
+    }
+    let mut gone = index;
+    for tab in closed.iter_mut().rev() {
+        if tab.index <= gone {
+            gone += 1;
+        } else {
+            tab.index -= 1;
+        }
+    }
+}
+
 pub struct Registry {
     state: Mutex<State>,
     launch: Mutex<Option<Launch>>,
@@ -441,49 +531,39 @@ impl Registry {
 
     // Storage has already checked tree membership, IDs and bindings.
     // The saved shells ended with the last run, so each pane gets a fresh
-    // one, in the folder the pane was in if that folder is still there. A
-    // project pane stays inside its project folder. A pane whose shell
-    // cannot start, such as one in a missing project folder, stays ended.
+    // one, in the folder the pane was in if a shell can still enter it. A
+    // pane whose shell cannot start, such as one in a missing project
+    // folder, stays ended and keeps its folder for the next launch.
+    //
+    // A window with no tab does not come back. With no tab in any window,
+    // the first window starts with a new shell, as at the first launch.
     fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
-        let start = |id: u32, repository: Option<(u32, u32)>| {
+        let start = |repository: Option<(u32, u32)>, kept: Option<PathBuf>| {
             let home = match repository {
-                Some((project, folder)) => saved
-                    .projects
-                    .iter()
-                    .find(|p| p.id == project)?
-                    .cwd(folder)
-                    .ok()?,
-                None => launch.cwd.clone(),
+                Some((project, folder)) => {
+                    let project = saved.projects.iter().find(|p| p.id == project)?;
+                    Some(project.cwd(folder).ok()?)
+                }
+                None => None,
             };
-            let kept = saved
-                .folders
-                .iter()
-                .find(|folder| folder.id == id)
-                .map(|folder| PathBuf::from(&folder.cwd))
-                .filter(|dir| dir.is_dir());
-            let cwd = match repository {
-                Some(_) => inside(home, kept),
-                None => kept.unwrap_or(home),
-            };
-            Session::start(&Launch {
-                shell: launch.shell.clone(),
-                cwd,
-            })
-            .ok()
+            start_shell(&launch, home.as_deref(), kept, crate::session::START).ok()
         };
         let mut windows = BTreeMap::new();
         let mut sessions = BTreeMap::new();
         for window in &saved.windows {
-            if window.id != 1 && window.groups.is_empty() {
+            if window.groups.is_empty() {
                 continue;
             }
+            let owned = |id: &u32| window.groups.iter().any(|g| g.contains(*id));
+            let mut used: Vec<u32> = saved.used.iter().copied().filter(owned).collect();
+            used.push(window.active);
             windows.insert(
                 window.id,
                 Window {
                     active: window.active,
                     groups: window.groups.clone(),
                     focus_after_move: None,
-                    used: vec![window.active],
+                    used,
                 },
             );
             for group in &window.groups {
@@ -493,31 +573,46 @@ impl Registry {
                         .iter()
                         .find(|b| b.id == id)
                         .map(|b| (b.project, b.folder));
+                    let folder = saved
+                        .folders
+                        .iter()
+                        .find(|folder| folder.id == id)
+                        .map(|folder| PathBuf::from(&folder.cwd));
                     sessions.insert(
                         id,
                         Arc::new(Entry {
-                            session: start(id, repository),
+                            session: start(repository, folder.clone()),
                             repository,
-                            access: RwLock::new(()),
+                            folder,
+                            resizing: RwLock::new(()),
                         }),
                     );
                 });
             }
         }
+        let mut state = State {
+            projects: saved.projects.clone(),
+            last_window: windows.keys().next_back().copied().unwrap_or(1),
+            last_id: sessions.keys().next_back().copied().unwrap_or(0),
+            windows,
+            sessions,
+            closed: BTreeMap::new(),
+            names: saved
+                .names
+                .iter()
+                .map(|name| (name.id, name.name.clone()))
+                .collect(),
+        };
+        if state.windows.is_empty() {
+            state.windows.insert(1, Window::default());
+            let started = Session::start(&launch)
+                .and_then(|session| state.insert(1, None, "x", session, None));
+            if let Err(error) = started {
+                eprintln!("Could not start a shell: {error:#}");
+            }
+        }
         Self {
-            state: Mutex::new(State {
-                projects: saved.projects.clone(),
-                last_window: windows.keys().next_back().copied().unwrap_or(1),
-                last_id: sessions.keys().next_back().copied().unwrap_or(0),
-                windows,
-                sessions,
-                closed: BTreeMap::new(),
-                names: saved
-                    .names
-                    .iter()
-                    .map(|name| (name.id, name.name.clone()))
-                    .collect(),
-            }),
+            state: Mutex::new(state),
             launch: Mutex::new(Some(launch)),
         }
     }
@@ -532,7 +627,7 @@ impl Registry {
             windows: state
                 .windows
                 .iter()
-                .filter(|(id, w)| **id == 1 || !w.groups.is_empty())
+                .filter(|(_, w)| !w.groups.is_empty())
                 .map(|(&id, w)| SavedWindow {
                     id,
                     active: w.active,
@@ -542,7 +637,27 @@ impl Registry {
                 .collect(),
             folders: vec![],
             names: vec![],
+            used: vec![],
         };
+        // Every version of Canopy reads only a file that has window 1.
+        if !saved.windows.iter().any(|w| w.id == 1) {
+            let empty = SavedWindow {
+                id: 1,
+                active: 0,
+                groups: vec![],
+                bounds: None,
+            };
+            saved.windows.insert(0, empty);
+        }
+        for window in state.windows.values() {
+            for tab in &window.groups {
+                // The other tabs open at the pane that this says already.
+                let last = window.last_used(tab);
+                if last != tab.leftmost() && last != window.active {
+                    saved.used.push(last);
+                }
+            }
+        }
         let mut panes = vec![];
         for window in &saved.windows {
             for group in &window.groups {
@@ -565,7 +680,11 @@ impl Registry {
         saved.folders = panes
             .into_iter()
             .filter_map(|(id, entry)| {
-                let cwd = entry.session.as_ref()?.cwd()?.to_str()?.to_owned();
+                let cwd = match &entry.session {
+                    Some(session) => session.cwd(),
+                    None => entry.folder.clone(),
+                };
+                let cwd = cwd?.to_str()?.to_owned();
                 storage::valid_folder(&cwd).then_some(SavedFolder { id, cwd })
             })
             .collect();
@@ -624,7 +743,9 @@ impl Registry {
         let state = self.state.lock().unwrap();
         state.window(window)?.check(id)?;
         let entry = state.sessions[&id].clone();
-        let _access = entry.access.read().unwrap();
+        // A move of the pane waits for the end of this resize.
+        let _sizing =
+            matches!(request, RequestV1::Resize { .. }).then(|| entry.resizing.read().unwrap());
         drop(state);
         match (&entry.session, request) {
             (Some(session), request) => session.handle(request),
@@ -641,19 +762,32 @@ impl Registry {
         Ok({
             let state = self.state.lock().unwrap();
             state.window(window)?.check(id)?;
-            let entry = &state.sessions[&id];
-            let _access = entry.access.read().unwrap();
-            entry.session.as_ref().map(Session::output_watch)
+            let session = state.sessions[&id].session.as_ref();
+            session.map(Session::output_watch)
         })
     }
 
+    #[cfg(any(test, target_os = "macos"))]
     pub fn windows(&self) -> Vec<u32> {
         self.state.lock().unwrap().windows.keys().copied().collect()
     }
 
+    /// The windows that open at a launch or at a press of the Dock icon. A
+    /// window with no tab opens only when no window has one.
+    pub fn to_show(&self) -> Vec<u32> {
+        let state = self.state.lock().unwrap();
+        let open = state.windows.iter().filter(|(_, w)| !w.groups.is_empty());
+        let with_tabs: Vec<u32> = open.map(|(&id, _)| id).collect();
+        if with_tabs.is_empty() {
+            return state.windows.keys().copied().collect();
+        }
+        with_tabs
+    }
+
     pub fn destroyed(&self, id: u32) {
         let mut state = self.state.lock().unwrap();
-        if id != 1 && state.windows.get(&id).is_some_and(|w| w.groups.is_empty()) {
+        // The last window stays, so that there is one to open again.
+        if state.windows.len() > 1 && state.windows.get(&id).is_some_and(|w| w.groups.is_empty()) {
             state.windows.remove(&id);
         }
         // The page that counted the closed tabs of this window is gone.
@@ -725,16 +859,18 @@ impl Registry {
     /// calls this before it closes the panes of the tab. Returns how many
     /// tabs of the window can come back.
     pub fn remember(&self, window: u32, id: u32) -> Result<u32> {
-        let (index, tree, entries) = {
+        let (index, tree, active, entries) = {
             let state = self.state.lock().unwrap();
-            let groups = &state.window(window)?.groups;
+            let local = state.window(window)?;
+            let groups = &local.groups;
             let index = groups
                 .iter()
                 .position(|g| g.contains(id))
                 .context("unknown pane")?;
             let mut entries = vec![];
             groups[index].visit_ids(&mut |id| entries.push((id, state.sessions.get(&id).cloned())));
-            (index, groups[index].clone(), entries)
+            let active = local.last_used(&groups[index]);
+            (index, groups[index].clone(), active, entries)
         };
         // Read the sessions only after releasing the registry lock.
         let panes: Vec<_> = entries
@@ -768,7 +904,12 @@ impl Registry {
                 .iter()
                 .any(|old| panes.iter().any(|pane| pane.id == old.id))
         });
-        closed.push(ClosedTab { index, tree, panes });
+        closed.push(ClosedTab {
+            index,
+            tree,
+            active,
+            panes,
+        });
         if closed.len() > MAX_CLOSED {
             closed.remove(0);
         }
@@ -780,6 +921,8 @@ impl Registry {
     /// folder the old shell was in. Returns the window and how many more
     /// tabs can come back, or nothing when no tab can.
     pub fn reopen(&self, window: u32) -> Result<Option<(WindowStateV1, u32)>> {
+        let launch = self.launch.lock().unwrap();
+        let settings = launch.as_ref().context("runtime shutting down")?;
         let mut state = self.state.lock().unwrap();
         state.window(window)?;
         let tab = loop {
@@ -795,7 +938,7 @@ impl Registry {
                 break tab;
             }
         };
-        let opened = self.open_closed(state, window, &tab);
+        let opened = self.open_closed(state, settings, window, &tab);
         if opened.is_err() {
             // The tab can still come back once the cause is gone.
             let mut state = self.state.lock().unwrap();
@@ -807,6 +950,7 @@ impl Registry {
     fn open_closed(
         &self,
         state: std::sync::MutexGuard<State>,
+        settings: &Launch,
         window: u32,
         tab: &ClosedTab,
     ) -> Result<(WindowStateV1, u32)> {
@@ -814,52 +958,30 @@ impl Registry {
             state.sessions.len() + tab.panes.len() <= MAX_SESSIONS,
             "session limit reached ({MAX_SESSIONS})"
         );
-        let launch = self
-            .launch
-            .try_lock()
-            .map_err(|_| anyhow::anyhow!("session launch busy"))?;
-        let settings = launch.as_ref().context("runtime shutting down")?;
         // The panes of a tab are all of one project, or of none.
         let binding = tab.panes.first().and_then(|pane| pane.repository);
         let project =
             binding.and_then(|(id, _)| state.projects.iter().find(|p| p.id == id).cloned());
         drop(state);
         // Read the folders and start the shells only after releasing the
-        // registry lock. A tab of a project whose folder is gone comes back
-        // as plain terminals.
-        let home = binding
-            .zip(project)
-            .and_then(|(binding, project)| Some((binding, project.cwd(binding.1).ok()?)));
-        let mut sessions = vec![];
-        for pane in &tab.panes {
-            let cwd = pane.cwd.clone().filter(|dir| dir.is_dir());
-            // Each shell starts at the size its pane had, so that its first
-            // prompt fits the pane.
-            let started = match (&home, cwd) {
-                (Some((_, home)), cwd) => Session::start_sized(
-                    &Launch {
-                        shell: settings.shell.clone(),
-                        cwd: inside(home.clone(), cwd),
-                    },
-                    pane.size,
-                ),
-                (None, Some(cwd)) => Session::start_sized(
-                    &Launch {
-                        shell: settings.shell.clone(),
-                        cwd,
-                    },
-                    pane.size,
-                ),
-                (None, None) => Session::start_sized(settings, pane.size),
-            };
-            match started {
-                Ok(session) => sessions.push(session),
-                Err(error) => {
-                    sessions.iter().for_each(Session::shutdown);
-                    return Err(error);
-                }
-            }
-        }
+        // registry lock. Each shell starts at the size its pane had, so that
+        // its first prompt fits the pane.
+        let start = |home: Option<&Path>| -> Result<Vec<Session>> {
+            let panes = tab.panes.iter();
+            panes
+                .map(|pane| start_shell(settings, home, pane.cwd.clone(), pane.size))
+                .collect()
+        };
+        // A tab of a project whose folder is gone, or lets no shell in,
+        // comes back as plain terminals.
+        let in_project = binding.zip(project).and_then(|(binding, project)| {
+            let home = project.cwd(binding.1).ok()?;
+            Some((binding, start(Some(&home)).ok()?))
+        });
+        let (repository, sessions) = match in_project {
+            Some((binding, sessions)) => (Some(binding), sessions),
+            None => (None, start(None)?),
+        };
         let mut state = self.state.lock().unwrap();
         if state.window(window).is_err() {
             sessions.iter().for_each(Session::shutdown);
@@ -876,8 +998,9 @@ impl Registry {
                 id,
                 Arc::new(Entry {
                     session: Some(session),
-                    repository: home.as_ref().map(|(repository, _)| *repository),
-                    access: RwLock::new(()),
+                    repository,
+                    folder: None,
+                    resizing: RwLock::new(()),
                 }),
             );
             if let Some(name) = &pane.name {
@@ -887,7 +1010,7 @@ impl Registry {
         }
         let tree = tab.tree.renamed(&ids);
         let local = state.windows.get_mut(&window).unwrap();
-        local.focus(tree.leftmost());
+        local.focus(ids[&tab.active]);
         let index = tab.index.min(local.groups.len());
         local.groups.insert(index, tree);
         let left = state.closed.get(&window).map_or(0, Vec::len) as u32;
@@ -1013,6 +1136,10 @@ impl Registry {
         action: ActionV1,
         requested: Option<(u32, u32)>,
     ) -> Result<WindowStateV1> {
+        // Shells start one at a time, and routing continues while one
+        // starts. A second request waits here, before it holds the registry
+        // lock, which the shell that starts needs at its end.
+        let launch = matches!(action, ActionV1::Create { .. }).then(|| self.launch.lock().unwrap());
         let mut state = self.state.lock().unwrap();
         let local = state.window(window)?;
         let mut removed = None;
@@ -1032,13 +1159,10 @@ impl Registry {
                     state.sessions.len() < MAX_SESSIONS,
                     "session limit reached ({MAX_SESSIONS})"
                 );
-                // Creation is serialized, but routing continues during the
-                // handshake. Revalidate the target before committing.
-                let launch = self
-                    .launch
-                    .try_lock()
-                    .map_err(|_| anyhow::anyhow!("session launch busy"))?;
-                let settings = launch.as_ref().context("runtime shutting down")?;
+                let settings = launch
+                    .as_deref()
+                    .and_then(Option::as_ref)
+                    .context("runtime shutting down")?;
                 let repository = target
                     .and_then(|id| state.sessions[&id].repository)
                     .or(requested);
@@ -1067,28 +1191,9 @@ impl Registry {
                     .map_or(crate::session::START, |size| {
                         first_size(size, target.and(axis.as_deref()))
                     });
-                let session = match project {
-                    Some((p, folder)) => {
-                        let home = p.cwd(folder)?;
-                        Session::start_sized(
-                            &Launch {
-                                shell: settings.shell.clone(),
-                                cwd: inside(home, inherited),
-                            },
-                            size,
-                        )?
-                    }
-                    None => match inherited {
-                        Some(cwd) => Session::start_sized(
-                            &Launch {
-                                shell: settings.shell.clone(),
-                                cwd,
-                            },
-                            size,
-                        )?,
-                        None => Session::start_sized(settings, size)?,
-                    },
-                };
+                let home = project.map(|(p, folder)| p.cwd(folder)).transpose()?;
+                let session = start_shell(settings, home.as_deref(), inherited, size)?;
+                // The target can be gone by now. The insert checks it again.
                 state = self.state.lock().unwrap();
                 state.insert(
                     window,
@@ -1109,7 +1214,7 @@ impl Registry {
             } => state.transfer(window, id, dest, target)?,
             ActionV1::Close { id } => {
                 local.check(id)?;
-                state.windows.get_mut(&window).unwrap().remove(id);
+                state.leave(window, id);
                 removed = state.sessions.remove(&id);
                 state.names.remove(&id);
             }
@@ -1143,6 +1248,9 @@ impl Registry {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod workspace_tests;
+
 // One window with a tab for each pane, and no shell that runs.
 #[cfg(test)]
 pub(crate) fn plain_workspace(panes: &[u32]) -> Registry {
@@ -1159,6 +1267,7 @@ pub(crate) fn plain_workspace(panes: &[u32]) -> Registry {
         bindings: vec![],
         folders: vec![],
         names: vec![],
+        used: vec![],
     };
     Registry::restore_with_launch(
         &saved,
@@ -1213,6 +1322,7 @@ fn restored_workspace() -> Registry {
             .collect(),
         folders: vec![],
         names: vec![],
+        used: vec![],
     };
     Registry::restore_with_launch(
         &saved,
@@ -1262,6 +1372,7 @@ fn restore_starts_fresh_shells_in_saved_layout() -> Result<()> {
         }],
         folders: vec![],
         names: vec![],
+        used: vec![],
     };
     #[cfg(windows)]
     let shell =
@@ -1636,7 +1747,8 @@ fn a_closed_tab_comes_back_with_its_split_in_its_place() -> Result<()> {
             Tree::Leaf(3),
         ]
     );
-    assert_eq!(state.active, 4);
+    // Pane 2 had the keyboard last, and pane 5 is in its place.
+    assert_eq!(state.active, 5);
     assert_eq!(state.sessions.len(), 3);
     assert!(state.sessions.iter().all(|session| !session.ended));
     // Each new shell starts at the size of the pane it replaces.
@@ -2151,7 +2263,7 @@ fn transfer_revokes_access_and_close_terminates_only_its_job() -> Result<()> {
         window: 0,
         target: None,
     };
-    // A detached waiter must not keep a read lock or consume pending bytes.
+    // A detached waiter must not hold up a move or consume pending bytes.
     let watch = registry.output_watch(1, 2)?.unwrap();
     let ReplyV1::Frame { seq, .. } = registry.route(1, 2, RequestV1::Read { after: None })? else {
         panic!("missing shell")
@@ -2249,9 +2361,6 @@ fn transfer_revokes_access_and_close_terminates_only_its_job() -> Result<()> {
         vec![Tree::Leaf(1), Tree::Leaf(2)]
     );
     let held = registry.state.lock().unwrap().sessions[&2].clone();
-    let _in_flight = held.access.read().unwrap();
-    assert!(registry.apply(1, detach()).is_err());
-    assert_eq!(registry.windows(), vec![1, 2]);
     registry.destroyed(2);
     assert_eq!(registry.windows(), vec![1]);
     assert!(registry.list(2).is_err());

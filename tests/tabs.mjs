@@ -549,7 +549,8 @@ export async function tabs(page, origin) {
   );
   let reopened = [now.groups[1].first, now.groups[1].second];
   assert(reopened.every((id) => id > extra));
-  await focused(reopened[0]);
+  // The new pane of the split had the keyboard when the tab closed.
+  await focused(reopened[1]);
   // Option+Command+W closes the whole tab, with both of its panes, and the
   // menu of a tab shows the key.
   await open(reopened[0]);
@@ -568,7 +569,7 @@ export async function tabs(page, origin) {
   now = await desk();
   assert.equal(typeof now.groups[1], "object");
   reopened = [now.groups[1].first, now.groups[1].second];
-  await focused(reopened[0]);
+  await focused(reopened[1]);
   // Tabs that close together come back each to its place: the first tab
   // that returns is the last of the strip again.
   await press("Meta+t");

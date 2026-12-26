@@ -42,14 +42,25 @@ export function intoField(field: HTMLInputElement): Typing {
     const plain = text.replace(/[\0-\x1f\x7f]+/g, " ");
     if (plain) put(plain, ...range());
   };
+  // What comes after a read of the clipboard waits for it, so the text keeps
+  // its order. A field that lost the keyboard by then takes no more.
+  let reading: Promise<void> | undefined;
+  const here = (work: () => void) => () => {
+    if (document.activeElement === field) work();
+  };
+  const inOrder = (work: () => void) => {
+    if (reading) reading = reading.then(here(work));
+    else work();
+  };
   return {
-    text: keys,
-    paste,
-    pasteClipboard: () =>
-      void navigator.clipboard.readText().then(
-        (text) => document.activeElement === field && paste(text),
-        () => {},
-      ),
+    text: (text) => inOrder(() => keys(text)),
+    paste: (text) => inOrder(() => paste(text)),
+    pasteClipboard() {
+      const read = navigator.clipboard.readText().catch(() => "");
+      reading = Promise.all([reading, read]).then(([, text]) =>
+        here(() => paste(text))(),
+      );
+    },
   };
 }
 

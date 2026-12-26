@@ -97,8 +97,56 @@ export async function settings(page, origin, capture) {
     ),
   );
   assert.equal(new Set(heights).size, 1, "heights " + heights);
+  // It draws its own arrow, and the longest name stays clear of it.
+  const list = await dialog
+    .locator("select")
+    .first()
+    .evaluate((node) => ({
+      arrow: getComputedStyle(node).backgroundImage.includes("gradient"),
+      room: parseFloat(getComputedStyle(node).paddingRight),
+    }));
+  assert.deepEqual(list, { arrow: true, room: 26 });
+  // A contrast theme of Windows draws no such arrow, so the list keeps the
+  // arrow of the system there.
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.equal(
+    await dialog
+      .locator("select")
+      .first()
+      .evaluate((node) => getComputedStyle(node).appearance),
+    "auto",
+  );
+  await page.emulateMedia({ forcedColors: "none" });
+  // The colours change at once for a person who asked for less motion.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await dialog.getByText("Blink the cursor").click();
   assert.equal(await blink.isChecked(), false);
+  // Off, the track still stands out from the box, at 3 to 1 or more, in a
+  // dark window and in a light one.
+  for (const name of ["Dark", "Light"]) {
+    await theme(name).check();
+    const apart = await blink.evaluate((node) => {
+      const light = (colour) => {
+        const [r, g, b] = colour
+          .match(/[\d.]+/g)
+          .slice(0, 3)
+          .map((part) => {
+            const value = part / 255;
+            return value <= 0.03928
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4;
+          });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [high, low] = [
+        light(getComputedStyle(node).backgroundColor),
+        light(getComputedStyle(node.closest("dialog")).backgroundColor),
+      ].sort((a, b) => b - a);
+      return (high + 0.05) / (low + 0.05);
+    });
+    assert.ok(apart >= 3, `${name}: the off track is ${apart.toFixed(2)} to 1`);
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await blink.focus();
   await press("Space");
   assert.equal(await blink.isChecked(), true);
@@ -348,7 +396,6 @@ export async function settings(page, origin, capture) {
     () => getComputedStyle(document.body).backgroundColor === "rgb(26, 27, 38)",
   );
   await night.selectOption({ label: "Dracula" });
-  await page.emulateMedia({ colorScheme: null });
   await theme("Dark").check();
   assert.equal(await colours.inputValue(), "dracula");
   // The colours are there after a relaunch, before Settings opens.

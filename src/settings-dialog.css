@@ -22,7 +22,7 @@
 }
 /* The Mac app draws its own short list. This one has the height of a field,
    and its arrow is two halves of a triangle in the colour of the text. */
-.settings select {
+.settings .settings-row select {
   appearance: none;
   padding-right: 26px;
   background-image:
@@ -173,7 +173,9 @@
   width: 34px;
   height: 20px;
   margin: 0;
-  background: var(--control);
+  /* Off, the track is 3 to 1 or more against a dark box and a light one,
+     and the white knob is 4 to 1 against the track. */
+  background: #727c8c;
   border-radius: 10px;
   cursor: pointer;
   transition: background 120ms;
@@ -210,6 +212,11 @@
   }
 }
 @media (forced-colors: active) {
+  /* A contrast theme of Windows takes the drawn arrow away, so the list
+     keeps the one of the system there. */
+  .settings .settings-row select {
+    appearance: auto;
+  }
   .settings-switch {
     border: 1px solid ButtonText;
   }

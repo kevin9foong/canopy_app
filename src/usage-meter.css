@@ -79,8 +79,8 @@
   box-sizing: border-box;
   width: min(340px, calc(100vw - 8px));
   padding: 6px 14px 12px;
-  background: #242830;
-  border: 1px solid #48505e;
+  background: var(--box);
+  border: 1px solid var(--box-line);
   border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
   font-size: 13px;
@@ -135,7 +135,7 @@
   color: inherit;
   font: inherit;
   background: transparent;
-  border: 1px solid #525a68;
+  border: 1px solid var(--control);
   border-radius: var(--r-control);
   min-height: 26px;
   padding: 0 12px;

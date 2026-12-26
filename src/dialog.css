@@ -43,7 +43,7 @@ dialog:not(.task-board) .dialog-header {
   flex-shrink: 0;
   min-height: 49px;
   padding: 10px var(--gutter);
-  border-bottom: 1px solid #48505e;
+  border-bottom: 1px solid var(--box-line);
 }
 :root[data-palette="light"] dialog:not(.task-board) .dialog-header {
   border-color: #c3ceda;
@@ -57,7 +57,7 @@ dialog:not(.task-board) h2.dialog-title {
 dialog:not(.task-board) button.dialog-close {
   min-height: 0;
   padding: 5px 10px;
-  border: 1px solid #525a68;
+  border: 1px solid var(--control);
   border-radius: var(--r-control);
   background: transparent;
   color: #e5e9f0;
@@ -66,7 +66,7 @@ dialog:not(.task-board) button.dialog-close {
   cursor: pointer;
 }
 dialog:not(.task-board) button.dialog-close:hover {
-  border-color: #525a68;
+  border-color: var(--control);
   background: #ffffff14;
   filter: none;
 }
@@ -76,7 +76,7 @@ dialog:not(.task-board) button.dialog-close kbd {
   border: 0;
   border-radius: 0;
   background: none;
-  color: #aab3c2;
+  color: var(--muted);
   font: inherit;
 }
 :root[data-palette="light"] dialog:not(.task-board) h2.dialog-title {

@@ -1598,8 +1598,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       >
                         <svg aria-hidden="true" viewBox="0 0 16 16">
                           <path
-                            d="M3.5 8h.01M8 8h.01M12.5 8h.01"
-                            strokeWidth="2.2"
+                            d="M3 8h.01M8 8h.01M13 8h.01"
+                            strokeWidth="2.6"
                             strokeLinecap="round"
                           />
                         </svg>

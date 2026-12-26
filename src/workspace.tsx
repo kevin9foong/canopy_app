@@ -65,6 +65,9 @@ function PaneSlot({ host }: { host: HTMLElement }) {
   return <div className="pane-slot" ref={slot} />;
 }
 
+/** How long the text after a close waits to learn whether its pane closes. */
+const CHECK_WAIT = 2000;
+
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
   const native = catalog && "groups" in catalog ? catalog : undefined;
@@ -1136,7 +1139,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // Each such command is pressed again on its own render, so that it finds
   // the window as the one before it left it.
   const [, rerender] = useState({});
+  // A command that waited is about to be pressed. A render that comes before
+  // the press leaves what waits behind the command alone.
+  const pressing = useRef(false);
   useLayoutEffect(() => {
+    if (pressing.current) return;
     if (switching) {
       if (uncovered) ahead.start();
       return;
@@ -1155,14 +1162,28 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     receiver.current = "here";
     // A close was for the pane that exited, or for one that did not come.
     const id = matchCommand(press, currentPlatform(), keys);
-    if (after || came || (id !== "pane.close" && id !== "group.close"))
-      (document.activeElement ?? document.body).dispatchEvent(press);
-    // The text after a close waits for its answer.
-    const answer = checking.current;
-    if (answer) void during(() => answer);
-    // Each render starts after the one before it ended, or React stops a
-    // long row of them, and before the next key can come.
-    else queueMicrotask(() => flushSync(() => rerender({})));
+    const runs = after || came || (id !== "pane.close" && id !== "group.close");
+    // The press and its render start after this render ended, or React takes
+    // a long row of commands for a loop and stops it. They still come before
+    // the next key can.
+    pressing.current = true;
+    queueMicrotask(() =>
+      flushSync(() => {
+        pressing.current = false;
+        if (runs)
+          (document.activeElement ?? document.body).dispatchEvent(press);
+        // The text after a close waits for its answer, but not for good.
+        const answer = checking.current;
+        if (answer)
+          void during(() =>
+            Promise.race([
+              answer,
+              new Promise<void>((over) => setTimeout(over, CHECK_WAIT)),
+            ]),
+          );
+        else rerender({});
+      }),
+    );
   });
 
   const recovery = notice && (

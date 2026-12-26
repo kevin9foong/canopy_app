@@ -672,6 +672,41 @@ export async function panes(page, origin) {
       await focused(2);
       await received(2, "\x1b[1;3Da");
     },
+    async "many commands that change the window run after one start, with no error"() {
+      await open();
+      const errors = [];
+      const note = (error) => errors.push(error.message);
+      page.on("pageerror", note);
+      try {
+        await hold("create");
+        await press("Meta+t");
+        // Each one shows or hides the sidebar, in the same render as its key.
+        for (let n = 0; n < 60; n++) await press("Meta+b");
+        await page.keyboard.type("ab");
+        await letGo("create");
+        await focused(2);
+        await received(2, "ab");
+        assert.deepEqual(errors, []);
+      } finally {
+        page.off("pageerror", note);
+      }
+    },
+    async "a key held down during a start is one command"() {
+      await open();
+      await hold("create");
+      await press("Meta+d");
+      await page.keyboard.down("Meta");
+      // The second and third are the repeats of a key that stays down.
+      for (let n = 0; n < 3; n++) await page.keyboard.down("t");
+      await page.keyboard.up("t");
+      await page.keyboard.up("Meta");
+      await page.keyboard.type("ab");
+      await letGo("create");
+      await focused(3);
+      await received(3, "ab");
+      const { sessions, groups } = await desk();
+      assert.deepEqual([sessions.length, groups.length], [3, 2]);
+    },
     async "text after a close that waits is for the pane that stays"() {
       await open();
       await idle(2);
@@ -687,6 +722,21 @@ export async function panes(page, origin) {
       await focused(1);
       await received(1, "ab");
       assert.equal((await desk()).groups.join(), "1");
+    },
+    async "text after a close whose check does not answer is let go"() {
+      await open();
+      await hold("create");
+      await hold("busy");
+      await press("Meta+t");
+      await press("Meta+w");
+      await page.keyboard.type("a");
+      await letGo("create");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      // The check has two seconds. Then the pane that is there has the keys.
+      await focused(2);
+      await received(2, "a");
+      assert.equal(await page.getByRole("tab").first().isDisabled(), false);
+      await letGo("busy");
     },
     async "text after a command that opens a box or Find goes to no shell"() {
       for (const [chord, box] of [
@@ -742,6 +792,15 @@ export async function panes(page, origin) {
       await letGo("create", true);
       await focused(2);
       await received(2, "cd");
+      assert.equal((await desk()).sessions.length, 2);
+      // Close tab is such a close too.
+      await hold("create");
+      await press("Meta+t");
+      await press("Meta+Alt+w");
+      await page.keyboard.type("e");
+      await letGo("create", true);
+      await focused(2);
+      await received(2, "cde");
       assert.equal((await desk()).sessions.length, 2);
     },
     async "keys and commands after Command+N stay out of this window"() {

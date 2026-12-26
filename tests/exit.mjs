@@ -109,7 +109,7 @@ export async function exit(page, origin) {
 
   // The exit of the last shell leaves the window with a way to start again.
   await end(2);
-  await page.getByText("No terminals in this window").waitFor();
+  await page.getByText("No tabs in this window").waitFor();
   // macOS names it as the tab strip does, with its key.
   const create = page.getByRole("button", { name: "New tab ⌘T" });
   assert.ok(await create.evaluate((node) => node === document.activeElement));
@@ -127,7 +127,7 @@ export async function exit(page, origin) {
   await focused(restored + 1);
   // The key for a new tab works there too.
   await end(restored + 1);
-  await page.getByText("No terminals in this window").waitFor();
+  await page.getByText("No tabs in this window").waitFor();
   await press("Meta+t");
   await focused(restored + 2);
   // A dialog that was open when the last shell ended goes with it. It
@@ -135,7 +135,7 @@ export async function exit(page, origin) {
   await press("Meta+Comma");
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
   await end(restored + 2);
-  await page.getByText("No terminals in this window").waitFor();
+  await page.getByText("No tabs in this window").waitFor();
   await press("Meta+t");
   await focused(restored + 3);
   assert.equal(await page.getByRole("dialog").count(), 0);
@@ -189,7 +189,7 @@ export async function exit(page, origin) {
   await page.reload();
   await focused(1);
   await end(1);
-  await page.getByText("No terminals in this window").waitFor();
+  await page.getByText("No tabs in this window").waitFor();
   await askQuit();
   await question.getByRole("button", { name: "Quit" }).click();
   await page.waitForFunction(() => window.canopyDesk.quits() === 1);

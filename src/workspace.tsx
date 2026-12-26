@@ -806,7 +806,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
-      .catch(() => setError("Quit failed"));
+      .catch(() => setError("Could not quit"));
   const question = quitting && (
     <QuitQuestion
       answer={(confirmed) => {
@@ -1143,7 +1143,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const mac = currentPlatform() === "mac";
     return (
       <div className="empty-window">
-        <p>No terminals in this window</p>
+        <p>No tabs in this window</p>
         <button
           autoFocus
           disabled={switching}
@@ -1328,7 +1328,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               <svg aria-hidden="true" viewBox="0 0 16 16">
                 <path d="M8 2v12M2 8h12" />
               </svg>
-              New project
+              New project…
             </button>
           )}
           {sections.map(({ project, groups }) => (

@@ -245,7 +245,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </section>
         {failed && (
           <p role="alert">
-            Couldn’t save the settings. They apply until this window closes.
+            Could not save the settings. They apply until this window closes.
           </p>
         )}
         <button

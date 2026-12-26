@@ -349,7 +349,7 @@ export async function panes(page, origin) {
     async "Command+N opens a window from a window with no terminal"() {
       await open();
       await end(1);
-      await page.getByText("No terminals in this window").waitFor();
+      await page.getByText("No tabs in this window").waitFor();
       await press("Meta+n");
       await page.waitForFunction(() => window.canopyDesk.away().length === 1);
     },

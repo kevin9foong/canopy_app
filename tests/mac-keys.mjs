@@ -307,6 +307,10 @@ export async function macKeys(page, origin) {
   const text = await help.innerText();
   for (const chord of ["⌘T", "⇧⌘D", "⌘W", "⌘K", "⌥⌘Arrow", "⌘1 – ⌘8"])
     assert(text.includes(chord), "Shortcut list shows " + chord);
+  // The list names a command as its menu item, tooltip and dialog do.
+  const names = text.split("\n");
+  for (const name of ["Preview output", "Keyboard shortcuts", "Find"])
+    assert(names.includes(name), "Shortcut list names " + name);
   assert.equal(await help.getByRole("combobox").count(), 0);
   assert.equal(
     await help.getByRole("button", { name: "Reset shortcuts" }).count(),

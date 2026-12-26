@@ -645,6 +645,7 @@ export async function tabs(page, origin) {
       const label = node.querySelector(".tab-label").getBoundingClientRect();
       const close = node.parentElement.querySelector(".tab-close");
       return {
+        width: label.width,
         whole:
           node.querySelector(".tab-label").scrollWidth <=
           Math.ceil(label.width),
@@ -655,19 +656,23 @@ export async function tabs(page, origin) {
   const rest = (await names()).at(-4);
   assert.equal(rest.length, "Terminal 12".length);
   await page.mouse.move(400, 300);
-  let look = await room(rest);
-  assert.deepEqual([look.whole, look.shows], [true, false]);
-  // Under the pointer the button shows, and the name ends before it.
+  const atRest = await room(rest);
+  assert.deepEqual([atRest.whole, atRest.shows], [true, false]);
+  // Under the pointer the button shows over the end of the tab, and the
+  // name does not move.
   await tab(rest).hover();
-  look = await room(rest);
-  assert.deepEqual([look.shows, look.clear], [true, true]);
+  const under = await room(rest);
+  assert.deepEqual([under.shows, under.width], [true, atRest.width]);
   await page.mouse.move(400, 300);
-  const last = (await names()).at(-1);
-  await selected(last);
   // The tab in view keeps its button, and is wider so that its name is
   // whole beside it.
-  look = await room(last);
-  assert.deepEqual(look, { whole: true, shows: true, clear: true });
+  const last = (await names()).at(-1);
+  await selected(last);
+  const inView = await room(last);
+  assert.deepEqual(
+    [inView.whole, inView.shows, inView.clear],
+    [true, true, true],
+  );
   // The strip scrolls when it is full. Its edge fades on each side where
   // tabs are out of view, and the tab in view stays clear of the fade.
   const more = (side) =>
@@ -680,8 +685,10 @@ export async function tabs(page, origin) {
   await more("start");
   await press("Meta+1");
   await more("end");
-  for (let step = 0; step < 12; step++) {
+  // Each step to the next tab ends before the mark is read.
+  for (const name of (await names()).slice(1)) {
     await press("Meta+Shift+BracketRight");
+    await strip.locator(".tab[data-current]", { hasText: name }).waitFor();
     if ((await strip.getAttribute("data-more")) === "both") break;
   }
   await more("both");
@@ -697,7 +704,85 @@ export async function tabs(page, origin) {
   await more("end");
   await strip.evaluate((list) => (list.scrollLeft = list.scrollWidth));
   await more("start");
+  // A click on a tab that is partly in view brings it into view, so it
+  // moves under the pointer. The second click of a double-click is still
+  // for that tab: it asks for the tab's name, wherever the click lands.
+  const renaming = page.getByRole("dialog", { name: "Rename tab" });
+  for (const fromEdge of [10, 45]) {
+    await press("Meta+1");
+    await more("end");
+    const edge = await strip.evaluate((list) => {
+      // The first tab that can show 60px at the end of the strip.
+      const tab = [...list.querySelectorAll(".tab")].find(
+        (tab) => tab.offsetLeft - list.offsetLeft + 60 >= list.clientWidth,
+      );
+      list.scrollLeft =
+        tab.offsetLeft - list.offsetLeft + 60 - list.clientWidth;
+      const box = list.getBoundingClientRect();
+      return {
+        name: tab.querySelector(".tab-label").textContent,
+        x: box.right,
+        y: box.top + box.height / 2,
+      };
+    });
+    await more("both");
+    const count = (await desk()).groups.length;
+    await page.mouse.dblclick(edge.x - fromEdge, edge.y);
+    await renaming.waitFor();
+    assert.equal(
+      await renaming.getByRole("textbox").getAttribute("placeholder"),
+      edge.name,
+    );
+    assert.equal((await desk()).groups.length, count);
+    assert.equal(
+      await strip.locator(".tab[data-current] .tab-label").textContent(),
+      edge.name,
+    );
+    await press("Escape");
+    await renaming.waitFor({ state: "detached" });
+  }
+  // The tab in view is wider than the rest. Dragged 400px, it passes the
+  // four tabs whose middles it crossed.
+  await press("Meta+1");
+  await more("end");
+  const order = await names();
+  const wideTab = await strip.locator(".tab[data-current]").boundingBox();
+  await page.mouse.move(
+    wideTab.x + wideTab.width / 2,
+    wideTab.y + wideTab.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(wideTab.x + wideTab.width / 2 + 400, wideTab.y + 10, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll("[role=tablist] .tab-label")][4]
+        ?.textContent === name,
+    order[0],
+  );
+  assert.deepEqual(await names(), [
+    ...order.slice(1, 5),
+    order[0],
+    ...order.slice(5),
+  ]);
+  await page.mouse.move(400, 300);
+  // Two quick clicks on a close button close two tabs, as in a browser.
   for (const id of (await desk()).groups) await idle(id);
+  const open14 = (await desk()).groups.length;
+  const cross = await strip
+    .locator(".tab[data-current] .tab-close")
+    .boundingBox();
+  await page.mouse.dblclick(
+    cross.x + cross.width / 2,
+    cross.y + cross.height / 2,
+  );
+  await page.waitForFunction(
+    (count) => window.canopyDesk.state().groups.length === count,
+    open14 - 2,
+  );
+  assert.equal(await page.getByRole("dialog").count(), 0);
   await open((await desk()).groups[1]);
   await item("Close tabs to the right").click();
   await page.waitForFunction(

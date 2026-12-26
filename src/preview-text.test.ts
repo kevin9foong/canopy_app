@@ -258,7 +258,7 @@ const drew = [
   "❯ ",
 ].join("\n");
 
-test("the reply that the screen shows is found among the newest ones", () => {
+test("the reply that ends the screen is found among the newest ones", () => {
   const other = {
     text: "A reply of another session, which this screen does not show at all.",
   };
@@ -268,16 +268,27 @@ test("the reply that the screen shows is found among the newest ones", () => {
   expect(replyOnScreen([], drew)).toBeUndefined();
 });
 
-test("a reply whose end scrolled in but whose start did not is found", () => {
+test("a reply whose start scrolled away is found by its end", () => {
   const end = drew.split("\n").slice(8).join("\n");
   expect(replyOnScreen([{ text: wrote }], end)?.text).toBe(wrote);
 });
 
-test("a reply whose end is drawn another way is found by its start", () => {
-  const start =
-    drew.split("\n").slice(0, 11).join("\n") +
-    "\n  ready, and read the guide (link)";
-  expect(replyOnScreen([{ text: wrote }], start)?.text).toBe(wrote);
+test("a reply whose last words are drawn another way is still found", () => {
+  const way = drew.replace("(https://example.com/guide).", "(link).");
+  expect(replyOnScreen([{ text: wrote }], way)?.text).toBe(wrote);
+});
+
+test("a reply that the agent has gone on from is not the last one", () => {
+  const next = [
+    "❯ Now explain how the scheduler picks the next task to run",
+    "",
+    "⏺ The scheduler keeps a queue for each worker and takes the oldest task",
+    "  that has no open prerequisite. A task whose prerequisite failed stays",
+    "  blocked until a person removes it or runs the prerequisite again, and",
+    "  the board shows why it waits. A task that ran before can be used again",
+    "  when none of its inputs changed since that run.",
+  ].join("\n");
+  expect(replyOnScreen([{ text: wrote }], drew + "\n" + next)).toBeUndefined();
 });
 
 test("a short reply is on many screens, so it is no match", () => {

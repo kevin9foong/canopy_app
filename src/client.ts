@@ -40,8 +40,9 @@ export interface SessionManager {
   open?(url: string): Promise<void>;
   usage?(): Promise<UsageV1>;
   connectClaude?(connect: boolean): Promise<UsageV1>;
-  /** What each agent wrote last in its newest sessions, newest first. */
-  agentReplies?(): Promise<AgentReplyV1[]>;
+  /** What each agent wrote last in its newest sessions in the folder of a
+   * pane, newest first. */
+  agentReplies?(id: number): Promise<AgentReplyV1[]>;
   update?: {
     check(): Promise<UpdateV1 | null>;
     /** Restarts the app, so it resolves only in a fake. */
@@ -87,7 +88,7 @@ export const sessions: SessionManager = {
   open: (url) => invoke("open_link", { url }),
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
-  agentReplies: () => invoke("agent_replies"),
+  agentReplies: (id) => invoke("agent_replies", { id }),
   update: {
     check: () => invoke("update_check"),
     install: () => invoke("update_install"),

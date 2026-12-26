@@ -192,11 +192,23 @@ const letters = (text: string) =>
 /** Fewer letters than this say too little to tell one reply from another. */
 const probe = 40;
 
+// A line that opens or closes a code block. The agent draws the name of
+// the language of some blocks and not of others.
+const fences = /^\s*(?:`{3,}|~{3,}).*$/gm;
+
 /**
- * The reply that a screen shows, of the replies that agents wrote last.
- * A stretch of letters near its end or near its start is on the screen.
- * One stretch can differ, where the agent drew an address its own way or
- * left out the language of a code block, so a few are tried. A short reply needs no document.
+ * The most letters that an agent draws under its reply: how long the turn
+ * took, its input box with a few words in it, and its hints.
+ */
+const under = 240;
+
+/**
+ * The reply that ends a screen, of the replies that agents wrote last. A
+ * stretch of letters near its end is on the screen, and little comes after
+ * the place where the reply then ends. One stretch can differ, where the
+ * agent drew an address or a label its own way, so a few are tried. A reply with more
+ * under it is an older one, or one that the agent has gone on from. A short
+ * reply needs no document.
  */
 export function replyOnScreen<Reply extends { text: string }>(
   replies: Reply[],
@@ -204,14 +216,12 @@ export function replyOnScreen<Reply extends { text: string }>(
 ): Reply | undefined {
   const shown = letters(screen);
   return replies.find(({ text }) => {
-    const wrote = letters(text);
+    const wrote = letters(text.replace(fences, ""));
     const count = Math.min(4, Math.floor(wrote.length / probe));
-    return Array.from({ length: count }, (_, at) => at * probe).some(
-      (at) =>
-        shown.includes(wrote.slice(at, at + probe)) ||
-        shown.includes(
-          wrote.slice(wrote.length - at - probe, wrote.length - at),
-        ),
-    );
+    return Array.from({ length: count }, (_, at) => at * probe).some((left) => {
+      const end = wrote.length - left;
+      const at = shown.lastIndexOf(wrote.slice(end - probe, end));
+      return at >= 0 && shown.length - (at + probe) - left <= under;
+    });
   });
 }

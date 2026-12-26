@@ -528,7 +528,8 @@ export async function preview(page, origin) {
     "  A[Edit] --> B[Test] --> C[Ship]",
     "```",
     "",
-    "Run `cargo test --workspace` when you are ready.",
+    "Run `cargo test --workspace` when you are ready.  ",
+    "Then tell me.",
   ].join("\n");
   // The screen of Claude Code 2.1 after that reply.
   const drawn = [
@@ -547,13 +548,17 @@ export async function preview(page, origin) {
     "    A[Edit] --> B[Test] --> C[Ship]",
     "",
     "  Run cargo test --workspace when you are ready.",
+    "  Then tell me.",
     "",
     "✻ Sautéed for 1s",
     "",
     "❯ ",
   ].join("\r\n");
-  const replies = (list) =>
-    page.evaluate((list) => window.canopyDesk.replies(list), list);
+  const replies = (list, delay) =>
+    page.evaluate(
+      ([list, delay]) => window.canopyDesk.replies(list, delay),
+      [list, delay],
+    );
   const other = {
     agent: "codex",
     text: "Another session wrote this reply, and it is not on the screen.",
@@ -573,6 +578,40 @@ export async function preview(page, origin) {
   await dialog.getByRole("button", { name: "Copied" }).waitFor();
   assert.equal(await clipboard(), reply);
   await close();
+  // An answer that comes late does not change what the person reads, and
+  // Preview does not wait for it: the next key is for Preview.
+  await replies([{ agent: "claude", text: reply }], 1400);
+  await page.keyboard.press("Control+Shift+R");
+  await page.keyboard.press("Control+Comma");
+  await dialog.locator("h2 small").filter({ hasText: "Screen" }).waitFor();
+  await page.waitForTimeout(1600);
+  assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  assert.equal(await page.getByRole("dialog").count(), 1);
+  await close();
+  // A reply that comes after Preview closed does not open it again.
+  await replies([{ agent: "claude", text: reply }], 400);
+  await page.keyboard.press("Control+Shift+R");
+  await dialog.waitFor();
+  await close();
+  await page.waitForTimeout(700);
+  assert.equal(await dialog.count(), 0);
+  await replies([other, { agent: "claude", text: reply }]);
+  // The agent went on after that reply: a new question and a tool at work.
+  // The reply is no longer the last thing on the screen.
+  await print(
+    drawn +
+      "Now run the tests\r\n\r\n⏺ Bash(cargo test --workspace)\r\n" +
+      Array.from(
+        { length: 8 },
+        (_, row) => `  step ${row} of the build is done and counted`,
+      ).join("\r\n"),
+    "step 7",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("step 6 of", { exact: false }).first().waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  await close();
+  await print(drawn, "Sautéed");
   // No session ends with what the screen shows: Preview shows the screen.
   await replies([other]);
   await page.keyboard.press("Control+Shift+R");

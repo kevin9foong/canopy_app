@@ -50,6 +50,7 @@ export function createDesk(shell: () => Fixture) {
   };
   let report: Report = { claude: "missing", agents: [] };
   let replies: AgentReplyV1[] | undefined = [];
+  let replyDelay = 0;
   const usage = (): UsageV1 => {
     const now = Math.floor(Date.now() / 1000);
     return {
@@ -192,7 +193,9 @@ export function createDesk(shell: () => Fixture) {
     usage: async () => usage(),
     async agentReplies() {
       if (!replies) throw Error("No session files");
-      return replies;
+      const now = replies;
+      if (replyDelay) await new Promise((over) => setTimeout(over, replyDelay));
+      return now;
     },
     drops(handler) {
       dropped = handler;
@@ -431,9 +434,11 @@ export function createDesk(shell: () => Fixture) {
       report = next;
     },
     usageState: () => report.claude,
-    /** What the agents wrote last. Nothing makes the call fail. */
-    replies(next?: AgentReplyV1[]) {
+    /** What the agents wrote last, and how late the answer comes. Nothing
+     * makes the call fail. */
+    replies(next?: AgentReplyV1[], delay = 0) {
       replies = next;
+      replyDelay = delay;
     },
     release(version: string) {
       release = version;

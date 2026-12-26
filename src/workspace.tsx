@@ -67,9 +67,9 @@ function PaneSlot({ host }: { host: HTMLElement }) {
 
 /** How long the text after a close waits to learn whether its pane closes. */
 const CHECK_WAIT = 2000;
-// How long Preview waits for what the agents wrote before it shows the
-// screen as it is.
-const REPLY_WAIT = 300;
+// A reply that comes later than this stays out: the person reads the
+// screen by then.
+const REPLY_WAIT = 1000;
 
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
@@ -691,29 +691,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // The selection of a pane, or the output of its last command, or its
   // screen, as a document.
-  const showScreen = async (pane: number) => {
-    const shown: ScreenText = view(pane).screen.current?.() ?? {
-      text: "",
-      origin: "Screen",
+  const showScreen = (pane: number) => {
+    const shown: PreviewSource = {
+      ...(view(pane).screen.current?.() ?? { text: "", origin: "Screen" }),
+      pane,
     };
+    setPreview(shown);
+    if (!("origin" in shown) || shown.origin !== "Screen") return;
     // An agent draws its reply without the Markdown that it wrote. Its
     // session file has the reply as written: the code in its fences and
-    // the diagram as a diagram.
-    const reply =
-      shown.origin === "Screen"
-        ? replyOnScreen(await agentReplies(), shown.text)
-        : undefined;
-    setPreview({
-      ...(reply ? { text: reply.text, origin: "Last reply" } : shown),
-      pane,
-    });
+    // the diagram as a diagram. Preview is open by now, and takes the
+    // reply if it still shows this screen.
+    const asked = Date.now();
+    void manager.agentReplies?.(pane).then(
+      (replies) => {
+        const reply = replyOnScreen(replies, shown.text);
+        if (reply && Date.now() - asked < REPLY_WAIT)
+          setPreview((now) =>
+            now === shown
+              ? { pane, text: reply.text, origin: "Last reply" }
+              : now,
+          );
+      },
+      () => {},
+    );
   };
-  // Preview does not wait long for the files, and opens without them.
-  const agentReplies = () =>
-    Promise.race([
-      manager.agentReplies?.().catch(() => []) ?? [],
-      new Promise<[]>((resolve) => setTimeout(resolve, REPLY_WAIT, [])),
-    ]);
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) {
@@ -724,7 +726,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
     else if (action === "rename") renameGroup(group);
-    else if (action === "preview") void showScreen(target);
+    else if (action === "preview") showScreen(target);
     else if (action === "close") {
       // Nothing is running in an ended session, so there is nothing to confirm.
       if (catalog?.sessions.find((s) => s.id === target)?.ended)
@@ -1021,7 +1023,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "help.shortcuts":
         return () => setHelp(true);
       case "terminal.preview":
-        return () => void showScreen(active);
+        return () => showScreen(active);
       case "settings.open":
         return () => setSettings(true);
       case "board.open":

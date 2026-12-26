@@ -4,8 +4,9 @@
   max-height: 94dvh;
   margin: auto;
   padding: 0;
-  border: 1px solid var(--edge);
-  background: #20232a;
+  --edge: var(--box-line);
+  border: 1px solid var(--box-line);
+  background: var(--box);
   color: #ebeff6;
   font: inherit;
   line-height: 1.45;

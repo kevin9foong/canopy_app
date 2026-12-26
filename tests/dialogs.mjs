@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 
 // Each dialog that a person reads has one header: the same title and the
-// same Close button with its key, in both palettes.
+// same Close button with its key, on the same fill and inside the same line,
+// in both palettes.
 export async function dialogs(page, origin) {
   const button = (name) => page.getByRole("button", { name }).first();
   const openers = [
@@ -25,7 +26,13 @@ export async function dialogs(page, origin) {
       const title = dialog.querySelector("h2.dialog-title");
       const close = dialog.querySelector("button.dialog-close");
       const box = ["padding", "border", "borderRadius", "backgroundColor"];
+      // The fill behind the title: its own, or that of the box around it.
+      let band = title;
+      while (getComputedStyle(band).backgroundColor === "rgba(0, 0, 0, 0)")
+        band = band.parentElement;
       return {
+        surface: style(band, ["backgroundColor"]),
+        edge: style(dialog, ["borderTopColor", "borderTopWidth"]),
         title: style(title, ["fontSize", "fontWeight", "lineHeight", "color"]),
         close: style(close, [...box, "color", "fontSize", "minHeight"]),
         key: style(close.querySelector("kbd"), [...box, "color", "fontSize"]),

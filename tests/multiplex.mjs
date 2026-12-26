@@ -167,7 +167,7 @@ async function exercise(root) {
       "hidden probe",
       () => fs.existsSync(ready) && Number(fs.readFileSync(ready, "utf8")),
     );
-    await button("New terminal").click();
+    await button("New tab").click();
     await button("Terminal 1").waitFor();
     await button("Terminal 2").waitFor();
     await probe(second);

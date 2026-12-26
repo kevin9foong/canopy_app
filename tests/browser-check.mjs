@@ -260,7 +260,7 @@ async function scenario(browser, files) {
   await rows.filter({ hasText: "second shell" }).waitFor();
   const button = (name) => page.getByRole("button", { name, exact: true });
   assert.equal(await button("Terminal 2").getAttribute("aria-current"), "true");
-  await button("New terminal").click();
+  await button("New tab").click();
   await page
     .getByRole("alert")
     .filter({ hasText: "Could not open terminal" })

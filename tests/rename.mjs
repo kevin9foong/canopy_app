@@ -193,7 +193,9 @@ export async function rename(page, origin) {
   await item("Pane actions").click();
   await dialog.waitFor();
   await page.evaluate((id) => window.canopyDesk.end(id), back);
-  const create = page.getByRole("button", { name: /^New tab/ });
+  const create = page
+    .locator(".empty-window")
+    .getByRole("button", { name: /^New tab/ });
   await create.waitFor();
   assert.equal(await dialog.count(), 0);
   await create.click();

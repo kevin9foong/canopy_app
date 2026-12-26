@@ -327,6 +327,8 @@ async function scenario(browser, files) {
   await panes(page, origin);
   const { find } = await import("./find.mjs");
   await find(page, origin);
+  const { walk } = await import("./walk.mjs");
+  await walk(page, origin);
   const { links } = await import("./links.mjs");
   await links(page, origin);
   const { preview } = await import("./preview.mjs");

@@ -42,7 +42,8 @@
 .shortcut-help button:hover {
   background: #414956;
 }
-.shortcut-help :focus-visible {
+/* The list fills the dialog, which cuts off a ring outside it. */
+.shortcut-help [role="region"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -50,6 +51,8 @@
   min-height: 0;
   overflow: auto;
   padding: 0 var(--gutter) var(--gutter);
+  /* Room for the ring of a control that scrolls to an edge. */
+  scroll-padding-block: 6px;
 }
 .shortcut-help h3 {
   color: var(--accent);

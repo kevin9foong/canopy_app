@@ -56,7 +56,10 @@
 .task-evidence button:hover {
   border-color: var(--accent);
 }
-.task-evidence :focus-visible {
+/* The list of attempts fills the dialog from side to side, so a ring
+   outside it or its blocks would be cut off. */
+.task-evidence .attempts:focus-visible,
+.task-evidence .attempts :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

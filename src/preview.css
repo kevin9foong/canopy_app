@@ -1,14 +1,13 @@
 .preview {
   --surface: #1c1f25;
-  --raised: #242830;
+  --raised: var(--box);
   --line: #3a414d;
-  --soft: #aab3c2;
   box-sizing: border-box;
   width: min(54em, 94vw);
   max-height: 88vh;
   padding: 0;
   background: var(--surface);
-  border: 1px solid #48505e;
+  border: 1px solid var(--box-line);
   color: #dfe4ec;
   overflow: hidden;
 }
@@ -16,7 +15,6 @@
   --surface: #ffffff;
   --raised: var(--panel);
   --line: #c3ceda;
-  --soft: #49596f;
   border-color: var(--line);
   color: var(--ink);
 }
@@ -36,7 +34,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: var(--raised);
+  background: var(--box);
 }
 .preview header h2 {
   margin: 0;
@@ -45,7 +43,7 @@
 }
 .preview header small {
   margin-left: 6px;
-  color: var(--soft);
+  color: var(--muted);
   font-size: 1em;
   font-weight: 400;
 }
@@ -63,7 +61,7 @@
 }
 /* Every button of the header has the line of Close. */
 .preview header button {
-  border-color: #525a68;
+  border-color: var(--control);
 }
 :root[data-palette="light"] .preview header button {
   border-color: var(--control);
@@ -76,7 +74,7 @@
 }
 .preview kbd {
   margin-left: 4px;
-  color: var(--soft);
+  color: var(--muted);
   font: inherit;
 }
 /* A code block cuts off what reaches outside it. */
@@ -98,7 +96,7 @@
 }
 .preview-empty,
 .md-lost {
-  color: var(--soft);
+  color: var(--muted);
 }
 .preview-body :is(h3, h4, h5, h6) {
   margin: 1.3em 0 0.4em;
@@ -118,7 +116,7 @@
 }
 .preview-body :is([data-depth="4"], [data-depth="5"], [data-depth="6"]) {
   font-size: 1em;
-  color: var(--soft);
+  color: var(--muted);
 }
 .preview-body :is(p, ul, ol, blockquote, hr),
 .preview-body :is(.md-table, .md-code, .md-plain) {
@@ -150,7 +148,7 @@
 .preview-body blockquote {
   padding: 0 0 0 14px;
   border-left: 3px solid var(--line);
-  color: var(--soft);
+  color: var(--muted);
 }
 .preview-body hr {
   border: 0;
@@ -190,7 +188,7 @@
   padding: 3px 4px 3px 12px;
   background: var(--raised);
   border-bottom: 1px solid var(--line);
-  color: var(--soft);
+  color: var(--muted);
   font-size: 0.85em;
 }
 .md-code figcaption button {

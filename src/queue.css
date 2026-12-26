@@ -1,6 +1,7 @@
 dialog.task-queue {
   --q-pad: 14px;
-  background: #20232a;
+  --edge: var(--box-line);
+  background: var(--box);
   color: #ebeff6;
   color-scheme: dark;
   margin: auto;
@@ -45,7 +46,7 @@ dialog.task-queue {
 }
 .task-queue .queue-bar kbd {
   margin-left: 4px;
-  color: var(--muted, #aab3c2);
+  color: var(--muted);
   font: inherit;
 }
 .task-queue :is(.queue-bar, p) {

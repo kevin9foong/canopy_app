@@ -389,16 +389,18 @@ export async function tabs(page, origin) {
   ]);
   assert.equal((await desk()).sessions.length, sessions);
 
-  // On macOS the footer does not repeat what the tab strip and the menu
-  // bar already give: New tab and Quit.
-  const create = page.getByRole("button", { name: "New terminal" });
+  // On macOS the footer does not repeat Quit, which the menu bar gives.
+  // New tab has one name, and one button shows at a time: the strip's, or
+  // the footer's when the sidebar hides the strip.
+  const create = page.getByRole("button", { name: "New tab", exact: true });
   const quit = page.getByRole("button", { name: "Quit", exact: true });
-  assert.equal(await create.count(), 0);
+  assert.equal(await page.locator("footer").locator(create).count(), 0);
   assert.equal(await quit.count(), 0);
-  await page.getByRole("button", { name: "New tab" }).waitFor();
+  await create.waitFor();
   await press("Meta+b");
   await sidebar.waitFor();
-  await create.waitFor();
+  await page.locator("footer").locator(create).waitFor();
+  assert.equal(await create.count(), 1);
   assert.equal(await quit.count(), 0);
   await press("Meta+b");
   await strip.waitFor();
@@ -639,8 +641,11 @@ export async function tabs(page, origin) {
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await strip.waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
-  // Windows keeps both footer buttons beside the strip, and the Live label.
+  // Windows keeps Quit in the footer, and the Live label. New tab shows
+  // once here too, in the strip.
   await create.waitFor();
+  assert.equal(await create.count(), 1);
+  assert.equal(await page.locator("footer").locator(create).count(), 0);
   await quit.waitFor();
   const live = page.locator(".workspace footer").getByRole("status");
   assert.equal(await live.textContent(), "Live");

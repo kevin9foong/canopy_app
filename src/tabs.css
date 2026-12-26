@@ -3,7 +3,7 @@
   --tab-line: #30353e;
   --tab-hover: #272c35;
   --tab-current: #313846;
-  --tab-text: #aab3c2;
+  --tab-text: var(--muted);
   --tab-text-current: #eef1f6;
   --tab-activity: #83d4ac;
   --tab-bell: #efcb82;

@@ -67,6 +67,7 @@ test("macOS adds the Cmd shortcuts people know from other terminals", () => {
   const mac: [string, CommandId][] = [
     ["Cmd+T", "terminal.new"],
     ["Cmd+N", "window.new"],
+    ["Cmd+Shift+W", "window.close"],
     ["Cmd+W", "pane.close"],
     ["Cmd+D", "pane.split-right"],
     ["Cmd+Shift+D", "pane.split-down"],

@@ -71,6 +71,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Reopen closed tab | ⇧⌘T |
 | Close tab | ⌥⌘W |
 | New window | ⌘N |
+| Close window | ⇧⌘W |
 | Previous tab | ⇧⌘[ |
 | Next tab | ⇧⌘] |
 | Move tab back | ⌃⇧Page Up |

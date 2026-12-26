@@ -31,7 +31,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
 | See which tab wants you | A tab that is not in view shows a dot when it has new output. It shows a bell when its program rang the terminal bell, as an agent does when it waits for an answer. A bell while Canopy is behind another app also marks the tab of the pane in view, and bounces the Dock icon once on macOS or flashes the taskbar button on Windows. |
 | Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
-| Group work by folder | Choose **New project** in the sidebar |
+| Group work by folder | Choose **New project…** in the sidebar |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
@@ -60,7 +60,7 @@ Press Ctrl+Shift+Up or Ctrl+Shift+Down, or ⌘↑ and ⌘↓ on macOS, to jump t
 
 ## Use Canopy on macOS
 
-To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. Right-click a tab, or press Shift+F10 on it, for its menu: **Close tab**, **Close other tabs** and **Close tabs to the right**. A row of the sidebar does what a tab does: right-click it for the same menu, double-click it to name the tab, and middle-click it to close the tab. Canopy asks one time before it ends shells that run a program. To get a closed tab back, press ⇧⌘T or choose **Reopen closed tab** in the menu, as in a browser. ⌥⌘W closes the whole tab with every pane in it. The tab returns to its place with the same split, and each pane starts a new shell in the folder that its old shell was in. The old shells and their output do not come back. Canopy remembers the last ten closed tabs of a window until the window closes. A tab whose shell ended by itself, as after `exit`, is not one of them. A tab shows the title that its program reports. To give a tab a name of your own, double-click the tab, or choose **Rename tab…** in its menu or in the pane menu. The name stays until you rename the tab with an empty name, and it is there after a relaunch. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
+To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. Right-click a tab, or press Shift+F10 on it, for its menu: **Close tab**, **Close other tabs** and **Close tabs to the right**. A row of the sidebar does what a tab does: right-click it for the same menu, double-click it to name the tab, and middle-click it to close the tab. Canopy asks one time before it ends shells that run a program. To get a closed tab back, press ⇧⌘T or choose **Reopen closed tab** in the menu, as in a browser. ⌥⌘W closes the whole tab with every pane in it, and ⇧⌘W closes the window. The tab returns to its place with the same split, and each pane starts a new shell in the folder that its old shell was in. The old shells and their output do not come back. Canopy remembers the last ten closed tabs of a window until the window closes. A tab whose shell ended by itself, as after `exit`, is not one of them. A tab shows the title that its program reports. To give a tab a name of your own, double-click the tab, or choose **Rename tab…** in its menu or in the pane menu. The name stays until you rename the tab with an empty name, and it is there after a relaunch. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
 
 <!-- mac-keys -->
 | Action | Keys |
@@ -71,6 +71,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Reopen closed tab | ⇧⌘T |
 | Close tab | ⌥⌘W |
 | New window | ⌘N |
+| Close window | ⇧⌘W |
 | Previous tab | ⇧⌘[ |
 | Next tab | ⇧⌘] |
 | Move tab back | ⌃⇧Page Up |
@@ -79,7 +80,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
 | Settings | ⌘, |
-| Show shortcuts | ⌘/ |
+| Keyboard shortcuts | ⌘/ |
 | Pane actions | ⌃⇧P |
 | Split right | ⌘D |
 | Split down | ⇧⌘D |
@@ -91,10 +92,10 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Resize pane | ⌃⌘Arrow |
 | Make panes equal | ⌃⌘= |
 | Resize focused divider | Arrow keys |
-| Find terminal | ⌘F |
+| Find | ⌘F |
 | Find next | ⌘G |
 | Find previous | ⇧⌘G |
-| Preview selection | ⇧⌘R |
+| Preview output | ⇧⌘R |
 | Previous marked prompt | ⌘↑ |
 | Next marked prompt | ⌘↓ |
 | Copy selection | ⌘C |

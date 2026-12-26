@@ -340,9 +340,9 @@ export function ClosePane({
       }}
       onClose={() => close(false)}
     >
-      <strong id="close-title">
+      <h2 id="close-title" className="dialog-title">
         {tab === undefined ? "Close this pane?" : `Close ${tab}?`}
-      </strong>
+      </h2>
       <p id="close-note">
         {several
           ? `This ends ${ids.length} sessions and stops their running processes.`
@@ -400,7 +400,9 @@ export function RenameTab({
           rename(field.current!.value);
         }}
       >
-        <h2 id="rename-title">Rename tab</h2>
+        <h2 id="rename-title" className="dialog-title">
+          Rename tab
+        </h2>
         <input
           aria-label="Tab name"
           ref={field}
@@ -471,7 +473,9 @@ export function QuitQuestion({
         stay();
       }}
     >
-      <strong id="quit-title">Quit Canopy?</strong>
+      <h2 id="quit-title" className="dialog-title">
+        Quit Canopy?
+      </h2>
       <p id="quit-note">
         This ends every session and stops its running processes. To keep them
         running, close the window.

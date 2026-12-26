@@ -22,10 +22,6 @@
   flex-wrap: wrap;
   gap: 3px 12px;
 }
-.shortcut-help header {
-  padding: 10px var(--gutter);
-  border-bottom: 1px solid #48505e;
-}
 .shortcut-help header h2 {
   margin: 0;
   color: inherit;
@@ -52,9 +48,10 @@
   padding: 0 var(--gutter) var(--gutter);
 }
 .shortcut-help h3 {
-  color: var(--accent);
-  margin: 12px 0 4px;
-  font-size: 1em;
+  color: var(--muted, #aab3c2);
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .shortcut-help dl,
 .shortcut-help dd {

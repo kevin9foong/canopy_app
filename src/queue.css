@@ -49,15 +49,18 @@ dialog.task-queue {
   font: inherit;
 }
 .task-queue :is(.queue-bar, p) {
-  padding: var(--q-pad);
+  padding: var(--q-pad) var(--gutter);
 }
 .task-queue ol {
   background: var(--graphite, #16181d);
   list-style: none;
-  padding: 0 var(--q-pad);
+  padding: 0 var(--gutter);
   overflow: auto;
   overscroll-behavior: contain;
-  border-block: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+}
+.task-queue ol:empty {
+  display: none;
 }
 .task-queue li {
   margin-block: var(--q-pad);

@@ -45,7 +45,7 @@ export function ShortcutHelp({
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="shortcut-title" className="dialog-title">
           Keyboard shortcuts
         </h2>
@@ -92,7 +92,7 @@ export function ShortcutHelp({
         )}
         {failed && (
           <p role="alert">
-            Couldn’t save shortcuts. Your previous keys are still active.
+            Could not save shortcuts. Your previous keys are still active.
           </p>
         )}
         {Object.entries(rows).map(([group, items]) => (

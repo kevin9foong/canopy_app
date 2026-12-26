@@ -775,7 +775,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
-      .catch(() => setError("Quit failed"));
+      .catch(() => setError("Could not quit"));
   const question = quitting && (
     <QuitQuestion
       answer={(confirmed) => {
@@ -1112,7 +1112,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const mac = currentPlatform() === "mac";
     return (
       <div className="empty-window">
-        <p>No terminals in this window</p>
+        <p>No tabs in this window</p>
         <button
           autoFocus
           disabled={switching}
@@ -1297,7 +1297,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               <svg aria-hidden="true" viewBox="0 0 16 16">
                 <path d="M8 2v12M2 8h12" />
               </svg>
-              New project
+              New project…
             </button>
           )}
           {sections.map(({ project, groups }) => (
@@ -1516,7 +1516,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <button
                         aria-label="Toggle sidebar"
                         aria-expanded={expanded}
-                        title="Toggle sidebar"
+                        title={
+                          hint("sidebar.toggle")
+                            ? `Show or hide sidebar (${hint("sidebar.toggle")})`
+                            : "Show or hide sidebar"
+                        }
                         onClick={toggleSidebar}
                       >
                         <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1558,7 +1562,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           });
                         }}
                       >
-                        •••
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <path
+                            d="M3.5 8h.01M8 8h.01M12.5 8h.01"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                          />
+                        </svg>
                       </button>
                       <button
                         aria-label="Settings"
@@ -1582,7 +1592,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         disabled={switching}
                         onClick={() => setHelp(true)}
                       >
-                        ?
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <circle cx="8" cy="8" r="6" />
+                          <path
+                            d="M6.4 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.3-.9.7-.9 1.3M8 11.3h.01"
+                            strokeLinecap="round"
+                          />
+                        </svg>
                       </button>
                       {manager.board && (
                         <button

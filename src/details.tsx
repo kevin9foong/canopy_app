@@ -87,7 +87,7 @@ export function Details({ title, history, close, terminal }: Props) {
         close();
       }}
     >
-      <div className="evidence-bar">
+      <div className="evidence-bar dialog-header">
         <h2 className="dialog-title">Task evidence</h2>
         <button
           className="dialog-close"

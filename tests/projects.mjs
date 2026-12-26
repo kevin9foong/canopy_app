@@ -177,7 +177,7 @@ async function exercise(root) {
       (await button("Toggle sidebar").getAttribute("aria-expanded")) === "false"
     )
       await button("Toggle sidebar").click();
-    await button("New project").waitFor();
+    await button("New project…").waitFor();
   }
 
   async function onlyScratch() {
@@ -219,7 +219,7 @@ async function exercise(root) {
     await connect(app);
     await probe(1);
     await expand();
-    await button("New project").click();
+    await button("New project…").click();
     const dialog = page.getByRole("dialog");
     await dialog
       .getByRole("textbox", { name: "Project name" })
@@ -233,7 +233,7 @@ async function exercise(root) {
       await dialog.getByRole("alert").waitFor();
       await onlyScratch();
       await button("Cancel").click();
-      await button("New project").click();
+      await button("New project…").click();
       await dialog
         .getByRole("textbox", { name: "Project name" })
         .fill("Public services");

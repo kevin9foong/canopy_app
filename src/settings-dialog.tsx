@@ -70,7 +70,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="settings-title" className="dialog-title">
           Settings
         </h2>
@@ -240,7 +240,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </section>
         {failed && (
           <p role="alert">
-            Couldn’t save the settings. They apply until this window closes.
+            Could not save the settings. They apply until this window closes.
           </p>
         )}
         <button

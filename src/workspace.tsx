@@ -36,7 +36,7 @@ import {
 } from "./commands";
 import { hasPendingInput } from "./input";
 import { TabStrip } from "./tabs";
-import { typeAhead, type Typing } from "./type-ahead";
+import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { loadNavigation, saveNavigation } from "./navigation";
@@ -1155,9 +1155,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       : !!active && active === receiver.current;
     // The first tab of an empty window shows one render later.
     if (came && !footer) return;
-    const press = ahead.finish(
-      (came && view(active!).typing.current) || undefined,
-    );
+    // Find that the last command opened takes the text for its field.
+    const field = document.activeElement;
+    const found =
+      after &&
+      field instanceof HTMLInputElement &&
+      field.closest(".terminal-find")
+        ? intoField(field)
+        : undefined;
+    const press = ahead.finish((came && view(active!).typing.current) || found);
     if (!press) return;
     receiver.current = "here";
     // A close was for the pane that exited, or for one that did not come.

@@ -75,7 +75,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         onClose();
       }}
     >
-      <header>
+      <header className="dialog-header">
         <h2 id="settings-title" className="dialog-title">
           Settings
         </h2>

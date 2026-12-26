@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1 } from "./board-api";
+import { currentPlatform } from "./commands";
 import type { ProjectV1 } from "./projects";
 import "./task-editor.css";
 
@@ -169,8 +170,10 @@ export function TaskEditor({
           void submit(event.currentTarget);
         }}
       >
-        <div className="te-bar">
-          <h2 id="task-heading">{card ? "Edit task" : "New task"}</h2>
+        <div className="te-bar dialog-header">
+          <h2 id="task-heading" className="dialog-title">
+            {card ? "Edit task" : "New task"}
+          </h2>
           {card && (
             <span>
               #{card.id} · Revision {card.revision}
@@ -444,7 +447,7 @@ export function TaskEditor({
             disabled={busy}
             type="submit"
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            title="Ctrl+Enter"
+            title={currentPlatform() === "mac" ? "⌘↩" : "Ctrl+Enter"}
           >
             Save draft
           </button>

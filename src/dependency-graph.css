@@ -20,7 +20,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 16px 20px 0;
+}
+.graph-nav {
+  padding: 12px var(--gutter) 0;
 }
 .dependency-graph header kbd {
   margin-left: 4px;
@@ -61,7 +63,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 36px;
-  padding: 24px 20px 28px;
+  padding: 24px var(--gutter) 28px;
   overflow-wrap: anywhere;
 }
 .graph-flow h3 {
@@ -160,7 +162,7 @@
   margin: 12px 0 0;
 }
 .graph-note {
-  padding: 12px 20px;
+  padding: 12px var(--gutter);
   border-top: 1px solid var(--edge);
   margin: 0;
 }

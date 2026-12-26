@@ -88,8 +88,36 @@ export async function settings(page, origin, capture) {
     ].map((control) => Math.round(control.getBoundingClientRect().right)),
   );
   assert.equal(new Set(rights).size, 1, "right edges " + rights);
+  // The colours change at once for a person who asked for less motion.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await dialog.getByText("Blink the cursor").click();
   assert.equal(await blink.isChecked(), false);
+  // Off, the track still stands out from the box, at 3 to 1 or more, in a
+  // dark window and in a light one.
+  for (const name of ["Dark", "Light"]) {
+    await theme(name).check();
+    const apart = await blink.evaluate((node) => {
+      const light = (colour) => {
+        const [r, g, b] = colour
+          .match(/[\d.]+/g)
+          .slice(0, 3)
+          .map((part) => {
+            const value = part / 255;
+            return value <= 0.03928
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4;
+          });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [high, low] = [
+        light(getComputedStyle(node).backgroundColor),
+        light(getComputedStyle(node.closest("dialog")).backgroundColor),
+      ].sort((a, b) => b - a);
+      return (high + 0.05) / (low + 0.05);
+    });
+    assert.ok(apart >= 3, `${name}: the off track is ${apart.toFixed(2)} to 1`);
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await blink.focus();
   await press("Space");
   assert.equal(await blink.isChecked(), true);

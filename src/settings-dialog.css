@@ -159,7 +159,9 @@
   width: 34px;
   height: 20px;
   margin: 0;
-  background: var(--control);
+  /* Off, the track is 3 to 1 or more against a dark box and a light one,
+     and the white knob is 4 to 1 against the track. */
+  background: #727c8c;
   border-radius: 10px;
   cursor: pointer;
   transition: background 120ms;

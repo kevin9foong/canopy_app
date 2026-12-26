@@ -615,13 +615,13 @@ export async function preview(page, origin) {
   // No session ends with what the screen shows: Preview shows the screen.
   await replies([other]);
   await page.keyboard.press("Control+Shift+R");
-  await body.getByText("Retry plan", { exact: false }).first().waitFor();
+  await body.getByText("Then tell me", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   await close();
   // An app that cannot say what agents wrote still shows the screen.
   await page.evaluate(() => window.canopyDesk.replies(undefined));
   await page.keyboard.press("Control+Shift+R");
-  await body.getByText("Retry plan", { exact: false }).first().waitFor();
+  await body.getByText("Then tell me", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   await close();
   await replies([{ agent: "claude", text: reply }]);
@@ -629,7 +629,7 @@ export async function preview(page, origin) {
   // the words of an agent.
   await print(ran(drawn.split("\r\n")), "P> ");
   await page.keyboard.press("Control+Shift+R");
-  await body.getByText("Retry plan", { exact: false }).first().waitFor();
+  await body.getByText("Then tell me", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Last command");
   await close();
   // A selection is what the person chose: it comes before the reply.

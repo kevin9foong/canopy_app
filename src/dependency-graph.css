@@ -36,7 +36,7 @@
 .dependency-graph :is(select, button) {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-control);
   font: inherit;
   color: inherit;
   background: var(--node);

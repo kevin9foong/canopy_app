@@ -69,7 +69,7 @@
   background: transparent;
   color: inherit;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-control);
   padding: 0 8px;
   font: inherit;
 }
@@ -85,9 +85,6 @@
 .workspace nav button[aria-current] {
   background: #313846;
   color: #eef1f6;
-}
-.workspace nav button:focus-visible {
-  outline: 2px solid var(--accent);
 }
 .workspace nav span {
   margin-left: auto;
@@ -191,7 +188,7 @@
 .pane-confirm {
   background: #242830;
   border: 1px solid #48505e;
-  border-radius: 7px;
+  border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
   color: inherit;
   max-height: calc(100vh - 8px);
@@ -226,7 +223,7 @@
   background: #303744;
   font: inherit;
   border: 1px solid #525a68;
-  border-radius: 4px;
+  border-radius: var(--r-control);
   padding: 6px 12px;
 }
 .empty-window button + button,
@@ -353,7 +350,7 @@
   color: inherit;
   background: var(--graphite);
   padding: 8px;
-  border-radius: 4px;
+  border-radius: var(--r-control);
   border: 1px solid #525a68;
   margin-bottom: 8px;
   resize: vertical;

@@ -50,7 +50,7 @@
   background: #303641;
   padding: 6px 10px;
   border: 1px solid #505966;
-  border-radius: 5px;
+  border-radius: var(--r-control);
   cursor: pointer;
 }
 .task-evidence button:hover {
@@ -75,7 +75,7 @@
   margin-top: var(--pad);
   background: #21252d;
   border: 1px solid var(--edge);
-  border-radius: 7px;
+  border-radius: var(--r-pop);
 }
 .task-evidence strong {
   margin-left: auto;
@@ -108,5 +108,5 @@
   min-height: 1em;
   padding: 10px;
   background: var(--graphite);
-  border-radius: 5px;
+  border-radius: var(--r-control);
 }

@@ -87,7 +87,7 @@ dialog.task-editor {
   min-width: 0;
   width: 100%;
   border: 1px solid #505966;
-  border-radius: 5px;
+  border-radius: var(--r-control);
   padding: 6px 8px;
   min-height: 32px;
   accent-color: var(--accent);

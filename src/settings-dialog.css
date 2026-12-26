@@ -14,11 +14,25 @@
   width: 15.5em;
   min-height: 28px;
   padding: 0 8px;
-  background: var(--graphite);
+  background-color: var(--graphite);
   color: inherit;
   font: inherit;
   border: 1px solid var(--control);
   border-radius: var(--r-control);
+}
+/* The Mac app draws its own short list. This one has the height of a field,
+   and its arrow is two halves of a triangle in the colour of the text. */
+.settings select {
+  appearance: none;
+  padding-right: 26px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 13px center,
+    right 8px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
 }
 .settings input::placeholder {
   color: #8690a0;
@@ -239,7 +253,7 @@
 }
 :root[data-palette="light"] {
   .settings :is(select, input[type="text"]) {
-    background: #fff;
+    background-color: #fff;
     border-color: #788598;
   }
   .settings p:not([role="alert"]),

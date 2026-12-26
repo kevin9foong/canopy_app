@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   fenceDiagrams,
+  replyOnScreen,
   isDiagram,
   outputEnd,
   outputLimit,
@@ -223,4 +224,99 @@ test("a selection that starts with a diagram header is a diagram", () => {
   expect(isDiagram('pie title Pets\n  "Dogs" : 3')).toBe(true);
   expect(isDiagram("# graph TD")).toBe(false);
   expect(isDiagram("")).toBe(false);
+});
+
+const wrote = [
+  "## Retry plan",
+  "",
+  "| Step | Owner |",
+  "| --- | --- |",
+  "| Build | CI |",
+  "",
+  "```rust",
+  "fn main() {}",
+  "```",
+  "",
+  "Run `cargo test --workspace` when you are ready, and read the [guide](https://example.com/guide).",
+].join("\n");
+// The same reply as Claude Code draws it in 44 columns.
+const drew = [
+  "⏺ Retry plan",
+  "",
+  "  ┌───────┬───────┐",
+  "  │ Step  │ Owner │",
+  "  ├───────┼───────┤",
+  "  │ Build │ CI    │",
+  "  └───────┴───────┘",
+  "",
+  "  fn main() {}",
+  "",
+  "  Run cargo test --workspace when you are",
+  "  ready, and read the guide",
+  "  (https://example.com/guide).",
+  "",
+  "❯ ",
+].join("\n");
+
+test("the reply that ends the screen is found among the newest ones", () => {
+  const other = {
+    text: "A reply of another session, which this screen does not show at all.",
+  };
+  const reply = { text: wrote };
+  expect(replyOnScreen([other, reply], drew)).toBe(reply);
+  expect(replyOnScreen([other], drew)).toBeUndefined();
+  expect(replyOnScreen([], drew)).toBeUndefined();
+});
+
+test("a reply whose start scrolled away is found by its end", () => {
+  const end = drew.split("\n").slice(8).join("\n");
+  expect(replyOnScreen([{ text: wrote }], end)?.text).toBe(wrote);
+});
+
+test("a reply whose last words are drawn another way is still found", () => {
+  const way = drew.replace("(https://example.com/guide).", "(link).");
+  expect(replyOnScreen([{ text: wrote }], way)?.text).toBe(wrote);
+});
+
+test("a reply that the agent has gone on from is not the last one", () => {
+  const next = [
+    "❯ Now explain how the scheduler picks the next task to run",
+    "",
+    "⏺ The scheduler keeps a queue for each worker and takes the oldest task",
+    "  that has no open prerequisite. A task whose prerequisite failed stays",
+    "  blocked until a person removes it or runs the prerequisite again, and",
+    "  the board shows why it waits. A task that ran before can be used again",
+    "  when none of its inputs changed since that run.",
+  ].join("\n");
+  expect(replyOnScreen([{ text: wrote }], drew + "\n" + next)).toBeUndefined();
+});
+
+test("a reply with a newer short one under it is not the last one", () => {
+  const newer = "❯ run it\n\n⏺ I will run it.\n\n  Ran 1 shell command\n\n❯ ";
+  expect(replyOnScreen([{ text: wrote }], drew + newer)).toBeUndefined();
+  // The person asked again and the agent has not said a thing yet.
+  const asked = "❯ run it\n\n✻ Thinking…\n\n❯ ";
+  expect(replyOnScreen([{ text: wrote }], drew + asked)?.text).toBe(wrote);
+});
+
+test("a reply that only ends like the one on the screen is not taken", () => {
+  const ask =
+    "Let me know if you want me to open a pull request for these changes.";
+  const first = {
+    text: `The retry step now waits twice as long before each new attempt, and the scheduler logs why it skipped a task. I ran the whole suite and every test passed on the second run. ${ask}`,
+  };
+  const newer = {
+    text: `The lint step is clean and the build takes half the time now, since the cache key no longer holds the date. Nothing else changed in the workflow file. ${ask}`,
+  };
+  const screen = (text: string) => `❯ go\n\n⏺ ${text}\n\n❯ `;
+  expect(replyOnScreen([newer, first], screen(first.text))).toBe(first);
+  expect(replyOnScreen([newer], screen(first.text))).toBeUndefined();
+  // A short reply that is the end of a longer one.
+  const short = { text: ask };
+  expect(replyOnScreen([short, first], screen(first.text))).toBe(first);
+  expect(replyOnScreen([first, short], screen(ask))).toBe(short);
+});
+
+test("a short reply is on many screens, so it is no match", () => {
+  expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
 });

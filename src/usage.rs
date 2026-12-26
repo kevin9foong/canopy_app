@@ -1,8 +1,10 @@
-//! How much of each agent's usage limit is left.
+//! How much of each agent's usage limit is left, and what each agent wrote
+//! last.
 //!
 //! Canopy holds no account credentials and makes no network request for
 //! this. It reads what the agent tools write on this machine:
 //!
+//! - Codex and Claude Code record every reply in a session log.
 //! - Codex records its rate limits in every session log.
 //! - Claude Code passes its rate limits to a status line command. When the
 //!   person connects it, Canopy installs a command that saves them.
@@ -11,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -51,13 +53,24 @@ pub struct UsageV1 {
     pub claude: String,
 }
 
+/// What an agent wrote last in one of its sessions.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentReplyV1 {
+    /// "codex" or "claude".
+    pub agent: String,
+    /// The Markdown of the reply, as the agent wrote it.
+    pub text: String,
+}
+
 #[test]
 fn usage_bindings_match() {
     let source = format!(
-        "// Generated from src/usage.rs\nexport {}\nexport {}\nexport {}\n",
+        "// Generated from src/usage.rs\nexport {}\nexport {}\nexport {}\nexport {}\n",
         LimitV1::decl(),
         AgentUsageV1::decl(),
-        UsageV1::decl()
+        UsageV1::decl(),
+        AgentReplyV1::decl()
     );
     if std::env::var_os("UPDATE_BINDINGS").is_some() {
         fs::write("src/usage.ts", &source).unwrap();
@@ -110,7 +123,56 @@ impl Sources {
         }
     }
 
-    fn codex_usage(&self) -> Option<AgentUsageV1> {
+    /// What each agent wrote last in its newest sessions in a folder, or
+    /// in a folder inside it, newest first. An agent draws a reply on the
+    /// terminal without its Markdown. Its session log has the reply as
+    /// written.
+    pub fn replies(&self, folder: &Path) -> Vec<AgentReplyV1> {
+        // The sessions of one folder that can be on a screen are few. Those
+        // of other folders are between them, and each costs a read.
+        const SESSIONS: usize = 4;
+        const LOGS: usize = 32;
+        let folder = real(folder);
+        let reply = |agent: &str, pick: Pick, (at, path): (u32, PathBuf)| {
+            let log = tail(&path);
+            let lines = || log.lines().rev().filter(|line| line.starts_with('{'));
+            let (place, text) = lines()
+                .filter(|line| line.contains("\"assistant\""))
+                .find_map(|line| pick(&serde_json::from_str(line).ok()?))?;
+            // Codex names the folder once for each turn, and at the start.
+            let place = place
+                .or_else(|| lines().find_map(codex_folder))
+                .or_else(|| codex_folder(&first_line(&path)))?;
+            let agent = agent.into();
+            (real(&place).starts_with(&folder)).then_some((at, AgentReplyV1 { agent, text }))
+        };
+        let newest = |agent: &str, pick: Pick, logs: Vec<(u32, PathBuf)>| -> Vec<_> {
+            (logs.into_iter().rev().take(LOGS))
+                .filter_map(|log| reply(agent, pick, log))
+                .take(SESSIONS)
+                .collect()
+        };
+        let mut found = newest("claude", claude_reply, self.claude_logs());
+        found.extend(newest("codex", codex_reply, self.codex_logs()));
+        found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        found.into_iter().map(|(_, reply)| reply).collect()
+    }
+
+    /// Claude Code's session logs, oldest first:
+    /// projects/<folder>/<session>.jsonl.
+    fn claude_logs(&self) -> Vec<(u32, PathBuf)> {
+        let mut logs: Vec<_> = newest(&self.claude.join("projects"), usize::MAX)
+            .iter()
+            .flat_map(|project| newest(project, usize::MAX))
+            .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+            .filter_map(|path| Some((modified(&path)?, path)))
+            .collect();
+        logs.sort();
+        logs
+    }
+
+    /// Codex's newest session logs, oldest first.
+    fn codex_logs(&self) -> Vec<(u32, PathBuf)> {
         // sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl. A session
         // can run past midnight, so look at the last few days.
         let mut days = vec![self.codex.join("sessions")];
@@ -124,6 +186,11 @@ impl Sources {
             .filter_map(|path| Some((modified(&path)?, path)))
             .collect();
         logs.sort();
+        logs
+    }
+
+    fn codex_usage(&self) -> Option<AgentUsageV1> {
+        let logs = self.codex_logs();
         logs.iter().rev().take(8).find_map(|(updated, path)| {
             let limits = tail(path)
                 .lines()
@@ -360,6 +427,64 @@ fn percent(value: &Value) -> Option<f32> {
 
 fn seconds(value: &Value) -> Option<u32> {
     value.as_u64()?.try_into().ok()
+}
+
+/// Reads a reply from a line of a session log: the folder of the session,
+/// when the line names it, and the text.
+type Pick = fn(&Value) -> Option<(Option<PathBuf>, String)>;
+
+/// A reply in a line of a Claude Code session log. A subagent's words are
+/// not what the person reads on the screen.
+fn claude_reply(entry: &Value) -> Option<(Option<PathBuf>, String)> {
+    let text = (entry["type"] == "assistant" && entry["isSidechain"] != true)
+        .then(|| written(&entry["message"]["content"], "text"))??;
+    Some((Some(entry["cwd"].as_str()?.into()), text))
+}
+
+/// A reply in a line of a Codex session log.
+fn codex_reply(entry: &Value) -> Option<(Option<PathBuf>, String)> {
+    let item = &entry["payload"];
+    let text = (entry["type"] == "response_item"
+        && item["type"] == "message"
+        && item["role"] == "assistant")
+        .then(|| written(&item["content"], "output_text"))??;
+    Some((None, text))
+}
+
+/// The folder that a line of a Codex session log names for its session.
+fn codex_folder(line: &str) -> Option<PathBuf> {
+    if !line.contains("\"turn_context\"") && !line.contains("\"session_meta\"") {
+        return None;
+    }
+    let entry: Value = serde_json::from_str(line).ok()?;
+    matches!(entry["type"].as_str()?, "turn_context" | "session_meta")
+        .then(|| entry["payload"]["cwd"].as_str().map(PathBuf::from))?
+}
+
+/// A folder by its one true path, so that two names of it are equal.
+fn real(folder: &Path) -> PathBuf {
+    fs::canonicalize(folder).unwrap_or_else(|_| folder.into())
+}
+
+/// The first line of a file, up to a megabyte of it.
+fn first_line(path: &Path) -> String {
+    let mut line = String::new();
+    if let Ok(file) = fs::File::open(path) {
+        let _ = BufReader::new(file.take(1024 * 1024)).read_line(&mut line);
+    }
+    line
+}
+
+/// The parts of one kind in the content of a message, as one text.
+fn written(content: &Value, kind: &str) -> Option<String> {
+    let parts: Vec<_> = content
+        .as_array()?
+        .iter()
+        .filter(|part| part["type"] == kind)
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    let text = parts.join("\n\n");
+    (!text.trim().is_empty()).then_some(text)
 }
 
 fn modified(path: &Path) -> Option<u32> {
@@ -667,6 +792,137 @@ mod tests {
         s.connect_claude(true).unwrap();
         s.connect_claude(false).unwrap();
         assert_eq!(fs::read_to_string(s.settings()).unwrap(), "{}");
+        done(s);
+    }
+    /// Writes a session log and sets when it was last written to.
+    fn log(path: PathBuf, lines: &[&str], seconds: u64) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let at = UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000 + seconds);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    #[test]
+    fn replies_are_the_last_words_of_the_newest_sessions_of_a_folder() {
+        let s = sources("replies");
+        let app = s.profile.join("app");
+        let other = s.profile.join("other");
+        let part = app.join("part");
+        for folder in [&part, &other] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        assert_eq!(s.replies(&app), []);
+        let plan = "## Plan  \nline\n\n```rust\nfn main() {}\n```";
+        let said = |folder: &Path, text: &str| {
+            serde_json::json!({"type": "assistant", "isSidechain": false, "cwd": folder,
+                "message": {"content": [{"type": "text", "text": text}]}})
+            .to_string()
+        };
+        log(
+            s.claude.join("projects/-work-app/one.jsonl"),
+            &[
+                "cut in the middle of a line\"}",
+                r#"{"type":"user","message":{"content":"assistant, write the plan"}}"#,
+                &said(&app, "An earlier reply"),
+                &said(&app, plan),
+                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}"#,
+                r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"A subagent"}]}}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"cut"#,
+                r#"{"type":"system","subtype":"turn_duration"}"#,
+            ],
+            30,
+        );
+        // A session with no reply yet, and a newer one in another folder.
+        log(
+            s.claude.join("projects/-work-app/two.jsonl"),
+            &[r#"{"type":"user","message":{"content":"hello"}}"#],
+            40,
+        );
+        log(
+            s.claude.join("projects/-work-other/three.jsonl"),
+            &[&said(&other, "Written in another folder")],
+            50,
+        );
+        // The agent went into a folder of the project and wrote from there.
+        log(
+            s.claude.join("projects/-work-app-part/four.jsonl"),
+            &[&said(&part, "Written in a folder of the project")],
+            20,
+        );
+        // Many newer sessions of other folders do not hide those of this one.
+        for at in 0..12 {
+            log(
+                s.claude
+                    .join(format!("projects/-work-other/more-{at}.jsonl")),
+                &[r#"{"type":"user","message":{"content":"hello"}}"#],
+                60 + at,
+            );
+        }
+        let codex = |name: &str, lines: &[&str], at| {
+            log(s.codex.join("sessions/2026/12/25").join(name), lines, at);
+        };
+        let wrote = |text: &str| {
+            serde_json::json!({"type": "response_item", "payload": {"type": "message",
+                "role": "assistant", "content": [{"type": "output_text", "text": text}]}})
+            .to_string()
+        };
+        let place = |kind: &str, folder: &Path| {
+            serde_json::json!({"type": kind, "payload": {"cwd": folder}}).to_string()
+        };
+        // Codex names the folder at the start of the log, or before a turn.
+        codex(
+            "rollout-a.jsonl",
+            &[
+                &place("session_meta", &app),
+                &wrote("Codex wrote this"),
+                r#"{"type":"event_msg","payload":{"type":"token_count"}}"#,
+            ],
+            35,
+        );
+        codex(
+            "rollout-b.jsonl",
+            &[
+                &place("session_meta", &app),
+                &place("turn_context", &other),
+                &wrote("Codex in another folder"),
+            ],
+            45,
+        );
+        let replies = |folder: &Path| -> Vec<_> {
+            (s.replies(folder).into_iter())
+                .map(|reply| (reply.agent, reply.text))
+                .collect()
+        };
+        assert_eq!(
+            replies(&app),
+            [
+                ("codex".to_owned(), "Codex wrote this".to_owned()),
+                ("claude".to_owned(), plan.to_owned()),
+                (
+                    "claude".to_owned(),
+                    "Written in a folder of the project".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            replies(&part),
+            [(
+                "claude".to_owned(),
+                "Written in a folder of the project".to_owned()
+            )]
+        );
+        assert_eq!(
+            replies(&other),
+            [
+                ("claude".to_owned(), "Written in another folder".to_owned()),
+                ("codex".to_owned(), "Codex in another folder".to_owned()),
+            ]
+        );
         done(s);
     }
 }

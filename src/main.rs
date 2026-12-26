@@ -345,6 +345,27 @@ async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, Stri
     .map_err(|e| e.to_string())?
 }
 
+// Preview asks for this when a pane shows the screen of a program. The
+// replies are those of the sessions in the folder of that pane.
+#[tauri::command]
+async fn agent_replies(
+    window: tauri::WebviewWindow,
+    id: u32,
+) -> Result<Vec<usage::AgentReplyV1>, String> {
+    let owner = authorize(&window)?;
+    let folder = window
+        .state::<Registry>()
+        .folder(owner, id)
+        .map_err(|e| e.to_string())?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
+        Ok(folder.map_or_else(Vec::new, |folder| sources.replies(&folder)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // The person chose this in the usage popover. It adds or removes one
 // status line entry in Claude Code's settings.
 #[tauri::command]
@@ -770,6 +791,7 @@ fn run() -> anyhow::Result<()> {
             session_busy,
             open_link,
             usage_read,
+            agent_replies,
             usage_connect_claude,
             window_drag,
             window_zoom,

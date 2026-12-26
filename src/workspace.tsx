@@ -24,7 +24,7 @@ import { ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import type { ScreenText } from "./preview-text";
+import { replyOnScreen, type ScreenText } from "./preview-text";
 import { fileKind, fileName } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
@@ -67,6 +67,9 @@ function PaneSlot({ host }: { host: HTMLElement }) {
 
 /** How long the text after a close waits to learn whether its pane closes. */
 const CHECK_WAIT = 2000;
+// A reply that comes later than this stays out: the person reads the
+// screen by then.
+const REPLY_WAIT = 1000;
 
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
@@ -688,11 +691,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // The selection of a pane, or the output of its last command, or its
   // screen, as a document.
-  const showScreen = (pane: number) =>
-    setPreview({
+  const showScreen = (pane: number) => {
+    const shown: PreviewSource = {
       ...(view(pane).screen.current?.() ?? { text: "", origin: "Screen" }),
       pane,
-    });
+    };
+    setPreview(shown);
+    if (!("origin" in shown) || shown.origin !== "Screen") return;
+    // An agent draws its reply without the Markdown that it wrote. Its
+    // session file has the reply as written: the code in its fences and
+    // the diagram as a diagram. Preview is open by now, and takes the
+    // reply if it still shows this screen.
+    const asked = Date.now();
+    void manager.agentReplies?.(pane).then(
+      (replies) => {
+        const reply = replyOnScreen(replies, shown.text);
+        if (reply && Date.now() - asked < REPLY_WAIT)
+          setPreview((now) =>
+            now === shown
+              ? { pane, text: reply.text, origin: "Last reply" }
+              : now,
+          );
+      },
+      () => {},
+    );
+  };
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) {

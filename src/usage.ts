@@ -28,3 +28,12 @@ export type UsageV1 = { agents: Array<AgentUsageV1>,
  * "missing" when Claude Code has no settings folder.
  */
 claude: string, };
+export type AgentReplyV1 = { 
+/**
+ * "codex" or "claude".
+ */
+agent: string, 
+/**
+ * The Markdown of the reply, as the agent wrote it.
+ */
+text: string, };

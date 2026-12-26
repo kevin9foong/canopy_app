@@ -28,7 +28,7 @@ export function selectionText(text: string, indent: number): string {
 /** Terminal text for Preview, and where it came from. */
 export type ScreenText = {
   text: string;
-  origin: "Selection" | "Screen" | "Last command";
+  origin: "Selection" | "Screen" | "Last command" | "Last reply";
   /** The start of the output is not in the text. */
   cut?: boolean;
 };
@@ -181,4 +181,73 @@ export function fenceDiagrams(text: string): string {
     i = end;
   }
   return out.join("\n");
+}
+
+// The letters and digits of a text, and where each one is in the text. An
+// agent draws its reply without the marks of Markdown and breaks its lines
+// to fit the screen, so only these are the same in what it wrote and in
+// what the screen shows.
+function letters(text: string): { text: string; at: number[] } {
+  let found = "";
+  const at: number[] = [];
+  for (const { 0: letter, index } of text.matchAll(/[\p{L}\p{N}]/gu)) {
+    const low = letter.toLowerCase();
+    found += low;
+    for (let unit = 0; unit < low.length; unit++) at.push(index);
+  }
+  return { text: found, at };
+}
+
+/** Fewer letters than this say too little to tell one reply from another. */
+const probe = 40;
+
+// A line that opens or closes a code block. The agent draws the name of
+// the language of some blocks and not of others.
+const fences = /^\s*(?:`{3,}|~{3,}).*$/gm;
+
+/**
+ * The most letters that an agent draws under its reply: how long the turn
+ * took, its input box with a few words in it, and its hints.
+ */
+const under = 240;
+
+// The mark that Claude Code and Codex draw before each thing they say or
+// do. One under a reply says that the agent has gone on from it.
+const goesOn = /^[ \t]*[⏺●•][ \t]+\S/m;
+
+/**
+ * The reply that ends a screen, of the replies that agents wrote last.
+ * Stretches of letters from its end are on the screen, and under the place
+ * where the reply then ends is little text and nothing more from the
+ * agent. One stretch can differ, where the agent drew an address or a
+ * label its own way. More that differ make it another reply, which ends
+ * with the same words. A reply with more under it is an older one, or one
+ * that the agent has gone on from. A short reply needs no document.
+ */
+export function replyOnScreen<Reply extends { text: string }>(
+  replies: Reply[],
+  screen: string,
+): Reply | undefined {
+  const shown = letters(screen);
+  const ends = (wrote: string, left: number) => {
+    const end = wrote.length - left;
+    const at = shown.text.lastIndexOf(wrote.slice(end - probe, end));
+    if (at < 0) return false;
+    // The last letter of the reply on the screen, and what is under it.
+    const last = Math.min(at + probe + left, shown.text.length) - 1;
+    const rest = screen.slice(shown.at[last] + 1);
+    return letters(rest).text.length <= under && !goesOn.test(rest);
+  };
+  let found: Reply | undefined;
+  let most = 0;
+  for (const reply of replies) {
+    const wrote = letters(reply.text.replace(fences, "")).text;
+    const count = Math.min(4, Math.floor(wrote.length / probe));
+    const hits = Array.from({ length: count }, (_, at) => at * probe).filter(
+      (left) => ends(wrote, left),
+    ).length;
+    // Of two replies that end the screen, the one with more of it there.
+    if (hits > most && hits >= count - 1) [found, most] = [reply, hits];
+  }
+  return found;
 }

@@ -509,5 +509,135 @@ export async function preview(page, origin) {
     assert.equal((await clipboard()).split("\n")[0], `row ${count - 4997}`);
     await close();
   }
+  // An agent draws its reply without the Markdown that it wrote: the code
+  // has no fence and the diagram is a few plain lines. Preview shows the
+  // reply as the agent wrote it, from the agent's own session file.
+  const reply = [
+    "## Retry plan",
+    "",
+    "1. Read `src/main.rs`",
+    "",
+    "```rust",
+    "fn main() {",
+    '    println!("hello from the agent");',
+    "}",
+    "```",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A[Edit] --> B[Test] --> C[Ship]",
+    "```",
+    "",
+    "Run `cargo test --workspace` when you are ready.  ",
+    "Then tell me.",
+  ].join("\n");
+  // The screen of Claude Code 2.1 after that reply.
+  const drawn = [
+    "❯ Write the plan",
+    "",
+    "⏺ Retry plan",
+    "",
+    "  1. Read src/main.rs",
+    "",
+    "  fn main() {",
+    '      println!("hello from the agent");',
+    "  }",
+    "",
+    "  mermaid",
+    "  flowchart LR",
+    "    A[Edit] --> B[Test] --> C[Ship]",
+    "",
+    "  Run cargo test --workspace when you are ready.",
+    "  Then tell me.",
+    "",
+    "✻ Sautéed for 1s",
+    "",
+    "❯ ",
+  ].join("\r\n");
+  const replies = (list, delay) =>
+    page.evaluate(
+      ([list, delay]) => window.canopyDesk.replies(list, delay),
+      [list, delay],
+    );
+  const other = {
+    agent: "codex",
+    text: "Another session wrote this reply, and it is not on the screen.",
+  };
+  await replies([other, { agent: "claude", text: reply }]);
+  await print(drawn, "Sautéed");
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByRole("heading", { name: "Retry plan" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Last reply");
+  assert.equal(
+    await body.locator("pre code").first().textContent(),
+    'fn main() {\n    println!("hello from the agent");\n}',
+  );
+  await body.locator("figure img").waitFor();
+  assert.equal(await body.getByText("Sautéed").count(), 0);
+  await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+  await dialog.getByRole("button", { name: "Copied" }).waitFor();
+  assert.equal(await clipboard(), reply);
+  await close();
+  // An answer that comes late does not change what the person reads, and
+  // Preview does not wait for it: the next key is for Preview.
+  await replies([{ agent: "claude", text: reply }], 1400);
+  await page.keyboard.press("Control+Shift+R");
+  await page.keyboard.press("Control+Comma");
+  await dialog.locator("h2 small").filter({ hasText: "Screen" }).waitFor();
+  await page.waitForTimeout(1600);
+  assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  assert.equal(await page.getByRole("dialog").count(), 1);
+  await close();
+  // A reply that comes after Preview closed does not open it again.
+  await replies([{ agent: "claude", text: reply }], 400);
+  await page.keyboard.press("Control+Shift+R");
+  await dialog.waitFor();
+  await close();
+  await page.waitForTimeout(700);
+  assert.equal(await dialog.count(), 0);
+  await replies([other, { agent: "claude", text: reply }]);
+  // The agent went on after that reply: a new question and a tool at work.
+  // The reply is no longer the last thing on the screen.
+  await print(
+    drawn +
+      "Now run the tests\r\n\r\n⏺ Bash(cargo test --workspace)\r\n" +
+      Array.from(
+        { length: 8 },
+        (_, row) => `  step ${row} of the build is done and counted`,
+      ).join("\r\n"),
+    "step 7",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("step 6 of", { exact: false }).first().waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  await close();
+  // The same reply again, under a line that the screen did not have, so
+  // that the wait is for this screen and not for the one before it.
+  await print(drawn.replace("Sautéed for 1s", "Brewed for 2s"), "Brewed");
+  // No session ends with what the screen shows: Preview shows the screen.
+  await replies([other]);
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("Then tell me", { exact: false }).first().waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  await close();
+  // An app that cannot say what agents wrote still shows the screen.
+  await page.evaluate(() => window.canopyDesk.replies(undefined));
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("Then tell me", { exact: false }).first().waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  await close();
+  await replies([{ agent: "claude", text: reply }]);
+  // What a command printed is that command's document, also when it is
+  // the words of an agent.
+  await print(ran(drawn.split("\r\n")), "P> ");
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("Then tell me", { exact: false }).first().waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Last command");
+  await close();
+  // A selection is what the person chose: it comes before the reply.
+  await page.keyboard.press("Control+Shift+A");
+  await page.keyboard.press("Control+Shift+R");
+  await dialog.locator("h2 small").filter({ hasText: "Selection" }).waitFor();
+  await close();
   console.log("Browser passed the Markdown preview, code copy and inert HTML");
 }

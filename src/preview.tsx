@@ -98,7 +98,9 @@ export function Preview({
         ? source.file.kind === "image"
           ? ""
           : fileText(source.file.data)
-        : tidy(source.text),
+        : source.origin === "Last reply"
+          ? source.text
+          : tidy(source.text),
     [source],
   );
   // A text that is only a diagram needs no Markdown around it.

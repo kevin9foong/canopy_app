@@ -492,6 +492,44 @@ export async function panes(page, origin) {
       assert.match(close, /^true solid .+ 2px 2px$/);
       assert.deepEqual([rename, find, settings], [close, close, close]);
     },
+    async "controls have one corner radius and floating boxes another"() {
+      await two();
+      const radius = (node) =>
+        node.evaluate((n) => getComputedStyle(n).borderTopLeftRadius);
+      const dialog = page.getByRole("dialog");
+      const controls = [
+        await radius(page.getByRole("button", { name: "Settings" })),
+        await radius(tab(1)),
+      ];
+      await press("Meta+w");
+      controls.push(
+        await radius(dialog.getByRole("button", { name: "End session" })),
+      );
+      await press("Escape");
+      await focused(3);
+      await tab(1).dblclick();
+      controls.push(await radius(dialog.getByRole("textbox")));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+f");
+      const field = page.getByRole("textbox", { name: /find/i });
+      controls.push(await radius(field));
+      const boxes = [
+        await radius(page.locator(".terminal-find:not([hidden])")),
+      ];
+      await press("Escape");
+      await focused(3);
+      await tab(1).click({ button: "right" });
+      boxes.push(await radius(page.getByRole("menu")));
+      await press("Escape");
+      await press("Meta+Comma");
+      // WebKit draws a select as the system does, with its own corners.
+      controls.push(
+        await radius(dialog.getByRole("button", { name: "Close" })),
+      );
+      assert.deepEqual([...new Set(controls)], ["6px"], controls.join(" "));
+      assert.deepEqual([...new Set(boxes)], ["8px"], boxes.join(" "));
+    },
     async "an error has one colour in the footer and in Settings"() {
       await two();
       await page.evaluate(() => window.canopyDesk.failMoves(true));

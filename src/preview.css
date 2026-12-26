@@ -58,7 +58,7 @@
   color: inherit;
   font: inherit;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-control);
   padding: 4px 10px;
 }
 /* Every button of the header has the line of Close. */
@@ -180,7 +180,7 @@
 }
 .md-code {
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r-pop);
   overflow: hidden;
 }
 .md-code figcaption {

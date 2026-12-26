@@ -18,7 +18,7 @@
   color: inherit;
   font: inherit;
   border: 1px solid #525a68;
-  border-radius: 4px;
+  border-radius: var(--r-control);
 }
 .settings input::placeholder {
   color: #8690a0;
@@ -109,7 +109,7 @@
 .settings-segments {
   display: flex;
   border: 1px solid #525a68;
-  border-radius: 6px;
+  border-radius: var(--r-control);
   overflow: hidden;
 }
 .settings-segments label {

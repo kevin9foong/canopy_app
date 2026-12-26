@@ -66,7 +66,7 @@ dialog.task-queue {
   margin-block: var(--q-pad);
   padding: var(--q-pad);
   border: 1px solid var(--edge);
-  border-radius: 7px;
+  border-radius: var(--r-pop);
   background: #21252d;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -97,7 +97,7 @@ dialog.task-queue {
 .task-queue pre {
   background: var(--graphite, #16181d);
   padding: 10px;
-  border-radius: 5px;
+  border-radius: var(--r-control);
   max-height: 26dvh;
   overflow: auto;
 }
@@ -123,7 +123,7 @@ dialog.task-queue {
   color: inherit;
   background: #303641;
   border: 1px solid #505966;
-  border-radius: 5px;
+  border-radius: var(--r-control);
   font: inherit;
   padding: 5px 10px;
   min-height: 32px;
@@ -169,7 +169,7 @@ dialog.task-queue {
   background: #16181d;
   color: inherit;
   border: 1px solid var(--edge);
-  border-radius: 4px;
+  border-radius: var(--r-control);
   min-height: 26px;
   padding: 0 6px;
   font: inherit;

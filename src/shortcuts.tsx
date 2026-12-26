@@ -52,14 +52,6 @@ export function ShortcutHelp({
         </button>
       </header>
       <div role="region" aria-label="Shortcut list" tabIndex={0}>
-        {/* The keys of macOS are not chosen here. */}
-        {platform === "other" && (
-          <div className="shortcut-options">
-            <button type="button" onClick={() => apply(defaults)}>
-              Reset shortcuts
-            </button>
-          </div>
-        )}
         {failed && (
           <p role="alert">
             Could not save shortcuts. Your previous keys are still active.
@@ -120,6 +112,15 @@ export function ShortcutHelp({
             </dl>
           </section>
         ))}
+        {/* The keys of macOS are not chosen here. The button is at the end,
+            where Settings has its own. */}
+        {platform === "other" && (
+          <div className="shortcut-options">
+            <button type="button" onClick={() => apply(defaults)}>
+              Reset shortcuts
+            </button>
+          </div>
+        )}
       </div>
     </dialog>
   );

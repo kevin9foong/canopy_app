@@ -464,10 +464,12 @@ export async function settings(page, origin, capture) {
   await keysHelp.waitFor();
   assert.equal(await keysHelp.getByRole("checkbox").count(), 0);
   assert.equal(await keysHelp.getByRole("switch").count(), 0);
-  assert.equal(
-    await keysHelp.getByRole("button", { name: "Reset shortcuts" }).count(),
-    1,
-  );
+  // Its button is at the end of the list, where Settings has its own.
+  const ends = await keysHelp.evaluate((node) => {
+    const list = node.querySelector('[role="region"]');
+    return list.lastElementChild.textContent.trim();
+  });
+  assert.equal(ends, "Reset shortcuts");
   await press("Escape");
   await focused(1);
   const open = async (keys, what) => {

@@ -329,7 +329,7 @@ public class CheckWindow {
     await button("Terminal 1").click();
     await pane(1).waitFor();
     await restored(1, [1, 2, 3]);
-    await button("New terminal").click();
+    await button("New tab").click();
     const fresh = await probe(4);
     native();
     await quit();

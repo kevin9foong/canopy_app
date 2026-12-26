@@ -252,12 +252,12 @@ async function exercise(root) {
     await pane(2).waitFor({ state: "detached" });
     await secondWindow(main);
     const newTerminal = main.getByRole("button", {
-      name: "New terminal",
+      name: "New tab",
       exact: true,
     });
     const expectShortcut = (keys) =>
       until(
-        "main window New terminal shortcut " + keys,
+        "main window New tab shortcut " + keys,
         async () =>
           (await newTerminal.getAttribute("aria-keyshortcuts")) === keys,
       );
@@ -354,7 +354,7 @@ async function exercise(root) {
     await capture("survivor");
     page = secondary;
     await page.bringToFront();
-    await page.getByRole("button", { name: "New terminal" }).click();
+    await page.getByRole("button", { name: "New tab", exact: true }).click();
     shells.push({ id: 3, token: nonce(), probes: 0 });
     await probe(3);
     assert(alive(shells[0].pid));

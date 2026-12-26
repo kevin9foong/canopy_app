@@ -480,10 +480,41 @@ fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
             Some("Cmd+Q"),
         )?)?;
     }
+    // File has one item: Close Window, with the key that closes a pane
+    // here. The window takes the key that a browser gives it. Command+W
+    // stays in the Window menu, for a window with no terminal.
+    for item in menu.items()? {
+        let MenuItemKind::Submenu(file) = item else {
+            continue;
+        };
+        if file.text()? != "File" {
+            continue;
+        }
+        for old in file.items()? {
+            if let MenuItemKind::Predefined(old) = old {
+                file.remove(&old)?;
+            }
+        }
+        file.append(&MenuItem::with_id(
+            app,
+            "close-window",
+            "Close Window",
+            true,
+            Some("Cmd+Shift+W"),
+        )?)?;
+    }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         if event.id() == "quit" {
             quit_asked(app);
+        } else if event.id() == "close-window" {
+            let focused = app
+                .webview_windows()
+                .into_values()
+                .find(|window| window.is_focused().unwrap_or(false));
+            if let Some(window) = focused {
+                let _ = window.close();
+            }
         }
     });
     Ok(())

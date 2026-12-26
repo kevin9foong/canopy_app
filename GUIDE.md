@@ -31,7 +31,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
 | See which tab wants you | A tab that is not in view shows a dot when it has new output. It shows a bell when its program rang the terminal bell, as an agent does when it waits for an answer. A bell while Canopy is behind another app also marks the tab of the pane in view, and bounces the Dock icon once on macOS or flashes the taskbar button on Windows. |
 | Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
-| Group work by folder | Choose **New project** in the sidebar |
+| Group work by folder | Choose **New project…** in the sidebar |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
@@ -40,7 +40,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |
 | Set the theme, colours, font, font size and cursor for every terminal | Ctrl+, or the sliders button in the footer opens **Settings**. On macOS press ⌘,. Changes apply at once and stay after a relaunch. **Colours** offers named sets of terminal colours, such as Dracula, Nord, Tokyo Night and Catppuccin, and the tab strip, the sidebar and the footer take their shade from the set. A dark window and a light window each keep their own choice. With a named set, Canopy raises text that is faint on its background to a contrast of 3 to 1, also where a program chooses the colour itself. The font field lists the common monospace fonts that the computer has, and takes the name of any other installed font. |
 | Read terminal output with assistive technology | Ctrl+Shift+/ opens **Keyboard shortcuts**. Tab to **Screen reader mode**, press Space, then Escape. Only the active pane exposes rows and announces new output. Turn it off the same way. On macOS, the checkbox is in **Settings**. The setting stays for later launches. |
-| Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette** for this window. The setting resets when the view is recreated. |
+| Switch to a light background | Ctrl+Shift+/ opens **Keyboard shortcuts**. Check **Light palette**. It is the **Light** theme of **Settings**, so it applies to every window and stays after a relaunch. On macOS, choose the theme in **Settings**. |
 
 In a build with shortcut settings, open **Keyboard shortcuts** with Ctrl+Shift+/ or the question mark in the terminal footer. Choose a letter for New tab, Pane actions, Split right, Split down or Zoom or restore. The modifier stays Ctrl+Shift. A letter already in use is unavailable. To swap two bindings, move one to a spare letter first. Changes apply across windows in the same profile. **Reset shortcuts** restores all five defaults. Press Escape to return to the terminal.
 
@@ -60,7 +60,7 @@ Press Ctrl+Shift+Up or Ctrl+Shift+Down, or ⌘↑ and ⌘↓ on macOS, to jump t
 
 ## Use Canopy on macOS
 
-To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. Right-click a tab, or press Shift+F10 on it, for its menu: **Close tab**, **Close other tabs** and **Close tabs to the right**. A row of the sidebar does what a tab does: right-click it for the same menu, double-click it to name the tab, and middle-click it to close the tab. Canopy asks one time before it ends shells that run a program. To get a closed tab back, press ⇧⌘T or choose **Reopen closed tab** in the menu, as in a browser. ⌥⌘W closes the whole tab with every pane in it. The tab returns to its place with the same split, the keyboard is in the pane that had it, and each pane starts a new shell in the folder that its old shell was in. The old shells and their output do not come back. Canopy remembers the last ten closed tabs of a window until the window closes. A tab whose shell ended by itself, as after `exit`, is not one of them. A tab shows the title that its program reports. To give a tab a name of your own, double-click the tab, or choose **Rename tab…** in its menu or in the pane menu. The name stays until you rename the tab with an empty name, and it is there after a relaunch. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
+To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canopy-as-your-terminal-on-macos). Canopy starts your login shell, so your prompt, your aliases and your `PATH` are the ones you have in other terminals. With two or more tabs, a tab strip shows at the top of the window, as in a browser: drag a tab to move it, and select the plus button for a new tab. Right-click a tab, or press Shift+F10 on it, for its menu: **Close tab**, **Close other tabs** and **Close tabs to the right**. A row of the sidebar does what a tab does: right-click it for the same menu, double-click it to name the tab, and middle-click it to close the tab. Canopy asks one time before it ends shells that run a program. To get a closed tab back, press ⇧⌘T or choose **Reopen closed tab** in the menu, as in a browser. ⌥⌘W closes the whole tab with every pane in it, and ⇧⌘W closes the window. The tab returns to its place with the same split, the keyboard is in the pane that had it, and each pane starts a new shell in the folder that its old shell was in. The old shells and their output do not come back. Canopy remembers the last ten closed tabs of a window until the window closes. A tab whose shell ended by itself, as after `exit`, is not one of them. A tab shows the title that its program reports. To give a tab a name of your own, double-click the tab, or choose **Rename tab…** in its menu or in the pane menu. The name stays until you rename the tab with an empty name, and it is there after a relaunch. When the program reports none, the tab shows the name of the folder that the shell is in, and `~` for your home folder.
 
 <!-- mac-keys -->
 | Action | Keys |
@@ -71,6 +71,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Reopen closed tab | ⇧⌘T |
 | Close tab | ⌥⌘W |
 | New window | ⌘N |
+| Close window | ⇧⌘W |
 | Previous tab | ⇧⌘[ |
 | Next tab | ⇧⌘] |
 | Move tab back | ⌃⇧Page Up |
@@ -79,7 +80,7 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
 | Settings | ⌘, |
-| Show shortcuts | ⌘/ |
+| Keyboard shortcuts | ⌘/ |
 | Pane actions | ⌃⇧P |
 | Split right | ⌘D |
 | Split down | ⇧⌘D |
@@ -91,10 +92,10 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Resize pane | ⌃⌘Arrow |
 | Make panes equal | ⌃⌘= |
 | Resize focused divider | Arrow keys |
-| Find terminal | ⌘F |
+| Find | ⌘F |
 | Find next | ⌘G |
 | Find previous | ⇧⌘G |
-| Preview selection | ⇧⌘R |
+| Preview output | ⇧⌘R |
 | Previous marked prompt | ⌘↑ |
 | Next marked prompt | ⌘↓ |
 | Copy selection | ⌘C |
@@ -110,11 +111,11 @@ To build the app, see [Use Canopy as your terminal on macOS](README.md#use-canop
 | Delete to start of line | ⌘⌫ |
 <!-- /mac-keys -->
 
-A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
+A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog or the agent usage panel that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell.
 
 ## See how much agent usage is left
 
-The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. The footer has no meter when no agent has reported a limit on this computer.
+The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. Escape closes that panel, and so does the key that closes a pane. The footer has no meter when no agent has reported a limit on this computer.
 
 | Agent | Where the numbers come from |
 | --- | --- |

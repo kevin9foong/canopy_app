@@ -137,7 +137,7 @@ export function Morning({
         close();
       }}
     >
-      <div className="evidence-bar">
+      <div className="evidence-bar dialog-header">
         <h2 className="dialog-title">Morning report</h2>
         <button
           className="dialog-close"

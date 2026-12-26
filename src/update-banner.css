@@ -24,10 +24,6 @@
   color: white;
   background: #343b46;
 }
-.update-banner button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .update-banner button.primary {
   color: var(--graphite);
   background: var(--accent);

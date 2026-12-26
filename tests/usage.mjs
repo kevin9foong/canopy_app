@@ -171,5 +171,55 @@ export async function usage(page, origin, capture) {
   await panel.getByText("cannot read the Claude Code settings file").waitFor();
   assert.equal(await panel.getByRole("button").count(), 0);
   await page.keyboard.press("Escape");
+
+  // The key that closes a pane closes the panel when it is open. The shell
+  // waits at its prompt, so its pane would go without a question.
+  for (const [url, close, settings] of [
+    ["/index.html?platform=mac#tabs", "Meta+w", "Meta+Comma"],
+    ["/index.html#tabs", "Control+Shift+w", "Control+Comma"],
+  ]) {
+    await page.goto(origin + url);
+    await page.reload();
+    await focused(1);
+    await page.evaluate(() => window.canopyDesk.idle(1));
+    await report({ claude: "available", agents: [codex] });
+    await meter.click();
+    await panel.waitFor();
+    await page.keyboard.press(close);
+    await panel.waitFor({ state: "detached" });
+    assert.equal(
+      await page.evaluate(() => window.canopyDesk.state().sessions.length),
+      1,
+      close + " with the panel open closed the pane",
+    );
+    await focused(1);
+    await page.keyboard.type("ok");
+    await page.waitForFunction(() => window.canopyDesk.typed(1) === "ok");
+
+    // A dialog over the panel takes its keys first.
+    await meter.click();
+    await panel.waitFor();
+    await page.keyboard.press(settings);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await panel.count(), 1);
+    if (close === "Meta+w") {
+      await page.keyboard.press(settings);
+      await dialog.waitFor();
+      await page.keyboard.down("Meta");
+      await page.keyboard.down("w");
+      await dialog.waitFor({ state: "detached" });
+      // A key that is held closes the dialog only.
+      await page.keyboard.down("w");
+      await page.keyboard.up("w");
+      await page.keyboard.up("Meta");
+      assert.equal(await panel.count(), 1);
+    }
+    await page.keyboard.press(close);
+    await panel.waitFor({ state: "detached" });
+    await focused(1);
+  }
   console.log("Browser passed the agent usage meter, panel and Claude connect");
 }

@@ -273,6 +273,27 @@ export async function panes(page, origin) {
       await focused(2);
       await zoomed(true);
     },
+    async "the close question and Rename have one title and one answer button"() {
+      await two();
+      const look = async (title, answer) => {
+        const dialog = page.getByRole("dialog", { name: title });
+        await dialog.getByRole("heading", { name: title }).waitFor();
+        const style = await dialog
+          .getByRole("button", { name: answer })
+          .evaluate((button) => {
+            const { backgroundColor, fontWeight } = getComputedStyle(button);
+            return { backgroundColor, fontWeight };
+          });
+        await press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        return style;
+      };
+      await press("Meta+w");
+      const close = await look("Close Terminal 3?", "End session");
+      await tab(0).dblclick();
+      assert.deepEqual(await look("Rename tab", "Rename"), close);
+      assert.equal(close.fontWeight, "600");
+    },
     // A shell can exit while a question or a menu about it is open.
     async "a close question goes when its tab has gone"() {
       await two();
@@ -308,7 +329,7 @@ export async function panes(page, origin) {
     async "Command+N opens a window from a window with no terminal"() {
       await open();
       await end(1);
-      await page.getByText("No terminals in this window").waitFor();
+      await page.getByText("No tabs in this window").waitFor();
       await press("Meta+n");
       await page.waitForFunction(() => window.canopyDesk.away().length === 1);
     },
@@ -441,6 +462,65 @@ export async function panes(page, origin) {
       await tab(1).focus();
       await press("Enter");
       await focused(2);
+    },
+    async "every surface draws the same focus ring"() {
+      await two();
+      const ring = (control) =>
+        control.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [
+            document.activeElement === node,
+            style.outlineStyle,
+            style.outlineColor,
+            style.outlineWidth,
+            style.outlineOffset,
+          ].join(" ");
+        });
+      await press("Meta+w");
+      const question = page.getByRole("dialog");
+      const close = await ring(
+        question.getByRole("button", { name: "End session" }),
+      );
+      await press("Escape");
+      await focused(3);
+      await tab(1).dblclick();
+      const rename = await ring(question.getByRole("textbox"));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+f");
+      const find = await ring(page.getByRole("textbox", { name: /find/i }));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+Comma");
+      const settings = await ring(
+        question.getByRole("button", { name: "Close" }),
+      );
+      assert.match(close, /^true solid .+ 2px 2px$/);
+      assert.deepEqual([rename, find, settings], [close, close, close]);
+    },
+    async "an error has one colour in the footer and in Settings"() {
+      await two();
+      await page.evaluate(() => window.canopyDesk.failMoves(true));
+      await press("Meta+n");
+      const footer = page.locator("footer [role=alert]");
+      await footer.waitFor();
+      // Settings at their defaults are removed, so both calls must fail.
+      await page.evaluate(() => {
+        Storage.prototype.setItem = Storage.prototype.removeItem = () => {
+          throw new Error("The storage is full");
+        };
+      });
+      await press("Meta+Comma");
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+      const color = (node) => node.evaluate((n) => getComputedStyle(n).color);
+      const seen = [];
+      for (const theme of ["Light", "Dark"]) {
+        await dialog.getByRole("radio", { name: theme, exact: true }).check();
+        const settings = await color(dialog.getByRole("alert"));
+        assert.equal(await color(footer), settings, theme);
+        seen.push(settings);
+      }
+      assert.notEqual(seen[0], seen[1]);
     },
   };
   for (const [name, run] of Object.entries(cases)) {

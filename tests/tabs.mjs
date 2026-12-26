@@ -248,9 +248,17 @@ export async function tabs(page, origin) {
   await press("Meta+t");
   await focused(7);
   await strip.waitFor();
+  // The current tab has one fill, in the strip and in the sidebar.
+  const fill = async (current) => {
+    // The tab of the strip fades to its colour.
+    await page.waitForTimeout(250);
+    return current.evaluate((node) => getComputedStyle(node).backgroundColor);
+  };
+  const stripFill = await fill(strip.locator(".tab[data-current]"));
   await press("Meta+b");
   await sidebar.waitFor();
   assert.equal(await strip.count(), 0);
+  assert.equal(await fill(sidebar.locator("[aria-current]")), stripFill);
   assert.equal(
     await page.evaluate((key) => localStorage.getItem(key), key),
     "sidebar",

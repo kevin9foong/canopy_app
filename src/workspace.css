@@ -62,7 +62,7 @@
   flex: none;
 }
 .workspace nav button,
-.workspace footer button[aria-label] {
+.workspace footer > button:not(.quit) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -79,14 +79,12 @@
   margin-bottom: 2px;
 }
 .workspace nav button:hover,
-.workspace footer button[aria-label]:hover {
+.workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
 .workspace nav button[aria-current] {
-  background: #2c3848;
-  color: var(--accent);
-  box-shadow: inset 2px 0 var(--accent);
-  font-weight: 600;
+  background: #313846;
+  color: #eef1f6;
 }
 .workspace nav button:focus-visible {
   outline: 2px solid var(--accent);
@@ -95,8 +93,7 @@
   margin-left: auto;
   font-size: 12px;
 }
-.workspace nav span,
-.workspace [role="alert"] {
+.workspace nav span {
   color: #efcb82;
 }
 .workspace-footer {
@@ -207,6 +204,9 @@
   width: min(212px, calc(100vw - 8px));
   padding: 5px;
 }
+:root[data-palette="light"] .pane-menu {
+  box-shadow: 0 6px 18px #0003;
+}
 .pane-menu hr {
   border: 0;
   border-top: 1px solid #414956;
@@ -237,12 +237,34 @@
 .pane-confirm > div {
   text-align: right;
 }
-.pane-confirm button:last-child {
-  color: #ffb3ac;
-}
 .empty-window button:hover,
 .pane-confirm button:hover {
   background: #414956;
+}
+/* The empty window has no tab strip, so it draws the band that holds the
+   window buttons and moves the window. */
+:root[data-titlebar="overlay"] .empty-window::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--titlebar);
+  box-sizing: border-box;
+  background: var(--frame, #1c1f25);
+  border-bottom: 1px solid var(--frame-line, #30353e);
+}
+:root[data-titlebar="overlay"][data-palette="light"] .empty-window::before {
+  background: var(--frame, var(--panel));
+  border-color: var(--frame-line, #b8c3d1);
+}
+/* The answer is the default button, which Enter presses. */
+.pane-confirm button:last-child {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--graphite);
+  font-weight: 600;
+}
+.pane-confirm button:last-child:hover {
+  filter: brightness(1.08);
 }
 .pane-menu button {
   display: flex;
@@ -261,6 +283,10 @@
   background: #354052;
   outline: none;
   color: white;
+}
+.pane-menu button:focus-visible:enabled {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .pane-menu button:disabled {
   opacity: 0.5;
@@ -314,10 +340,11 @@
   gap: 8px;
   grid-template-columns: minmax(0, 1fr);
 }
-.project-dialog h2 {
+.pane-confirm h2 {
   margin: 0 0 8px;
-  color: inherit;
-  font-size: 16px;
+}
+.pane-confirm p {
+  margin: 0 0 16px;
 }
 .project-dialog input,
 .project-dialog textarea {
@@ -331,6 +358,10 @@
   margin-bottom: 8px;
   resize: vertical;
 }
+/* A hint belongs to the field above it. */
+.project-dialog input:has(+ small) {
+  margin-bottom: 0;
+}
 .project-dialog small {
   font-size: 12px;
   color: #aab3c2;
@@ -342,9 +373,8 @@
 .project-dialog form div {
   text-align: right;
 }
-.project-dialog button:last-child {
-  background: var(--accent);
-  color: var(--graphite);
+.project-dialog form > div {
+  margin-top: 8px;
 }
 .empty-project {
   margin: 8px;

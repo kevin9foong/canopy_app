@@ -7,7 +7,7 @@
   height: 100vh;
   max-width: none;
   max-height: none;
-  padding: var(--titlebar, 0px) 0 0;
+  padding: 0;
   border: none;
   color: #e5e9f0;
   background: var(--graphite, #16181d);
@@ -21,6 +21,8 @@
   overflow-wrap: anywhere;
 }
 .board-tools {
+  /* The toolbar fills the top of the window and clears the window buttons. */
+  padding-top: max(var(--gutter, 16px), calc(var(--titlebar, 0px) + 6px));
   background: #1c1f25;
   border-bottom: 1px solid var(--edge);
 }
@@ -76,6 +78,9 @@
   color: var(--muted);
   font-size: 12px;
 }
+.board-tools span[role="alert"] {
+  color: var(--danger);
+}
 .board-tools [role="status"] {
   margin-left: auto;
 }
@@ -85,10 +90,9 @@
   font-weight: 600;
 }
 .board-tools kbd {
-  border: 1px solid #13233566;
-  padding: 0 4px;
-  border-radius: 3px;
   margin-left: 6px;
+  font: inherit;
+  opacity: 0.7;
 }
 .board-lanes {
   display: grid;
@@ -157,9 +161,9 @@
   filter: brightness(1.13);
   cursor: pointer;
 }
-.task-board :is(.board-tools, .board-message, .board-lanes) :focus-visible {
-  outline: 2px solid var(--accent, #a6d4ff);
-  outline-offset: 2px;
+/* Room for the ring of a control that scrolls to an edge. */
+.task-board {
+  scroll-padding-block: 4px;
 }
 @media (max-width: 860px) {
   .board-lanes {
@@ -202,6 +206,10 @@
 .task-board .board-lanes .task-choice button.board-card {
   margin: 0;
   border: 0;
+}
+/* WebKit cuts off a ring that reaches outside the choice around the card. */
+.task-board .task-choice button.board-card:focus-visible {
+  outline-offset: -2px;
 }
 .task-board .task-choice > div button {
   font-size: 12px;

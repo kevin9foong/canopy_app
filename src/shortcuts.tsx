@@ -4,25 +4,18 @@ import { commands, currentPlatform, shortcutLabel } from "./commands";
 import { rows, type Row } from "./shortcut-rows";
 import "./shortcuts.css";
 import "./palette.css";
-import { useLightPalette } from "./palette";
-import { loadSettings, saveSettings } from "./settings";
 
 export function ShortcutHelp({
   keys,
-  screenReader,
-  onScreenReader,
   onChange,
   onClose,
 }: {
   keys: Keymap;
-  screenReader: boolean;
-  onScreenReader: (enabled: boolean) => void;
   onChange: (next: Keymap) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
-  const light = useLightPalette();
   const platform = currentPlatform();
   function apply(next: Keymap) {
     const saved = saveKeymap(next);
@@ -59,32 +52,9 @@ export function ShortcutHelp({
         </button>
       </header>
       <div role="region" aria-label="Shortcut list" tabIndex={0}>
-        {/* macOS has these in Settings, and its keys are not chosen here. */}
+        {/* The keys of macOS are not chosen here. */}
         {platform === "other" && (
           <div className="shortcut-options">
-            <label className="palette-choice">
-              <input
-                type="checkbox"
-                checked={light}
-                onChange={(event) =>
-                  saveSettings({
-                    ...loadSettings(),
-                    theme: event.currentTarget.checked ? "light" : "dark",
-                  })
-                }
-              />
-              Light palette
-            </label>
-            <label className="palette-choice">
-              <input
-                type="checkbox"
-                checked={screenReader}
-                onChange={(event) =>
-                  onScreenReader(event.currentTarget.checked)
-                }
-              />
-              Screen reader mode
-            </label>
             <button type="button" onClick={() => apply(defaults)}>
               Reset shortcuts
             </button>

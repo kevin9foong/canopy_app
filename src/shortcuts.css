@@ -80,9 +80,6 @@
   flex-wrap: wrap;
   margin-top: 12px;
 }
-.shortcut-help .shortcut-options .palette-choice {
-  margin-top: 0;
-}
 .shortcut-binding select {
   color: inherit;
   font: inherit;

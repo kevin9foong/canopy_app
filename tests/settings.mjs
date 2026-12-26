@@ -454,19 +454,22 @@ export async function settings(page, origin, capture) {
   await press("Control+Comma");
   await dialog.waitFor();
   assert.equal(await dialog.getByLabel("Use Option as Meta").count(), 0);
-  // Windows keeps its checkbox in Keyboard shortcuts, and both places
-  // change the same setting.
+  // Windows has each setting in Settings only, as macOS has. Keyboard
+  // shortcuts keeps the one button that is about the keys.
   await reader.check();
   await press("Escape");
   await focused(1);
   await press("Control+Shift+Slash");
-  const copy = page.getByRole("checkbox", { name: "Screen reader mode" });
-  assert.ok(await copy.isChecked());
-  await copy.uncheck();
-  assert.equal(await stored(), null);
-  // Light palette is the theme of Settings. Each place shows and changes
-  // what the other set, and a relaunch keeps it.
-  const light = page.getByRole("checkbox", { name: "Light palette" });
+  const keysHelp = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await keysHelp.waitFor();
+  assert.equal(await keysHelp.getByRole("checkbox").count(), 0);
+  assert.equal(await keysHelp.getByRole("switch").count(), 0);
+  assert.equal(
+    await keysHelp.getByRole("button", { name: "Reset shortcuts" }).count(),
+    1,
+  );
+  await press("Escape");
+  await focused(1);
   const open = async (keys, what) => {
     await press(keys);
     await what.waitFor();
@@ -475,7 +478,12 @@ export async function settings(page, origin, capture) {
     await press("Escape");
     await focused(1);
   };
-  const openHelp = () => open("Control+Shift+Slash", light);
+  await open("Control+Comma", dialog);
+  assert.ok(await reader.isChecked());
+  await reader.uncheck();
+  assert.equal(await stored(), null);
+  await leave();
+  // The theme shows in the window and in Settings, and a relaunch keeps it.
   const agree = async (name, wanted) => {
     for (const relaunch of [false, true]) {
       if (relaunch) await page.reload();
@@ -484,15 +492,10 @@ export async function settings(page, origin, capture) {
       await open("Control+Comma", dialog);
       assert.ok(await theme(name).isChecked(), name + " in Settings");
       await leave();
-      await openHelp();
-      assert.equal(await light.isChecked(), wanted === "light");
-      await leave();
     }
   };
-  await light.check();
-  await copy.check();
-  assert.equal(await palette(), "light");
-  await copy.uncheck();
+  await open("Control+Comma", dialog);
+  await theme("Light").check();
   await leave();
   await agree("Light", "light");
   await open("Control+Comma", dialog);
@@ -504,17 +507,17 @@ export async function settings(page, origin, capture) {
   await theme("Match system").check();
   await leave();
   await agree("Match system", "light");
-  await openHelp();
-  // The checkbox follows the computer while it shows.
+  // The window follows the computer.
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForFunction(
-    () => !document.querySelector(".palette-choice input").checked,
+    () => (document.documentElement.dataset.palette ?? "dark") === "dark",
   );
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForFunction(
-    () => document.querySelector(".palette-choice input").checked,
+    () => document.documentElement.dataset.palette === "light",
   );
-  await light.uncheck();
+  await open("Control+Comma", dialog);
+  await theme("Dark").check();
   await leave();
   await agree("Dark", "dark");
   assert.equal(await stored(), null);

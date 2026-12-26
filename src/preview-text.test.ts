@@ -291,6 +291,14 @@ test("a reply that the agent has gone on from is not the last one", () => {
   expect(replyOnScreen([{ text: wrote }], drew + "\n" + next)).toBeUndefined();
 });
 
+test("a reply with a newer short one under it is not the last one", () => {
+  const newer = "❯ run it\n\n⏺ I will run it.\n\n  Ran 1 shell command\n\n❯ ";
+  expect(replyOnScreen([{ text: wrote }], drew + newer)).toBeUndefined();
+  // The person asked again and the agent has not said a thing yet.
+  const asked = "❯ run it\n\n✻ Thinking…\n\n❯ ";
+  expect(replyOnScreen([{ text: wrote }], drew + asked)?.text).toBe(wrote);
+});
+
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
 });

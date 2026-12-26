@@ -183,11 +183,20 @@ export function fenceDiagrams(text: string): string {
   return out.join("\n");
 }
 
-// The letters and digits of a text. An agent draws its reply without the
-// marks of Markdown and breaks its lines to fit the screen, so only these
-// are the same in what it wrote and in what the screen shows.
-const letters = (text: string) =>
-  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+// The letters and digits of a text, and where each one is in the text. An
+// agent draws its reply without the marks of Markdown and breaks its lines
+// to fit the screen, so only these are the same in what it wrote and in
+// what the screen shows.
+function letters(text: string): { text: string; at: number[] } {
+  let found = "";
+  const at: number[] = [];
+  for (const { 0: letter, index } of text.matchAll(/[\p{L}\p{N}]/gu)) {
+    const low = letter.toLowerCase();
+    found += low;
+    for (let unit = 0; unit < low.length; unit++) at.push(index);
+  }
+  return { text: found, at };
+}
 
 /** Fewer letters than this say too little to tell one reply from another. */
 const probe = 40;
@@ -202,13 +211,18 @@ const fences = /^\s*(?:`{3,}|~{3,}).*$/gm;
  */
 const under = 240;
 
+// The mark that Claude Code and Codex draw before each thing they say or
+// do. One under a reply says that the agent has gone on from it.
+const goesOn = /^[ \t]*[⏺●•][ \t]+\S/m;
+
 /**
  * The reply that ends a screen, of the replies that agents wrote last. A
- * stretch of letters near its end is on the screen, and little comes after
- * the place where the reply then ends. One stretch can differ, where the
- * agent drew an address or a label its own way, so a few are tried. A reply with more
- * under it is an older one, or one that the agent has gone on from. A short
- * reply needs no document.
+ * stretch of letters near its end is on the screen, and under the place
+ * where the reply then ends is little text and nothing more from the
+ * agent. One stretch can differ, where the agent drew an address or a
+ * label its own way, so a few are tried. A reply with more under it is an
+ * older one, or one that the agent has gone on from. A short reply needs
+ * no document.
  */
 export function replyOnScreen<Reply extends { text: string }>(
   replies: Reply[],
@@ -216,12 +230,16 @@ export function replyOnScreen<Reply extends { text: string }>(
 ): Reply | undefined {
   const shown = letters(screen);
   return replies.find(({ text }) => {
-    const wrote = letters(text.replace(fences, ""));
+    const wrote = letters(text.replace(fences, "")).text;
     const count = Math.min(4, Math.floor(wrote.length / probe));
     return Array.from({ length: count }, (_, at) => at * probe).some((left) => {
       const end = wrote.length - left;
-      const at = shown.lastIndexOf(wrote.slice(end - probe, end));
-      return at >= 0 && shown.length - (at + probe) - left <= under;
+      const at = shown.text.lastIndexOf(wrote.slice(end - probe, end));
+      if (at < 0) return false;
+      // The last letter of the reply on the screen, and what is under it.
+      const last = Math.min(at + probe + left, shown.text.length) - 1;
+      const rest = screen.slice(shown.at[last] + 1);
+      return letters(rest).text.length <= under && !goesOn.test(rest);
     });
   });
 }

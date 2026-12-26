@@ -1188,8 +1188,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         pressing.current = false;
         if (runs)
           (document.activeElement ?? document.body).dispatchEvent(press);
-        // A close that checks its shell holds the keys by itself.
-        if (!checking.current) rerender({});
+        // The next one runs, unless this one started a change of its own.
+        rerender({});
       }),
     );
   });

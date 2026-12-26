@@ -794,6 +794,22 @@ export async function panes(page, origin) {
       await received(3, "e");
       assert.equal(await typed(1), "ab");
     },
+    async "text behind a second Command+W reaches its pane while a check does not answer"() {
+      await open();
+      await hold("busy");
+      await press("Meta+w");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      await page.locator(".type-ahead").waitFor({ state: "detached" });
+      await focused(1);
+      await hold("create");
+      await press("Meta+t");
+      await press("Meta+w");
+      await page.keyboard.type("a");
+      await letGo("create");
+      await focused(2);
+      await received(2, "a");
+      await letGo("busy");
+    },
     async "text after a close whose check does not answer is let go"() {
       await open();
       await hold("create");

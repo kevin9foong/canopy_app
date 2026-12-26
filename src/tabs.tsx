@@ -15,7 +15,34 @@ export type Tab = {
   section: number | undefined;
 };
 
-type Drag = { id: number; index: number; start: number; width: number };
+type Drag = {
+  id: number;
+  index: number;
+  start: number;
+  width: number;
+  /** The room that each tab of the strip takes, with the gap after it. */
+  widths: number[];
+};
+
+/**
+ * How many tabs a dragged tab has passed after it moved by x. It passes a
+ * tab at the middle of that tab. The tabs are not all one width: the tab in
+ * view is wider in a full strip.
+ */
+export function slotsPassed(widths: number[], index: number, x: number) {
+  const side = Math.sign(x);
+  let left = Math.abs(x);
+  let steps = 0;
+  for (
+    let at = index + side;
+    side && widths[at] !== undefined && left >= widths[at] / 2;
+    at += side
+  ) {
+    left -= widths[at];
+    steps += side;
+  }
+  return steps;
+}
 
 // How far a tab may move: it stays among the tabs of its own section.
 export function dragSteps(tabs: Tab[], index: number, wanted: number) {
@@ -64,6 +91,33 @@ export function TabStrip({
     current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [currentId, place, tabs.length]);
 
+  // The strip scrolls when it is full. Its edge fades where tabs are out
+  // of view on that side.
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = list.current;
+    if (!strip) return;
+    const mark = () => {
+      const start = strip.scrollLeft > 1;
+      const end = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      if (start || end)
+        strip.dataset.more = start && end ? "both" : start ? "start" : "end";
+      else delete strip.dataset.more;
+    };
+    mark();
+    strip.addEventListener("scroll", mark, { passive: true });
+    const sized = new ResizeObserver(mark);
+    sized.observe(strip);
+    return () => {
+      strip.removeEventListener("scroll", mark);
+      sized.disconnect();
+    };
+  }, [currentId, place, tabs.length]);
+
+  // The tab that the first click of a double-click chose. That click can
+  // bring the tab into view, so the second one can land on the close button
+  // or on the next tab. Both clicks are for this tab.
+  const chosen = useRef<number>(undefined);
   const drag = useRef<Drag>(undefined);
   const dragged = useRef(false);
   // The press slid far enough to lift the tab, wherever it came down.
@@ -78,7 +132,9 @@ export function TabStrip({
       : undefined;
   const lifted = held ? offset : undefined;
   const steps = (x: number) =>
-    held ? dragSteps(tabs, held.index, Math.round(x / held.width)) : 0;
+    held
+      ? dragSteps(tabs, held.index, slotsPassed(held.widths, held.index, x))
+      : 0;
   const shift = lifted ? steps(lifted.x) : 0;
   const from = held?.index ?? 0;
   const drop = () => {
@@ -89,6 +145,10 @@ export function TabStrip({
   return (
     <div
       className="tab-strip"
+      onClickCapture={(event) => {
+        // A first click starts anew. The tab that takes it says so.
+        if (event.detail <= 1) chosen.current = undefined;
+      }}
       onDoubleClick={(event) => {
         // The empty part of the strip opens a tab, as in a browser.
         if (
@@ -99,7 +159,7 @@ export function TabStrip({
           create();
       }}
     >
-      <div role="tablist" aria-label="Terminal tabs">
+      <div ref={list} role="tablist" aria-label="Terminal tabs">
         {tabs.map((tab, index) => {
           const moving = lifted?.id === tab.id;
           // Tabs between the old and the new place make room.
@@ -150,14 +210,19 @@ export function TabStrip({
                   // from the keyboard is never that one.
                   const release = dragged.current && event.detail > 0;
                   dragged.current = false;
-                  if (!release) select(tab.id);
+                  if (release) return;
+                  if (event.detail > 1 && chosen.current !== undefined) {
+                    // The end of a double-click that began on another tab.
+                    if (chosen.current !== tab.id) return;
+                  } else chosen.current = tab.id;
+                  select(tab.id);
                 }}
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);
                 }}
                 onDoubleClick={() => {
                   // The second click can be the end of a drag.
-                  if (!ended.current) rename?.(tab.id);
+                  if (!ended.current) rename?.(chosen.current ?? tab.id);
                 }}
                 onContextMenu={(event) => {
                   if (!menu || event.shiftKey) return;
@@ -196,14 +261,17 @@ export function TabStrip({
                   // The pointer can leave the tab before its first move
                   // and come up anywhere. The tab hears both.
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  const box =
-                    event.currentTarget.parentElement!.getBoundingClientRect();
+                  // The strip lays tabs out with a 4px gap.
+                  const widths = Array.from(
+                    event.currentTarget.parentElement!.parentElement!.children,
+                    (tab) => tab.getBoundingClientRect().width + 4,
+                  );
                   drag.current = {
                     id: tab.id,
                     index,
                     start: event.clientX,
-                    // The strip lays tabs out with a 4px gap.
-                    width: box.width + 4,
+                    width: widths[index],
+                    widths,
                   };
                 }}
                 onPointerMove={(event) => {
@@ -254,7 +322,13 @@ export function TabStrip({
                   title="Close tab"
                   tabIndex={-1}
                   disabled={disabled}
-                  onClick={() => close(tab.id)}
+                  onClick={(event) => {
+                    // The end of a double-click that began on a tab asks
+                    // for that tab's name. It does not close a tab.
+                    if (event.detail > 1 && chosen.current !== undefined)
+                      rename?.(chosen.current);
+                    else close(tab.id);
+                  }}
                 >
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="m4.5 4.5 7 7m0-7-7 7" />

@@ -7,6 +7,7 @@
   --tab-text-current: #eef1f6;
   --tab-activity: #83d4ac;
   --tab-bell: #efcb82;
+  --tab-press: #ffffff1f;
   grid-area: tabs;
   display: flex;
   align-items: center;
@@ -25,11 +26,30 @@
   padding-left: 84px;
 }
 .tab-strip [role="tablist"] {
+  --fade: 28px;
   display: flex;
   gap: 4px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* The tab in view stops short of an edge that fades. */
+  scroll-padding-inline: var(--fade);
+}
+/* Where tabs are out of view, that edge of the strip fades. */
+.tab-strip [role="tablist"][data-more="start"] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade));
+}
+.tab-strip [role="tablist"][data-more="end"] {
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+}
+.tab-strip [role="tablist"][data-more="both"] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade),
+    #000 calc(100% - var(--fade)),
+    transparent
+  );
 }
 .tab-strip .tab {
   position: relative;
@@ -61,11 +81,19 @@
 .tab-strip .tab[data-moving] + .tab::before {
   opacity: 0;
 }
-.tab-strip .tab:hover {
-  background: var(--tab-hover);
+.tab-strip .tab {
+  --tab-fill: var(--tab-chrome);
 }
+.tab-strip .tab:hover {
+  --tab-fill: var(--tab-hover);
+  background: var(--tab-fill);
+}
+/* The tab in view always shows its close button, so in a full strip it is
+   wider than the others, as in a browser, and its name stays whole. */
 .tab-strip .tab[data-current] {
-  background: var(--tab-current);
+  --tab-fill: var(--tab-current);
+  min-width: 116px;
+  background: var(--tab-fill);
   color: var(--tab-text-current);
 }
 .tab-strip .tab[data-ended] .tab-label {
@@ -91,8 +119,14 @@
   flex: 1;
   min-width: 0;
   height: 28px;
-  padding: 0 28px 0 10px;
+  padding: 0 10px;
   text-align: start;
+}
+/* Only the tab in view keeps room for its close button. On another tab
+   the button shows over the end of the tab, under the pointer, so a narrow
+   tab has that room for its name and nothing in it moves. */
+.tab-strip .tab[data-current] [role="tab"] {
+  padding-right: 28px;
 }
 .tab-strip .tab-label {
   flex: 1;
@@ -159,14 +193,28 @@
   border-radius: 4px;
   opacity: 0;
 }
+/* It covers the end of the name with the fill of its tab, and the name
+   fades into it. */
+.tab-strip .tab:not([data-current]) .tab-close {
+  background: var(--tab-fill);
+  box-shadow: -8px 0 6px -2px var(--tab-fill);
+}
 .tab-strip .tab:hover .tab-close,
 .tab-strip .tab[data-current] .tab-close,
 .tab-strip .tab-close:focus-visible {
+  opacity: 1;
+}
+/* The cross is quiet until the pointer is on it. Its button is not: the
+   name must not show through. */
+.tab-strip .tab-close svg {
   opacity: 0.75;
 }
-.tab-strip .tab-close:hover {
+.tab-strip .tab-close:hover svg {
   opacity: 1;
-  background: #ffffff1f;
+}
+.tab-strip .tab .tab-close:hover {
+  background:
+    linear-gradient(var(--tab-press), var(--tab-press)), var(--tab-fill);
 }
 .tab-strip .tab-new {
   flex: none;
@@ -196,13 +244,11 @@
   --tab-text-current: #202938;
   --tab-activity: #10603c;
   --tab-bell: #926205;
+  --tab-press: #0000001a;
 }
 :root[data-palette="light"] .tab-strip .tab[data-current] {
   /* Inside the tab: the list scrolls, so it cuts off a line drawn outside. */
   box-shadow: inset 0 0 0 1px var(--tab-line);
-}
-:root[data-palette="light"] .tab-strip .tab-close:hover {
-  background: #0000001a;
 }
 @media (prefers-reduced-motion: reduce) {
   .tab-strip .tab {

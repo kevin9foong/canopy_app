@@ -1,0 +1,443 @@
+import assert from "node:assert/strict";
+
+// Short cases for Find in the terminal. Each one starts from a fresh window.
+// A case whose name starts with "Windows" presses the Windows keys.
+export async function find(page, origin) {
+  const press = (keys) => page.keyboard.press(keys);
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const typed = (text) =>
+    page.waitForFunction((text) => window.canopyDesk.typed(1) === text, text);
+  const bar = page.locator('[data-pane="1"] .terminal-find');
+  const field = bar.getByLabel("Find terminal");
+  const button = (name) => bar.getByRole("button", { name, exact: true });
+  const rows = page.locator('[data-pane="1"] .xterm-rows');
+  const screen = page.locator('[data-pane="1"] .xterm-screen');
+  // Text from the program in the first pane.
+  const send = (text) =>
+    page.evaluate((text) => window.canopyFixture.output(text), text);
+  const print = async (text) => {
+    await send(text);
+    const last = text.trimEnd().split("\r\n").at(-2);
+    if (last) await rows.filter({ hasText: last }).waitFor();
+  };
+  const needles = (count, first = 0) =>
+    "\r\n" +
+    Array.from({ length: count }, (_, i) => `Needle ${first + i}.`).join(
+      "\r\n",
+    ) +
+    "\r\nCANOPY> ";
+  // The count of the bar, and the row of the terminal under the match that
+  // is marked as the current one. Wait for both.
+  const at = async (count, row) => {
+    const read = () =>
+      page.evaluate(() => {
+        const pane = document.querySelector('[data-pane="1"]');
+        const mark = pane.querySelector(".terminal-match.current");
+        const top = mark?.getBoundingClientRect().top;
+        const under = [...pane.querySelectorAll(".xterm-rows > div")].find(
+          (row) => Math.abs(row.getBoundingClientRect().top - top) < 1,
+        );
+        return [
+          pane.querySelector(".terminal-find span").textContent,
+          under?.textContent.trimEnd(),
+        ];
+      });
+    let seen;
+    for (let n = 0; n < 60; n++) {
+      seen = await read();
+      if (seen[0] === count && seen[1] === row) return;
+      await page.waitForTimeout(50);
+    }
+    assert.deepEqual(seen, [count, row]);
+  };
+  const open = async (mac = true) => {
+    await page.goto(
+      origin + "/index.html" + (mac ? "?platform=mac" : "") + "#tabs",
+    );
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await focused(1);
+  };
+  const search = async (text = "needle") => {
+    await press("Meta+f");
+    await field.waitFor();
+    await field.fill(text);
+  };
+  const cols = () =>
+    page.evaluate(
+      () =>
+        window.canopyFixture
+          .inspect()
+          .requests.findLast((request) => request.kind === "resize").cols,
+    );
+  const resized = (from) =>
+    page.waitForFunction(
+      (from) => window.canopyFixture.inspect().cols !== from,
+      from,
+    );
+  // Give the window a size and wait until the shell has it.
+  const resizeTo = async (size) => {
+    const before = await page.evaluate(
+      () => window.canopyFixture.inspect().requests.length,
+    );
+    await page.setViewportSize(size);
+    await page.waitForFunction(
+      (before) =>
+        window.canopyFixture
+          .inspect()
+          .requests.slice(before)
+          .some((request) => request.kind === "resize"),
+      before,
+    );
+  };
+  // What Command+C, or Edit and Copy, puts on the clipboard. This never
+  // reaches the clipboard of the computer.
+  const copied = () =>
+    page.evaluate(() => {
+      const event = new ClipboardEvent("copy", {
+        clipboardData: new DataTransfer(),
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement.dispatchEvent(event);
+      return event.clipboardData.getData("text/plain");
+    });
+
+  const cases = {
+    async "Find starts at the newest match and Enter goes to older ones"() {
+      await open();
+      await print(needles(300));
+      await search();
+      await at("300 of 300", "Needle 299.");
+      await press("Enter");
+      await at("299 of 300", "Needle 298.");
+      await press("Shift+Enter");
+      await at("300 of 300", "Needle 299.");
+      await button("Previous match").click();
+      await at("299 of 300", "Needle 298.");
+      await button("Next match").click();
+      await at("300 of 300", "Needle 299.");
+      await press("Meta+Shift+g");
+      await at("299 of 300", "Needle 298.");
+      await press("Meta+g");
+      await at("300 of 300", "Needle 299.");
+      // Past the newest is the oldest, and back.
+      await press("Meta+g");
+      await at("1 of 300", "Needle 0.");
+      await press("Enter");
+      await at("300 of 300", "Needle 299.");
+      // A longer search starts at the newest match again.
+      await press("Enter");
+      await field.fill("needle 1");
+      await at("111 of 111", "Needle 199.");
+      assert.match(
+        await field.getAttribute("title"),
+        /Enter previous · Shift\+Enter next/,
+      );
+    },
+    // The browser takes the keys from the page and leaves the field as the
+    // active element.
+    async "Find and the keys survive a visit to another app"() {
+      await open();
+      await print(needles(3));
+      await search();
+      await press("Enter");
+      await at("2 of 3", "Needle 1.");
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        active.dispatchEvent(new FocusEvent("blur"));
+        active.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+        window.dispatchEvent(new Event("blur"));
+      });
+      await at("2 of 3", "Needle 1.");
+      assert.equal(await field.isVisible(), true);
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        active.dispatchEvent(new FocusEvent("focus"));
+        active.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+        window.dispatchEvent(new Event("focus"));
+      });
+      await page.keyboard.type(" 1");
+      assert.equal(await field.inputValue(), "needle 1");
+      await at("1 of 1", "Needle 1.");
+      // A click on the terminal still closes Find.
+      await screen.click();
+      await field.waitFor({ state: "hidden" });
+      await focused(1);
+      await page.keyboard.type("x");
+      await typed("x");
+    },
+    async "Find and the keys survive a real loss of the page focus"() {
+      // Only Chrome can take the focus from a page of a test.
+      if (page.context().browser().browserType().name() !== "chromium") return;
+      await open();
+      await print(needles(3));
+      await search();
+      await at("3 of 3", "Needle 2.");
+      const session = await page.context().newCDPSession(page);
+      const other = await page.context().newPage();
+      try {
+        await session.send("Emulation.setFocusEmulationEnabled", {
+          enabled: false,
+        });
+        await other.bringToFront();
+        await page.waitForFunction(() => !document.hasFocus(), undefined, {
+          polling: 50,
+        });
+        await page.bringToFront();
+        await page.waitForFunction(() => document.hasFocus());
+      } finally {
+        await session.send("Emulation.setFocusEmulationEnabled", {
+          enabled: true,
+        });
+        await session.detach();
+        await other.close();
+      }
+      assert.equal(await field.isVisible(), true);
+      await page.keyboard.type(" 1");
+      assert.equal(await field.inputValue(), "needle 1");
+      await at("1 of 1", "Needle 1.");
+    },
+    async "whatever closes Find leaves the keys in a terminal"() {
+      await open();
+      let text = "";
+      for (const close of [
+        () => press("Escape"),
+        () => button("Close find").click(),
+        () => screen.click(),
+        // An empty part of the window.
+        () => page.locator("footer").click({ position: { x: 2, y: 2 } }),
+      ]) {
+        await search("CANOPY");
+        await close();
+        await field.waitFor({ state: "hidden" });
+        await focused(1);
+        await page.keyboard.type("x");
+        await typed((text += "x"));
+      }
+      // Another pane.
+      await press("Meta+d");
+      await focused(2);
+      await press("Meta+BracketLeft");
+      await focused(1);
+      await search("CANOPY");
+      await page.locator('[data-pane="2"] .xterm-screen').click();
+      await field.waitFor({ state: "hidden" });
+      await focused(2);
+    },
+    async "Find keeps its place when the pane changes its size"() {
+      await open();
+      const long = "wrap ".repeat(40);
+      await print(
+        "\r\n" +
+          Array.from({ length: 60 }, (_, i) => `Needle ${i}. ${long}`).join(
+            "\r\n",
+          ) +
+          "\r\nend\r\nCANOPY> ",
+      );
+      await search();
+      // Half way up, where the rows that wrap above the match push it out of
+      // view.
+      for (let n = 0; n < 30; n++) await press("Enter");
+      const here = async (count = 30) => {
+        await bar.locator("span", { hasText: `${count} of 60` }).waitFor();
+        // The match is still the text to copy, and it is in view.
+        assert.equal(await copied(), "Needle");
+        await page.waitForFunction(
+          (start) => {
+            const pane = document.querySelector('[data-pane="1"]');
+            const mark = pane.querySelector(".terminal-match.current");
+            const top = mark?.getBoundingClientRect().top;
+            return [...pane.querySelectorAll(".xterm-rows > div")].some(
+              (row) =>
+                Math.abs(row.getBoundingClientRect().top - top) < 1 &&
+                row.textContent.startsWith(start),
+            );
+          },
+          `Needle ${count - 1}.`,
+        );
+      };
+      await field.evaluate((field) => field.setSelectionRange(6, 6));
+      await here();
+      const size = page.viewportSize();
+      try {
+        // Narrower, wider, lower and higher.
+        for (const [width, height] of [
+          [700, 600],
+          [1000, 600],
+          [1000, 400],
+          [640, 600],
+          [size.width, size.height],
+        ]) {
+          await resizeTo({ width, height });
+          await here();
+        }
+      } finally {
+        await page.setViewportSize(size);
+      }
+      // The keys for the font size work from the field.
+      for (const key of ["Equal", "Equal", "Minus", "Minus", "Minus", "0"]) {
+        const was = await cols();
+        await press("Meta+" + key);
+        await resized(was);
+        await here();
+      }
+      await press("Enter");
+      await here(29);
+    },
+    async "Find goes on from its match after a split"() {
+      await open();
+      await print(needles(6));
+      await search();
+      await press("Enter");
+      await press("Enter");
+      await at("4 of 6", "Needle 3.");
+      const was = await cols();
+      await press("Meta+d");
+      await focused(2);
+      await resized(was);
+      await press("Meta+BracketLeft");
+      await focused(1);
+      await press("Meta+f");
+      await field.waitFor();
+      await press("Enter");
+      await at("3 of 6", "Needle 2.");
+      // The other pane goes, and this one gets wider with Find open.
+      const half = await cols();
+      await page.evaluate(() => window.canopyDesk.end(2));
+      await resized(half);
+      await at("3 of 6", "Needle 2.");
+    },
+    async "a new size with Find closed leaves the pane at its prompt"() {
+      await open();
+      const tail = Array.from(
+        { length: 20 },
+        (_, i) => `tail ${i} ` + "wrap ".repeat(20),
+      );
+      await print(needles(40) + "\r\nOne here\r\n" + tail.join("\r\n"));
+      await send("\r\nCANOPY> ");
+      await search("one here");
+      await at("1 of 1", "One here");
+      await press("Escape");
+      await focused(1);
+      await press("Meta+End");
+      // The last row with text in view: the prompt, when the pane follows
+      // its output.
+      const ends = async () => {
+        let last;
+        for (let n = 0; n < 60 && last !== "CANOPY>"; n++) {
+          if (n) await page.waitForTimeout(50);
+          last = await rows.locator("div").evaluateAll((all) =>
+            all
+              .map((row) => row.textContent.trimEnd())
+              .filter(Boolean)
+              .at(-1),
+          );
+        }
+        assert.equal(last, "CANOPY>");
+      };
+      await ends();
+      const size = page.viewportSize();
+      try {
+        await resizeTo({ width: 560, height: 600 });
+        await ends();
+      } finally {
+        await page.setViewportSize(size);
+      }
+    },
+    async "a search ends when a change of tab hides Find"() {
+      await open();
+      await print(needles(30));
+      await search();
+      await at("30 of 30", "Needle 29.");
+      await press("Meta+t");
+      await focused(2);
+      await press("Meta+Shift+BracketLeft");
+      await focused(1);
+      await page.keyboard.type("x");
+      await typed("x");
+      assert.equal(await copied(), "");
+      await print("\r\nNeedle later\r\nCANOPY> ");
+      // A count comes at most 250 ms after the output.
+      await page.waitForTimeout(600);
+      assert.equal(await copied(), "");
+      assert.equal(
+        await page.locator('[data-pane="1"] .terminal-match').count(),
+        0,
+      );
+    },
+    async "the place and the count stay true while output arrives"() {
+      await open();
+      await print(needles(3));
+      await search();
+      await press("Enter");
+      await at("2 of 3", "Needle 1.");
+      await print(needles(2, 3));
+      await at("2 of 5", "Needle 1.");
+      // The match scrolls out of view, and Enter goes on from it.
+      await print(needles(60, 5));
+      await at("2 of 65", undefined);
+      await press("Enter");
+      await at("1 of 65", "Needle 0.");
+      // The terminal keeps 10,000 rows. The match and all before it go.
+      await send("\r\n" + "row\r\n".repeat(10_100) + needles(4, 65));
+      await at("1 of 4", undefined);
+      await press("Shift+Enter");
+      await at("2 of 4", "Needle 66.");
+      // Text that comes after a search with no match is found.
+      await field.fill("later");
+      await at("No matches", undefined);
+      await print("\r\nIt comes later\r\nCANOPY> ");
+      await at("1 of 1", "It comes later");
+    },
+    async "a copy in the find field takes its selected text or the match"() {
+      await open();
+      await print(needles(1));
+      await search();
+      await at("1 of 1", "Needle 0.");
+      assert.equal(await copied(), "Needle");
+      await field.evaluate((field) => field.setSelectionRange(1, 4));
+      assert.equal(await copied(), "eed");
+    },
+    async "Windows copy keys in the find field do the same"() {
+      await open(false);
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async (value) => void (window.copied = value) },
+        }),
+      );
+      await print(needles(1));
+      await press("Control+Shift+f");
+      await field.fill("needle");
+      await at("1 of 1", "Needle 0.");
+      assert.equal(
+        await button("Previous match").getAttribute("title"),
+        "Previous match (Enter)",
+      );
+      assert.equal(
+        await button("Next match").getAttribute("title"),
+        "Next match (Shift+Enter)",
+      );
+      const has = (text) =>
+        page.waitForFunction((text) => window.copied === text, text);
+      await press("Control+Shift+c");
+      await has("Needle");
+      await field.evaluate((field) => field.setSelectionRange(1, 4));
+      await press("Control+Shift+c");
+      await has("eed");
+    },
+  };
+  for (const [name, run] of Object.entries(cases)) {
+    try {
+      await run();
+    } catch (error) {
+      error.message = `${name}: ${error.message}`;
+      throw error;
+    }
+  }
+  console.log("Browser passed Find in the terminal");
+}

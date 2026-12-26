@@ -1,16 +1,33 @@
 import type { IDisposable, Terminal } from "@xterm/xterm";
-import { findTerminal, refreshWraps, visibleMatches } from "./find";
+import {
+  findTerminal,
+  holdMatch,
+  matchInView,
+  refreshWraps,
+  showMatch,
+  visibleMatches,
+} from "./find";
 
 // Coordinates belong to xterm's cell grid. Never clone terminal text into
 // the DOM or replace the selection that the user can copy after closing Find.
-export function searchHighlights(term: Terminal, field: HTMLInputElement) {
+export function searchHighlights(
+  term: Terminal,
+  field: HTMLInputElement,
+  report: (result: string) => void,
+) {
   const skipped: number[] = [];
   let render: IDisposable | undefined;
   let write: IDisposable | undefined;
   let resize: IDisposable | undefined;
+  let reveal: IDisposable | undefined;
   let dirty = false;
+  let recount: number | undefined;
+  // A count reads the whole buffer. Output that streams gets one count for
+  // all that came in this time, not one for each write.
+  const recountAfter = 250;
   const invalidate = () => {
     dirty = true;
+    recount ??= window.setTimeout(() => navigate("stay"), recountAfter);
   };
   const layer = document.createElement("div");
   layer.className = "terminal-matches";
@@ -54,6 +71,8 @@ export function searchHighlights(term: Terminal, field: HTMLInputElement) {
   }
 
   function clear() {
+    window.clearTimeout(recount);
+    recount = undefined;
     render?.dispose();
     write?.dispose();
     resize?.dispose();
@@ -64,19 +83,43 @@ export function searchHighlights(term: Terminal, field: HTMLInputElement) {
     layer.replaceChildren();
   }
 
+  function navigate(step: -1 | 0 | 1 | "stay") {
+    window.clearTimeout(recount);
+    recount = undefined;
+    dirty = false;
+    report(findTerminal(term, field.value, step, skipped));
+    if (!field.value || document.activeElement !== field) clear();
+    else {
+      render ??= term.onRender(paint);
+      write ??= term.onWriteParsed(invalidate);
+      resize ??= term.onResize(invalidate);
+      paint();
+    }
+  }
+
   return {
-    navigate(step: number) {
-      dirty = false;
-      const result = findTerminal(term, field.value, step, skipped);
-      if (!field.value || document.activeElement !== field) clear();
-      else {
-        render ??= term.onRender(paint);
-        write ??= term.onWriteParsed(invalidate);
-        resize ??= term.onResize(invalidate);
-        paint();
-      }
-      return result;
-    },
+    navigate,
     clear,
+    /** Call before a new size, and the result after it. */
+    hold() {
+      const selectMatch = holdMatch(term, field.value);
+      // A match that still waits to come back in view counts as in view.
+      // With Find closed the pane follows its output, not an old match.
+      const seen = !!render && (!!reveal || matchInView(term));
+      return () => {
+        selectMatch();
+        if (!seen) return;
+        // xterm measures a scroll in rows of the old size until it has drawn
+        // the new one and left that callback.
+        reveal?.dispose();
+        reveal = term.onRender(() => {
+          reveal?.dispose();
+          queueMicrotask(() => {
+            reveal = undefined;
+            showMatch(term);
+          });
+        });
+      };
+    },
   };
 }

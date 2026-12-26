@@ -180,7 +180,7 @@ const specs = {
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
   },
-  // In the find field. Enter and Shift+Enter do the same on every platform.
+  // In the find field. Shift+Enter and Enter do the same on every platform.
   "terminal.find-next": {
     label: "Find next",
     group: "Terminal",

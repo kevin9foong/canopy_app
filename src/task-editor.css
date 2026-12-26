@@ -26,10 +26,10 @@ dialog.task-editor {
 }
 .task-editor fieldset {
   min-width: 0;
-  padding: var(--te-gap) 18px 18px;
+  padding: var(--te-gap) var(--gutter) 18px;
   margin: 0;
   border: 0;
-  border-block: 1px solid var(--te-line);
+  border-bottom: 1px solid var(--te-line);
 }
 .task-editor .te-grid {
   display: grid;
@@ -52,7 +52,7 @@ dialog.task-editor {
   flex: 1 1 155px;
 }
 .task-editor .te-bar {
-  padding: var(--te-gap) 18px;
+  padding: var(--te-gap) var(--gutter);
   flex-wrap: wrap;
 }
 .task-editor .te-bar span:first-child {
@@ -87,7 +87,7 @@ dialog.task-editor {
   min-width: 0;
   width: 100%;
   border: 1px solid #505966;
-  border-radius: 5px;
+  border-radius: var(--r-control);
   padding: 6px 8px;
   min-height: 32px;
   accent-color: var(--accent);
@@ -114,10 +114,6 @@ dialog.task-editor {
   opacity: 0.55;
   cursor: default;
 }
-.task-editor :is(input, textarea, select, button):focus-visible {
-  outline: 2px solid var(--accent, #a6d4ff);
-  outline-offset: 2px;
-}
 .task-editor .te-links {
   max-height: 110px;
   overflow: auto;
@@ -141,7 +137,7 @@ dialog.task-editor {
   margin: 0;
 }
 .task-editor [role="alert"] {
-  color: #ffb5a8;
+  color: var(--danger);
   overflow: auto;
   max-height: 16dvh;
   padding: 6px 18px;

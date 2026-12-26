@@ -229,7 +229,7 @@ async function scenario(browser, files) {
   await rows.filter({ hasText: "CANOPY>" }).waitFor();
   await capture("lost");
   await quit.click();
-  await page.getByRole("alert").filter({ hasText: "Quit failed" }).waitFor();
+  await page.getByRole("alert").filter({ hasText: "Could not quit" }).waitFor();
   assert.equal((await inspect()).requests.at(-1).kind, "quit");
   await live();
   const observation = await readFile("tests/mac-observation.js", "utf8");

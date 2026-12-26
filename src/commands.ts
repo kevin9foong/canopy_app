@@ -59,6 +59,13 @@ const specs = {
     group: "Workspace",
     mac: ["Cmd+N"],
   },
+  // The menu bar of macOS closes the window. The key is here for the list
+  // of shortcuts, and the page leaves it to the menu bar.
+  "window.close": {
+    label: "Close window",
+    group: "Workspace",
+    mac: ["Cmd+Shift+W"],
+  },
   "group.previous": {
     label: "Previous tab",
     group: "Workspace",
@@ -113,7 +120,7 @@ const specs = {
     shared: ["Ctrl+Comma"],
   },
   "help.shortcuts": {
-    label: "Show shortcuts",
+    label: "Keyboard shortcuts",
     group: "Workspace",
     mac: ["Cmd+Slash", "Cmd+Shift+Slash"],
     shared: ["Ctrl+Shift+Slash"],
@@ -168,7 +175,7 @@ const specs = {
     other: ["Ctrl+Shift+W"],
   },
   "terminal.find": {
-    label: "Find terminal",
+    label: "Find",
     group: "Terminal",
     mac: ["Cmd+F"],
     shared: ["Ctrl+Shift+F"],
@@ -185,7 +192,7 @@ const specs = {
     mac: ["Cmd+Shift+G"],
   },
   "terminal.preview": {
-    label: "Preview selection",
+    label: "Preview output",
     group: "Terminal",
     mac: ["Cmd+Shift+R"],
     shared: ["Ctrl+Shift+R"],

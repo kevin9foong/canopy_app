@@ -187,7 +187,7 @@ export function Queue({
         if (!busy) close();
       }}
     >
-      <div className="queue-bar">
+      <div className="queue-bar dialog-header">
         <h2 className="dialog-title">Queue preview</h2>
         {goalCount > 0 && (
           <span className="queue-warning">

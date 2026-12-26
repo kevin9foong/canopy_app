@@ -16,17 +16,13 @@
   font: inherit;
   background: transparent;
   border: 1px solid #525a68;
-  border-radius: 4px;
+  border-radius: var(--r-control);
   min-height: 24px;
   padding: 0 12px;
 }
 .update-banner button:hover {
   color: white;
   background: #343b46;
-}
-.update-banner button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 .update-banner button.primary {
   color: var(--graphite);

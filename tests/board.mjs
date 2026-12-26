@@ -285,7 +285,7 @@ async function exercise(root, scale) {
     // before its descendants have been laid out.
     await edit(review).scrollIntoViewIfNeeded();
     await edit(review)
-      .getByText("1 dependency", { exact: true })
+      .getByText(/1 dependency/)
       .waitFor({ state: "visible" });
     assert.match(await edit(review).innerText(), /1 dependency/);
     await capture("global");

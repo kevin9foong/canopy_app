@@ -876,34 +876,18 @@ const TaskChoice = memo(function TaskChoice({
   return (
     <div className="task-choice" data-task={id} data-status={card.state}>
       {queueEnabled && (
-        <div>
-          <input
-            type="checkbox"
-            aria-label={"Select " + draft.title}
-            disabled={updating || inQueue}
-            checked={selected}
-            onChange={(e) => {
-              const select = e.target.checked;
-              setChecked((checked) =>
-                select
-                  ? [...checked, card]
-                  : checked.filter((c) => c.id !== id),
-              );
-            }}
-          />
-          <button
-            disabled={updating || hasQueue}
-            title={
-              hasQueue
-                ? "Clear the queue for a single task preview"
-                : "Preview this task"
-            }
-            aria-label={"Run now " + draft.title}
-            onClick={() => void openQueue([card])}
-          >
-            Run now
-          </button>
-        </div>
+        <input
+          type="checkbox"
+          aria-label={"Select " + draft.title}
+          disabled={updating || inQueue}
+          checked={selected}
+          onChange={(e) => {
+            const select = e.target.checked;
+            setChecked((checked) =>
+              select ? [...checked, card] : checked.filter((c) => c.id !== id),
+            );
+          }}
+        />
       )}
       <button
         className="board-card"
@@ -911,30 +895,43 @@ const TaskChoice = memo(function TaskChoice({
         aria-description={reason || undefined}
         onClick={() => setEditor({ card })}
       >
+        <strong dir="auto">{draft.title}</strong>
         <span className="board-meta">
           <span>#{id}</span> <bdi>{draft.project || "No project"}</bdi>
-        </span>
-        <strong dir="auto">{draft.title}</strong>
-        <span>
+          {" · "}
           {draft.provider} · {draft.session || draft.mode}
+          {count > 0 &&
+            ` · ${count} ${count === 1 ? "dependency" : "dependencies"}`}
         </span>
-        {count > 0 && (
-          <span>
-            {count} {count === 1 ? "dependency" : "dependencies"}
-          </span>
-        )}
         {reason && <span className="board-reason">{reason}</span>}
       </button>
-      {showDetails && (
-        <div>
-          <button
-            data-details=""
-            aria-label={"Details " + draft.title}
-            onClick={() => void evidence(card)}
-          >
-            Details
-          </button>
-          {children}
+      {(showDetails || queueEnabled) && (
+        <div className="task-actions">
+          {showDetails && (
+            <button
+              data-details=""
+              aria-label={"Details " + draft.title}
+              onClick={() => void evidence(card)}
+            >
+              Details
+            </button>
+          )}
+          {showDetails && children}
+          {queueEnabled && (
+            <button
+              className="task-run"
+              disabled={updating || hasQueue}
+              title={
+                hasQueue
+                  ? "Clear the queue for a single task preview"
+                  : "Preview this task"
+              }
+              aria-label={"Run now " + draft.title}
+              onClick={() => void openQueue([card])}
+            >
+              Run now
+            </button>
+          )}
         </div>
       )}
     </div>

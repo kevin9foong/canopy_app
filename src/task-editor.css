@@ -114,10 +114,6 @@ dialog.task-editor {
   opacity: 0.55;
   cursor: default;
 }
-.task-editor :is(input, textarea, select, button):focus-visible {
-  outline: 2px solid var(--accent, #a6d4ff);
-  outline-offset: 2px;
-}
 .task-editor .te-links {
   max-height: 110px;
   overflow: auto;
@@ -141,7 +137,7 @@ dialog.task-editor {
   margin: 0;
 }
 .task-editor [role="alert"] {
-  color: #ffb5a8;
+  color: var(--danger);
   overflow: auto;
   max-height: 16dvh;
   padding: 6px 18px;

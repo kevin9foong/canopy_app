@@ -78,6 +78,9 @@
   color: var(--muted);
   font-size: 12px;
 }
+.board-tools span[role="alert"] {
+  color: var(--danger);
+}
 .board-tools [role="status"] {
   margin-left: auto;
 }
@@ -158,9 +161,9 @@
   filter: brightness(1.13);
   cursor: pointer;
 }
-.task-board :is(.board-tools, .board-message, .board-lanes) :focus-visible {
-  outline: 2px solid var(--accent, #a6d4ff);
-  outline-offset: 2px;
+/* Room for the ring of a control that scrolls to an edge. */
+.task-board {
+  scroll-padding-block: 4px;
 }
 @media (max-width: 860px) {
   .board-lanes {
@@ -203,6 +206,10 @@
 .task-board .board-lanes .task-choice button.board-card {
   margin: 0;
   border: 0;
+}
+/* WebKit cuts off a ring that reaches outside the choice around the card. */
+.task-board .task-choice button.board-card:focus-visible {
+  outline-offset: -2px;
 }
 .task-board .task-choice > div button {
   font-size: 12px;

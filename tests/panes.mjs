@@ -457,6 +457,65 @@ export async function panes(page, origin) {
       await press("Enter");
       await focused(2);
     },
+    async "every surface draws the same focus ring"() {
+      await two();
+      const ring = (control) =>
+        control.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [
+            document.activeElement === node,
+            style.outlineStyle,
+            style.outlineColor,
+            style.outlineWidth,
+            style.outlineOffset,
+          ].join(" ");
+        });
+      await press("Meta+w");
+      const question = page.getByRole("dialog");
+      const close = await ring(
+        question.getByRole("button", { name: "End session" }),
+      );
+      await press("Escape");
+      await focused(3);
+      await tab(1).dblclick();
+      const rename = await ring(question.getByRole("textbox"));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+f");
+      const find = await ring(page.getByRole("textbox", { name: /find/i }));
+      await press("Escape");
+      await focused(3);
+      await press("Meta+Comma");
+      const settings = await ring(
+        question.getByRole("button", { name: "Close" }),
+      );
+      assert.match(close, /^true solid .+ 2px 2px$/);
+      assert.deepEqual([rename, find, settings], [close, close, close]);
+    },
+    async "an error has one colour in the footer and in Settings"() {
+      await two();
+      await page.evaluate(() => window.canopyDesk.failMoves(true));
+      await press("Meta+n");
+      const footer = page.locator("footer [role=alert]");
+      await footer.waitFor();
+      // Settings at their defaults are removed, so both calls must fail.
+      await page.evaluate(() => {
+        Storage.prototype.setItem = Storage.prototype.removeItem = () => {
+          throw new Error("The storage is full");
+        };
+      });
+      await press("Meta+Comma");
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+      const color = (node) => node.evaluate((n) => getComputedStyle(n).color);
+      const seen = [];
+      for (const theme of ["Light", "Dark"]) {
+        await dialog.getByRole("radio", { name: theme, exact: true }).check();
+        const settings = await color(dialog.getByRole("alert"));
+        assert.equal(await color(footer), settings, theme);
+        seen.push(settings);
+      }
+      assert.notEqual(seen[0], seen[1]);
+    },
   };
   for (const [name, run] of Object.entries(cases)) {
     try {

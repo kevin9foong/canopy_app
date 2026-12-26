@@ -102,7 +102,8 @@ export function App({
   const quit = useRef<HTMLButtonElement>(null);
   const find = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
-  // Moves to the next (1) or the previous (-1) match, or closes the bar.
+  // Moves to the next match, which is newer (1), or to the previous one
+  // (-1), or closes the bar.
   const findControl = useRef<((step: 1 | -1 | "close") => void) | null>(null);
   const [result, setResult] = useState("");
   const inView = useRef(shown);
@@ -226,9 +227,14 @@ export function App({
       },
     });
     term.open(node);
-    // Select All takes every row of the screen, and the rows after the
-    // last line of text are empty. The copied text ends at that line.
-    const selected = () => term.getSelection().replace(/[\r\n]+$/, "");
+    const field = find.current!;
+    // In the find field a copy takes the text selected there, or else the
+    // match. Select All takes every row of the screen, and the rows after
+    // the last line of text are empty. The copied text ends at that line.
+    const selected = () =>
+      (document.activeElement === field &&
+        field.value.slice(field.selectionStart!, field.selectionEnd!)) ||
+      term.getSelection().replace(/[\r\n]+$/, "");
     const onCopy = (event: ClipboardEvent) => {
       if (!term.hasSelection() || !event.clipboardData) return;
       event.clipboardData.setData("text/plain", selected());
@@ -424,10 +430,12 @@ export function App({
       const rows = Math.min(200, Math.max(2, d.rows)),
         cols = Math.min(500, Math.max(2, d.cols));
       if (rows === term.rows && cols === term.cols) return;
+      const selectMatch = highlights.hold();
       // A new width wraps the text again, and the selection stays on its old
       // cells. xterm clears it only for a new height.
       if (cols !== term.cols) term.clearSelection();
       term.resize(cols, rows);
+      selectMatch();
       resizes = resizes
         .then(async () => {
           if (active) await client({ kind: "resize", rows, cols });
@@ -469,18 +477,23 @@ export function App({
       }
       return "";
     };
-    const field = find.current!;
-    const highlights = searchHighlights(term, field);
-    const navigate = (step: number) => {
-      setResult(highlights.navigate(step));
-    };
+    const highlights = searchHighlights(term, field, setResult);
+    const { navigate } = highlights;
     const search = () => navigate(0);
     findControl.current = (step) => {
       if (step !== "close") return navigate(step);
       setFinding(false);
       term.focus();
     };
-    field.addEventListener("blur", highlights.clear);
+    // A click on something else closes the bar. When another app takes the
+    // keys, the field stays the active element and gets them back later, so
+    // the bar stays open with its match.
+    const onFindBlur = () => {
+      if (document.activeElement === field) return;
+      highlights.clear();
+      setFinding(false);
+    };
+    field.addEventListener("blur", onFindBlur);
     field.addEventListener("input", search);
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -511,13 +524,16 @@ export function App({
         navigate(command === "terminal.find-next" ? 1 : -1);
         return;
       }
-      if (event.target === field) {
+      // These act on the terminal from the field too.
+      const shared =
+        command === "terminal.copy" || command?.startsWith("terminal.font-");
+      if (event.target === field && !shared) {
         if (event.key === "Escape" || event.key === "Enter") {
           taken();
           if (event.key === "Escape") {
             setFinding(false);
             term.focus();
-          } else navigate(event.shiftKey ? -1 : 1);
+          } else navigate(event.shiftKey ? 1 : -1);
         }
         return;
       }
@@ -664,7 +680,7 @@ export function App({
       node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);
       findControl.current = null;
-      field.removeEventListener("blur", highlights.clear);
+      field.removeEventListener("blur", onFindBlur);
       highlights.clear();
       document.removeEventListener("keydown", focusQuit, true);
       term.textarea?.removeEventListener("blur", invalidatePaste);
@@ -705,9 +721,9 @@ export function App({
   );
   const platform = currentPlatform();
   const findKeys = {
-    next: shortcutLabel("terminal.find-next", platform, keys) || "Enter",
+    next: shortcutLabel("terminal.find-next", platform, keys) || "Shift+Enter",
     previous:
-      shortcutLabel("terminal.find-previous", platform, keys) || "Shift+Enter",
+      shortcutLabel("terminal.find-previous", platform, keys) || "Enter",
   };
   return (
     <>
@@ -731,10 +747,9 @@ export function App({
             ref={find}
             aria-label="Find terminal"
             placeholder="Find"
-            title="A capital letter matches case · Enter next · Shift+Enter previous · Esc close"
+            title="A capital letter matches case · Enter previous · Shift+Enter next · Esc close"
             autoComplete="off"
             spellCheck={false}
-            onBlur={() => setFinding(false)}
           />
           <span aria-live="polite">{result}</span>
           <button

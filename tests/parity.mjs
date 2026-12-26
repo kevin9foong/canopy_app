@@ -159,6 +159,8 @@ export async function parity({
         async () => (await marks.count()) === 0,
       );
     await page.keyboard.type("CanopyNeedle");
+    await count("2 of 2");
+    await press("Enter");
     await count("1 of 2");
     await press("Enter");
     await count("2 of 2");

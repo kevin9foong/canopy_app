@@ -170,10 +170,15 @@ export function refreshWraps(term: Terminal, query: string, skipped: number[]) {
   }
 }
 
+// Selects a match and says which one it is. A new search (0) starts at the
+// newest match, as in Ghostty and iTerm2: it is the one nearest to the live
+// output. A step goes to the next older (-1) or newer (1) one. "stay" counts
+// again after the text changed. It keeps the match and the scroll position,
+// and takes the nearest match when its own has gone.
 export function findTerminal(
   term: Terminal,
   query: string,
-  step: number,
+  step: -1 | 0 | 1 | "stay",
   skipped?: number[],
 ) {
   if (skipped) skipped.length = 0;
@@ -183,9 +188,10 @@ export function findTerminal(
     return "";
   }
   const current = term.getSelectionPosition()?.start;
-  const anchor = current && step ? current.y * term.cols + current.x : -1;
+  const anchor = current && current.y * term.cols + current.x;
   type Hit = { start: number; length: number; index: number };
-  let first: Hit | undefined, last: Hit | undefined, next: Hit | undefined;
+  let first: Hit | undefined, last: Hit | undefined;
+  let before: Hit | undefined, same: Hit | undefined, after: Hit | undefined;
   let count = 0;
 
   scanMatches(term, query, 0, term.buffer.active.length, (starts, ends, i) => {
@@ -197,15 +203,83 @@ export function findTerminal(
       index: ++count,
     };
     first ??= last;
-    if (step < 0 ? start < anchor : !next && start > anchor) next = last;
+    if (anchor === undefined) return;
+    if (start < anchor) before = last;
+    else if (start === anchor) same = last;
+    else after ??= last;
   });
-  const hit = next ?? (step < 0 ? last : first);
+  const hit =
+    step === 1
+      ? (after ?? first)
+      : step === -1
+        ? (before ?? last)
+        : step === "stay"
+          ? (same ?? before ?? after ?? last)
+          : last;
   if (!hit) {
     term.clearSelection();
     return "No matches";
   }
   const row = Math.floor(hit.start / term.cols);
   term.select(hit.start % term.cols, row, hit.length);
-  term.scrollToLine(Math.max(0, row - Math.floor(term.rows / 2)));
+  if (step !== "stay") showRow(term, row);
   return `${hit.index} of ${count}`;
+}
+
+function showRow(term: Terminal, row: number) {
+  const top = Math.max(0, row - Math.floor(term.rows / 2));
+  // xterm scrolls from a place in pixels, and keeps the pixels of the old
+  // font size. The first call can miss and puts that right for the second.
+  term.scrollToLine(top);
+  term.scrollToLine(top);
+}
+
+export function matchInView(term: Terminal) {
+  const row = term.getSelectionPosition()?.start.y;
+  const top = term.buffer.active.viewportY;
+  return row !== undefined && row >= top && row < top + term.rows;
+}
+
+export function showMatch(term: Terminal) {
+  const row = term.getSelectionPosition()?.start.y;
+  if (row !== undefined && !matchInView(term)) showRow(term, row);
+}
+
+// A new size wraps the rows again and takes the selection away. Remember the
+// current match by its line and its place in the text of that line, which
+// stay the same. Call the result after the new size to select it again.
+export function holdMatch(term: Terminal, query: string) {
+  query = compose(query);
+  const buffer = term.buffer.active;
+  const selection = term.getSelectionPosition();
+  if (!query || !selection) return () => {};
+  const { start: current, end: last } = selection;
+  const from = current.y * term.cols + current.x;
+  const size = last.y * term.cols + last.x - from;
+  const matches = (
+    line: number,
+    visit: (start: number, length: number, index: number) => void,
+  ) => {
+    let end = line + 1;
+    while (buffer.getLine(end)?.isWrapped) end++;
+    scanMatches(term, query, line, end, (starts, ends, i) =>
+      visit(starts[i], ends[i + query.length - 1] - starts[i], i),
+    );
+  };
+  let line = current.y;
+  while (line > 0 && buffer.getLine(line)?.isWrapped) line--;
+  let place: number | undefined;
+  matches(line, (start, length, index) => {
+    if (start === from && length === size) place = index;
+  });
+  if (place === undefined) return () => {};
+  const mark = term.registerMarker(line - buffer.baseY - buffer.cursorY);
+  return () => {
+    if (mark.line >= 0)
+      matches(mark.line, (start, length, index) => {
+        if (index === place)
+          term.select(start % term.cols, Math.floor(start / term.cols), length);
+      });
+    mark.dispose();
+  };
 }

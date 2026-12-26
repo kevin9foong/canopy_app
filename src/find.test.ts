@@ -56,20 +56,40 @@ function terminal(
 
 it("paints all literal hits including the selected one without moving it", () => {
   const { term, select, scrollToLine } = terminal(10, [line("x. ax a.a.")]);
-  expect(findTerminal(term, "a.", 0)).toBe("1 of 2");
-  expect(select).toHaveBeenLastCalledWith(6, 0, 2);
+  expect(findTerminal(term, "a.", 0)).toBe("2 of 2");
+  expect(select).toHaveBeenLastCalledWith(8, 0, 2);
+  scrollToLine.mockClear();
   expect(visibleMatches(term, "a.")).toEqual([
     { row: 0, col: 6, width: 2 },
     { row: 0, col: 8, width: 2 },
   ]);
   expect(select).toHaveBeenCalledTimes(1);
-  expect(scrollToLine).toHaveBeenCalledTimes(1);
-  expect(findTerminal(term, "a.", 1)).toBe("2 of 2");
-  expect(select).toHaveBeenLastCalledWith(8, 0, 2);
-  expect(findTerminal(term, "a.", 1)).toBe("1 of 2");
+  expect(scrollToLine).not.toHaveBeenCalled();
+  expect(findTerminal(term, "a.", -1)).toBe("1 of 2");
+  expect(select).toHaveBeenLastCalledWith(6, 0, 2);
   expect(findTerminal(term, "a.", -1)).toBe("2 of 2");
+  expect(findTerminal(term, "a.", 1)).toBe("1 of 2");
   expect(findTerminal(term, "missing", 0)).toBe("No matches");
   expect(term.getSelectionPosition()).toBeUndefined();
+});
+
+it("counts again without a move while its match is there", () => {
+  const lines = [line("foo a"), line("foo b"), line("foo c")];
+  const { term, active, select, scrollToLine } = terminal(5, lines);
+  findTerminal(term, "foo", 0);
+  expect(findTerminal(term, "foo", -1)).toBe("2 of 3");
+  scrollToLine.mockClear();
+  lines.push(line("foo d"));
+  active.length++;
+  expect(findTerminal(term, "foo", "stay")).toBe("2 of 4");
+  expect(select).toHaveBeenLastCalledWith(0, 1, 3);
+  // The program wrote over the match. The older one is the nearest.
+  lines[1] = line("bar");
+  expect(findTerminal(term, "foo", "stay")).toBe("1 of 3");
+  lines[0] = line("bar");
+  expect(findTerminal(term, "foo", "stay")).toBe("1 of 2");
+  expect(select).toHaveBeenLastCalledWith(0, 2, 3);
+  expect(scrollToLine).not.toHaveBeenCalled();
 });
 
 it("clips soft wraps at both viewport edges and keeps hard breaks separate", () => {
@@ -137,8 +157,8 @@ it("aligns non-overlapping repeats with counted navigation across a wrap", () =>
     { row: 0, col: 0, width: 1 },
     { row: 0, col: 1, width: 2 },
   ]);
-  expect(findTerminal(term, "aa", 0)).toBe("1 of 3");
-  expect(findTerminal(term, "aa", 1)).toBe("2 of 3");
+  expect(findTerminal(term, "aa", 0)).toBe("3 of 3");
+  expect(findTerminal(term, "aa", -1)).toBe("2 of 3");
   expect(select).toHaveBeenLastCalledWith(2, 0, 2);
 });
 
@@ -168,7 +188,7 @@ it("bounds scroll work even when a repeated match spans every row", () => {
   lines[0] = line("aaa");
   const { term, active } = terminal(3, lines, 1);
   const skipped: number[] = [];
-  expect(findTerminal(term, "aa", 0, skipped)).toBe("1 of 1500");
+  expect(findTerminal(term, "aa", 0, skipped)).toBe("1500 of 1500");
   active.viewportY = 998;
   for (const mutate of [false, true]) {
     if (mutate) {
@@ -202,17 +222,17 @@ it("refreshes partial overlaps after replacing a wrapped line", () => {
   expect(visibleMatches(term, "aba", skipped)).toEqual([
     { row: 0, col: 0, width: 3 },
   ]);
-  expect(findTerminal(term, "aba", 0)).toBe("1 of 4");
+  expect(findTerminal(term, "aba", 0)).toBe("4 of 4");
 });
 
 it("finds an accented letter in both of its forms", () => {
   const lines = [line("cafe\u0301 界e\u0301x caf\u00e9 cafe")];
   const { term, select } = terminal(24, lines);
   for (const query of ["caf\u00e9", "cafe\u0301"]) {
-    expect(findTerminal(term, query, 0)).toBe("1 of 2");
-    expect(select).toHaveBeenLastCalledWith(0, 0, 4);
-    expect(findTerminal(term, query, 1)).toBe("2 of 2");
+    expect(findTerminal(term, query, 0)).toBe("2 of 2");
     expect(select).toHaveBeenLastCalledWith(10, 0, 4);
+    expect(findTerminal(term, query, -1)).toBe("1 of 2");
+    expect(select).toHaveBeenLastCalledWith(0, 0, 4);
     expect(visibleMatches(term, query)).toEqual([
       { row: 0, col: 0, width: 4 },
       { row: 0, col: 10, width: 4 },
@@ -222,12 +242,12 @@ it("finds an accented letter in both of its forms", () => {
   expect(visibleMatches(term, "\u00e9x")).toEqual([
     { row: 0, col: 7, width: 2 },
   ]);
-  expect(findTerminal(term, "cafe", 0)).toBe("1 of 2");
+  expect(findTerminal(term, "cafe", 0)).toBe("2 of 2");
 });
 
 it("ignores case until the search has a capital letter", () => {
   const { term } = terminal(24, [line("Error: error ERROR İstanbul")]);
-  expect(findTerminal(term, "error", 0)).toBe("1 of 3");
+  expect(findTerminal(term, "error", 0)).toBe("3 of 3");
   expect(findTerminal(term, "Error", 0)).toBe("1 of 1");
   expect(findTerminal(term, "ERROR", 0)).toBe("1 of 1");
   // A letter whose small form is longer keeps its place: the columns of

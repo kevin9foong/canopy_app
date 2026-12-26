@@ -25,7 +25,8 @@ export async function settings(page, origin, capture) {
   await page.reload();
   await focused(1);
   assert.equal(await style(1, "fontSize"), "14px");
-  assert.match(await style(1, "fontFamily"), /^"JetBrains Mono"/);
+  // WebKit gives the name without its quotes.
+  assert.match(await style(1, "fontFamily"), /^"?JetBrains Mono"?,/);
   assert.equal(await palette(), "dark");
 
   // Command+comma opens Settings, as in other macOS apps.
@@ -47,7 +48,7 @@ export async function settings(page, origin, capture) {
   assert.equal(await size.locator("output").innerText(), "16");
   assert.equal(await style(1, "fontSize"), "16px");
   await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
-  assert.match(await style(1, "fontFamily"), /^"?Menlo"?, "JetBrains Mono"/);
+  assert.match(await style(1, "fontFamily"), /^"?Menlo"?, "?JetBrains Mono"?,/);
   await dialog.getByRole("radio", { name: "Bar" }).check();
   await dialog.getByLabel("Use Option as Meta").check();
   assert.deepEqual(await stored(), {
@@ -88,6 +89,34 @@ export async function settings(page, origin, capture) {
     ].map((control) => Math.round(control.getBoundingClientRect().right)),
   );
   assert.equal(new Set(rights).size, 1, "right edges " + rights);
+  // The list of colours is as tall as the field for the font. The Mac app
+  // draws its own short list otherwise.
+  const heights = await dialog.evaluate((node) =>
+    [...node.querySelectorAll('select, input[type="text"]')].map(
+      (field) => field.getBoundingClientRect().height,
+    ),
+  );
+  assert.equal(new Set(heights).size, 1, "heights " + heights);
+  // It draws its own arrow, and the longest name stays clear of it.
+  const list = await dialog
+    .locator("select")
+    .first()
+    .evaluate((node) => ({
+      arrow: getComputedStyle(node).backgroundImage.includes("gradient"),
+      room: parseFloat(getComputedStyle(node).paddingRight),
+    }));
+  assert.deepEqual(list, { arrow: true, room: 26 });
+  // A contrast theme of Windows draws no such arrow, so the list keeps the
+  // arrow of the system there.
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.equal(
+    await dialog
+      .locator("select")
+      .first()
+      .evaluate((node) => getComputedStyle(node).appearance),
+    "auto",
+  );
+  await page.emulateMedia({ forcedColors: "none" });
   // The colours change at once for a person who asked for less motion.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await dialog.getByText("Blink the cursor").click();

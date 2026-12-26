@@ -76,6 +76,23 @@ export async function settings(page, origin, capture) {
   await press("Meta+Comma");
   await dialog.getByLabel("Blink the cursor").check();
   assert.equal(await style(1, "fontSize"), "17px");
+  // An option that is on or off is a switch, since it applies at once. It
+  // sits at the right like each other control, and its name takes a press.
+  const blink = dialog.getByRole("switch", { name: "Blink the cursor" });
+  assert.equal(await blink.isChecked(), true);
+  assert.equal(await dialog.getByRole("checkbox").count(), 0);
+  assert.equal(await dialog.getByRole("switch").count(), 3);
+  const rights = await dialog.evaluate((node) =>
+    [
+      ...node.querySelectorAll('[role="switch"], .settings-stepper, select'),
+    ].map((control) => Math.round(control.getBoundingClientRect().right)),
+  );
+  assert.equal(new Set(rights).size, 1, "right edges " + rights);
+  await dialog.getByText("Blink the cursor").click();
+  assert.equal(await blink.isChecked(), false);
+  await blink.focus();
+  await press("Space");
+  assert.equal(await blink.isChecked(), true);
   await size.getByRole("button", { name: "Smaller font" }).click();
   assert.equal(await style(1, "fontSize"), "15px");
   await size.getByRole("button", { name: "Larger font" }).click();

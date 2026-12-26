@@ -148,16 +148,63 @@
   width: calc(15.5em * 13 / 12);
   text-align: left;
 }
-.settings section > label.settings-check {
-  justify-content: start;
-  gap: 8px;
+.settings label.settings-row {
   cursor: pointer;
 }
-.settings-check input {
+/* A switch: a track, and a knob that goes to the right when it is on. */
+.settings-switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
   margin: 0;
+  background: var(--control);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 120ms;
+}
+.settings-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
   width: 16px;
   height: 16px;
-  accent-color: var(--accent);
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  transition: translate 120ms;
+}
+.settings-switch:checked {
+  background: var(--accent);
+}
+/* The knob takes the shade of the window, which is far from the accent in a
+   dark window and in a light one. */
+.settings-switch:checked::before {
+  translate: 14px;
+  background: var(--graphite);
+}
+.settings-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-switch,
+  .settings-switch::before {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .settings-switch {
+    border: 1px solid ButtonText;
+  }
+  .settings-switch::before {
+    background: ButtonText;
+  }
+  .settings-switch:checked {
+    background: Highlight;
+  }
 }
 .settings-stepper {
   display: flex;
@@ -178,7 +225,7 @@
   opacity: 0.45;
 }
 .settings p {
-  margin: 0 0 12px 24px;
+  margin: 0 46px 12px 0;
   font-size: 12px;
   line-height: 1.45;
   color: #98a2b3;

@@ -56,6 +56,23 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   }, []);
   // The window is light or dark now. Each kind keeps its own colours.
   const light = useLightPalette();
+  // An option that is on or off applies at once, so it is a switch. It sits
+  // at the right, where each other control is.
+  const toggle = (
+    key: "cursorBlink" | "optionIsMeta" | "screenReader",
+    label: string,
+  ) => (
+    <label className="settings-row">
+      {label}
+      <input
+        type="checkbox"
+        role="switch"
+        className="settings-switch"
+        checked={settings[key]}
+        onChange={(event) => change({ [key]: event.currentTarget.checked })}
+      />
+    </label>
+  );
   // A window that follows the computer shows the colours of both kinds, so
   // that a person chooses the ones for the night in the day.
   const colours = (key: "lightColours" | "darkColours", label: string) => (
@@ -200,30 +217,12 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               ))}
             </span>
           </div>
-          <label className="settings-check">
-            <input
-              type="checkbox"
-              checked={settings.cursorBlink}
-              onChange={(event) =>
-                change({ cursorBlink: event.currentTarget.checked })
-              }
-            />
-            Blink the cursor
-          </label>
+          {toggle("cursorBlink", "Blink the cursor")}
         </section>
         {mac && (
           <section>
             <h3>Keyboard</h3>
-            <label className="settings-check">
-              <input
-                type="checkbox"
-                checked={settings.optionIsMeta}
-                onChange={(event) =>
-                  change({ optionIsMeta: event.currentTarget.checked })
-                }
-              />
-              Use Option as Meta
-            </label>
+            {toggle("optionIsMeta", "Use Option as Meta")}
             <p>
               Option then sends Esc before the key, as shells and editors expect
               for Meta. It no longer types symbols.
@@ -232,16 +231,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         )}
         <section>
           <h3>Accessibility</h3>
-          <label className="settings-check">
-            <input
-              type="checkbox"
-              checked={settings.screenReader}
-              onChange={(event) =>
-                change({ screenReader: event.currentTarget.checked })
-              }
-            />
-            Screen reader mode
-          </label>
+          {toggle("screenReader", "Screen reader mode")}
           <p>
             The active pane gives its rows and its new output to assistive
             technology.

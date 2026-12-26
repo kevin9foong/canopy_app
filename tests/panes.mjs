@@ -767,6 +767,49 @@ export async function panes(page, origin) {
       await received(1, "ab");
       assert.equal((await desk()).groups.join(), "1");
     },
+    async "text typed right after Command+W is for the pane that stays"() {
+      await open();
+      await press("Meta+t");
+      await focused(2);
+      await idle(2);
+      await hold("busy");
+      await press("Meta+w");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      await page.keyboard.type("ab");
+      await letGo("busy");
+      await focused(1);
+      await received(1, "ab");
+      // A shell that runs a program asks first, and the text goes nowhere.
+      await press("Meta+t");
+      await focused(3);
+      await hold("busy");
+      await press("Meta+w");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      await page.keyboard.type("cd");
+      await letGo("busy");
+      await page.getByRole("dialog").waitFor();
+      await press("Escape");
+      await focused(3);
+      await page.keyboard.type("e");
+      await received(3, "e");
+      assert.equal(await typed(1), "ab");
+    },
+    async "text behind a second Command+W reaches its pane while a check does not answer"() {
+      await open();
+      await hold("busy");
+      await press("Meta+w");
+      await page.waitForFunction(() => window.canopyDesk.waits("busy"));
+      await page.locator(".type-ahead").waitFor({ state: "detached" });
+      await focused(1);
+      await hold("create");
+      await press("Meta+t");
+      await press("Meta+w");
+      await page.keyboard.type("a");
+      await letGo("create");
+      await focused(2);
+      await received(2, "a");
+      await letGo("busy");
+    },
     async "text after a close whose check does not answer is let go"() {
       await open();
       await hold("create");

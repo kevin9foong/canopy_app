@@ -340,8 +340,13 @@ export async function find(page, origin) {
         assert.equal(last, "CANOPY>");
       };
       await ends();
-      await resizeTo({ width: 560, height: 600 });
-      await ends();
+      const size = page.viewportSize();
+      try {
+        await resizeTo({ width: 560, height: 600 });
+        await ends();
+      } finally {
+        await page.setViewportSize(size);
+      }
     },
     async "a search ends when a change of tab hides Find"() {
       await open();

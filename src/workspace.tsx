@@ -1001,8 +1001,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
   const labelOf = (g: { id: number; ids: number[] }) =>
     tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
-  // The name of a tab in a question, as the one of a pane is there.
-  const quoted = (g: { id: number; ids: number[] }) => `“${labelOf(g).label}”`;
   const tabNameOf = (pane: number) => {
     const tab = groups.find((g) => g.ids.includes(pane));
     return tab ? labelOf(tab).label : "Terminal " + pane;
@@ -1021,6 +1019,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       title: tabLabel(reportOf(g), "Terminal " + g.id).label,
       error: "",
     });
+  // The name of a tab in a question, as the one of a pane is there.
+  const quoted = (g: { id: number; ids: number[] }) => `“${labelOf(g).label}”`;
   const closeGroup = (id: number) => {
     const target = groups.find((g) => g.id === id);
     if (!target || switching) return;

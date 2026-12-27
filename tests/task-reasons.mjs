@@ -41,7 +41,8 @@ export async function taskReasons(page, origin, capture) {
   await phase(1, "running");
   await finish(1, "review", "");
   await says("Research the schema", "Canopy closed while this ran");
-  await says("Research the schema", "Check the folder, then run it again.");
+  await says("Research the schema", "Check the folder. Then mark the task as");
+  await capture("task-reason-lost");
 
   // One line says it all, so the page does not say it twice.
   await button("Run again", panel("Research the schema")).click();
@@ -98,7 +99,25 @@ export async function taskReasons(page, origin, capture) {
   await button("Run the linter, changed since it ran").waitFor();
   await says("Run the linter", "Changed since it ran");
 
+  // The work of a run that Canopy lost can be complete. The person says so,
+  // and the next tasks start. Those words do not look like a problem.
+  await card(1).click();
+  await button("Run again", panel("Research the schema")).click();
+  await phase(1, "running");
+  await finish(1, "review", "");
+  await phase(1, "needs");
+  await button("Mark as done", panel("Research the schema")).click();
+  await phase(1, "done");
+  const marked = panel("Research the schema").getByText("Marked as done by");
+  const colour = (node) => getComputedStyle(node).color;
+  assert.equal(
+    await marked.evaluate(colour),
+    await panel("Research the schema").locator("dt").first().evaluate(colour),
+  );
+  await capture("task-marked");
+
   // A result that did not load can be asked for again.
+  await card(5).click();
   await page.evaluate(() => (window.agents.unreadable = true));
   await card(1).click();
   const failed = panel("Research the schema").getByRole("alert");
@@ -106,7 +125,7 @@ export async function taskReasons(page, origin, capture) {
   await page.evaluate(() => (window.agents.unreadable = false));
   await button("Try again", failed).click();
   await failed.waitFor({ state: "detached" });
-  await panel("Research the schema").getByText("Earlier results (2)").waitFor();
+  await panel("Research the schema").getByText("Earlier results (4)").waitFor();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });

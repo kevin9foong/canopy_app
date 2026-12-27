@@ -558,11 +558,16 @@ export function Board({
         {phase === "needs" && (
           <>
             {again("Run again")}
-            {attemptId && item?.status !== "review" && (
+            {attemptId && (
               <button
                 title="Go on with the next tasks"
                 onClick={() =>
-                  void act(() => control?.({ kind: "accept", task: id }))
+                  void act(async () => {
+                    // The person has checked how it ended.
+                    if (item?.status === "review")
+                      await control?.({ kind: "confirm", attempt: attemptId });
+                    await control?.({ kind: "accept", task: id });
+                  })
                 }
               >
                 Mark as done

@@ -207,7 +207,17 @@ export function overnight(client: Client): SessionManager {
       };
     },
     async control(action) {
+      if (action.kind === "confirm") {
+        const attempt = attempts.find((a) => a.id === action.attempt)!;
+        attempt.status = "interrupted";
+        attempt.finished = String(Date.now());
+        attempt.evidence = [
+          "Operator confirmed process stopped. External effects unknown.",
+        ];
+      }
       if (action.kind === "accept") {
+        if (!last(action.task)!.finished)
+          throw Error("The task has no result yet");
         attempts.push({
           ...last(action.task)!,
           id: attempts.length + 1,

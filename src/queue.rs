@@ -1084,6 +1084,23 @@ fn a_task_cut_off_by_a_crash_waits_for_the_person_and_can_be_removed() -> Result
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn a_person_can_accept_a_task_cut_off_by_a_crash_after_a_check() -> Result<()> {
+    let mut page = Page::new("cut-accept")?;
+    let cut = page.add("echo cut", &[])?;
+    let next = page.add("echo next", &[cut])?;
+    page.crash(cut)?;
+    page.run(&[next], None)?;
+    assert!(page.runner.accept(&page.path, cut).is_err());
+    let attempt = page.runner.open(&page.path)?.attempt_ids(cut)?[0] as u32;
+    let checked = crate::run_control::ControlActionV1::Confirm { attempt };
+    page.runner.control(page.path.clone(), checked, 1)?;
+    page.runner.accept(&page.path, cut)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (2, "done")]));
+    Ok(())
+}
+
 #[test]
 fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
     let page = Page::new("old")?;

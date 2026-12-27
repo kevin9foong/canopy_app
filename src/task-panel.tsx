@@ -66,7 +66,12 @@ function Result({
       {notes.length > 0 && (
         <ul className="panel-notes">
           {notes.map((line) => (
-            <li key={line}>{line}</li>
+            <li
+              key={line}
+              className={/^Marked/.test(line) ? "panel-quiet" : undefined}
+            >
+              {line}
+            </li>
           ))}
         </ul>
       )}
@@ -148,7 +153,7 @@ export function TaskPanel({
   const said = phase === "needs" ? plain(reason(why)) : word;
   const hint =
     activity?.status === "review"
-      ? "Canopy cannot know how it ended. Check the folder, then run it again."
+      ? "Canopy cannot know how it ended. Check the folder. Then mark the task as done, or run it again."
       : said.startsWith("Not allowed")
         ? `Allow it in the settings of ${agentName(draft.provider)}, then run it again.`
         : "";

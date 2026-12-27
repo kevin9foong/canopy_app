@@ -35,7 +35,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Group work by folder | Choose **New project…** at the end of the sidebar. The tabs of a project are listed under their folder. Select a folder to open a tab in it. A new tab from the keyboard or the plus button is in the same project and folder as the current tab. The pencil beside a project edits or deletes it |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
-| Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window**. With more than four tabs open, choose **Move to tab…** for the list of them |
+| Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window**. With more than four tabs open, choose **Move to tab…** for the list of them. A pane moves between tabs of the same folder, and the menu says so when it leaves out a tab |
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V. To copy with the pointer, right-click the selected text and choose **Copy**. On Windows, the same menu has **Paste** |
 | Type the path of a file | Drag the file from another app onto a pane. The path is quoted for the shell, and that pane takes the keyboard |
 | Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |
@@ -65,7 +65,7 @@ A project has a name and a list of folders. In the dialog, **Choose folders…**
 
 To change a project, choose the pencil beside its name in the sidebar. A terminal stays in the project while the project lists its folder. When you remove the folder, the terminal moves to **Scratch** and keeps running. You can rename a project while one of its folders is missing. Task cards keep the project name that they were saved with.
 
-To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch**, or choose **Move to Scratch**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
+To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. With more than three places to go to, the menu has **Move to project…** for the list of them. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch**, or choose **Move to Scratch**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
 
 To make the sidebar wider or narrower, drag the line at its edge. The panel of a task on the **Tasks** page has the same line. From the keyboard, press Tab until the line is marked, then use the arrow keys. Canopy keeps each width after a relaunch, and a double-click on the line brings the first width back.
 

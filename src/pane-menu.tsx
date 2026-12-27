@@ -135,6 +135,40 @@ export function Menu({
   );
 }
 
+/** With more places than this, a menu has one item for them, which opens their
+ * list. Its last items then stay in a small window. */
+const FEW_PLACES = 3;
+
+/** The places that a tab or a pane can move to, with their whole names. */
+function MoveList({
+  label,
+  position,
+  places,
+  note,
+  close,
+}: {
+  label: string;
+  position: MenuPosition;
+  places: { key: number | null; label: string; move: () => void }[];
+  note?: string;
+  close: (focus: boolean) => void;
+}) {
+  return (
+    <Menu label={label} position={position} wide close={close}>
+      {places.map(({ key, label, move }) => (
+        <button key={key} role="menuitem" title={label} onClick={move}>
+          <span className="move-name">{label}</span>
+        </button>
+      ))}
+      {note && (
+        <p role="none" className="move-note">
+          {note}
+        </p>
+      )}
+    </Menu>
+  );
+}
+
 /** The menu of a tab: what a browser offers on its tabs. */
 export function TabMenu({
   keys,
@@ -165,6 +199,22 @@ export function TabMenu({
   close: (focus: boolean) => void;
 }) {
   const platform = currentPlatform();
+  const listed = destinations.length > FEW_PLACES;
+  const [moving, setMoving] = useState(false);
+  if (moving)
+    return (
+      <MoveList
+        key="projects"
+        label="Move to project"
+        position={position}
+        places={destinations.map(({ project, label }) => ({
+          key: project,
+          label,
+          move: () => choose({ project }),
+        }))}
+        close={close}
+      />
+    );
   return (
     <Menu label="Tab actions" position={position} close={close}>
       <button
@@ -202,7 +252,16 @@ export function TabMenu({
           <hr />
         </>
       )}
-      {destinations.map(({ project, label }) => (
+      {listed && (
+        <button
+          role="menuitem"
+          aria-haspopup="menu"
+          onClick={() => setMoving(true)}
+        >
+          Move to project…
+        </button>
+      )}
+      {(listed ? [] : destinations).map(({ project, label }) => (
         <button
           key={project}
           role="menuitem"
@@ -261,6 +320,8 @@ export function PaneMenu({
     // The other tabs that can take the pane, with the label each shows.
     groups: { id: number; label: string }[];
     windows: number[];
+    // Why some tabs are not in the list.
+    note?: string;
   };
   choose: (action: PaneAction) => void;
   close: (focus: boolean) => void;
@@ -272,33 +333,25 @@ export function PaneMenu({
   // On macOS the page would have to ask before it reads the clipboard. Paste is
   // in the menu bar there.
   const paste = platform !== "mac";
-  // With more tabs than this, the menu has one item for them, which opens
-  // their list. Close pane then stays in a small window.
-  const listed = destinations && destinations.groups.length > 3;
+  const listed = destinations && destinations.groups.length > FEW_PLACES;
   const [moving, setMoving] = useState(false);
   // Windows menus keep their compact form: "Ctrl ⇧ D".
   const hint = (id: CommandId) =>
     shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
   if (moving && destinations)
     return (
-      <Menu
+      <MoveList
         key="tabs"
         label="Move to tab"
         position={position}
-        wide
+        places={destinations.groups.map(({ id: target, label }) => ({
+          key: target,
+          label,
+          move: () => choose({ window: destinations.current, target }),
+        }))}
+        note={destinations.note}
         close={close}
-      >
-        {destinations.groups.map(({ id: target, label }) => (
-          <button
-            key={target}
-            role="menuitem"
-            title={label}
-            onClick={() => choose({ window: destinations.current, target })}
-          >
-            <span className="move-name">{label}</span>
-          </button>
-        ))}
-      </Menu>
+      />
     );
   return (
     <Menu label="Pane actions" position={position} close={close}>
@@ -400,6 +453,11 @@ export function PaneMenu({
               Move to “{label}”
             </button>
           ))}
+          {!listed && destinations.note && (
+            <p role="none" className="move-note">
+              {destinations.note}
+            </p>
+          )}
           <button
             role="menuitem"
             onClick={() => choose({ window: 0, target: null })}

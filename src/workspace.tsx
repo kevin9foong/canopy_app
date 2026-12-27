@@ -331,6 +331,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return binding && binding.project + "/" + binding.folder;
   };
   const compatible = (id: number) => placeOf(id) === placeOf(active!);
+  // Why the menu of a pane leaves out some tabs, or has none.
+  const moveNote = () => {
+    const others = groups.filter((g) => g !== group);
+    const fit = others.filter((g) => compatible(g.id));
+    if (fit.length === others.length) return;
+    return (
+      (fit.length ? "Only tabs in " : "No other tab in ") +
+      (placeOf(active!) ? "this folder" : "Scratch")
+    );
+  };
   const views = useMemo(
     () =>
       new Map<
@@ -2175,6 +2185,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     .filter((g) => g !== group && compatible(g.id))
                     .map((g) => ({ id: g.id, label: labelOf(g).label })),
                   windows: native.windows.filter((w) => w !== native.window),
+                  note: moveNote(),
                 }
               : undefined
           }

@@ -551,6 +551,68 @@ export async function find(page, origin) {
       assert.deepEqual([joined.first, joined.second], [3, 1]);
       await page.setViewportSize(size);
     },
+    async "a move says which places it offers, and many projects are one item"() {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 640, height: 480 });
+      await page.goto(origin + "/index.html?platform=mac&projects#tabs");
+      await page.reload();
+      await focused(1);
+      const menu = page.getByRole("menu", { name: "Pane actions" });
+      const actions = page.getByRole("button", { name: "Pane actions" });
+      const nav = page.getByRole("navigation", { name: "Terminals" });
+      const text = () => menu.innerText();
+      const desk = (name, ...args) =>
+        page.evaluate(
+          ([name, args]) => window.canopyDesk[name](...args),
+          [name, args],
+        );
+      await press("Meta+t");
+      await focused(2);
+      // Each tab can take the pane, so there is nothing to explain.
+      await actions.click();
+      assert.doesNotMatch(await text(), /Only tabs|No other tab/);
+      await press("Escape");
+      // A pane moves only between the tabs of one folder.
+      for (let n = 1; n <= 4; n++)
+        await desk("addProject", "Repo " + n, ["/code/repo" + n]);
+      await press("Meta+b");
+      await nav.getByRole("button", { name: "New tab in repo1" }).click();
+      await focused(3);
+      await actions.click();
+      assert.match(await text(), /No other tab in this folder/);
+      await press("Escape");
+      await nav.locator('[data-tab="2"]').click();
+      await focused(2);
+      await actions.click();
+      assert.match(await text(), /Move to “.+”\n+Only tabs in Scratch/);
+      await press("Escape");
+      // The menu of a tab has one item for many projects, so Close tab is in a
+      // small window. The list has their whole names.
+      await nav.locator('[data-tab="2"]').click({ button: "right" });
+      const tabMenu = page.getByRole("menu", { name: "Tab actions" });
+      const close = await tabMenu
+        .getByRole("menuitem", { name: "Close tab", exact: true })
+        .boundingBox();
+      assert.ok(close.y >= 0 && close.y + close.height <= 480);
+      assert.equal(
+        await tabMenu.getByRole("menuitem", { name: /“/ }).count(),
+        0,
+      );
+      await tabMenu.getByRole("menuitem", { name: "Move to project…" }).click();
+      const places = page
+        .getByRole("menu", { name: "Move to project" })
+        .getByRole("menuitem");
+      await places.first().and(page.locator(":focus")).waitFor();
+      assert.deepEqual(
+        await places.allTextContents(),
+        [1, 2, 3, 4].map((n) => `“Repo ${n}”`),
+      );
+      await press("ArrowDown");
+      await press("Enter");
+      await nav.locator('[data-folder] [data-tab="2"]').waitFor();
+      await focused(2);
+      await page.setViewportSize(size);
+    },
     async "Windows can paste from the pane menu"() {
       await open(false);
       await page.evaluate(() =>

@@ -142,6 +142,7 @@
   padding-block: 5px;
   line-height: 1.35;
   text-align: start;
+  white-space: normal;
 }
 .preview .pane-menu [aria-current] {
   font-weight: 600;

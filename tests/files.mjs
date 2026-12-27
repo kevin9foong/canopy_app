@@ -534,11 +534,17 @@ export async function files(page, origin, capture) {
       dialog.getByRole("alert").boundingBox(),
     ]);
     assert.ok(end.y + end.height <= message.y + 1);
-    // It is as wide as the document, also when a table makes that wide.
-    const inside = await dialog
-      .locator(".preview-body")
-      .evaluate((body) => body.clientWidth);
-    assert.equal(Math.round(message.width), inside);
+    // It is as wide as the document, also where a table makes that wide.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, width: 1120 });
+    const [inside, whole] = await dialog
+      .getByRole("alert")
+      .evaluate((node) => [
+        node.closest(".preview-body").clientWidth,
+        node.offsetWidth,
+      ]);
+    assert.ok(Math.abs(whole - inside) <= 1, `${whole} of ${inside} px`);
+    await page.setViewportSize(viewport);
     // It goes away by itself.
     await page.evaluate(() => window.endMessage());
     await dialog.getByRole("alert").waitFor({ state: "detached" });

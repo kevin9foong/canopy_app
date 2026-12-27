@@ -43,6 +43,7 @@ node(
   "tests/fresh-identity.node.mjs",
   "tests/toolchain.node.mjs",
   "tests/profile.node.mjs",
+  "tests/dev.node.mjs",
 );
 node("tests/ipc-check.mjs");
 node("tests/scheduler-boundary.mjs");

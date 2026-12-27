@@ -728,6 +728,10 @@ export async function tabs(page, origin) {
   await press("Meta+w");
   const again = page.getByRole("button", { name: "Reopen closed tab" });
   await again.waitFor();
+  // New tab has the keyboard, so Enter would start one.
+  await page
+    .locator("button:focus", { hasText: "New tab" })
+    .waitFor({ state: "attached" });
   await again.click();
   await page.waitForFunction(
     () => window.canopyDesk.state().groups.length === 1,

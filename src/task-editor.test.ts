@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { DraftV1 } from "./board-api";
-import { draftFrom, nameOf } from "./task-editor";
+import { draftFrom, nameFrom, nameOf } from "./task-editor";
 
 vi.stubGlobal("document", {
   documentElement: { dataset: { platform: "mac" } },
@@ -30,7 +30,10 @@ test("the name of a command has the number of an image, not its path", () => {
   const images = [{ number: 2, path: "/my profile/2.png" }];
   const instruction = "open /my\\ profile/2.png";
   const command = { ...form, instruction, images, provider: "shell" };
-  expect(draftFrom(command, "Canopy").title).toBe("open [Image #2]");
+  const draft = draftFrom(command, "Canopy");
+  expect(draft.title).toBe("open [Image #2]");
+  // So the form still knows this name as one that nobody typed.
+  expect(nameFrom(draft)).toBe(draft.title);
 });
 
 test("saving an old task keeps its inputs and gives it a fresh session", () => {

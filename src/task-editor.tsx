@@ -47,6 +47,19 @@ const imageWord = (image: ImageV1, provider: string) =>
     ? pathWord(image.path, currentPlatform())
     : marker(image.number);
 
+/** The name of a task whose name nobody typed. */
+export const nameFrom = ({
+  instruction,
+  images = [],
+}: Pick<DraftV1, "instruction" | "images">) =>
+  nameOf(
+    images.reduce(
+      (text, image) =>
+        text.replaceAll(imageWord(image, "shell"), marker(image.number)),
+      instruction,
+    ),
+  );
+
 /** What the form saves. A task starts a fresh session, so the settings of an
  * earlier version that say otherwise go. */
 export function draftFrom(
@@ -63,15 +76,7 @@ export function draftFrom(
 ): DraftV1 {
   const agent = form.provider !== "shell";
   return {
-    title:
-      form.title.trim() ||
-      nameOf(
-        form.images.reduce(
-          (text, image) =>
-            text.replaceAll(imageWord(image, "shell"), marker(image.number)),
-          form.instruction,
-        ),
-      ),
+    title: form.title.trim() || nameFrom(form),
     instruction: form.instruction,
     images: form.images,
     project,
@@ -481,7 +486,8 @@ export function TaskEditor({
             name="title"
             maxLength={200}
             placeholder="From the first line"
-            defaultValue={old?.title}
+            // A name from the prompt goes on following it.
+            defaultValue={old && old.title !== nameFrom(old) ? old.title : ""}
             onChange={() => touch()}
           />
         </label>

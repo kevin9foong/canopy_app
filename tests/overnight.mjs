@@ -59,6 +59,15 @@ export async function overnight(page, capture) {
   assert(one.x < two.x && two.x < four.x);
   assert.notEqual(two.y, three.y);
 
+  // Run in the panel also runs what comes before the task, and says so.
+  await open(2);
+  await button("Run 2 tasks", panel("Build the client")).waitFor();
+  await open(4);
+  await button("Run 4 tasks", panel("Review both")).waitFor();
+  await open(1);
+  await button("Run", panel("Research the schema")).waitFor();
+  await open(1);
+
   // One button runs everything. A task starts when those before it are done.
   await button("Run 5 tasks").click();
   await phase(1, "running");
@@ -156,6 +165,31 @@ export async function overnight(page, capture) {
   await button("Remove", panel("Lint")).click();
   await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
+
+  // A name from the prompt follows the prompt. One that a person typed stays.
+  const edited = panel("Edit task");
+  const change = async (from, prompt, name, title) => {
+    await button("Edit", panel(from)).click();
+    if (name !== undefined) await edited.getByLabel("Name").fill(name);
+    await edited.locator("textarea").fill(prompt);
+    await button("Save task", edited).click();
+    await panel(title).waitFor();
+  };
+  await open(7);
+  await change(
+    "Fix what the linter found",
+    "Format the code",
+    undefined,
+    "Format the code",
+  );
+  await change("Format the code", "Sort the imports", "Tidy up", "Tidy up");
+  await change("Tidy up", "Remove dead code", undefined, "Tidy up");
+  await change(
+    "Tidy up",
+    "Fix what the linter found",
+    "",
+    "Fix what the linter found",
+  );
 
   // Tasks that wait for nothing are one below the other, however wide the
   // window is. The task that followed the linter is now alone, as this one is.

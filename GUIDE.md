@@ -152,7 +152,7 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 
 **Treat every prompt and command as code that runs with your account's permissions.** Read text that you paste before you run it.
 
-1. Choose **New task**, or press N. Say what the agent should do, choose what runs it and in which folder. The name comes from the first line. Ctrl+Shift+N in a terminal, or ⇧⌘N on macOS, starts a task from the selected text.
+1. Choose **New task**, or press N. Say what the agent should do, choose what runs it and in which folder. The name comes from the first line, and changes with it until you type a name of your own. Ctrl+Shift+N in a terminal, or ⇧⌘N on macOS, starts a task from the selected text.
 
    On macOS, the prompt completes as the tool that runs it does. For Claude Code, type `/` at the start for a skill or command. For Codex, type `$` for a skill. For both, type `@` for a file. For a command, press Tab: Canopy asks your own zsh, with your startup files, and does not run the text. Another login shell has no completion here. Choose with the arrow keys and Enter or Tab, or press Escape to close the list.
 
@@ -160,7 +160,7 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 2. To add the next step, choose **+** beside a task. Add two tasks after the same one to run them side by side. Under **Start after** you can choose more than one task, so a step can wait for both.
 3. Choose **Run tasks**. Every task of the project that has not started runs. Tasks run left to right, up to four at the same time. The clock beside the button starts them at a time that you choose. Canopy must stay open, and keeps the computer awake until the tasks end. The screen can turn off.
 
-A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
+A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run. To run only one chain, select its last task: the button in the panel runs it and the tasks before it, and says how many.
 
 You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When every task of a chain is done, the chain moves to **Done** at the end of the page. The heading counts the new results in it. Each result says **New** until you open it. Choose **new results** at the top to open them one after the other.
 

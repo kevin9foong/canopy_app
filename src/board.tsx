@@ -528,18 +528,20 @@ export function Board({
   function actionsFor({ card, phase, activity: item }: Step): ReactNode {
     const { id } = card;
     const attemptId = item?.attempt;
+    const ids = toRun(id, all);
     const again = (label: string) => (
       <button
         className="primary"
+        title={ids.length > 1 ? "The tasks before it run first" : undefined}
         onClick={() =>
           void act(async () => {
             if (item?.status === "review" && attemptId)
               await control?.({ kind: "confirm", attempt: attemptId });
-            await queue?.({ kind: "run", ids: toRun(id, all), at: null });
+            await queue?.({ kind: "run", ids, at: null });
           })
         }
       >
-        {label}
+        {ids.length > 1 ? `Run ${ids.length} tasks` : label}
       </button>
     );
     if (item?.status === "waiting")

@@ -663,7 +663,15 @@ export function App({
       }
     };
     node.addEventListener("keydown", onShortcut, true);
-    const observer = new ResizeObserver(resize);
+    // A program that finds its old size again draws nothing, and the rows that
+    // the terminal dropped in between stay wrong. Let a size settle first.
+    let settling: number | undefined;
+    const observer = new ResizeObserver(() => {
+      settling ??= window.setTimeout(() => {
+        settling = undefined;
+        resize();
+      }, 100);
+    });
     observer.observe(node);
     const utf8 = new TerminalUtf8();
     void pump(
@@ -746,6 +754,7 @@ export function App({
       if (focusTerminal) focusTerminal.current = null;
       if (typing) typing.current = null;
       observer.disconnect();
+      window.clearTimeout(settling);
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);

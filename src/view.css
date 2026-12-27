@@ -70,7 +70,8 @@ main {
   box-shadow: 0 6px 18px #0006;
   white-space: nowrap;
 }
-:root[data-palette="light"] :is(.terminal-find:not([hidden]), .terminal-lost) {
+:root[data-palette="light"]
+  :is(.terminal-find:not([hidden]), .terminal-stopped) {
   box-shadow: 0 6px 18px #0003;
 }
 .terminal-find span {
@@ -118,7 +119,7 @@ main {
   border-radius: var(--r-control);
 }
 /* Over the last rows, so that the terminal keeps its size. */
-.terminal-lost {
+.terminal-stopped {
   position: absolute;
   z-index: 4;
   right: 8px;
@@ -136,10 +137,10 @@ main {
   border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
 }
-.terminal-lost p {
+.terminal-stopped p {
   margin: 0;
 }
-.terminal-lost button {
+.terminal-stopped button {
   min-height: 24px;
   padding: 0 12px;
   color: var(--graphite);
@@ -149,17 +150,12 @@ main {
   border: 0;
   border-radius: var(--r-control);
 }
-main[data-ended]::after {
-  content: attr(data-ended);
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  /* The margins of main are 12px wider on the left than on the right. */
-  padding-right: 12px;
-  pointer-events: none;
-  color: var(--muted);
-  text-align: center;
+/* As wide as "Reconnecting…", so that the message keeps its size. */
+.terminal-stopped [role="alert"] + button {
+  min-width: 120px;
+}
+.terminal-stopped button[aria-disabled="true"] {
+  opacity: 0.6;
 }
 footer {
   display: flex;

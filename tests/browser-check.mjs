@@ -146,7 +146,8 @@ async function scenario(browser, files) {
   await capture("live");
   await page.evaluate(() => window.canopyFixture.end());
   await stopped("Session ended");
-  await rows.filter({ hasText: "CANOPY>" }).waitFor({ state: "hidden" });
+  // What the session printed stays.
+  assert.match(await rows.innerText(), /CANOPY>/);
   await capture("ended");
   await quit.click();
   assert.deepEqual(

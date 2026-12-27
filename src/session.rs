@@ -540,7 +540,8 @@ impl Grid {
         (self.control.title.clone(), self.control.cwd.clone())
     }
     fn read(&mut self, after: Option<u32>) -> ReplyV1 {
-        if self.ended {
+        // A pane that is out of view, or slow, first gets the last output.
+        if self.ended && after.is_none_or(|n| n == self.seq) {
             return ReplyV1::Ended;
         }
         let screen = self.parser.screen();
@@ -1361,6 +1362,21 @@ fn snapshot_then_deltas_and_overflow() {
     ));
     g.ended = true;
     assert!(matches!(g.read(None), ReplyV1::Ended));
+}
+
+#[test]
+fn a_pane_gets_the_last_output_before_it_hears_that_the_session_ended() {
+    let mut g = Grid::new(10, 40);
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    g.push(b"All tests pass.");
+    g.ended = true;
+    let ReplyV1::Frame { seq, bytes, .. } = g.read(Some(seq)) else {
+        panic!()
+    };
+    assert_eq!(bytes, b"All tests pass.");
+    assert!(matches!(g.read(Some(seq)), ReplyV1::Ended));
 }
 
 // Reads what the pane has not read, one frame after another.

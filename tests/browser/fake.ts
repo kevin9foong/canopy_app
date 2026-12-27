@@ -42,8 +42,10 @@ export function createFixture() {
     if (disconnected) throw Error("Fixture disconnected");
     switch (request.kind) {
       case "read": {
-        if (ended) return { kind: "ended" };
         const { after } = request;
+        // As in session.rs, a pane first gets the output it has not read.
+        if (ended && (after === null || after === bytes.length))
+          return { kind: "ended" };
         const reset = after === null || after > bytes.length || pendingReset;
         pendingReset = false;
         return {

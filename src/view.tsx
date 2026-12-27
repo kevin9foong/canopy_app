@@ -82,6 +82,7 @@ export function App({
   diagramReplies,
   openDiagram,
   ended,
+  close,
   bell,
 }: {
   client: Client;
@@ -114,6 +115,8 @@ export function App({
   openDiagram?: (source: string) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
+  /** Close this pane. */
+  close?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
   bell?: () => void;
 }) {
@@ -168,7 +171,10 @@ export function App({
   // then draws the session again from its start.
   const [views, setViews] = useState(0);
   const [refused, setRefused] = useState(false);
+  const [trying, setTrying] = useState(false);
   const reconnect = () => {
+    if (trying) return;
+    setTrying(true);
     const at = document.activeElement;
     // The old rows stay until the session answers.
     void client({ kind: "read", after: null }).then(
@@ -176,11 +182,18 @@ export function App({
         // The pane takes the keyboard, if the person did not go elsewhere.
         if (document.activeElement === at)
           host.current?.querySelector("textarea")?.focus();
+        setTrying(false);
         setRefused(false);
         setStatus("Connecting…");
         setViews((count) => count + 1);
       },
-      () => setRefused(true),
+      // A refusal can come at once, and with the same words as the last one.
+      // The button says long enough that it tried.
+      () =>
+        window.setTimeout(() => {
+          setTrying(false);
+          setRefused(true);
+        }, 400),
     );
   };
   const [notice, setNotice] = useState("");
@@ -655,7 +668,7 @@ export function App({
     field.addEventListener("input", search);
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
-      // No program takes Tab now. It goes to the button that reconnects.
+      // No program takes Tab now. It goes to the button of the pane.
       if (!active && event.key === "Tab") return event.stopPropagation();
       const platform = currentPlatform();
       const command = matchCommand(event, platform, keymap.current);
@@ -830,9 +843,12 @@ export function App({
           drawn();
           invalidatePaste();
           term.options.disableStdin = true;
-          prompts.clear();
-          resetTerminal(term);
-          term.write("\x1b[?25l");
+          // The last answer of an agent stays, to read and to copy. A program
+          // that was killed can still have the pointer. Empty rows at the end
+          // keep the text clear of the message.
+          term.write("\x18\x1b[?25l\x1b[?1000;1002;1003l", () => {
+            if (term.buffer.active.type === "normal") term.write("\r\n\n\n");
+          });
           setStatus("Session ended");
           exited.current?.();
         }
@@ -901,6 +917,8 @@ export function App({
     </footer>
   );
   const platform = currentPlatform();
+  const closeKey = shortcutLabel("pane.close", platform, keys);
+  const closeHint = "Close pane" + (closeKey && ` (${closeKey})`);
   const findKeys = {
     next: shortcutLabel("terminal.find-next", platform, keys) || "Shift+Enter",
     previous:
@@ -909,11 +927,6 @@ export function App({
   return (
     <>
       <main
-        data-ended={
-          status === "Session ended"
-            ? `Session ended. ${shortcutLabel("pane.close", platform, keys)} closes it.`
-            : undefined
-        }
         inert={switching}
         aria-label="Terminal"
         aria-keyshortcuts="Control+Shift+F Control+Shift+C Control+Shift+V Control+= Control+- Control+0"
@@ -972,13 +985,26 @@ export function App({
           </button>
         </div>
         {status === "Connection lost" && (
-          <div className="terminal-lost">
+          <div className="terminal-stopped">
             <p role="alert">
               {refused
                 ? "Could not reconnect. Try again, or close this pane."
                 : "Connection lost. The program can still be running."}
             </p>
-            <button onClick={reconnect}>Reconnect</button>
+            {/* A disabled button would lose the keyboard. */}
+            <button aria-disabled={trying} onClick={reconnect}>
+              {trying ? "Reconnecting…" : "Reconnect"}
+            </button>
+          </div>
+        )}
+        {status === "Session ended" && (
+          <div className="terminal-stopped">
+            <p>Session ended.</p>
+            {close && (
+              <button title={closeHint} onClick={close}>
+                Close pane
+              </button>
+            )}
           </div>
         )}
       </main>

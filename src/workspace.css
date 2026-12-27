@@ -194,8 +194,8 @@
     transition: none;
   }
 }
-/* A pane that lost its connection has a message to read. */
-[data-multiple="true"] [data-pane]:has(.terminal-lost) {
+/* A pane that stopped has a message to read. */
+[data-multiple="true"] [data-pane]:has(.terminal-stopped) {
   opacity: 1;
 }
 /* A person who asks for more contrast gets an outline and no dimmed text. */

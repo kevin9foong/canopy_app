@@ -1881,6 +1881,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   }
                   footerHost={footer}
                   switching={switching}
+                  close={native && (() => void apply({ kind: "close", id }))}
                   shown={inView.includes(id)}
                   bell={() => ring(id)}
                   readSelection={view(id).selection}

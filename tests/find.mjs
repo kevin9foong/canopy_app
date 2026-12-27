@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // Short cases for Find in the terminal. Each one starts from a fresh window.
 // A case whose name starts with "Windows" presses the Windows keys.
-export async function find(page, origin) {
+export async function find(page, origin, capture = async () => {}) {
   const press = (keys) => page.keyboard.press(keys);
   const focused = (id) =>
     page
@@ -678,6 +678,48 @@ export async function find(page, origin) {
       await field.evaluate((field) => field.setSelectionRange(1, 4));
       await press("Control+Shift+c");
       await has("eed");
+    },
+    async "the field shows a word at every width of a pane"() {
+      await open();
+      const wide = page.viewportSize();
+      for (const id of [2, 3]) {
+        await press("Meta+d");
+        await focused(id);
+      }
+      const bar = page.locator('[data-pane="3"] .terminal-find');
+      for (const width of [640, 900, 1120]) {
+        await page.setViewportSize({ width, height: 480 });
+        await press("Meta+f");
+        await bar.getByLabel("Find terminal").fill("export-streaming");
+        await bar.getByText("No matches", { exact: true }).waitFor();
+        const seen = await bar.evaluate((bar) => {
+          const field = bar.querySelector("input");
+          const edge = bar.parentElement.getBoundingClientRect();
+          const box = bar.getBoundingClientRect();
+          return {
+            pane: bar.closest("[data-pane]").offsetWidth,
+            cut: field.scrollWidth - field.clientWidth,
+            outside: box.left < edge.left || box.right > edge.right,
+            // The parts of the bar that are over its edge.
+            over: [...bar.children].filter((part) => {
+              const { left, right } = part.getBoundingClientRect();
+              return left < box.left || right > box.right;
+            }).length,
+            // The buttons stand in one row.
+            rows: new Set(
+              [...bar.querySelectorAll("button")].map((one) => one.offsetTop),
+            ).size,
+          };
+        });
+        await capture(`find-${seen.pane}`);
+        assert.ok(seen.cut <= 0, `${seen.pane} px: ${seen.cut} px are cut`);
+        assert.deepEqual(
+          { outside: seen.outside, over: seen.over, rows: seen.rows },
+          { outside: false, over: 0, rows: 1 },
+        );
+        await press("Escape");
+      }
+      await page.setViewportSize(wide);
     },
   };
   for (const [name, run] of Object.entries(cases)) {

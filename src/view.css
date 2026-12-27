@@ -52,6 +52,7 @@ main {
   background: var(--graphite);
   color: #e5e9f0;
   position: relative;
+  container: terminal / inline-size;
 }
 .terminal-find:not([hidden]) {
   position: absolute;
@@ -107,6 +108,33 @@ main {
 }
 :root[data-palette="light"] .terminal-find button:hover {
   background: #0000001a;
+}
+/* In a narrow pane the field has a row of its own, so that the word shows. */
+@container terminal (max-width: 330px) {
+  .terminal-find:not([hidden]) {
+    right: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    max-width: none;
+    gap: 4px 0;
+    padding: 6px;
+  }
+  .terminal-find input {
+    grid-column: 1 / -1;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .terminal-find span {
+    padding-left: 2px;
+    white-space: normal;
+  }
+  .terminal-find button {
+    margin: 0;
+  }
+  .terminal-find button:first-of-type {
+    grid-column: 2;
+  }
 }
 .terminal-find input::placeholder {
   color: var(--muted);

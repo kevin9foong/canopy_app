@@ -1743,6 +1743,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             queue={manager.queue}
             taskImages={manager.taskImages}
             chooseFolders={manager.chooseFolders}
+            checkFolder={manager.checkFolder}
             suggest={manager.suggest}
             projects={projects.projects}
             current={here?.name ?? ""}

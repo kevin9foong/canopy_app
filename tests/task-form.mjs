@@ -221,29 +221,35 @@ export async function taskForm(page, origin, capture) {
   await page.keyboard.press("Tab");
   assert.equal(await focused(), false);
 
-  // A folder that is gone is marked at its own field, and the same text
-  // completes after the person chooses another one.
+  // A folder that is gone is marked at its own field when the person leaves
+  // it. The prompt completes all the same.
+  const problem = form.locator(".task-folder").getByRole("alert");
   await prompt.fill("git ch");
   await folder.fill("/work/gone");
+  assert.equal(await problem.count(), 0);
   await prompt.focus();
-  await page.keyboard.press("Tab");
-  const problem = form.locator(".task-folder").getByRole("alert");
   await problem.waitFor();
   assert.equal(await folder.getAttribute("aria-invalid"), "true");
   assert.equal(
     await folder.getAttribute("aria-describedby"),
     await problem.getAttribute("id"),
   );
-  assert.equal(await focused(), true);
-  await capture("task-folder-gone");
-  await folder.fill("/work/canopy");
-  await problem.waitFor({ state: "detached" });
-  assert.equal(await folder.getAttribute("aria-invalid"), "false");
-  await prompt.focus();
   await page.keyboard.press("Tab");
   await list.waitFor();
+  assert.equal(await problem.count(), 1);
+  await capture("task-folder-gone");
   await page.keyboard.press("Escape");
-  await button("Cancel", form).click();
+  await form.getByLabel("From this project").selectOption("/work/canopy");
+  await problem.waitFor({ state: "detached" });
+  assert.equal(await folder.getAttribute("aria-invalid"), "false");
+
+  // The task can be saved, because an earlier task can make the folder. The
+  // form says so again when it opens.
+  await folder.fill("/work/gone");
+  await button("Save task", form).click();
+  await button("Edit", panel("git che")).click();
+  await panel("Edit task").locator(".task-folder").getByRole("alert").waitFor();
+  await button("Cancel", panel("Edit task")).click();
 
   // With no terminal and no folder in the project, a task starts at home.
   await tasks.getByLabel("Project").selectOption("Notes");

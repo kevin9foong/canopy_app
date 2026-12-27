@@ -80,6 +80,8 @@ export interface SessionManager {
   /** Opens the folder picker of the system, for `one` folder or for more.
    * Resolves to the chosen folders, or to none when the person cancels. */
   chooseFolders?(one: boolean): Promise<string[]>;
+  /** What is wrong with the folder of a task, or "" when it can be used. */
+  checkFolder?(path: string): Promise<string>;
   taskImages?: TaskImages;
   suggest?: Suggest;
   ready?(id: number): Promise<void>;
@@ -133,6 +135,7 @@ export const sessions: SessionManager = {
   assignTab: (id, project, folder) =>
     invoke("assign_tab", { id, project, folder }),
   chooseFolders: (one) => invoke("choose_folders", { one }),
+  checkFolder: (path) => invoke("check_folder", { path }),
   suggest: (provider, cwd, text) => invoke("suggest", { provider, cwd, text }),
   taskImages: {
     save: async (image) =>

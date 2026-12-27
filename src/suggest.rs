@@ -3,6 +3,7 @@
 use crate::{
     agents,
     board::{SuggestionV1, SuggestionsV1},
+    files::{folder_problem, typed_folder},
 };
 use anyhow::{bail, ensure, Context, Result};
 use canopy_orchestration::Agent;
@@ -28,22 +29,16 @@ const PATIENCE: Duration = Duration::from_secs(15);
 
 /// `text` is the prompt up to the cursor.
 pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<SuggestionsV1> {
-    let cwd = &crate::files::typed_folder(cwd, env::home_dir().as_deref());
-    let refused = if cwd.as_os_str().is_empty() {
-        "Choose a folder."
-    } else if !cwd.is_absolute() {
-        "Use the full path, such as ~/code/app."
-    } else if !cwd.is_dir() {
-        "This folder does not exist. Choose another one."
+    let cwd = &typed_folder(cwd, env::home_dir().as_deref());
+    // The prompt does not wait for a folder. Without one, a command and the
+    // person's own skills still complete, and no file does.
+    let nowhere = profile.join("shell/nowhere");
+    let cwd = if folder_problem(cwd).is_empty() {
+        cwd
     } else {
-        ""
+        fs::create_dir_all(&nowhere)?;
+        &nowhere
     };
-    if !refused.is_empty() {
-        return Ok(SuggestionsV1 {
-            folder: refused.into(),
-            ..Default::default()
-        });
-    }
     ensure!(!text.contains('\0'), "Invalid text");
     if provider == "shell" {
         let shell = env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), PathBuf::from);
@@ -76,7 +71,6 @@ pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<
     Ok(SuggestionsV1 {
         word: word.into(),
         items,
-        folder: String::new(),
     })
 }
 
@@ -303,11 +297,7 @@ fn command(shell: &Path, profile: &Path, cwd: &Path, text: &str) -> Result<Sugge
             });
         }
     }
-    Ok(SuggestionsV1 {
-        word,
-        items,
-        folder: String::new(),
-    })
+    Ok(SuggestionsV1 { word, items })
 }
 
 /// Runs a shell that needs a terminal until it exits.
@@ -417,22 +407,18 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_that_cannot_be_used_is_explained() {
-        let refused = |cwd: &str| {
-            suggest(Path::new("/"), "claude", cwd, "plain")
-                .unwrap()
-                .folder
-        };
-        assert_eq!(refused("~"), "");
-        assert_eq!(refused(""), "Choose a folder.");
-        assert_eq!(
-            refused("code/app"),
-            "Use the full path, such as ~/code/app."
-        );
-        assert_eq!(
-            refused("/no/such"),
-            "This folder does not exist. Choose another one."
-        );
+    fn a_prompt_completes_without_a_folder() {
+        let dir = folder("nowhere");
+        for cwd in ["", "sub folder", "/no/such"] {
+            let ask = |provider: &str, text: &str| suggest(&dir, provider, cwd, text).unwrap();
+            let file = format!("cat {}/oth", dir.display());
+            assert_eq!(ask("claude", "@oth").items, []);
+            if env::var_os("SHELL").is_some_and(|shell| shell == "/bin/zsh") {
+                assert_eq!(ask("shell", "cat oth").items, []);
+                assert_eq!(ask("shell", &file).items.len(), 1);
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

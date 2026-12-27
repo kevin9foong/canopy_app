@@ -156,20 +156,38 @@ export async function overnight(page, capture) {
   await button("Save task", editor).click();
   await panel("Report it").waitFor();
   await page.mouse.move(0, 0);
-  const passed = () =>
-    step(7).locator(".step-card").screenshot({ animations: "disabled" });
-  const crossed = await passed();
-  const lines = (visibility) =>
+  // The lines get a colour that nothing else has. Then it is not on the card.
+  const paint = (colour) =>
     tasks
-      .locator(".flow-lines")
+      .locator(".flow-lines path")
       .evaluateAll(
-        (nodes, visibility) =>
-          nodes.forEach((node) => (node.style.visibility = visibility)),
-        visibility,
+        (paths, colour) =>
+          paths.forEach((path) => (path.style.stroke = colour)),
+        colour,
       );
-  await lines("hidden");
-  assert(crossed.equals(await passed()), "No line runs through a card");
-  await lines("");
+  await paint("#f0f");
+  const card = await step(7)
+    .locator(".step-card")
+    .screenshot({ animations: "disabled" });
+  await paint("");
+  const crossed = await page.evaluate(
+    async (bytes) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      // Without the border, where a line can end.
+      const [width, height] = [image.width - 8, image.height - 8];
+      const { data } = context.getImageData(4, 4, width, height);
+      let found = 0;
+      for (let at = 0; at < data.length; at += 4)
+        if (data[at] - data[at + 1] > 60 && data[at + 2] - data[at + 1] > 60)
+          found++;
+      return found;
+    },
+    [...card],
+  );
+  assert.equal(crossed, 0, "No line runs through a card");
   await button("Remove", panel("Report it")).click();
   await button("Remove for good", panel("Report it")).click();
 

@@ -1,7 +1,6 @@
 use crate::board::DraftV1;
 use crate::queue::{now, Runner};
 use anyhow::{ensure, Result};
-use canopy_scheduler::RunState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ts_rs::TS;
@@ -18,52 +17,40 @@ pub struct BackupV1 {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub enum ControlActionV1 {
-    Status,
     List,
-    Confirm { attempt: u32 },
-    Claim { token: String },
-    Backup { data: Box<BackupV1> },
-    Remove { token: String },
-    Pause { run: u32 },
-    Resume { run: u32 },
-    Cancel { run: u32 },
-    Stop { run: u32 },
+    /// The person checked that an attempt from before a restart is over.
+    Confirm {
+        attempt: u32,
+    },
+    /// The person finished the work, or accepts the result as it is.
+    Accept {
+        task: u32,
+    },
+    Claim {
+        token: String,
+    },
+    Backup {
+        data: Box<BackupV1>,
+    },
+    Remove {
+        token: String,
+    },
 }
 #[derive(Serialize, TS)]
 pub struct ControlV1 {
-    run: Option<u32>,
-    state: String,
     backups: Vec<BackupV1>,
 }
 impl Runner {
     pub fn control(&self, path: PathBuf, action: ControlActionV1, owner: u32) -> Result<ControlV1> {
         use ControlActionV1::*;
-        if let Stop { run } = action {
-            let worker = self.worker.lock().unwrap();
-            ensure!(
-                worker
-                    .as_ref()
-                    .is_some_and(|(id, w)| *id == i64::from(run) && !w.is_finished()),
-                "This run has already stopped"
-            );
-            self.interrupt
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
         let mut db = self.open(&path)?;
         let mut backups = vec![];
-        let worker = self.worker.lock().unwrap();
-        let active = worker
-            .as_ref()
-            .and_then(|(id, w)| (!w.is_finished()).then_some(*id));
-        let run = active.map(u32::try_from).transpose()?;
         match action {
-            Status | Stop { .. } => {}
+            Accept { task } => self.accept(&path, task.into())?,
             Confirm { attempt } => {
                 let attempt = i64::from(attempt);
-                ensure!(
-                    Some(db.attempt(attempt)?.run) != active,
-                    "This run is still live"
-                );
+                let run = db.attempt(attempt)?.run;
+                ensure!(!self.now().runs.contains(&run), "The task still runs");
                 db.confirm_interrupted(attempt, now())?;
             }
             List => {
@@ -101,35 +88,8 @@ impl Runner {
                 db.backup(&token, None, now())?;
                 owners.remove(&token);
             }
-            Pause { run: id } | Resume { run: id } | Cancel { run: id } => {
-                ensure!(run == Some(id), "This run has already stopped");
-                let key = i64::from(id);
-                match action {
-                    Pause { .. } => db.pause(key, now())?,
-                    Resume { .. } => {
-                        ensure!(db.run_state(key)? == RunState::Paused, "Run is not paused");
-                        db.resume(key, now())?;
-                    }
-                    Cancel { .. } => db.cancel(key, now())?,
-
-                    _ => unreachable!(),
-                }
-            }
         }
-        let state = if let Some(id) = active {
-            match db.run_state(id)? {
-                RunState::Active => "active",
-                RunState::Paused => "paused",
-                RunState::Cancelled => "cancelled",
-            }
-        } else {
-            "idle"
-        };
-        Ok(ControlV1 {
-            run,
-            state: state.into(),
-            backups,
-        })
+        Ok(ControlV1 { backups })
     }
 }
 #[test]

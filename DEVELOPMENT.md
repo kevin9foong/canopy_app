@@ -82,41 +82,15 @@ Choose ? or press Ctrl+Shift+/ to open Keyboard shortcuts. Escape returns to the
 
 Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offline helper at two WebView2 scales with reduced motion. Run the splits scenario for activity behind zoom.
 
-## Task drafts
+## Tasks
 
-Ctrl+Shift+B opens the global board. Escape returns to the focused pane. Ctrl+Shift+N opens a draft with the selected terminal text. Untouched terminal selections are excluded from draft backups until you explicitly include or edit the instruction. Save draft or Ctrl+Enter persists the whole instruction to the local profile database tasks.sqlite. Review text for sensitive information before editing or saving. Press N on the board to create a blank task. Cancel and reopen the board to reload after a concurrent edit.
+`src/board.tsx` is the page. `src/flow.ts` turns saved tasks and their last attempts into phases and places on the chart, with no React in it. `src/task-panel.tsx` shows one task and `src/task-editor.tsx` edits one. The page asks for progress every 750 ms while it is open, and the footer every 3 seconds while it is closed.
 
-Use node dev.mjs scenario board for Windows draft persistence, keyboard, project and provider filters, and terminal focus tests at two scales. The splits scenario exercises return to a zoomed pane.
+`src/queue.rs` holds what waits and what runs, in memory. One driver thread starts each task that is ready in a run of its own, pinned to the attempts of the tasks before it, with at most four at the same time. A person can therefore add, stop, retry or accept one task while the others go on. The thread holds the idle sleep request while it works. After a restart nothing runs until a person asks. An attempt that was running gets the status `review`, because the runtime cannot prove how it ended.
 
-## Ordered queue
+`tasks.sqlite` keeps every attempt. An older Canopy refuses to open the file after this version has used it.
 
-Select cards, choose Add to queue and inspect each instruction, target and prerequisite. Run now opens a single-task preview when the queue is empty. Drag a grip or use Up and Down. Include adds only the named prerequisite. Remove a changed revision and explicitly add the current one. Start selected authorizes exactly the saved order and revision set. Closing a view leaves the runtime active. Quit requests cancellation.
-
-The current production runner accepts new isolated shell commands in existing absolute folders. On Windows use one local cmd line. The environment is restricted. The process still has the current user's filesystem access. Review all commands and working directories. Shell checks use the literal prefix `stdout contains:` followed by required text. Commands may store bounded stdout and stderr in tasks.sqlite. Managed agent execution and shell input interpolation are unavailable. One active run per profile, concurrency up to four. Unselected prerequisites block their dependents.
-
-On Windows, run `node dev.mjs scenario queue` for an isolated native exercise or `cargo test --locked -p canopy-scheduler --test queue` for transaction and revision checks.
-
-## Run evidence and navigation
-
-Details shows the latest 20 attempts for a task, including pinned input attempt IDs, checks, output and artifacts. Managed execution is separate from the interactive terminal. Terminal in the evidence dialog returns to the current interactive shell. Ctrl+Shift+B returns to the board. The run filter shows historical membership with latest card status. The board polls progress every 750 ms while visible. Review status means the runtime cannot prove the outcome. Reconcile before running another command.
-
-Run `node dev.mjs scenario run` to exercise the debug-only offline provider example in an isolated profile on Windows. It waits for simulated approval while an independent real command runs. The production executable cannot enable the simulated provider or approve it.
-
-## Overnight limits
-
-In the queue preview, choose an attempt budget (100 by default, retries included) and an optional local stop-launching time. Already running commands can finish. Opt in to Prevent system sleep to request idle system sleep prevention for this run. The display can sleep. This does not protect against manual sleep, closing the lid or shutdown. The guard is released when the worker exits. A denied request holds the run for review.
-
-On Windows run `node dev.mjs scenario night` to test real cutoff, a one-attempt limit and power request cleanup. The run scenario also parks simulated approval or throttle while an unrelated command uses the single available slot. Check the scheduler clock tests with `cargo test --locked -p canopy-scheduler --test limits`.
-
-## Recovery and run controls
-
-A closed window can reattach while Canopy is running. Pause blocks new dispatch. Resume reopens the same active worker. Cancel run prevents further dispatch but lets in-flight commands finish. Stop processes also interrupts owned commands. Quitting stops the worker.
-
-On cold restart, opening the board pauses prior active runs and retires unsent reservations. Pending work that may have been sent retains its leases and requires review. Inspect the actual command effects and process or provider status first. Only after verifying that work stopped, choose Review held lease and confirm. This records an interrupted result, preserves the original dispatch receipt and never authorizes a retry. Reselect deliberately. If effects remain uncertain, leave the lease held.
-
-Task editor changes are backed up to the local SQLite profile. Wait for Draft backed up before closing. A recovered stale edit opens as a new draft. Save or Cancel clears its backup. A crash before the latest write completes can lose recent changes. Blank or invalid retry values recover as zero.
-
-Use `node dev.mjs scenario recover` for isolated Windows window close, pause, cancel, stop, crash and editor recovery. Use `cargo test --locked -p canopy-scheduler --test crash -- --nocapture` for process exits during SQLite and dispatch transitions. Sleep here is a simulated clock jump.
+`node dev.mjs scenario browser` drives the page with simulated agents from `tests/browser/overnight.ts`. On Windows, `node dev.mjs scenario tasks` drives the real app: a chain, a failure and a retry, a closed window, stop, and a crash. `cargo test --locked --bin canopy installed_agents -- --ignored` runs your own Claude Code and Codex, and uses your account.
 
 ## Release checks
 

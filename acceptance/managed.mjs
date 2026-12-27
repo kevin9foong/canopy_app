@@ -56,8 +56,8 @@ function reply(response, id, text) {
 const cards = [
   ["Request approval", "Request the offline approval."],
   ["Produce finding", "Return the offline finding."],
-  ["Review finding", "Review {{finding}}.", 2],
-  ["Excluded follow-up", "Publish {{finding}}.", 3],
+  ["Review finding", "Review the finding.", 2],
+  ["Excluded follow-up", "Publish the finding."],
 ];
 
 export async function terminal({ exe, cwd, env, port, output }) {
@@ -102,7 +102,9 @@ export async function terminal({ exe, cwd, env, port, output }) {
       assert.equal(body.split(nonce).length - 1, id === 3 ? 1 : 0);
       if (id === 3) {
         assert(requests.includes(2));
-        assert.deepEqual(JSON.parse(prompt.split("\n").at(-1)), { finding });
+        assert.deepEqual(JSON.parse(prompt.split("\n").at(-1)), {
+          "#2 Produce finding": finding,
+        });
       } else assert(prompt === cards[id - 1][1]);
       requests.push(id);
       // Keep the source in flight until the approval is visible on the board.
@@ -157,9 +159,11 @@ export async function terminal({ exe, cwd, env, port, output }) {
     page.setDefaultTimeout(12000);
     await page.bringToFront();
     const button = (name) => page.getByRole("button", { name, exact: true });
-    const field = (name) => page.getByLabel(name, { exact: true });
-    const combo = (name) => page.getByRole("combobox", { name, exact: true });
-    const card = (id) => page.locator('.task-choice[data-task="' + id + '"]');
+    const tasks = () =>
+      page.getByRole("dialog", { name: "Tasks", exact: true });
+    const panel = (name) =>
+      tasks().getByRole("complementary", { name, exact: true });
+    const card = (id) => tasks().locator('[data-task="' + id + '"]');
     const state = async (id, ...expected) =>
       until("Card " + id + " " + expected.join("/"), async () => {
         const current = await card(id).getAttribute("data-status");
@@ -183,77 +187,29 @@ export async function terminal({ exe, cwd, env, port, output }) {
     );
     assert(shellPid !== app.pid && process.kill(shellPid, 0));
     await page.keyboard.press("Control+Shift+b");
-    await page.getByText("0 of 0 tasks").waitFor();
-    for (const [index, [title, instruction, source]] of cards.entries()) {
+    await tasks().getByText("No tasks in Canopy yet").waitFor();
+    async function add(index) {
+      const [title, instruction, source] = cards[index];
       const dir = join(cwd, "task-" + (index + 1));
       mkdirSync(dir);
       await button("New task").click();
-      await field("Title").fill(title);
-      await field("Working directory").fill(dir);
-      await combo("Provider").selectOption("codex");
-      await page
-        .getByRole("textbox", { name: "Instruction", exact: true })
-        .fill(instruction);
-      if (source) {
-        await button("Add input").click();
-        await field("Input name").fill("finding");
-        await combo("Source task").selectOption(String(source));
-        await field("Named output").fill("output");
-      }
-      await button("Save draft").click();
+      const form = panel("New task");
+      await form.getByRole("radio", { name: "Codex" }).check({ force: true });
+      await form.getByLabel("What should the agent do?").fill(instruction);
+      await form.getByLabel("Folder").fill(dir);
+      await form.getByLabel("Name", { exact: true }).fill(title);
+      if (source)
+        await form
+          .getByRole("checkbox", { name: cards[source - 1][0] })
+          .check();
+      await button("Save task").click();
       await card(index + 1).waitFor();
     }
-    for (const [title] of cards.slice(0, 3))
-      await field("Select " + title).check();
-    await button("Dependency graph").click();
-    const graph = page.getByRole("dialog", { name: "Dependency graph" });
-    await combo("Explore task").selectOption("3");
-    await graph
-      .locator("[data-graph-current]")
-      .getByText("Review finding")
-      .waitFor();
-    for (const [id, title] of [
-      [2, "Produce finding"],
-      [4, "Excluded follow-up"],
-    ]) {
-      const edge = graph.getByRole("button", {
-        name: "Explore #" + id,
-        exact: true,
-      });
-      await edge.getByText(title, { exact: true }).waitFor();
-      await edge
-        .getByText("Input finding from output", { exact: true })
-        .waitFor();
-    }
-    await graph.screenshot({ path: join(output, "managed-graph.png") });
-    await button("Explore #4").click();
-    await graph
-      .locator("[data-graph-current]")
-      .getByText("Excluded follow-up")
-      .waitFor();
-    await button("Close graph").click();
-    assert.equal(await field("Select Excluded follow-up").isChecked(), false);
+    for (const index of [0, 1, 2]) await add(index);
     assert.deepEqual(requests, []);
-    await button("Add to queue").click();
-    await combo("Concurrency").selectOption("1");
-    assert.deepEqual(
-      await page
-        .locator("li[data-queued]")
-        .evaluateAll((rows) => rows.map((r) => Number(r.dataset.queued))),
-      [1, 2, 3],
-    );
-    assert.deepEqual(requests, []);
-    const preview = page.getByRole("dialog", { name: "Queue preview" });
-    assert.equal(
-      await preview.getByText("Managed Codex", { exact: false }).count(),
-      3,
-    );
-    await preview.screenshot({
-      path: join(output, "managed-preview.png"),
-      mask: [preview.locator(".queue-cwd")],
-      maskColor: "#555964",
-    });
-    await button("Start selected (3)").click();
+    await button("Run 3 tasks").click();
+    // This one is not in the run, so it must not start.
+    await add(3);
     await state(1, "waiting");
     await until("Independent source started", () => requests.includes(2));
     assert.deepEqual(requests, [1, 2]);
@@ -294,14 +250,14 @@ export async function terminal({ exe, cwd, env, port, output }) {
       .filter({ hasText: "CNP>" })
       .first()
       .waitFor({ state: "attached" });
-    const board = page.getByRole("dialog", { name: "Task board" });
-    if (!(await board.isVisible())) await button("Board").click();
-    await board.waitFor();
+    if (!(await tasks().isVisible()))
+      await page.keyboard.press("Control+Shift+b");
+    await tasks().waitFor();
     await state(1, "waiting");
     await state(2, "done");
     await state(3, "done");
     await state(1, "waiting");
-    const screenshots = ["managed-graph.png", "managed-preview.png"];
+    const screenshots = [];
     async function capture(name) {
       const file = "managed-" + name + ".png";
       await page.screenshot({
@@ -312,65 +268,43 @@ export async function terminal({ exe, cwd, env, port, output }) {
       screenshots.push(file);
     }
     await capture("waiting");
-    async function inspect(id, expected, source) {
-      await button("Details " + cards[id - 1][0]).click();
-      const panel = page.getByRole("dialog", { name: "Task evidence" });
-      await panel.waitFor();
-      const article = panel.locator("article[data-attempt]");
-      assert.equal(await article.count(), expected ? 1 : 0);
-      let record;
-      if (expected) {
-        assert.equal(await article.getByRole("status").innerText(), "done");
-        assert.equal(
-          await article.locator('pre[aria-label="output"]').textContent(),
-          expected,
-        );
-        const [session, turn] = await article.locator("dd").allTextContents();
-        assert(session && turn && session !== "—" && turn !== "—");
-        record = {
-          session,
-          turn,
-          attempt: Number(await article.getAttribute("data-attempt")),
-        };
-        if (source) {
-          await article
-            .getByText("finding ← attempt #" + source.attempt)
-            .waitFor();
-          await capture("receiver");
-        }
-      } else await panel.getByText("No attempts recorded.").waitFor();
-      await button("Close details").click();
-      await panel.waitFor({ state: "hidden" });
-      return record;
+    const history = (id) =>
+      page.evaluate(
+        (id) =>
+          window.__TAURI_INTERNALS__
+            .invoke("progress_action", { action: { kind: "details", id } })
+            .then((progress) => progress.history),
+        id,
+      );
+    async function inspect(id, expected) {
+      const [record, ...others] = await history(id);
+      assert.equal(others.length, 0);
+      if (!expected) return assert.equal(record, undefined);
+      assert.equal(record.status, "done");
+      const output = record.outputs.find((o) => o.name === "output");
+      assert.equal(output.text, expected);
+      assert(record.session && record.turn);
+      await card(id).locator(".step-card").click();
+      await panel(cards[id - 1][0])
+        .getByRole("region", { name: "Result" })
+        .waitFor();
+      return { ...record, attempt: record.id };
     }
     const source = await inspect(2, finding);
-    const receiver = await inspect(3, ack, source);
+    const receiver = await inspect(3, ack);
+    await capture("receiver");
     assert.notEqual(source.session, receiver.session);
     await inspect(4);
-    await button("Edit Request approval").click();
-    await field("Title").fill("Revised pending request");
-    await button("Save draft").click();
-    await button("Edit Revised pending request").waitFor();
-    assert(
-      await button("Decline command").isVisible(),
-      "Lost pending request after revision",
-    );
+    await button("1 needs you").click();
     await button("Decline command").click();
     await button("Decline command").waitFor({ state: "hidden" });
-    await button("Details Revised pending request").click();
-    const declined = page.getByRole("dialog", { name: "Task evidence" });
-    await declined
+    const stopped = await state(1, "interrupted");
+    await panel("Request approval")
       .getByText("Operator declined command. Codex confirmed interruption.", {
         exact: true,
       })
       .waitFor();
-    const stopped = await declined
-      .locator("article")
-      .getByRole("status")
-      .innerText();
-    assert.equal(stopped, "interrupted");
     await capture("interruption");
-    await button("Close details").click();
     await state(2, "done");
     await state(3, "done");
     await inspect(4);
@@ -386,18 +320,16 @@ export async function terminal({ exe, cwd, env, port, output }) {
       runtimePid: app.pid,
       shellPid,
       requests,
-      exploredExcludedWithoutSelection: true,
       sourceAttempt: source.attempt,
       receiverAttempt: receiver.attempt,
       distinctSessions: true,
       nonceOccurrences: 1,
-      exactNamedInput: true,
+      earlierResultPassedOn: true,
       excludedAttempts: 0,
       handoffWhileDetached: true,
       approvalWhileIndependentWorkCompleted: true,
       stopped,
       operatorDeclineConfirmed: true,
-      revisedWhileWaiting: true,
       screenshots,
     };
   } finally {

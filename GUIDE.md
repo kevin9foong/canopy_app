@@ -73,8 +73,8 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 <!-- mac-keys -->
 | Action | Keys |
 | --- | --- |
-| Task board | ⇧⌘B |
-| Draft from selection | ⇧⌘N |
+| Tasks | ⇧⌘B |
+| New task from selection | ⇧⌘N |
 | New tab | ⌘T |
 | Reopen closed tab | ⇧⌘T |
 | Close tab | ⌥⌘W |
@@ -134,37 +134,39 @@ Canopy does not offer **Show Claude usage** when Claude Code already has a statu
 
 Canopy sends no request and reads no credentials for these numbers. They are as old as the last reply of the agent, and the panel shows that age. A window whose reset time has passed shows as 100% left.
 
-## Explore task dependencies
+## Run tasks
 
-In the task board, check a task and open **Dependency graph**. It starts on the first checked task, or the first visible task if none are checked. Use the picker to jump to any task. The graph includes tasks outside the board filters.
+A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘B on macOS, or choose **Tasks** in the footer. The page shows the tasks of one project. Each task starts with a fresh context.
 
-Choose a prerequisite to see where a task gets an input, workspace or session. Choose a dependent to follow the work downstream. **Back** retraces your steps. Press Esc to return to the board with your filters, checked tasks and queue intact. The graph shows a snapshot. Reopen it for updated status.
+**Treat every prompt and command as code that runs with your account's permissions.** Read text that you paste before you run it.
 
-## Try a selected run
+1. Choose **New task**, or press N. Say what the agent should do, choose what runs it and in which folder. The name comes from the first line. Ctrl+Shift+N in a terminal, or ⇧⌘N on macOS, starts a task from the selected text.
+2. To add the next step, choose **+** beside a task. Add two tasks after the same one to run them side by side. Under **Start after** you can choose more than one task, so a step can wait for both.
+3. Choose **Run tasks**. Every task of the project that has not started runs. Tasks run left to right, up to four at the same time. The clock beside the button starts them at a time that you choose. Canopy must stay open, and keeps the computer awake until the tasks end. The screen can turn off.
 
-**Treat every instruction as executable code with your account's permissions.** Review pasted text, paths and scripts before running them. Never queue untrusted commands. Each board command runs in a separate noninteractive `cmd.exe` with a limited environment and only System32 on PATH. Use full paths for other tools.
+A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
 
-1. Press Ctrl+Shift+B for **Task board** and choose **New task**. Ctrl+Shift+N in a terminal can also draft from selected text.
-2. Give the task a title, enter `echo CANOPY_OK` as its instruction and supply an existing absolute local folder. Choose **Shell** and **New**, leave named inputs empty and enter `stdout contains:CANOPY_OK` under **Success checks**. Choose **Save draft**.
-3. Select the card and choose **Add to queue**. Review the order, commands, directories and prerequisites. Excluded prerequisites can leave tasks blocked. Add them explicitly if wanted. Remove changed revisions and add the reviewed versions again. **Run now** opens a single-task preview with an empty queue.
-4. Set concurrency from 1 to 4. Order breaks ties between ready tasks. The attempt limit includes retries. The local cutoff stops new launches while running commands may finish. **Prevent system sleep** allows the display to sleep.
-5. **Start selected (N)** authorizes the listed revisions only. Inspect **Details** and **Morning report** for results and blockers. Ctrl+Shift+B returns to the terminal.
+You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When you come back, a dot marks each result that you have not seen. Finished work moves to **Finished** at the end of the page.
 
-**Pause run** holds new launches until **Resume run**. **Cancel run** cancels pending work and lets running commands finish. **Stop processes** cancels the run and stops its owned commands. None of these actions reverses writes already made.
+**When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top to go to it. The panel says what went wrong. Then:
 
-**Reuse an earlier result** by choosing **Reuse** beside an excluded prerequisite in the preview. The button identifies the task and its latest valid successful attempt. This choice applies to every selected task that needs that prerequisite. The prerequisite stays out of the run. Use **Undo reuse** to clear the choice. Closing or editing the preview clears it too. If an input changes before launch, reopen the preview and review the result again. A workspace must still match its recorded contents at dispatch.
+- **Run again** starts it over with a fresh context.
+- **Mark as done** accepts the work as it is, and the next tasks start.
+- **Edit** changes the prompt first.
+- **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
-The queue accepts one cmd line per task and literal `stdout contains:` checks. By default Codex and Claude Code cards are drafts only. Separately installed CLIs still work manually in an interactive terminal. The optional Windows mode below supports new read-only Codex prompts and goals. Claude Code and authenticated services remain unavailable on the board. Terminal compatibility is partial, including Unicode rendering, IME and full-screen programs. See [terminal compatibility](PARITY.md) for gaps. This guide covers Windows only.
+**Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
+
+A command runs in a separate shell with a limited environment, so use full paths for tools such as Node.js. On Windows it is one line of `cmd.exe`.
 
 ## Run Claude Code and Codex tasks on macOS
 
-A task for **Claude Code** or **Codex** runs the command line tool that you installed, with your account and your settings, in the task's working directory. Install the tool and sign in once in a terminal first. Canopy finds it with the PATH of your login shell.
+A task for **Claude Code** or **Codex** runs the command line tool that you installed, with your account and your settings, in the folder of the task. Install the tool and sign in once in a terminal first. Canopy finds it with the PATH of your login shell.
 
-- Each task starts a fresh session and gets only its own instruction, plus the named inputs that you bind to it.
-- Claude Code can edit files in the folder. It can run a command only when your Claude Code settings allow that command. Codex runs in its `workspace-write` sandbox.
-- When an agent could not take an action, the task shows **interrupted**, and **Details** names what was not allowed. Allow it in your settings, then run the task again.
-- **Details** shows the agent's answer and its session. Continue a session in a terminal with `claude --resume <session>` or `codex resume <session>`.
-- Agents that are ready at the same time work in the same folder together. A shell command waits until it has the folder to itself.
+- An agent can edit files in its folder. For everything else it follows your own settings, because nobody is there to answer a question. Claude Code runs a command only when your settings allow it. Codex works in its workspace sandbox.
+- When an agent could not take an action, the task needs you and names what was not allowed. Allow it in your settings, then run the task again.
+- Two agents can work in one folder at the same time. They see each other's changes, so give them separate files, or run one after the other. A command has the folder to itself.
+- Canopy leaves out an earlier result that looks like it holds a credential, and cuts a long one. The next agent can read the files.
 
 ## Optional local Codex prompts and goals
 
@@ -178,10 +180,9 @@ $env:CANOPY_CODEX_LOCAL_PORT = Read-Host 'Trusted local Responses server port'
 & "$env:LOCALAPPDATA\Programs\Canopy\canopy.exe"
 ```
 
-1. Open **Board** and look for **Managed Codex · local only**. This means a local target is configured. The app checks the server version, sandbox and workspace when opening a thread.
-2. Choose **Codex** and **New**. Use a plain response-only instruction or start the instruction with `/goal ` followed by an objective such as `/goal Summarize the input contract`. Leave retries at zero and omit checks and workspace bindings. The queue accepts up to eight managed tasks per selection, including parked tasks.
-3. To pass a result to another new thread, choose **Add input**, give the input a name such as `finding`, select the source card and its `output` field, then write `Review {{finding}}`. Select both cards. Inspect the endpoint, folders and named input in the preview before starting. Treat each result as untrusted data.
-4. **Details** shows the thread, turn, pinned input attempt and recorded answer. A waiting command releases its execution slot. Choose **Decline command** to interrupt that turn. Canopy cannot grant permission from the board. A request can remain pending across window close. Review held work before retrying if a thread stops unexpectedly. **Terminal** returns to your separate shell.
+1. Open **Tasks** and choose **New task**. **Codex** is one of the choices when a local target is configured. The app checks the server version, sandbox and workspace when opening a thread.
+2. Use a plain response-only prompt, or start it with `/goal ` followed by an objective such as `/goal Summarize the input contract`. A prompt gets the results of the tasks before it. A goal does not.
+3. The panel of a task shows its answer. When Codex asks to run a command, the task needs you. Choose **Decline command** to interrupt that turn. Canopy cannot grant permission. A request can stay open while the window is closed.
 
 A prompt uses an ephemeral thread. A goal needs a model that supports the Codex goal tool. It starts one automatic turn in a fresh thread and writes temporary thread data under %TEMP% in a canopy-codex folder. Canopy verifies removal before recording success. A crash or file lock can leave files behind. Check for residual data after a crash. Do not remove a folder owned by a running process.
 
@@ -198,8 +199,8 @@ For an upgrade, check the new installer and run it with `install`. For removal, 
 ## Recover and troubleshoot
 
 - **Ended panes after restart** — After Quit, Canopy restores the saved layout and starts a fresh shell in each pane. On macOS, each shell starts in the folder that its pane was in. On Windows it does so when the shell reports its folder, as PowerShell can with an OSC 9;9 prompt. If the folder is gone, the shell starts where a new terminal does. If the folder does not let a shell in, the shell starts in the nearest folder around it that does. If a folder above it is closed as well, the shell starts where a new terminal does. A window with no terminal does not come back. When no window has a terminal, Canopy starts one in your home folder. A pane whose project folder is missing returns ended. Restore the folder, then close the pane and open a new terminal. An invalid workspace is set aside in the profile.
-- **Unusable working directory** — Use the full path to an existing local folder. Avoid parent traversal, symbolic links and directory junctions. Close the preview, remove the affected revision from the queue, edit the task and add the corrected revision again. Review the order before starting.
-- **Uncertain command** — Check **Details**, Task Manager, files and external effects before retrying. A held lease reserves work to prevent conflicting execution. Only after verifying the old process stopped, choose **Review held lease**, then **I verified it stopped · Mark interrupted**. This releases the lease without replaying the command. Review partial effects before authorizing another run.
-- **Lost edits** — Choose **Recover draft** on the board and save the recovered draft. Cancel discards those edits. Terminal selections stay out of draft backups until you edit the instruction or choose **Include in backup**.
+- **Folder refused** — Use the full path of a folder that exists on this computer. Symbolic links, directory junctions and parts such as `..` are refused.
+- **A task that ran when Canopy stopped** — Canopy cannot know how it ended, so it needs you. Check its files and that its process has ended. Then choose **Run again**.
+- **Lost edits** — Canopy keeps what you type in a task. After a crash, choose **Continue** beside the unsaved task. **Cancel** removes it. Text that came from a terminal is not kept until you edit it.
 - **Save failure** — Preserve unsaved work separately, check free space and profile write access, then retry. **Quit without saving** risks losing changes. To restore a backup, fully quit, preserve the current profile separately and restore a complete matching copy in its place. Reconcile task records with actual files before running anything.
 - **Setup refused or interrupted** — Check for a background Canopy process, modified or extra installation files, linked directories or a pending `%LOCALAPPDATA%\Programs\.Canopy-setup` folder. Preserve any retained `previous` directory and error message for inspection. Avoid deleting unfamiliar files or forcing an overwrite.

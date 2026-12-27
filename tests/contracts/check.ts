@@ -6,7 +6,7 @@ import type * as Frozen from "./v1";
 import type { CatalogV1 } from "../../src/catalog";
 
 import type { BoardActionV1, CardV1 } from "../../src/board-api";
-import type { QueueActionV1, QueueV1, LimitsV1 } from "../../src/queue-api";
+import type { QueueActionV1 } from "../../src/queue-api";
 import type { ProgressActionV1, ProgressV1 } from "../../src/progress-api";
 import type { ControlActionV1, ControlV1 } from "../../src/control-api";
 // Check both directions so old and new peers can exchange messages.
@@ -18,16 +18,12 @@ export type Compatibility = [
   Accepts<ControlActionV1, Frozen.ControlActionV1>,
   Accepts<ControlV1, Frozen.ControlV1>,
   Accepts<Frozen.ControlV1, ControlV1>,
-  Accepts<Frozen.LimitsV1, LimitsV1>,
-  Accepts<LimitsV1, Frozen.LimitsV1>,
   Accepts<Frozen.ProgressActionV1, ProgressActionV1>,
   Accepts<ProgressActionV1, Frozen.ProgressActionV1>,
   Accepts<ProgressV1, Frozen.ProgressV1>,
   Accepts<Frozen.ProgressV1, ProgressV1>,
   Accepts<Frozen.QueueActionV1, QueueActionV1>,
   Accepts<QueueActionV1, Frozen.QueueActionV1>,
-  Accepts<QueueV1, Frozen.QueueV1>,
-  Accepts<Frozen.QueueV1, QueueV1>,
   Accepts<Frozen.BoardActionV1, BoardActionV1>,
   Accepts<BoardActionV1, Frozen.BoardActionV1>,
   Accepts<CardV1, Frozen.CardV1>,

@@ -27,13 +27,13 @@ type Spec = {
 // the typed character. Any other name matches the physical key or its value.
 const specs = {
   "board.open": {
-    label: "Task board",
+    label: "Tasks",
     group: "Workspace",
     mac: ["Cmd+Shift+B"],
     shared: ["Ctrl+Shift+B"],
   },
   "board.draft": {
-    label: "Draft from selection",
+    label: "New task from selection",
     group: "Workspace",
     mac: ["Cmd+Shift+N"],
     shared: ["Ctrl+Shift+N"],

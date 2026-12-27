@@ -27,12 +27,15 @@ export async function candidate({
   const log = file("candidate.log");
   const entries = () => readFileSync(log, "utf8").trim().split(/\r?\n/);
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const dialog = (name) => page.getByRole("dialog", { name, exact: true });
-  const field = (name) => page.getByLabel(name, { exact: true });
+  const tasks = () => page.getByRole("dialog", { name: "Tasks", exact: true });
+  const panel = (name) =>
+    tasks().getByRole("complementary", { name, exact: true });
+  const openTasks = async () => {
+    await page.keyboard.press("Control+Shift+b");
+    await tasks().waitFor();
+  };
   const status = (id, state) =>
-    page
-      .locator(`.task-choice[data-task="${id}"][data-status="${state}"]`)
-      .waitFor();
+    tasks().locator(`[data-task="${id}"][data-status="${state}"]`).waitFor();
   async function shell(label) {
     await page
       .locator(".xterm-helper-textarea:focus")
@@ -49,27 +52,22 @@ export async function candidate({
     assert(Number.isSafeInteger(pid) && pid > 0 && process.kill(pid, 0));
     return pid;
   }
-  async function draft(title, command, dep, marker) {
-    await button("New task").click();
-    await dialog("New task").waitFor();
-    await field("Title").fill(title);
-    await page
-      .getByRole("textbox", { name: "Instruction", exact: true })
-      .fill(command);
-    await field("Working directory").fill(cwd);
-    await page
-      .getByRole("combobox", { name: "Provider", exact: true })
-      .selectOption("shell");
-    if (dep) await field("Dependency #" + dep.id + " " + dep.title).check();
-    if (marker) await field("Success checks").fill("stdout contains:" + marker);
-    await button("Save draft").click();
-    const edit = button("Edit " + title);
-    await edit.waitFor();
+  async function draft(title, command, after) {
+    await button(
+      after ? "Add a task after " + after.title : "New task",
+    ).click();
+    const form = panel("New task");
+    await form.getByLabel("Which command should run?").fill(command);
+    await form.getByLabel("Folder").fill(cwd);
+    await form.getByLabel("Name", { exact: true }).fill(title);
+    await button("Save task").click();
+    const card = button(title + ", not started");
+    await card.waitFor();
     const id = Number(
-      await edit.evaluate((el) => el.closest("[data-task]").dataset.task),
+      await card.evaluate((el) => el.closest("[data-task]").dataset.task),
     );
     assert(id > 0);
-    return { id, title, marker };
+    return { id, title };
   }
   writeFileSync(
     file("shell.cjs"),
@@ -105,43 +103,22 @@ export async function candidate({
     { flag: "wx" },
   );
   const shellPid = await shell("before.pid");
-  await button("Board").click();
-  const first = await draft(
-    "Prepare candidate",
-    ".\\node.exe gate.cjs",
-    null,
-    "prepared",
-  );
-  const next = await draft(
-    "Review candidate",
-    ".\\node.exe review.cjs",
-    first,
-    "reviewed",
-  );
+  await openTasks();
+  const first = await draft("Prepare candidate", ".\\node.exe gate.cjs");
+  const next = await draft("Review candidate", ".\\node.exe review.cjs", first);
+  const selected = [
+    { ...first, marker: "prepared" },
+    { ...next, marker: "reviewed" },
+  ];
+  assert(!existsSync(log) && !existsSync(file("continue.flag")));
+  await button("Run 2 tasks").click();
+  // This one is not in the run, so it must not start.
   const excluded = await draft(
     "Publish candidate",
     ">>candidate.log echo excluded",
-    next,
   );
-  const selected = [first, next];
-  for (const { title } of selected) await field("Select " + title).check();
-  assert(!(await field("Select " + excluded.title).isChecked()));
-  await button("Add to queue").click();
-  const preview = dialog("Queue preview");
-  await preview.waitFor();
-  const start = button("Start selected (2)");
-  await start.waitFor();
-  const ordered = await preview
-    .locator("li[data-queued]")
-    .evaluateAll((rows) => rows.map((row) => Number(row.dataset.queued)));
-  assert.deepEqual(
-    ordered,
-    selected.map((task) => task.id),
-  );
-  assert(!existsSync(log) && !existsSync(file("continue.flag")));
-  await start.click();
   await status(first.id, "running");
-  await status(next.id, "blocked");
+  await status(next.id, "queued");
   await until(
     "first start",
     () => existsSync(log) && entries()[0] === "started",
@@ -190,44 +167,29 @@ export async function candidate({
     page.setDefaultTimeout(12000);
     await page.bringToFront();
     assert.equal(await shell("after.pid"), shellPid);
-    await button("Board").click();
+    await openTasks();
     for (const { id } of selected) await status(id, "done");
-    await button("Morning report").click();
-    const report = dialog("Morning report");
-    await report.getByText("2 Completed", { exact: true }).waitFor();
-    assert.equal(await report.locator("article[data-report-task]").count(), 2);
     const results = [];
     for (const { id, title, marker } of selected) {
-      const row = report.locator(
-        `article[data-report-task="${id}"][data-status="done"]`,
-      );
-      await row.getByText(title, { exact: true }).waitFor();
+      await tasks().locator(`[data-task="${id}"] .step-card`).click();
       const stdout = (
-        await row.locator('pre[aria-label="stdout"]').innerText()
+        await panel(title)
+          .getByRole("region", { name: "Output" })
+          .locator("pre")
+          .innerText()
       ).trim();
       assert.equal(stdout, marker);
-      assert(
-        (await row.innerText()).includes(
-          "stdout contains:" + marker + " · passed",
-        ),
-      );
       results.push({ id, title, stdout });
     }
-    assert(!(await report.innerText()).includes(excluded.title));
-    assert(!/[a-z]:[\\/]/i.test(await report.innerText()));
-    const screenshot = "candidate-report.png";
-    await report.screenshot({ path: join(output, screenshot) });
-    await button("Close report").click();
-    await button("Details " + excluded.title).click();
-    const panel = dialog("Task evidence");
-    await panel.getByText("No attempts recorded.").waitFor();
-    const excludedAttempts = await panel
-      .locator("article[data-attempt]")
-      .count();
-    assert.equal(excludedAttempts, 0);
-    await button("Close details").click();
+    const screenshot = "candidate-tasks.png";
+    await tasks().screenshot({
+      path: join(output, screenshot),
+      mask: [page.getByText(/[a-z]:[\\/]/i)],
+      maskColor: "#555964",
+    });
+    await status(excluded.id, "idle");
     await button("Terminal").click();
-    await dialog("Task board").waitFor({ state: "hidden" });
+    await tasks().waitFor({ state: "hidden" });
     assert.deepEqual(entries(), detached);
     assert.equal(app.exitCode, null);
     return {
@@ -236,11 +198,9 @@ export async function candidate({
       proof: {
         runtimePid: app.pid,
         shellPid,
-        ordered,
         detached,
         results,
         excluded: excluded.id,
-        excludedAttempts,
         fileHandoff: true,
         screenshot,
       },

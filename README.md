@@ -40,11 +40,11 @@ Press <kbd>⇧⌘R</kbd> or <kbd>Ctrl+Shift+R</kbd> to open the agent's last rep
 
 **Quit** is what ends your shells. The next launch brings back your tabs and panes with new shells.
 
-## Queue commands and run only the ones you pick
+## Give each step to a fresh agent
 
-Save commands as tasks, choose which to run, and say what each one waits for. A task that you don't pick stays a draft.
+Write a prompt, then choose **+** to add the agent that comes next, or two that work side by side. Each one starts with a fresh context and the results of those before it. Canopy runs them in order and tells you which one needs you.
 
-<img src="docs/images/task-board.png" width="100%" alt="The task board has four columns. Publish package is selected in Draft. Generate client is blocked by Validate schema, which is running. Run lint is done.">
+<img src="docs/images/tasks.png" width="100%" alt="The Tasks page of a project. Research the schema is done. Build the client needs you because it was not allowed to run npm test. Build the page is running. Review both waits for Build the client.">
 
 ## Make it look like yours
 
@@ -78,15 +78,15 @@ Then start your first project:
 | Split down | <kbd>⇧⌘D</kbd> | <kbd>Ctrl+Shift+E</kbd> |
 | Move between panes | <kbd>⌥⌘Arrow</kbd> | <kbd>Alt+Arrow</kbd> |
 | Preview output | <kbd>⇧⌘R</kbd> | <kbd>Ctrl+Shift+R</kbd> |
-| Task board | <kbd>⇧⌘B</kbd> | <kbd>Ctrl+Shift+B</kbd> |
+| Tasks | <kbd>⇧⌘B</kbd> | <kbd>Ctrl+Shift+B</kbd> |
 
 The [user guide](GUIDE.md#use-canopy-on-macos) lists the rest.
 
 ## Before you start
 
 - **Your work stays on your computer.** Canopy has no account and no telemetry. It goes online only to get its own updates from GitHub.
-- **Tasks can run agents on macOS.** A Claude Code or Codex task runs the tool that you installed, [in the task's folder](GUIDE.md#run-claude-code-and-codex-tasks-on-macos). On Windows a task for an agent is a draft, except in an [optional Codex mode](GUIDE.md#optional-local-codex-prompts-and-goals).
-- **Board tasks don't read your shell profile.** Use full paths for tools such as Node.js. Tasks run with your account's permissions, so check each command before you start it.
+- **Tasks run agents on macOS.** They use the Claude Code or Codex that you installed, [with your settings](GUIDE.md#run-claude-code-and-codex-tasks-on-macos). On Windows tasks run commands, and Codex in an [optional local mode](GUIDE.md#optional-local-codex-prompts-and-goals).
+- **Commands in tasks don't read your shell profile.** Use full paths for tools such as Node.js. Tasks run with your account's permissions, so read each one before you run it.
 - **Claude Code limits show on macOS only.** Select the meter in the footer, then **Show Claude usage**. Codex limits need no setup.
 
 ## Build from source

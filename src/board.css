@@ -692,6 +692,16 @@
   object-fit: contain;
   border-radius: inherit;
 }
+.task-images small {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bar);
+  font-size: 11px;
+  line-height: 1.4;
+}
 .task-images [role="alert"] {
   align-self: center;
   padding: 0 8px;

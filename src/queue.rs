@@ -742,17 +742,23 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
     let path = dir.join("tasks.sqlite");
     let mut db = Store::open(&path)?;
     let mut keys = vec![];
-    // A red square of 64 pixels.
-    let image = crate::task_images::save(&dir, include_bytes!("../tests/fixtures/red.png"))?;
+    // As after the person removed the first image.
+    let red = include_bytes!("../tests/fixtures/red.png").as_slice();
+    let blue = include_bytes!("../tests/fixtures/blue.png").as_slice();
+    let mut images = vec![];
+    for (number, bytes) in [(2, red), (3, blue)] {
+        let path = crate::task_images::save(&dir, bytes)?;
+        images.push(canopy_scheduler::Image { number, path });
+    }
     for provider in ["claude", "codex"] {
         let mut task = canopy_scheduler::Task::new(
             provider,
             &format!(
-                "Create {provider}.txt with only the main colour of the image, as one \
-                 lowercase English word. Then reply with only DONE."
+                "Create {provider}.txt with two lowercase English words and one space: the \
+                 colour of [Image #3], then the colour of [Image #2]. Then reply with only DONE."
             ),
         );
-        task.images = vec![image.clone()];
+        task.images = images.clone();
         task.provider = provider.into();
         task.cwd = dir.to_string_lossy().into_owned();
         keys.push(db.create(task)?);
@@ -774,7 +780,7 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
         assert_eq!(outcome.outputs["output"].trim(), "DONE");
     }
     for file in ["claude.txt", "codex.txt"] {
-        assert_eq!(std::fs::read_to_string(dir.join(file))?.trim(), "red");
+        assert_eq!(std::fs::read_to_string(dir.join(file))?.trim(), "blue red");
     }
     drop(db);
     std::fs::remove_dir_all(dir)?;

@@ -6,6 +6,8 @@ pub use transfer::{preview, validate_inline, validate_template, Transfer};
 pub use worktree::identity as workspace_identity;
 #[cfg(unix)]
 mod agent;
+#[cfg(unix)]
+mod prompt;
 mod shell;
 #[cfg(unix)]
 pub use agent::{Agent, AgentReport};
@@ -394,8 +396,15 @@ impl Dispatcher {
                 &task.provider,
                 &agent,
                 Path::new(&task.cwd),
-                &prompt,
-                &task.images,
+                &{
+                    // Canopy only adds text after the words of the person.
+                    let (instruction, results) = prompt.split_at(task.instruction.len());
+                    prompt::Prompt {
+                        instruction,
+                        results,
+                        images: &task.images,
+                    }
+                },
                 &remote,
                 task.timeout_ms,
                 cancel,

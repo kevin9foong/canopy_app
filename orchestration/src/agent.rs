@@ -1,10 +1,12 @@
 //! One agent task in one fresh session. The person's own command line tool
 //! runs without a terminal, gets the prompt on stdin and reports as JSON lines.
-use crate::shell::{capture, platform};
+use crate::{
+    prompt::Prompt,
+    shell::{capture, platform},
+};
 use anyhow::{ensure, Context, Result};
-use base64::prelude::{Engine, BASE64_STANDARD};
-use canopy_scheduler::{Outcome, Status};
-use serde_json::{json, Value};
+use canopy_scheduler::{Image, Outcome, Status};
+use serde_json::Value;
 use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
@@ -46,7 +48,7 @@ fn command(
     provider: &str,
     agent: &Agent,
     cwd: &Path,
-    images: &[String],
+    images: &[Image],
     session: &str,
 ) -> Result<Command> {
     let mut cmd = Command::new(&agent.exe);
@@ -76,7 +78,7 @@ fn command(
         _ => anyhow::bail!("Unsupported agent"),
     };
     if provider == "codex" {
-        cmd.args(images.iter().map(|path| format!("--image={path}")))
+        cmd.args(images.iter().map(|i| format!("--image={}", i.path)))
             .arg("-");
     } else if !images.is_empty() {
         cmd.args(["--input-format", "stream-json"]);
@@ -90,34 +92,6 @@ fn command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     Ok(cmd)
-}
-
-/// What the agent reads on stdin. Claude Code takes images only inside a
-/// message, and Codex gets their paths as arguments.
-fn input(provider: &str, prompt: &str, images: &[String]) -> Result<String> {
-    let lost = |path: &str| format!("An image of this task cannot be read: {path}");
-    if provider != "claude" || images.is_empty() {
-        for path in images {
-            std::fs::File::open(path).with_context(|| lost(path))?;
-        }
-        return Ok(prompt.to_owned());
-    }
-    let mut content = vec![json!({"type": "text", "text": prompt})];
-    for path in images {
-        let data = std::fs::read(path).with_context(|| lost(path))?;
-        let kind = match Path::new(path).extension().and_then(|e| e.to_str()) {
-            Some("jpg") => "jpeg",
-            Some(other) => other,
-            None => anyhow::bail!("Unknown image type: {path}"),
-        };
-        content.push(json!({"type": "image", "source": {
-            "type": "base64",
-            "media_type": format!("image/{kind}"),
-            "data": BASE64_STANDARD.encode(data),
-        }}));
-    }
-    let message = json!({"type": "user", "message": {"role": "user", "content": content}});
-    Ok(format!("{message}\n"))
 }
 
 fn first_line(text: &str) -> String {
@@ -321,8 +295,7 @@ pub(crate) fn run(
     provider: &str,
     agent: &Agent,
     cwd: &Path,
-    prompt: &str,
-    images: &[String],
+    prompt: &Prompt,
     session: &str,
     timeout_ms: u64,
     cancel: &AtomicBool,
@@ -336,13 +309,17 @@ pub(crate) fn run(
         session: session.into(),
         ..Default::default()
     };
-    let input = match input(provider, prompt, images) {
+    let input = match provider {
+        "claude" if !prompt.images.is_empty() => prompt.claude(),
+        _ => prompt.codex(),
+    };
+    let input = match input {
         Ok(input) => input,
         Err(error) => return Ok(AgentReport::refused(session, format!("{error:#}"))),
     };
     let start = Instant::now();
     let timeout = Duration::from_millis(timeout_ms);
-    let mut owned = match platform::launch(command(provider, agent, cwd, images, session)?) {
+    let mut owned = match platform::launch(command(provider, agent, cwd, prompt.images, session)?) {
         Ok(owned) => owned,
         Err(error) => {
             report.error = Some(format!("Could not start {}: {error}", agent.exe.display()));
@@ -508,6 +485,13 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
+    fn text(instruction: &str) -> Prompt<'_> {
+        Prompt {
+            instruction,
+            results: "",
+            images: &[],
+        }
+    }
     fn stand_in(script: &str) -> (Folder, Agent) {
         let dir = std::env::temp_dir()
             .canonicalize()
@@ -532,8 +516,7 @@ mod tests {
             "codex",
             &agent,
             &dir.0,
-            "$(id) and 'quotes'",
-            &[],
+            &text("$(id) and 'quotes'"),
             SESSION,
             20_000,
             &never,
@@ -547,20 +530,23 @@ mod tests {
 
     #[test]
     fn each_agent_gets_the_images_in_its_own_way() {
-        // The answer is the arguments and stdin that the agent got.
+        // The arguments and stdin that the agent got stay in two files.
         let (dir, agent) = stand_in(
             r#"dir=$(dirname "$0"); printf '%s\n' "$@" > "$dir/args"; cat > "$dir/stdin""#,
         );
-        let image = dir.0.join("a b.jpg").to_str().unwrap().to_owned();
-        std::fs::write(&image, "pixels").unwrap();
+        let path = dir.0.join("a b.jpg").to_str().unwrap().to_owned();
+        std::fs::write(&path, "pixels").unwrap();
         let never = AtomicBool::new(false);
-        let go = |provider: &str, images: &[String]| {
+        let go = |provider: &str, images: &[Image]| {
+            let prompt = Prompt {
+                images,
+                ..text("Look")
+            };
             run(
                 provider,
                 &agent,
                 &dir.0,
-                "Look",
-                images,
+                &prompt,
                 SESSION,
                 20_000,
                 &never,
@@ -569,31 +555,25 @@ mod tests {
             .unwrap()
         };
         let got = |name: &str| std::fs::read_to_string(dir.0.join(name)).unwrap();
-        let images = [image.clone()];
+        let images = [Image {
+            number: 1,
+            path: path.clone(),
+        }];
 
         go("codex", &images);
-        assert!(got("args").ends_with(&format!("--image={image}\n-\n")));
+        assert!(got("args").ends_with(&format!("--image={path}\n-\n")));
         assert_eq!(got("stdin"), "Look");
 
         go("claude", &images);
         assert!(got("args").contains("--input-format\nstream-json\n"));
         assert_eq!(got("stdin").lines().count(), 1);
-        let message: Value = serde_json::from_str(&got("stdin")).unwrap();
-        assert_eq!(
-            message["message"]["content"],
-            json!([
-                {"type": "text", "text": "Look"},
-                {"type": "image", "source": {
-                    "type": "base64", "media_type": "image/jpeg", "data": "cGl4ZWxz"
-                }}
-            ])
-        );
+        assert!(got("stdin").contains(r#""media_type":"image/jpeg""#));
 
         go("claude", &[]);
         assert!(!got("args").contains("--input-format"));
         assert_eq!(got("stdin"), "Look");
 
-        std::fs::remove_file(&image).unwrap();
+        std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(dir.0.join("args")).unwrap();
         for provider in ["claude", "codex"] {
             let error = go(provider, &images).error.unwrap();
@@ -612,8 +592,7 @@ mod tests {
             "claude",
             &agent,
             &dir.0,
-            "x",
-            &[],
+            &text("x"),
             SESSION,
             20_000,
             &never,
@@ -634,8 +613,7 @@ mod tests {
                 "claude",
                 agent,
                 &dir.0,
-                "x",
-                &[],
+                &text("x"),
                 SESSION,
                 20_000,
                 cancel,

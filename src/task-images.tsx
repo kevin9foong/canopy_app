@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ImageV1 } from "./board-api";
 
 /** Keeps the images of tasks in the profile, and reads them back. */
 export type TaskImages = {
@@ -53,6 +54,51 @@ export async function fitImage(file: Blob): Promise<Blob> {
   return as("image/jpeg");
 }
 
+/** The place of an image in the prompt. */
+export const marker = (number: number) => `[Image #${number}]`;
+
+/** The highest number of the images and of the markers in the text. */
+export function lastNumber(text: string, images: ImageV1[]) {
+  const written = [...text.matchAll(/\[Image #(\d{1,6})\]/g)];
+  return Math.max(
+    0,
+    ...images.map((image) => image.number),
+    ...written.map((match) => Number(match[1])),
+  );
+}
+
+// As a person types and deletes, so that Undo takes it back. An assignment
+// to the value would empty the undo history of the field.
+function type(field: HTMLTextAreaElement, from: number, to: number, text = "") {
+  field.focus();
+  field.setSelectionRange(from, to);
+  document.execCommand(text ? "insertText" : "delete", false, text);
+}
+
+/** Types markers at the cursor, with a space between them and a word. */
+export function addMarkers(field: HTMLTextAreaElement, numbers: number[]) {
+  const { value, selectionStart: from, selectionEnd: to } = field;
+  const before = from > 0 && !/\s/.test(value[from - 1]) ? " " : "";
+  const after = /[\s\p{P}]/u.test(value[to] ?? "") ? "" : " ";
+  type(field, from, to, before + numbers.map(marker).join(" ") + after);
+}
+
+/** Deletes each marker of an image, and the space that it leaves over. */
+export function removeMarkers(field: HTMLTextAreaElement, number: number) {
+  const text = marker(number);
+  for (;;) {
+    const { value } = field;
+    let from = value.indexOf(text);
+    if (from < 0) return;
+    let to = from + text.length;
+    const spaced = from === 0 || /\s/.test(value[from - 1]);
+    if (spaced && value[to] === " ") to++;
+    else if (value[from - 1] === " " && /\p{P}/u.test(value[to] ?? "")) from--;
+    type(field, from, to);
+    if (field.value === value) return;
+  }
+}
+
 function Thumbnail({
   path,
   label,
@@ -83,28 +129,29 @@ function Thumbnail({
 }
 
 export function Thumbnails({
-  paths,
+  images,
   read,
   remove,
 }: {
-  paths: string[];
+  images: ImageV1[];
   read: TaskImages["read"];
-  remove?: (path: string) => void;
+  remove?: (number: number) => void;
 }) {
-  if (!paths.length) return null;
+  if (!images.length) return null;
   return (
     <ul className="task-images" aria-label="Images">
-      {paths.map((path, index) => {
-        const label = `Image ${index + 1}`;
+      {images.map(({ number, path }) => {
+        const label = `Image ${number}`;
         return (
           <li key={path}>
             <Thumbnail path={path} label={label} read={read} />
+            <small aria-hidden="true">#{number}</small>
             {remove && (
               <button
                 type="button"
                 aria-label={"Remove " + label.toLowerCase()}
                 title="Remove"
-                onClick={() => remove(path)}
+                onClick={() => remove(number)}
               >
                 <svg viewBox="0 0 16 16" aria-hidden="true">
                   <path d="m4 4 8 8M12 4l-8 8" />

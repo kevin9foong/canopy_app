@@ -154,7 +154,7 @@ export function TaskPanel({
             {draft.instruction}
           </pre>
           {readImage && (
-            <Thumbnails paths={draft.images ?? []} read={readImage} />
+            <Thumbnails images={draft.images ?? []} read={readImage} />
           )}
         </section>
         <dl>

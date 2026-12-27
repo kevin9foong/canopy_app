@@ -53,22 +53,50 @@ export async function taskForm(page, origin, capture) {
 
   // The folder of the terminal in use comes first, not the first folder.
   assert.equal(await folder.inputValue(), "/work/site");
-  await prompt.fill("Make the page look like this");
+  const text = () => prompt.inputValue();
+  const cursor = (at) =>
+    prompt.evaluate((node, at) => node.setSelectionRange(at, at), at);
 
-  // An image goes to the task and not to the text. A large one gets smaller,
-  // and one of a type that no agent takes becomes a PNG.
+  // An image leaves a marker at the cursor, also in the middle of the text.
+  // A large image gets smaller, and one of a type that no agent takes
+  // becomes a PNG.
+  await prompt.fill("Turn this, into this");
+  await cursor("Turn this".length);
   assert.equal(await paste(300, 200), false);
   await drawn(1);
+  assert.equal(await text(), "Turn this [Image #1], into this");
+  await cursor((await text()).length);
   await paste(4000, 1000);
-  await drawn(2);
+  await page.keyboard.type("or ");
   await paste(40, 40, "image/bmp");
   await drawn(3);
-  assert.equal(await prompt.inputValue(), "Make the page look like this");
+  const all = "Turn this [Image #1], into this [Image #2] or [Image #3] ";
+  assert.equal(await text(), all);
+  // Undo takes the marker back, as it does for typed text.
+  await page.evaluate(() => document.execCommand("undo"));
+  assert.equal(await text(), all.replace("[Image #3] ", ""));
+  await page.evaluate(() => document.execCommand("redo"));
+  assert.equal(await text(), all);
   // Formatted text comes with a picture of it. The text is what counts.
   const formatted = { "text/plain": "a", "text/html": "<b>a</b>" };
   assert.equal(await paste(9, 9, "image/png", formatted), true);
   await capture("task-form");
+
+  // An image that goes takes its markers with it. The others keep their
+  // numbers, and a number does not come back while the text can name it.
   await button("Remove image 1", form).click();
+  await drawn(2);
+  const kept = "Turn this, into this [Image #2] or [Image #3] ";
+  assert.equal(await text(), kept);
+  await prompt.evaluate((node) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["damaged"], "image", { type: "image/png" }));
+    node.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+    );
+  });
+  await form.getByText("Could not read the pasted image.").waitFor();
+  assert.equal((await text()).trim(), kept.trim());
   await drawn(2);
 
   // The list and the picker fill the field, and a path can still be typed.
@@ -98,20 +126,29 @@ export async function taskForm(page, origin, capture) {
   await button("Save task", form).click();
 
   // The saved task shows its images, and editing keeps them.
-  await panel("Make the page look like this").waitFor();
+  await panel(kept.trim()).waitFor();
   await drawn(2);
   const saved = await page.evaluate(async () => {
-    const { images, cwd } = window.agents.saved(7);
-    return { cwd, images: await Promise.all(images.map(window.agents.image)) };
+    const { images, cwd, instruction } = window.agents.saved(7);
+    return {
+      cwd,
+      instruction: instruction.trim(),
+      numbers: images.map((image) => image.number),
+      images: await Promise.all(
+        images.map((image) => window.agents.image(image.path)),
+      ),
+    };
   });
   assert.deepEqual(saved, {
     cwd: "/work/other",
+    instruction: kept.trim(),
+    numbers: [2, 3],
     images: ["image/png 2000x500", "image/png 40x40"],
   });
-  await button("Edit", panel("Make the page look like this")).click();
+  await button("Edit", panel(kept.trim())).click();
   await drawn(2);
   await button("Save task", panel("Edit task")).click();
-  await panel("Make the page look like this").waitFor();
+  await panel(kept.trim()).waitFor();
   await drawn(2);
   console.log("Browser passed the task form: images and the folder");
 }

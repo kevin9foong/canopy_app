@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use canopy_scheduler::{Id, Input, Key, Store, Target, Task};
+use canopy_scheduler::{Id, Image, Input, Key, Store, Target, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use ts_rs::TS;
@@ -13,13 +13,21 @@ pub struct InputV1 {
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct ImageV1 {
+    /// The number in the marker of the image, such as `[Image #1]`.
+    pub number: u32,
+    pub path: String,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DraftV1 {
     pub title: String,
     pub instruction: String,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
-    pub images: Vec<String>,
+    pub images: Vec<ImageV1>,
     pub project: String,
     pub cwd: String,
     pub provider: String,
@@ -52,6 +60,17 @@ pub enum BoardActionV1 {
     Remove {
         id: u32,
     },
+}
+
+impl From<ImageV1> for Image {
+    fn from(ImageV1 { number, path }: ImageV1) -> Self {
+        Self { number, path }
+    }
+}
+impl From<Image> for ImageV1 {
+    fn from(Image { number, path }: Image) -> Self {
+        Self { number, path }
+    }
 }
 
 impl TryFrom<DraftV1> for Task {
@@ -93,7 +112,7 @@ impl TryFrom<DraftV1> for Task {
         let task = Task {
             title: d.title,
             instruction: d.instruction,
-            images: d.images,
+            images: d.images.into_iter().map(Into::into).collect(),
             project: d.project,
             cwd: d.cwd,
             provider: d.provider,
@@ -133,7 +152,7 @@ impl TryFrom<Task> for DraftV1 {
         Ok(Self {
             title: t.title,
             instruction: t.instruction,
-            images: t.images,
+            images: t.images.into_iter().map(Into::into).collect(),
             project: t.project,
             cwd: t.cwd,
             provider: t.provider,
@@ -246,6 +265,7 @@ fn board_bindings_match() {
     let mut source = "// Generated from src/board.rs\n".to_string();
     for decl in [
         InputV1::decl(),
+        ImageV1::decl(),
         DraftV1::decl(),
         CardV1::decl(),
         BoardActionV1::decl(),

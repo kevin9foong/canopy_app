@@ -62,10 +62,11 @@ pub fn sweep(profile: &Path, store: &Store) -> Result<()> {
         let file = file?;
         let name = file.file_name().to_string_lossy().into_owned();
         let path = file.path();
-        let used = tasks
-            .iter()
-            .any(|(_, task)| task.images.iter().any(|image| Path::new(image) == path))
-            || drafts.iter().any(|draft| draft.contains(&name));
+        let used = tasks.iter().any(|(_, task)| {
+            task.images
+                .iter()
+                .any(|image| Path::new(&image.path) == path)
+        }) || drafts.iter().any(|draft| draft.contains(&name));
         if !used {
             fs::remove_file(path)?;
         }
@@ -76,7 +77,7 @@ pub fn sweep(profile: &Path, store: &Store) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use canopy_scheduler::Task;
+    use canopy_scheduler::{Image, Task};
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -111,7 +112,10 @@ mod tests {
         let [saved, typed, gone] = [save(&dir, PNG)?, save(&dir, PNG)?, save(&dir, PNG)?];
         let mut task = Task::new("Look", "Look at this");
         task.provider = "claude".into();
-        task.images = vec![saved.clone()];
+        task.images = vec![Image {
+            number: 1,
+            path: saved.clone(),
+        }];
         let key = store.create(task)?;
         let draft = serde_json::json!({ "images": [typed] }).to_string();
         store.backup("draft", Some(&draft), 1)?;

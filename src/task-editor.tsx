@@ -1,13 +1,16 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { CardV1, DraftV1 } from "./board-api";
+import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
 import { before, followers } from "./flow";
 import { AgentMark } from "./flow-chart";
 import { agentName } from "./task-panel";
 import {
   Thumbnails,
+  addMarkers,
   fitImage,
+  lastNumber,
   pastedImages,
+  removeMarkers,
   type TaskImages,
 } from "./task-images";
 
@@ -36,7 +39,7 @@ export function draftFrom(
   form: {
     title: string;
     instruction: string;
-    images: string[];
+    images: ImageV1[];
     provider: string;
     cwd: string;
     after: number[];
@@ -127,10 +130,10 @@ export function TaskEditor({
   );
   const [busy, setBusy] = useState(false);
   const cwd = useRef<HTMLInputElement>(null);
-  // The ref has the paths before the next render, for a backup.
+  // The ref has the images before the next render, for a backup.
   const pasted = useRef(old?.images ?? []);
   const [shown, setShown] = useState(pasted.current);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(0);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const agent = provider !== "shell";
@@ -173,10 +176,14 @@ export function TaskEditor({
     const draft = read(next);
     checkpoint?.(edited.current ? draft : { ...draft, instruction: "" });
   }
-  function keepImages(paths: string[]) {
-    pasted.current = paths;
-    setShown(paths);
+  function keepImages(next: ImageV1[]) {
+    pasted.current = [...next].sort((a, b) => a.number - b.number);
+    setShown(pasted.current);
     touch();
+  }
+  function removeImage(number: number) {
+    removeMarkers(prompt.current!, number);
+    keepImages(pasted.current.filter((image) => image.number !== number));
   }
   async function addImages(files: File[]) {
     // The local Codex server that Canopy uses on Windows gets only text.
@@ -188,18 +195,26 @@ export function TaskEditor({
       );
       return;
     }
-    setAdding(true);
+    const field = prompt.current!;
+    const first = lastNumber(field.value, pasted.current) + 1;
+    const added = files.map((file, index) => ({ file, number: first + index }));
+    // The markers go in before the files are ready, while the cursor is
+    // still at the place of the paste.
+    addMarkers(
+      field,
+      added.map(({ number }) => number),
+    );
+    setAdding((count) => count + 1);
     setError("");
-    try {
-      for (const file of files) {
+    for (const { file, number } of added)
+      try {
         const path = await images.save(await fitImage(file));
-        keepImages([...pasted.current, path]);
+        keepImages([...pasted.current, { number, path }]);
+      } catch (reason) {
+        removeImage(number);
+        setError(reason instanceof Error ? reason.message : String(reason));
       }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setAdding(false);
-    }
+    setAdding((count) => count - 1);
   }
   function setFolder(path: string) {
     cwd.current!.value = path;
@@ -277,19 +292,12 @@ export function TaskEditor({
               const files = pastedImages(event.clipboardData);
               if (!files.length) return;
               event.preventDefault();
-              if (!busy && !adding) void addImages(files);
+              if (!busy) void addImages(files);
             }}
           />
         </label>
         {agent && images && (
-          <Thumbnails
-            paths={shown}
-            read={images.read}
-            remove={(path) => {
-              keepImages(pasted.current.filter((other) => other !== path));
-              prompt.current?.focus();
-            }}
-          />
+          <Thumbnails images={shown} read={images.read} remove={removeImage} />
         )}
         {agents.length > 1 && (
           <fieldset className="agents">
@@ -399,7 +407,7 @@ export function TaskEditor({
           <button
             type="submit"
             className="primary"
-            disabled={busy || adding || picking}
+            disabled={busy || adding > 0 || picking}
           >
             {!card && joins(picked) ? "Add and run" : "Save task"}
           </button>

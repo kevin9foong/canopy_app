@@ -5,7 +5,7 @@ import { draftFrom, nameOf } from "./task-editor";
 const form = {
   title: " ",
   instruction: "\n  Fix the login test  \nThen stop.",
-  images: ["/profile/task-images/1.png"],
+  images: [{ number: 1, path: "/profile/task-images/1.png" }],
   provider: "claude",
   cwd: " /work ",
   after: [2],

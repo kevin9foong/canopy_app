@@ -65,10 +65,20 @@ export const keyTasks = [
     budget: 5,
     start: first,
     async run(user, page) {
-      await user.press("Meta+Shift+S");
+      // A build can have a key for this. A try that is not counted tells.
+      const key = "Meta+Shift+O";
+      await page.keyboard.press(key);
       await page.waitForTimeout(100);
-      await user.press("End");
-      await user.press("Enter");
+      if (await dialog(page).count()) {
+        await page.keyboard.press("Escape");
+        await focused(page, 1);
+        await user.press(key);
+      } else {
+        await user.press("Meta+Shift+S");
+        await page.waitForTimeout(100);
+        await user.press("End");
+        await user.press("Enter");
+      }
       await dialog(page).waitFor();
       const folders = dialog(page).getByRole("combobox", { name: "Folders" });
       const inFolders = () =>

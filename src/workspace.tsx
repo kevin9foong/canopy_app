@@ -1178,6 +1178,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setSettings(false);
     setPreview(undefined);
   }, [empty]);
+  // New tab waits for Enter. It takes no focus while the close that emptied
+  // the window runs, because it is disabled then.
+  const firstTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (empty && !switching && document.activeElement === document.body)
+      firstTab.current?.focus();
+  }, [empty, switching]);
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (ahead.has(event)) return;
@@ -1542,7 +1549,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       <div className="empty-window">
         <p>No tabs in this window</p>
         <button
-          autoFocus
+          ref={firstTab}
           disabled={switching}
           aria-keyshortcuts={
             mac ? ariaShortcut("terminal.new", "mac", keys) : undefined

@@ -5,6 +5,7 @@ import {
   findPaths,
   fileBeside,
   imageType,
+  linkedFile,
   pathRanges,
   webAddress,
   type Cell,
@@ -233,4 +234,21 @@ test("an address that is not a file for Preview on this computer is not read", (
     "",
   ])
     expect(fileBeside("docs/plan.md", href)).toBeUndefined();
+});
+
+test("a link to a file of this computer opens when Preview shows its kind", () => {
+  expect(linkedFile("file:///tmp/a%20b/images/2.png")).toBe(
+    "/tmp/a b/images/2.png",
+  );
+  expect(linkedFile("file://localhost/tmp/plan.md")).toBe("/tmp/plan.md");
+  expect(linkedFile("file:///C:/work/a.png")).toBe("C:/work/a.png");
+  for (const uri of [
+    "file:///tmp/run.sh",
+    "file://server/share/a.png",
+    "file:////server/share/a.png",
+    "file:///%2Fserver/share/a.png",
+    "javascript:alert(1)//a.png",
+    "https://example.com/a.png",
+  ])
+    expect(linkedFile(uri), uri).toBeUndefined();
 });

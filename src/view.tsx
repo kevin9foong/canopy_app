@@ -29,7 +29,7 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
-import { pathRanges, webAddress, type Cell } from "./file-links";
+import { linkedFile, pathRanges, webAddress, type Cell } from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -182,6 +182,10 @@ export function App({
     const openWebLink = (event: MouseEvent, uri: string) => {
       if (!(mac ? event.metaKey : event.ctrlKey)) return;
       if (/^https?:\/\//.test(uri)) follow.current?.(uri);
+      else {
+        const path = linkedFile(uri);
+        if (path) show.current?.(path);
+      }
     };
     const hint = (shown: boolean) => {
       if (shown) node.title = linkHint;
@@ -189,7 +193,10 @@ export function App({
     };
     term.options.linkHandler = {
       activate: openWebLink,
-      hover: () => hint(true),
+      // A program can link its text to a file, such as an image that you
+      // pasted. openWebLink opens only web addresses and those files.
+      allowNonHttpProtocols: true,
+      hover: (_, uri) => hint(/^https?:/.test(uri) || !!linkedFile(uri)),
       leave: () => hint(false),
     };
     term.loadAddon(

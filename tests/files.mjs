@@ -639,6 +639,26 @@ export async function files(page, origin, capture) {
     await focused();
     await red(true);
 
+    // The text of a link to an image opens the image in Preview.
+    await say(
+      "\x1b]8;;file:///pictures/2.png\x1b\\[Image #2]\x1b]8;;\x1b\\ " +
+        "\x1b]8;;file:///bin/run.sh\x1b\\[Script]\x1b]8;;\x1b\\\r\n",
+    );
+    await page.evaluate(
+      (png) => window.canopyDesk.file("/pictures/2.png", png, true),
+      png,
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "[Script]" }).waitFor();
+    const reads = (await read()).length;
+    await click("[Script]", modifier);
+    // The space in a link is drawn as another character, so look past it.
+    await click("#2]");
+    assert.equal((await read()).length, reads);
+    await click("#2]", modifier);
+    await dialog.waitFor();
+    assert.equal((await read()).at(-1), "1 /pictures/2.png");
+    await close();
+
     // On a display with two device pixels for each point, the picture
     // layer has the device pixels and shows at the size of the screen. A
     // picture is as large on the screen as on a display with one.

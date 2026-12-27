@@ -83,9 +83,6 @@ export function fileText(data: ArrayBuffer): string {
   return new TextDecoder(encoding).decode(data);
 }
 
-// The document takes the keyboard without a ring when it opens. Tab shows one.
-const quiet = { preventScroll: true, focusVisible: false } as FocusOptions;
-
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
 export function Preview({
@@ -151,7 +148,7 @@ export function Preview({
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     if (!dialog.current?.contains(document.activeElement))
-      body.current?.focus(quiet);
+      body.current?.focus();
     setLost("");
   }, [source]);
   // A link to another document or image opens it here.
@@ -182,7 +179,7 @@ export function Preview({
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    body.current?.focus(quiet);
+    body.current?.focus();
     return () => element.close();
   }, []);
 
@@ -200,7 +197,7 @@ export function Preview({
       onClick={() => {
         const active = document.activeElement;
         if (active === dialog.current || active === document.body)
-          body.current?.focus(quiet);
+          body.current?.focus({ preventScroll: true });
       }}
     >
       <header className="dialog-header">
@@ -253,6 +250,13 @@ export function Preview({
         role="region"
         aria-label="Preview content"
         tabIndex={0}
+        // The document has the keyboard when it opens, which needs no ring.
+        // A person who comes back to it with Tab sees one.
+        onKeyUp={({ key, target, currentTarget }) => {
+          if (key === "Tab" && target === currentTarget)
+            currentTarget.dataset.reached = "";
+        }}
+        onBlur={({ currentTarget }) => delete currentTarget.dataset.reached}
       >
         {"cut" in source && source.cut && (
           <p className="preview-empty">

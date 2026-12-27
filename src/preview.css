@@ -152,6 +152,9 @@
   user-select: text;
 }
 .preview-body:focus-visible {
+  outline: none;
+}
+.preview-body[data-reached] {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

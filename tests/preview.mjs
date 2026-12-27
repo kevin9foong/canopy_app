@@ -86,6 +86,16 @@ export async function preview(page, origin) {
     await page.keyboard.press(chord);
     await body.getByText("Report done.", { exact: true }).waitFor();
     assert.equal(await body.getByText("user@host").count(), 0);
+    // The document has the keyboard, and draws a ring only after Tab.
+    const ring = () =>
+      body.evaluate((body) => [
+        body === document.activeElement,
+        getComputedStyle(body).outlineStyle,
+      ]);
+    assert.deepEqual(await ring(), [true, "none"]);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.deepEqual(await ring(), [true, "solid"]);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await terminal();

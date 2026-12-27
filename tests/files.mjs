@@ -516,18 +516,6 @@ export async function files(page, origin, capture) {
         (body) => body.scrollTop + body.clientHeight >= body.scrollHeight - 1,
       );
     }
-    // The document shows that it has the keyboard only after Tab went to it.
-    const ring = () =>
-      dialog
-        .locator(".preview-body")
-        .evaluate((body) => [
-          body === document.activeElement,
-          getComputedStyle(body).outlineStyle,
-        ]);
-    assert.deepEqual(await ring(), [true, "none"]);
-    await dialog.getByRole("button", { name: "Close" }).focus();
-    await page.keyboard.press("Tab");
-    assert.deepEqual(await ring(), [true, "solid"]);
     // The last line is above the message.
     const [end, message] = await Promise.all([
       dialog.getByText("The end.").boundingBox(),

@@ -254,8 +254,8 @@ footer button:hover {
   color: var(--accent);
   border-color: var(--control);
 }
-.terminal-diagram[data-tight]:not([data-source], :hover)
-  .terminal-diagram-actions {
+/* Source always shows: nothing else says that the text is still there. */
+.terminal-diagram[data-tight]:not(:hover) [data-action="enlarge"] {
   opacity: 0;
 }
 .terminal-diagram[data-source] [data-action="enlarge"] {

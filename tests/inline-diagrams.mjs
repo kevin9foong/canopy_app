@@ -74,6 +74,16 @@ export async function inlineDiagrams(page, origin, capture) {
   assert.ok(Math.abs(placed.x + placed.width - label.x - width) < 1);
   await capture?.("inline-diagram");
 
+  // With no room beside the drawing, Source still shows without the pointer.
+  const seen = (name) =>
+    button(name).evaluate((node) => getComputedStyle(node).opacity === "1");
+  await page.mouse.move(0, 0);
+  assert.ok(await drawing.evaluate((item) => "tight" in item.dataset));
+  assert.equal(await seen("Source"), true);
+  assert.equal(await seen("Enlarge"), false);
+  await picture.hover();
+  assert.equal(await seen("Enlarge"), true);
+
   // Once it is known, nothing asks again.
   const asked = await asks();
   await page.waitForTimeout(1300);

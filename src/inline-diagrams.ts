@@ -208,7 +208,7 @@ export function inlineDiagrams(
     const drawing = made.reduce((best, one) =>
       scale(one) > scale(best) ? one : best,
     );
-    // With no room beside the picture, the buttons wait for the pointer.
+    // With no room beside the picture, Enlarge waits for the pointer.
     item.toggleAttribute(
       "data-tight",
       (wide - drawing.width * scale(drawing)) / 2 < besides,

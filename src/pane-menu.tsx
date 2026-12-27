@@ -27,7 +27,7 @@ export interface MenuPosition {
   above?: boolean;
 }
 export type TabAction =
-  "new" | "reopen" | "rename" | "close" | "others" | "right";
+  "new" | "reopen" | "rename" | "close" | "others" | "after";
 
 /** A menu at a point of the window. The arrow keys move through its items,
  * and Escape, Tab or a press outside it closes it. */
@@ -107,7 +107,8 @@ export function TabMenu({
   reopen,
   rename,
   others,
-  right,
+  after,
+  below,
   choose,
   close,
 }: {
@@ -117,9 +118,11 @@ export function TabMenu({
   reopen: boolean;
   // A tab can take a name.
   rename: boolean;
-  // There are other tabs, and tabs to the right of this one.
+  // There are other tabs, and tabs after this one.
   others: boolean;
-  right: boolean;
+  after: boolean;
+  // The tabs are a list from top to bottom, as in the sidebar.
+  below: boolean;
   choose: (action: TabAction) => void;
   close: (focus: boolean) => void;
 }) {
@@ -179,8 +182,8 @@ export function TabMenu({
       >
         Close other tabs
       </button>
-      <button role="menuitem" disabled={!right} onClick={() => choose("right")}>
-        Close tabs to the right
+      <button role="menuitem" disabled={!after} onClick={() => choose("after")}>
+        {below ? "Close tabs below" : "Close tabs to the right"}
       </button>
     </Menu>
   );

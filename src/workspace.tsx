@@ -1984,7 +1984,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           reopen={!!manager.reopen && reopenable > 0}
           rename={!!manager.rename}
           others={groups.length > 1}
-          right={groups.indexOf(menuTab!) < groups.length - 1}
+          after={groups.indexOf(menuTab!) < groups.length - 1}
+          below={expanded}
           choose={(action) => chooseTab(action, menuTab?.id ?? menu.id)}
           close={(restore) => {
             setMenu(undefined);

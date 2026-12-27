@@ -912,6 +912,7 @@ export async function tabs(page, origin) {
   const cross = await strip
     .locator(".tab[data-current] .tab-close")
     .boundingBox();
+  assert.deepEqual([cross.width, cross.height], [24, 24]);
   await page.mouse.dblclick(
     cross.x + cross.width / 2,
     cross.y + cross.height / 2,

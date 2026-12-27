@@ -55,6 +55,20 @@ export async function titlebar(page, origin) {
   await page.evaluate(() => window.canopyDesk.title(2, "vim notes.md"));
   await title.filter({ hasText: "vim notes.md" }).waitFor();
   const head = await title.boundingBox();
+  // A title that is too long ends before the room at the edge of the window,
+  // and its tooltip has the whole of it.
+  const last = {
+    x: head.x + head.width - 80,
+    y: head.y + 4,
+    width: 80,
+    height: head.height - 8,
+  };
+  const clear = await page.screenshot({ clip: last });
+  const long = "Find why the import of invoices stops ".repeat(6).trim();
+  await page.evaluate((name) => window.canopyDesk.title(2, name), long);
+  await title.filter({ hasText: long }).waitFor();
+  assert.ok(clear.equals(await page.screenshot({ clip: last })));
+  assert.equal(await title.getAttribute("title"), long);
   await page.mouse.dblclick(head.x + head.width - 60, head.y + 19);
   assert.deepEqual((await moves()).slice(3), ["drag", "zoom"]);
   await page.keyboard.press("Meta+b");

@@ -1801,7 +1801,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       {overlay && expanded && (
-        <header className="window-title">{labelOf(group).label}</header>
+        <header className="window-title" title={labelOf(group).label}>
+          {labelOf(group).label}
+        </header>
       )}
       {strip && (
         <TabStrip

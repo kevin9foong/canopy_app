@@ -188,9 +188,10 @@ export function TabMenu({
         <button
           key={project}
           role="menuitem"
+          title={label}
           onClick={() => choose({ project })}
         >
-          Move to {label}
+          <span>Move to {label}</span>
         </button>
       ))}
       {destinations.length > 0 && <hr />}
@@ -306,9 +307,10 @@ export function PaneMenu({
             <button
               key={"g" + target}
               role="menuitem"
+              title={label}
               onClick={() => choose({ window: destinations.current, target })}
             >
-              Move to “{label}”
+              <span>Move to “{label}”</span>
             </button>
           ))}
           <button

@@ -233,6 +233,8 @@ export function Splits({ tree, onChange, renderPane, onResizeEnd }: Props) {
                   );
               }}
               onLostPointerCapture={onResizeEnd}
+              // As on the edge of the sidebar, a double-click undoes a drag.
+              onDoubleClick={() => onChange(equalize(tree))}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === "Escape") {
                   event.preventDefault();

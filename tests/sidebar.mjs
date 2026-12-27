@@ -118,6 +118,16 @@ export async function sidebar(page, origin) {
   ];
   const middle = (side.x + side.width + 1120) / 2;
   assert.ok(Math.abs(line.x + line.width / 2 - middle) < 1);
+  // The smallest window puts the two buttons under each other, with a gap.
+  await page.setViewportSize({ width: 450, height: 320 });
+  await page.waitForFunction(() => {
+    const [upper, lower] = Array.from(
+      document.querySelectorAll(".empty-window button"),
+      (button) => button.getBoundingClientRect(),
+    );
+    return lower && lower.top - upper.bottom >= 8;
+  });
+  await page.setViewportSize({ width: 1120, height: 720 });
 
   // The key for the sidebar works, and leaves the choice for tabs alone.
   await press("Meta+b");

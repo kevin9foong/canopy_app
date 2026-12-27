@@ -34,7 +34,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Open another window | On macOS press ⌘N. The window starts a shell in the project and folder of the current pane. On Windows, use **Move to new window** in Pane actions |
 | Group work by folder | Choose **New project…** at the end of the sidebar. The tabs of a project are listed under their folder. Select a folder to open a tab in it. A new tab from the keyboard or the plus button is in the same project and folder as the current tab. The pencil beside a project edits or deletes it |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
-| Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
+| Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= or a double-click on a divider makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
 | Type the path of a file | Drag the file from another app onto a pane. The path is quoted for the shell, and that pane takes the keyboard |

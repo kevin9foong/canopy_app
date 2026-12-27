@@ -580,6 +580,26 @@ export async function panes(page, origin) {
       await page.keyboard.type("typed");
       await page.waitForFunction(() => window.canopyDesk.typed(2) === "typed");
     },
+    async "a double-click on a divider makes the panes equal"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      const divider = page.locator(".split-divider");
+      const middle = async () => {
+        const box = await divider.boundingBox();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      };
+      const equal = await middle();
+      await page.mouse.move(...equal);
+      await page.mouse.down();
+      await page.mouse.move(equal[0] - 120, equal[1], { steps: 4 });
+      await page.mouse.up();
+      const dragged = await middle();
+      assert.equal(dragged[0], equal[0] - 120);
+      await page.mouse.dblclick(...dragged);
+      assert.deepEqual(await middle(), equal);
+      await focused(2);
+    },
     async "the close question counts the tabs that are left"() {
       await open();
       for (const id of [2, 3, 4]) {

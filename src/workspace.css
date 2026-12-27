@@ -9,8 +9,9 @@
 }
 .window-title {
   grid-area: tabs;
-  display: grid;
-  place-items: center;
+  /* A block shortens a long title. A grid lets it run off the window. */
+  text-align: center;
+  line-height: var(--titlebar);
   height: var(--titlebar);
   box-sizing: border-box;
   padding: 0 84px;
@@ -234,7 +235,18 @@
 }
 .empty-window {
   place-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   text-align: center;
+}
+/* Only the buttons share a line. */
+.empty-window > :not(button) {
+  flex: 1 0 100%;
+}
+.empty-window p {
+  margin: 0 0 5px;
 }
 .empty-window button,
 .pane-confirm button:not(.plain) {
@@ -245,7 +257,6 @@
   border-radius: var(--r-control);
   padding: 6px 12px;
 }
-.empty-window button + button,
 .pane-confirm button + button {
   margin-left: 8px;
 }
@@ -301,6 +312,12 @@
   font: inherit;
   padding: 0 10px;
   border-radius: 4px;
+  white-space: nowrap;
+}
+/* An item with the name of a tab or a project has one line, as the others. */
+.pane-menu button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pane-menu button:is(:hover, :focus):enabled {
   background: #354052;

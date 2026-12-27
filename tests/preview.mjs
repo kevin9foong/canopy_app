@@ -466,6 +466,124 @@ export async function preview(page, origin) {
   assert.equal(await clipboard(), code.join("\n"));
   await close();
 
+  // A table with many columns gets a wider dialog, and the text around it
+  // keeps the length of its lines. All of its columns are in view, and none
+  // has one word on each line.
+  const wide = [
+    "| Component | Module | Owner | Current p50 (ms) | Current p99 (ms) | Target p99 (ms) | Risk | Notes |",
+    "| --- | --- | --- | ---: | ---: | ---: | --- | --- |",
+    "| Snapshot copy | `src/session/ring.rs` | runtime | 0.4 | 3.1 | 1.0 | low | Copies 256 KiB under the lock, so the reader waits |",
+    "| Sequence read | `src/session/seq.rs` | runtime | 0.1 | 0.2 | 0.2 | high | Must move inside the same lock as the copy |",
+  ];
+  const prose =
+    "This paragraph is long enough to fold, and its lines are as long as the lines of a document that has no table, because a longer line is hard to read.";
+  const narrow = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await print(ran([prose, "", ...wide]), "seq.rs");
+  await page.keyboard.press("Control+Shift+R");
+  const table = body.locator(".md-table");
+  await table.waitFor();
+  const cells = await table.evaluate((table) => {
+    const edge = table.getBoundingClientRect().right;
+    return {
+      hidden: [...table.querySelectorAll("th")]
+        .filter((cell) => cell.getBoundingClientRect().right > edge + 1)
+        .map((cell) => cell.textContent),
+      lines: Math.max(
+        ...[...table.querySelectorAll("td")].map((cell) => {
+          const text = document.createRange();
+          text.selectNodeContents(cell);
+          const tops = [...text.getClientRects()].map((line) => line.bottom);
+          return new Set(tops.map((bottom) => Math.round(bottom / 9))).size;
+        }),
+      ),
+    };
+  });
+  assert.deepEqual(cells.hidden, []);
+  assert.ok(cells.lines <= 3, `${cells.lines} lines in a cell`);
+  const line = await body.getByText(prose).boundingBox();
+  assert.ok(line.width <= 668, `a line ${line.width} wide`);
+  // The table copies as a table, and as its Markdown for a plain text field.
+  await body.getByRole("button", { name: "Copy", exact: true }).click();
+  await body.getByRole("button", { name: "Copied" }).waitFor();
+  const sheet = await clipboard();
+  assert.equal(sheet["text/plain"], wide.join("\n"));
+  assert.deepEqual(
+    await page.evaluate((html) => {
+      const [table] = new DOMParser().parseFromString(html, "text/html").body
+        .children;
+      return [...table.rows].map((row) => row.cells[7].textContent);
+    }, sheet["text/html"]),
+    [
+      "Notes",
+      "Copies 256 KiB under the lock, so the reader waits",
+      "Must move inside the same lock as the copy",
+    ],
+  );
+  await close();
+  // In a small window the table is wider than the dialog. It fades out at
+  // the side where it goes on, and nowhere else.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.keyboard.press("Control+Shift+R");
+  await table.waitFor();
+  const faded = async () => {
+    // The dialog is not see-through any more.
+    await dialog.evaluate((dialog) =>
+      Promise.all(dialog.getAnimations().map(({ finished }) => finished)),
+    );
+    const box = await table
+      .locator("th")
+      .first()
+      .evaluate((cell) => {
+        const { top, height } = cell.getBoundingClientRect();
+        const { left, right } = cell
+          .closest(".md-table")
+          .getBoundingClientRect();
+        return { left, right, y: top + height - 6 };
+      });
+    // The fill of the header row, just inside each side of the table.
+    const colour = async (x) => {
+      const shot = await page.screenshot({
+        clip: { x, y: box.y, width: 1, height: 1 },
+      });
+      return page.evaluate(async (png) => {
+        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+        const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+        canvas.drawImage(await createImageBitmap(new Blob([bytes])), 0, 0);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      }, shot.toString("base64"));
+    };
+    const outside = await colour(box.left - 4);
+    const gone = async (x) =>
+      (await colour(x)).every((part, at) => Math.abs(part - outside[at]) < 3);
+    return { left: await gone(box.left + 3), right: await gone(box.right - 3) };
+  };
+  assert.deepEqual(await faded(), { left: false, right: true });
+  await table.hover();
+  await page.mouse.wheel(150, 0);
+  await page.waitForFunction(
+    () => document.querySelector(".md-table").scrollLeft === 150,
+  );
+  assert.deepEqual(await faded(), { left: true, right: true });
+  await page.mouse.wheel(4000, 0);
+  await page.waitForFunction(() => {
+    const table = document.querySelector(".md-table");
+    return table.scrollLeft + table.clientWidth >= table.scrollWidth - 1;
+  });
+  assert.deepEqual(await faded(), { left: true, right: false });
+  await close();
+  // A small table is as wide as its words, and it has nothing to fade.
+  await print(
+    ran(["| Step | Risk |", "| --- | --- |", "| 1 | tiny |"]),
+    "tiny",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await table.waitFor();
+  assert.ok((await table.boundingBox()).width < 200);
+  assert.deepEqual(await faded(), { left: false, right: false });
+  await close();
+  await page.setViewportSize(narrow);
+
   // Drags from the first visible character of one text to the end of
   // another, and opens the selection.
   const drag = async (from, to) => {

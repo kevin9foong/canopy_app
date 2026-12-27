@@ -2,8 +2,13 @@
   --surface: #1c1f25;
   --raised: var(--box);
   --line: #3a414d;
+  /* The text of a document keeps this width. The dialog is wider only for a
+     table that needs it. */
+  --text: 668px;
   box-sizing: border-box;
-  width: min(54em, 94vw);
+  width: fit-content;
+  min-width: min(var(--text) + 2 * var(--gutter) + 2px, 94vw);
+  max-width: 94vw;
   max-height: 88vh;
   padding: 0;
   background: var(--surface);
@@ -26,8 +31,15 @@
 }
 /* Labels and buttons are no part of the text that a person selects. */
 .preview header,
-.md-code figcaption {
+.md-code figcaption,
+.md-table-block > .copy-button {
   user-select: none;
+}
+/* A long name makes the dialog no wider. */
+.preview > :not(.preview-body) {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
 }
 .preview header {
   display: flex;
@@ -151,6 +163,9 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+.preview-body > :not(.md-table-block) {
+  max-width: var(--text);
+}
 .preview-body:focus-visible {
   outline: none;
 }
@@ -179,7 +194,7 @@
   color: var(--muted);
 }
 .preview-body :is(p, ul, ol, blockquote, hr),
-.preview-body :is(.md-table, .md-code, .md-plain) {
+.preview-body :is(.md-code, .md-plain) {
   margin: 0.7em 0;
 }
 .preview-body :is(ul, ol) {
@@ -282,15 +297,52 @@
 .md-code pre {
   padding: 10px 12px;
 }
-/* Words stay whole, so a table wider than the document scrolls. */
+/* A table is as wide as its words, up to the width of the dialog. */
+.preview-body .md-table-block {
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 0.7em;
+}
+.preview-body .md-table-block[data-fills] {
+  width: auto;
+}
+.md-table-block > .copy-button {
+  display: block;
+  margin: 0 0 1px auto;
+  padding: 2px 8px;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+/* Words stay whole, so a table wider than the dialog scrolls. */
 .md-table {
+  --before: 0px;
+  --after: 0px;
   overflow: auto;
   overflow-wrap: normal;
+}
+.md-table[data-before] {
+  --before: 48px;
+}
+.md-table[data-after] {
+  --after: 48px;
+}
+.md-table:is([data-before], [data-after]):not(:focus-visible) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--before) calc(100% - var(--after)),
+    transparent
+  );
 }
 .md-table table {
   border-collapse: collapse;
 }
+[data-fills] > .md-table table {
+  min-width: 100%;
+}
 .md-table :is(th, td) {
+  max-width: 22em;
   padding: 5px 12px;
   border: 1px solid var(--line);
   text-align: left;

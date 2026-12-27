@@ -1,5 +1,5 @@
 import type { Token, Tokens } from "marked";
-import { decode, drawn, parse } from "./markdown";
+import { decode, drawn, parse, plain } from "./markdown";
 import { fenceDiagrams } from "./preview-text";
 
 /** A code block whose fence no run of backticks in the text can close. */
@@ -163,27 +163,6 @@ function inline(tokens: Token[] | undefined, linked = false): string {
           return escape(token.text);
         default:
           return escape(token.raw);
-      }
-    })
-    .join("");
-}
-
-// The words of a cell, for a table that is drawn with characters.
-function plain(tokens: Token[]): string {
-  return (tokens as Tokens.Generic[])
-    .map((token) => {
-      switch (token.type) {
-        case "codespan":
-        case "escape":
-          return token.text;
-        case "br":
-          return " ";
-        case "image":
-          return decode(token.text || token.href);
-        case "text":
-          return token.tokens ? plain(token.tokens) : decode(token.text);
-        default:
-          return token.tokens ? plain(token.tokens) : token.raw;
       }
     })
     .join("");

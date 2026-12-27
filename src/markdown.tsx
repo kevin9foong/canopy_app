@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -202,6 +203,27 @@ export function decode(text: string): string {
   );
 }
 
+/** The words that a part of a line shows. */
+export function plain(tokens: Token[]): string {
+  return (tokens as Tokens.Generic[])
+    .map((token) => {
+      switch (token.type) {
+        case "codespan":
+        case "escape":
+          return token.text;
+        case "br":
+          return " ";
+        case "image":
+          return decode(token.text || token.href);
+        case "text":
+          return token.tokens ? plain(token.tokens) : decode(token.text);
+        default:
+          return token.tokens ? plain(token.tokens) : token.raw;
+      }
+    })
+    .join("");
+}
+
 function blocks(tokens: Token[], follow: Follow): ReactNode[] {
   return tokens.map((token, key) =>
     block(token as Tokens.Generic, key, follow),
@@ -264,31 +286,8 @@ function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {
           readOnly
         />
       );
-    case "table": {
-      const table = token as Tokens.Table;
-      const cell = (item: Tokens.TableCell, index: number) => {
-        const Tag = item.header ? "th" : "td";
-        return (
-          <Tag key={index} style={{ textAlign: item.align ?? undefined }}>
-            {inline(item.tokens, follow)}
-          </Tag>
-        );
-      };
-      return (
-        <div key={key} className="md-table" tabIndex={0}>
-          <table>
-            <thead>
-              <tr>{table.header.map(cell)}</tr>
-            </thead>
-            <tbody>
-              {table.rows.map((row, index) => (
-                <tr key={index}>{row.map(cell)}</tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    }
+    case "table":
+      return <Table key={key} table={token as Tokens.Table} follow={follow} />;
     case "hr":
       return <hr key={key} />;
     case "html":
@@ -350,6 +349,73 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
         return token.raw;
     }
   });
+}
+
+/** A table with a button that copies it. One that is wider than the dialog
+ * scrolls, and fades at each side where it goes on. */
+function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = scroller.current!;
+    const look = () => {
+      const hidden = box.scrollWidth - box.clientWidth;
+      box.toggleAttribute("data-before", box.scrollLeft > 1);
+      box.toggleAttribute("data-after", hidden - box.scrollLeft > 1);
+    };
+    const sizes = new ResizeObserver(look);
+    sizes.observe(box);
+    sizes.observe(box.firstElementChild!);
+    box.addEventListener("scroll", look, { passive: true });
+    return () => {
+      sizes.disconnect();
+      box.removeEventListener("scroll", look);
+    };
+  }, []);
+  let fills = false;
+  const cell = (item: Tokens.TableCell, index: number) => {
+    const Tag = item.header ? "th" : "td";
+    const { length } = plain(item.tokens);
+    // About the text that fills the widest cell of preview.css.
+    fills ||= length > 44;
+    // A letter is about half an em wide. A column keeps the width of half of
+    // its text, or a table with many columns puts each word on its own line.
+    const minWidth = Math.min(length / 4, 16) + "em";
+    return (
+      <Tag key={index} style={{ textAlign: item.align ?? undefined, minWidth }}>
+        {inline(item.tokens, follow)}
+      </Tag>
+    );
+  };
+  const source = table.raw.trim();
+  const head = <tr>{table.header.map(cell)}</tr>;
+  const rows = table.rows.map((row, index) => (
+    <tr key={index}>{row.map(cell)}</tr>
+  ));
+  return (
+    <div className="md-table-block" data-fills={fills || undefined}>
+      <CopyButton
+        label="Copy"
+        text={source}
+        copy={() =>
+          navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob(
+                [scroller.current!.querySelector("table")!.outerHTML],
+                { type: "text/html" },
+              ),
+              "text/plain": new Blob([source], { type: "text/plain" }),
+            }),
+          ])
+        }
+      />
+      <div ref={scroller} className="md-table" tabIndex={0}>
+        <table>
+          <thead>{head}</thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 function CodeBlock({

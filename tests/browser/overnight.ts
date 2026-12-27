@@ -5,8 +5,13 @@ import { createFolders } from "./folders";
 
 /** What a check can do to the simulated agents. */
 export type Agents = {
-  /** End the run of a task as an agent would. */
-  finish(id: number, status: string, text: string): void;
+  /** End the run of a task as an agent would. A command has its own record
+   * and prints the text. */
+  finish(id: number, status: string, text: string, record?: string): void;
+  /** Why a task cannot start, until it is asked to run again. */
+  problems: Map<number, string>;
+  /** Refuse to read the results of a task. */
+  unreadable?: boolean;
   /** The tasks that are saved. */
   tasks(): number[];
   /** Hold each save until it is let go. */
@@ -90,17 +95,22 @@ export function overnight(client: Client): SessionManager {
   const agents: Agents = {
     tasks: () => cards.map((card) => card.id),
     picks: [],
+    problems: new Map(),
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
       const blob = images.get(path)!;
       const { width, height } = await createImageBitmap(blob);
       return `${blob.type} ${width}x${height}`;
     },
-    finish(id, status, text) {
+    finish(id, status, text, record) {
       const attempt = last(id)!;
       attempt.status = status;
-      attempt.finished = String(Date.now());
-      if (status === "interrupted")
+      // Nobody saw the end of a run that Canopy lost.
+      if (status !== "review") attempt.finished = String(Date.now());
+      if (record) {
+        attempt.evidence = [record];
+        attempt.outputs = [{ name: "stdout", text }];
+      } else if (status === "interrupted")
         attempt.evidence = ["Not allowed · " + text];
       else
         attempt.outputs = [
@@ -214,6 +224,7 @@ export function overnight(client: Client): SessionManager {
     },
     async queue(action) {
       waiting = waiting.filter((w) => !action.ids.includes(w.id));
+      for (const id of action.ids) agents.problems.delete(id);
       if (action.kind === "run")
         waiting.push(
           ...action.ids
@@ -226,6 +237,8 @@ export function overnight(client: Client): SessionManager {
       start();
     },
     async progress(action) {
+      if (action.kind === "details" && agents.unreadable)
+        throw Error("The database is locked");
       if (action.kind === "details")
         return {
           activity: [],
@@ -234,6 +247,16 @@ export function overnight(client: Client): SessionManager {
       const activity = cards.flatMap(({ id }) => {
         const queued = waiting.find((w) => w.id === id);
         const attempt = last(id);
+        const problem = agents.problems.get(id);
+        if (problem)
+          return {
+            id,
+            status: "failed",
+            summary: problem,
+            attempt: attempt?.id ?? null,
+            started: "0",
+            finished: "",
+          };
         if (queued)
           return {
             id,
@@ -248,7 +271,9 @@ export function overnight(client: Client): SessionManager {
         const summary =
           status === "running"
             ? "Editing client.ts"
-            : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
+            : status === "review"
+              ? "Canopy closed while this ran"
+              : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
         return { id, status, summary, attempt: attempt.id, started, finished };
       });
       return { activity, history: [] };

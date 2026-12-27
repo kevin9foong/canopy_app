@@ -41,8 +41,14 @@ export function before(draft: DraftV1): number[] {
   return [...new Set(ids)];
 }
 
-export const stateWord = ({ phase, fresh, stopped }: Step) =>
-  fresh ? "Done, new" : stopped ? "Stopped" : phaseWord[phase];
+export const stateWord = ({ phase, line, fresh, stopped }: Step) =>
+  fresh
+    ? "Done, new"
+    : stopped
+      ? "Stopped"
+      : phase === "idle"
+        ? line
+        : phaseWord[phase];
 
 export function clock(ms: number) {
   return new Date(ms).toLocaleTimeString([], {
@@ -69,6 +75,39 @@ export const plain = (text: string) =>
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
+
+/** What a line about a run says, in plain words. Nothing for a line that only
+ * says that the process ended well, or that a person stopped it. */
+export function reason(line: string): string {
+  const [, tool, code, more] = /^(\w+) exit=(\S+)(.*)$/.exec(line) ?? [];
+  if (tool) {
+    if (more.includes("timed_out=true")) return "Reached the time limit";
+    if (more.includes("truncated=true")) return "Printed more than can be kept";
+    if (more.includes("invalid_stream=true"))
+      return "Printed something that is not text";
+    if (code !== "unknown")
+      return code === "0" ? "" : `Ended with code ${code}`;
+    // An agent that ended so has a line of its own about it.
+    return tool === "shell" && more.includes("cancelled=false")
+      ? "Ended early by a signal"
+      : "";
+  }
+  const agent = /^The agent stopped with exit code (?:Some\((-?\d+)\)|None)$/;
+  const ended = agent.exec(line);
+  if (ended)
+    return ended[1] ? `Ended with code ${ended[1]}` : "Ended early by a signal";
+  const check = /^stdout contains:(.*) · failed$/.exec(line);
+  if (check) return `The output does not contain ${quote(check[1])}`;
+  if (/^Operator confirmed/.test(line)) return "Canopy closed while this ran";
+  if (/^Operator declined/.test(line)) return "You declined its command";
+  if (/^(Approval interrupted|Local Codex stopped)/.test(line))
+    return "The local Codex stopped";
+  if (line === "Workspace revision unavailable")
+    return "Canopy could not read the folder after the run";
+  if (/^(Worker |Workspace requires|(Command|Agent) not )/.test(line))
+    return `Canopy had a fault: ${line}`;
+  return line.replace(/ \(os error \d+\)/g, "");
+}
 
 const quote = (title: string) => `“${title}”`;
 
@@ -108,7 +147,11 @@ export function steps(
                 : item?.status === "stale"
                   ? "Changed since it ran"
                   : phaseWord.idle
-              : [item!.status === "failed" && "Failed", plain(item!.summary)]
+              : [
+                  item!.status === "failed" &&
+                    (item!.attempt ? "Failed" : "Could not start"),
+                  plain(at === "needs" ? reason(item!.summary) : item!.summary),
+                ]
                   .filter(Boolean)
                   .join(" · ") || phaseWord[at];
       const fresh = at === "done" && !!item?.attempt && !seen.has(item.attempt);

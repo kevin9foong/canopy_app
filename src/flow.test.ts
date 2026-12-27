@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  flows,
+  followers,
+  plain,
+  reason,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +127,62 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+// The left side is what the Rust code writes.
+test.each([
+  ["claude exit=0", ""],
+  ["claude exit=unknown", ""],
+  ["codex exit=1", "Ended with code 1"],
+  [
+    "shell exit=2 status=Failed cancelled=false timed_out=false truncated=false invalid_stream=false",
+    "Ended with code 2",
+  ],
+  [
+    "shell exit=unknown status=Failed cancelled=false timed_out=true truncated=false invalid_stream=false",
+    "Reached the time limit",
+  ],
+  [
+    "shell exit=0 status=Interrupted cancelled=false timed_out=false truncated=true invalid_stream=false",
+    "Printed more than can be kept",
+  ],
+  [
+    "shell exit=0 status=Interrupted cancelled=false timed_out=false truncated=false invalid_stream=true",
+    "Printed something that is not text",
+  ],
+  [
+    "shell exit=unknown status=Interrupted cancelled=false timed_out=false truncated=false invalid_stream=false",
+    "Ended early by a signal",
+  ],
+  [
+    "shell exit=unknown status=Cancelled cancelled=true timed_out=false truncated=false invalid_stream=false",
+    "",
+  ],
+  ["The agent stopped with exit code Some(1)", "Ended with code 1"],
+  ["The agent stopped with exit code None", "Ended early by a signal"],
+  ["stdout contains:ok · failed", "The output does not contain “ok”"],
+  [
+    "Operator confirmed process stopped. External effects unknown.",
+    "Canopy closed while this ran",
+  ],
+  [
+    "Operator declined command. Codex confirmed interruption.",
+    "You declined its command",
+  ],
+  ["Local Codex stopped or expired", "The local Codex stopped"],
+  ["Worker failed", "Canopy had a fault: Worker failed"],
+  [
+    "Choose a folder that exists, by its full path: No such file or directory (os error 2)",
+    "Choose a folder that exists, by its full path: No such file or directory",
+  ],
+  ["Not allowed · Running npm test", "Not allowed · Running npm test"],
+])("a person can read why a run ended: %s", (line, words) => {
+  expect(reason(line)).toBe(words);
+});
+
+test("a task that never ran could not start", () => {
+  const never = { ...did(1, "failed"), attempt: null, summary: "No folder" };
+  const all = steps([card(1), card(2)], [never, did(2, "stale")], new Set(), 0);
+  expect(all.get(1)!.line).toBe("Could not start · No folder");
+  expect(stateWord(all.get(2)!)).toBe("Changed since it ran");
 });

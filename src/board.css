@@ -585,6 +585,15 @@
   font-size: 12px;
   color: var(--muted);
 }
+.panel-lost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.panel-lost button {
+  color: var(--text);
+}
 .panel-actions {
   display: flex;
   flex-wrap: wrap;

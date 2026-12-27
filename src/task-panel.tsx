@@ -1,6 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
-import { before, clock, phaseWord, span, stateWord, type Step } from "./flow";
+import {
+  before,
+  clock,
+  plain,
+  reason,
+  span,
+  stateWord,
+  type Step,
+} from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
 import { Thumbnails, type TaskImages } from "./task-images";
@@ -15,31 +23,49 @@ function when(attempt: AttemptV1, now: number) {
   return `${span(now - finished)} ago · took ${span(finished - started)}`;
 }
 
+/** What a run left, without the words that the page already `said` about it. */
 function Result({
+  title,
   attempt,
+  said,
   open,
 }: {
+  title: string;
   attempt: AttemptV1;
+  said?: string;
   open: (url: string) => void;
 }) {
   const text = (name: string) =>
     attempt.outputs.find((o) => o.name === name)?.text.trim();
   const answer = text("output");
   const good = attempt.status === "done" || attempt.status === "stale";
+  const error = reason(text("error") ?? "");
+  const errors = text("stderr");
   const problems = [
     ...attempt.evidence.filter((line) =>
       good
         ? /^(Not allowed|Marked)/.test(line)
-        : !/exit=0$|^stdout comparison/.test(line),
+        : !/^stdout comparison/.test(line),
     ),
     ...attempt.checks.filter((line) => line.endsWith("· failed")),
-  ];
-  const plain = [text("error"), text("stderr"), text("stdout")].filter(Boolean);
+  ]
+    .map(reason)
+    // The code of a process adds nothing to its own words.
+    .filter((line) => line && !(/^Ended /.test(line) && (error || errors)));
+  const printed = [error, errors, text("stdout")].flatMap((part) => part || []);
+  const isNew = (part: string) => plain(part) !== said;
+  const notes = problems.filter(isNew);
+  const parts = printed.filter(isNew);
+  const empty = !answer && !problems.length && !printed.length;
+  const nothing = attempt.status === "cancelled" ? "Stopped" : "No output";
+  if (!answer && !notes.length && !parts.length && !(empty && isNew(nothing)))
+    return null;
   return (
-    <>
-      {problems.length > 0 && (
+    <section aria-label={title}>
+      <h3>{title}</h3>
+      {notes.length > 0 && (
         <ul className="panel-notes">
-          {problems.map((line) => (
+          {notes.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
@@ -49,13 +75,11 @@ function Result({
           <Markdown source={answer} onLink={open} />
         </div>
       )}
-      {plain.map((part, i) => (
+      {parts.map((part, i) => (
         <pre key={i}>{part}</pre>
       ))}
-      {!answer && !plain.length && !problems.length && attempt.finished && (
-        <p className="panel-quiet">No output</p>
-      )}
-    </>
+      {empty && <p className="panel-quiet">{nothing}</p>}
+    </section>
   );
 }
 
@@ -82,10 +106,11 @@ export function TaskPanel({
   openLink: (url: string) => void;
   close: () => void;
 }) {
-  const { card, phase, line, activity } = step;
+  const { card, phase, activity } = step;
   const { draft, id } = card;
   const [loaded, setLoaded] = useState<{ id: number; history: AttemptV1[] }>();
   const [lost, setLost] = useState(false);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!request) return;
     let live = true;
@@ -100,18 +125,42 @@ export function TaskPanel({
     return () => {
       live = false;
     };
-  }, [request, id, activity?.attempt, activity?.status]);
+  }, [request, id, activity?.attempt, activity?.status, tries]);
   const history = loaded?.id === id ? loaded.history : [];
-  const [latest, ...earlier] = history;
+  const last: AttemptV1 | undefined = history[0];
+  const why = activity?.summary ?? "";
+  // A run that could not start leaves nothing. The last result is then of an
+  // older run, and does not have the reason.
+  const unstarted =
+    activity?.status === "failed" &&
+    !!last?.finished &&
+    last.id === activity.attempt &&
+    !last.outputs.some((o) => o.text.includes(why)) &&
+    !last.evidence.some((line) => line.includes(why));
+  const latest = unstarted ? undefined : last;
+  const earlier = unstarted ? history : history.slice(1);
+  const word = stateWord(step);
+  const line = unstarted
+    ? `Could not start · ${plain(reason(why))}`
+    : phase === "done"
+      ? word
+      : step.line;
+  const said = phase === "needs" ? plain(reason(why)) : word;
+  const hint =
+    activity?.status === "review"
+      ? "Canopy cannot know how it ended. Check the folder, then run it again."
+      : said.startsWith("Not allowed")
+        ? `Allow it in the settings of ${agentName(draft.provider)}, then run it again.`
+        : "";
   const after = before(draft)
     .map((source) => all.get(source)?.card.draft.title)
     .filter(Boolean);
   const session =
-    latest &&
-    latest.provider !== "shell" &&
-    latest.finished &&
-    !latest.session.startsWith("new/") &&
-    latest.session;
+    last &&
+    last.provider !== "shell" &&
+    last.finished &&
+    !last.session.startsWith("new/") &&
+    last.session;
   return (
     <aside className="side" aria-label={draft.title}>
       <header className="side-head">
@@ -126,27 +175,31 @@ export function TaskPanel({
         <p className="panel-state" data-phase={phase} role="status">
           <PhaseIcon phase={phase} stopped={step.stopped} />
           <span>
-            <strong>{stateWord(step)}</strong>
-            {phase === "next" || phase === "running"
-              ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
-              : null}
+            <strong>{word}</strong>
+            {line !== word && <span dir="auto"> · {line}</span>}
             {latest && phase !== "next" && <small>{when(latest, now)}</small>}
+            {hint && <small>{hint}</small>}
           </span>
         </p>
         <div className="panel-actions">
           {actions}
           {session && resume && (
-            <button onClick={() => resume(latest)}>Open in terminal</button>
+            <button onClick={() => resume(last)}>Open in terminal</button>
           )}
         </div>
-        {lost && <p role="alert">Could not load the result.</p>}
+        {lost && (
+          <p role="alert" className="panel-lost">
+            Could not load the result.
+            <button onClick={() => setTries(tries + 1)}>Try again</button>
+          </p>
+        )}
         {latest?.finished && phase !== "next" && (
-          <section
-            aria-label={draft.provider === "shell" ? "Output" : "Result"}
-          >
-            <h3>{draft.provider === "shell" ? "Output" : "Result"}</h3>
-            <Result attempt={latest} open={openLink} />
-          </section>
+          <Result
+            title={draft.provider === "shell" ? "Output" : "Result"}
+            attempt={latest}
+            said={said}
+            open={openLink}
+          />
         )}
         <section>
           <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
@@ -175,10 +228,12 @@ export function TaskPanel({
           <details>
             <summary>Earlier results ({earlier.length})</summary>
             {earlier.map((attempt) => (
-              <section key={attempt.id}>
-                <h3>{when(attempt, now)}</h3>
-                <Result attempt={attempt} open={openLink} />
-              </section>
+              <Result
+                key={attempt.id}
+                title={when(attempt, now)}
+                attempt={attempt}
+                open={openLink}
+              />
             ))}
           </details>
         )}

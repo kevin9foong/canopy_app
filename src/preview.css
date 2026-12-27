@@ -344,6 +344,9 @@
 .preview .terminal-find {
   top: 57px;
   right: 12px;
+  /* A row of the dialog can be as wide as the dialog. This one is not. */
+  width: auto;
+  min-width: 0;
 }
 .preview ::highlight(preview-match) {
   background-color: rgb(255 199 80 / 32%);

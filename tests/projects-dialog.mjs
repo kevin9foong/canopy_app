@@ -217,9 +217,16 @@ export async function projectsDialog(page, origin) {
   await focused(2);
   assert.deepEqual(await headings(), ["Scratch", "Cedar", "Bravo"]);
 
-  // The terminal of a deleted project runs on under Scratch.
+  // A delete that fails says that it was the delete.
   await edit("Cedar").click();
   await button("Delete project…").click();
+  await desk("holdStep", "delete");
+  await button("Delete project").click();
+  await page.waitForFunction(() => window.canopyDesk.waits("delete"));
+  await desk("letGo", "delete", true);
+  await alert("Could not delete the project. Try again.").waitFor();
+
+  // The terminal of a deleted project runs on under Scratch.
   await button("Delete project").click();
   await closed();
   await focused(2);

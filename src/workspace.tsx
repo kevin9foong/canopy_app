@@ -75,6 +75,7 @@ const tried = {
   move: "Could not move the pane",
   close: "Could not close the pane",
   resize: "Could not keep the size of the panes",
+  delete: "Could not delete the project",
 };
 
 // The dialog about a project that is open. It holds the project as it was
@@ -688,10 +689,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void refreshTitles();
     } catch (reason) {
       setError(
-        action.kind === "add" ||
-          action.kind === "edit" ||
-          action.kind === "delete"
-          ? projectFailed(reason, "name" in action ? action.name : "")
+        action.kind === "add" || action.kind === "edit"
+          ? projectFailed(reason, action.name)
           : String(reason).includes("window unavailable")
             ? "Pane moved. Reopen Canopy to recover its window."
             : failed(

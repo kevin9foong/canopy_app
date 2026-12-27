@@ -11,6 +11,7 @@ import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { AgentReplyV1, UsageV1 } from "./usage";
 import type { TaskImages } from "./task-images";
+import type { Suggest } from "./task-suggest";
 import type { UpdateV1 } from "./update";
 import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
@@ -80,6 +81,7 @@ export interface SessionManager {
    * Resolves to the chosen folders, or to none when the person cancels. */
   chooseFolders?(one: boolean): Promise<string[]>;
   taskImages?: TaskImages;
+  suggest?: Suggest;
   ready?(id: number): Promise<void>;
   apply?(action: ActionV1): Promise<WindowStateV1>;
   list(): Promise<CatalogV1 | WindowStateV1>;
@@ -131,6 +133,7 @@ export const sessions: SessionManager = {
   assignTab: (id, project, folder) =>
     invoke("assign_tab", { id, project, folder }),
   chooseFolders: (one) => invoke("choose_folders", { one }),
+  suggest: (provider, cwd, text) => invoke("suggest", { provider, cwd, text }),
   taskImages: {
     save: async (image) =>
       invoke("save_task_image", new Uint8Array(await image.arrayBuffer())),

@@ -1,6 +1,7 @@
 //! One trusted task command per process tree. No predecessor data or PTY input.
 use anyhow::{ensure, Context, Result};
 use std::{
+    ffi::OsStr,
     io::{self, Read},
     path::Path,
     process::{Child, Command, Stdio},
@@ -49,11 +50,12 @@ pub(crate) fn capture(
 
 #[cfg(test)]
 fn run(cwd: &Path, instruction: &str, timeout_ms: u64, cancel: &AtomicBool) -> Result<ShellReport> {
-    run_checked(cwd, instruction, timeout_ms, cancel, || Ok(()))
+    run_checked(cwd, instruction, None, timeout_ms, cancel, || Ok(()))
 }
 pub fn run_checked(
     cwd: &Path,
     instruction: &str,
+    path: Option<&OsStr>,
     timeout_ms: u64,
     cancel: &AtomicBool,
     check: impl FnOnce() -> Result<()>,
@@ -61,6 +63,7 @@ pub fn run_checked(
     run_with_launcher(
         cwd,
         instruction,
+        path,
         timeout_ms,
         cancel,
         check,
@@ -71,6 +74,7 @@ pub fn run_checked(
 fn run_with_launcher(
     cwd: &Path,
     instruction: &str,
+    path: Option<&OsStr>,
     timeout_ms: u64,
     cancel: &AtomicBool,
     check: impl FnOnce() -> Result<()>,
@@ -96,6 +100,12 @@ fn run_with_launcher(
     let start = Instant::now();
     let timeout = Duration::from_millis(timeout_ms);
     let mut cmd = platform::command(cwd, instruction)?;
+    if let Some(path) = path {
+        cmd.envs(std::env::vars_os())
+            .env("PATH", path)
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT");
+    }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -411,6 +421,7 @@ mod tests {
         let result = run_with_launcher(
             &std::env::current_dir().unwrap(),
             "echo test",
+            None,
             u64::MAX,
             &cancel,
             || {
@@ -444,5 +455,23 @@ mod tests {
             let report = execute(cmd, 5000, &cancel);
             assert!(report.cancelled && !report.timed_out && report.code.is_none());
         });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_gets_the_environment_of_a_terminal_only_with_its_path() {
+        let cwd = std::env::current_dir().unwrap();
+        let go = |path: Option<&OsStr>| {
+            let show = "echo \"$PATH ${HOME-none}\"";
+            let never = AtomicBool::new(false);
+            let report = run_checked(&cwd, show, path, 20_000, &never, || Ok(())).unwrap();
+            String::from_utf8(report.stdout).unwrap()
+        };
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(
+            go(Some("/tools:/bin".as_ref())),
+            format!("/tools:/bin {home}\n")
+        );
+        assert_eq!(go(None), "/usr/bin:/bin none\n");
     }
 }

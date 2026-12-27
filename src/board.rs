@@ -62,6 +62,27 @@ pub enum BoardActionV1 {
     },
 }
 
+/// Something that can come next in the prompt of a task.
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
+pub struct SuggestionV1 {
+    /// What replaces the word.
+    pub text: String,
+    pub detail: String,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
+pub struct SuggestionsV1 {
+    /// The end of the text that a suggestion replaces.
+    pub word: String,
+    pub items: Vec<SuggestionV1>,
+}
+
 impl From<ImageV1> for Image {
     fn from(ImageV1 { number, path }: ImageV1) -> Self {
         Self { number, path }
@@ -269,6 +290,8 @@ fn board_bindings_match() {
         DraftV1::decl(),
         CardV1::decl(),
         BoardActionV1::decl(),
+        SuggestionV1::decl(),
+        SuggestionsV1::decl(),
     ] {
         source.push_str(&format!("export {decl}\n"));
     }

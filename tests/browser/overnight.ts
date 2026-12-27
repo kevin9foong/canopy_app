@@ -138,6 +138,26 @@ export function overnight(client: Client): SessionManager {
       if (!one) throw Error("A task has one folder");
       return agents.picks;
     },
+    async suggest(provider, _cwd, text) {
+      const word = /\S*$/.exec(text)![0];
+      const lists: Record<string, [string, string][]> = {
+        claude: [
+          ["/review ", "Review a pull request"],
+          ["/release ", "Write the release notes"],
+          ["@src/board.tsx ", ""],
+        ],
+        codex: [["$review ", "Review a pull request"]],
+        shell: [
+          ["checkout ", "Switch branches"],
+          ["cherry-pick ", "Apply a commit"],
+          ["src/", ""],
+        ],
+      };
+      const items = lists[provider]
+        .filter(([text]) => word && text.startsWith(word))
+        .map(([text, detail]) => ({ text, detail }));
+      return { word, items };
+    },
     taskImages: {
       async save(image) {
         const path = `/profile/task images/${images.size + 1}`;

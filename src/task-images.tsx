@@ -69,7 +69,12 @@ export function lastNumber(text: string, images: ImageV1[]) {
 
 // As a person types and deletes, so that Undo takes it back. An assignment
 // to the value would empty the undo history of the field.
-function type(field: HTMLTextAreaElement, from: number, to: number, text = "") {
+export function typeAt(
+  field: HTMLTextAreaElement,
+  from: number,
+  to: number,
+  text = "",
+) {
   field.focus();
   field.setSelectionRange(from, to);
   document.execCommand(text ? "insertText" : "delete", false, text);
@@ -80,7 +85,7 @@ export function addMarkers(field: HTMLTextAreaElement, numbers: number[]) {
   const { value, selectionStart: from, selectionEnd: to } = field;
   const before = from > 0 && !/\s/.test(value[from - 1]) ? " " : "";
   const after = /[\s\p{P}]/u.test(value[to] ?? "") ? "" : " ";
-  type(field, from, to, before + numbers.map(marker).join(" ") + after);
+  typeAt(field, from, to, before + numbers.map(marker).join(" ") + after);
 }
 
 /** Deletes each copy of a word, and the space that it leaves over. */
@@ -93,7 +98,7 @@ export function removeWord(field: HTMLTextAreaElement, word: string) {
     const spaced = from === 0 || /\s/.test(value[from - 1]);
     if (spaced && value[to] === " ") to++;
     else if (value[from - 1] === " " && /\p{P}/u.test(value[to] ?? "")) from--;
-    type(field, from, to);
+    typeAt(field, from, to);
     if (field.value === value) return;
   }
 }
@@ -102,7 +107,7 @@ export function removeWord(field: HTMLTextAreaElement, word: string) {
 export function swapWord(field: HTMLTextAreaElement, old: string, now: string) {
   const focused = document.activeElement;
   for (let at = 0; (at = field.value.indexOf(old, at)) >= 0; at += now.length)
-    type(field, at, at + old.length, now);
+    typeAt(field, at, at + old.length, now);
   if (focused instanceof HTMLElement) focused.focus();
 }
 

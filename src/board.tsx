@@ -162,15 +162,29 @@ function RunLater({ start }: { start: (at: number) => void }) {
 }
 
 /** It cannot be undone, so it takes two presses. */
-function RemoveButton({ remove }: { remove: () => void }) {
+function RemoveButton({
+  count = 1,
+  remove,
+}: {
+  count?: number;
+  remove: () => void;
+}) {
   const [sure, setSure] = useState(false);
+  const what = count > 1 ? "Remove all" : "Remove";
   return (
     <button
       className={sure ? "danger" : undefined}
       onBlur={() => setSure(false)}
-      onClick={() => (sure ? remove() : setSure(true))}
+      // WebKit does not focus a pressed button, and takes the focus from one
+      // that has it. So a press leaves the focus alone, and a click sets it.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (sure) return remove();
+        event.currentTarget.focus();
+        setSure(true);
+      }}
     >
-      {sure ? "Remove for good" : "Remove"}
+      {sure ? `${what}${count > 1 ? ` ${count}` : ""} for good` : what}
     </button>
   );
 }
@@ -201,6 +215,7 @@ export function Board({
   const [localCodex, setLocalCodex] = useState(false);
   const [chosen, setChosen] = useState<string>();
   const [selected, setSelected] = useState<number>();
+  const [showFinished, setShowFinished] = useState(false);
   const [edit, setEdit] = useState<Edit>();
   const side = useSide(taskSide);
   const dirty = useRef(false);
@@ -245,6 +260,7 @@ export function Board({
       finished: found.filter(over),
     };
   }, [mine, all]);
+  const finishedIds = finished.flatMap((flow) => flow.places.map((p) => p.id));
   const list = mine.map((card) => all.get(card.id)!);
   // The footer counts every project, so the page names the other ones.
   const elsewhere = [...all.values()].find(
@@ -528,6 +544,22 @@ export function Board({
       setSelected(undefined);
     });
   }
+  function removeAll(ids: number[]) {
+    if (held()) return;
+    const gone = new Set(ids);
+    closeEditor();
+    setSelected((old) => (old && gone.has(old) ? undefined : old));
+    setCards((old) => old?.filter((card) => !gone.has(card.id)));
+    void act(async () => {
+      try {
+        // Another window can have removed some of them.
+        for (const { id } of await request({ kind: "list" }))
+          if (gone.has(id)) await request({ kind: "remove", id });
+      } finally {
+        setCards(await request({ kind: "list" }));
+      }
+    });
+  }
 
   function resume({ cwd, provider, session }: AttemptV1) {
     const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -720,16 +752,34 @@ export function Board({
                 <div className="singles">{singles.map(chart)}</div>
               )}
               {finished.length > 0 && (
-                <details className="finished">
-                  <summary>
-                    Finished (
-                    {finished.reduce((n, flow) => n + flow.places.length, 0)})
-                  </summary>
-                  {finished.filter((f) => f.places.length > 1).map(chart)}
-                  <div className="singles">
-                    {finished.filter((f) => f.places.length === 1).map(chart)}
+                <section className="finished" aria-label="Finished">
+                  <div className="finished-head">
+                    {/* A button inside a summary is hard to reach with a
+                        screen reader, so the tasks are beside it. */}
+                    <details
+                      open={showFinished}
+                      onToggle={(event) =>
+                        setShowFinished(event.currentTarget.open)
+                      }
+                    >
+                      <summary>Finished ({finishedIds.length})</summary>
+                    </details>
+                    <RemoveButton
+                      count={finishedIds.length}
+                      remove={() => removeAll(finishedIds)}
+                    />
                   </div>
-                </details>
+                  {showFinished && (
+                    <>
+                      {finished.filter((f) => f.places.length > 1).map(chart)}
+                      <div className="singles">
+                        {finished
+                          .filter((f) => f.places.length === 1)
+                          .map(chart)}
+                      </div>
+                    </>
+                  )}
+                </section>
               )}
               {mine.length === 0 && (
                 <div className="board-empty">

@@ -190,7 +190,42 @@ export async function overnight(page, capture) {
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   await terminal.waitFor({ state: "attached" });
+
+  // Finished work goes away together. A result that nobody has seen stays.
+  await footer.click();
+  await button("Run 3 tasks").click();
+  for (const id of [4, 7, 8]) await phase(id, "running");
+  await finish(4, "done", "Both are ready.");
+  await finish(7, "done", "Fixed.");
+  await phase(4, "done");
+  await phase(7, "done");
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await finish(8, "done", "Updated.");
+  await footer.click();
+  await button("Update the changelog, done, new").waitFor();
+  await tasks.getByText("Finished (5)", { exact: true }).click();
+  await open(7);
+  await capture("tasks-finished");
+  const finished = tasks.getByRole("region", { name: "Finished" });
+  await button("Remove all", finished).click();
+  await capture("tasks-remove-all");
+  // Going elsewhere takes the first press back.
+  await step(8).locator(".step-card").focus();
+  await button("Remove all", finished).click();
+  await button("Remove all 5 for good", finished).click();
+  await finished.waitFor({ state: "detached" });
+  await panel("Fix what the linter found").waitFor({ state: "detached" });
+  assert.deepEqual(
+    await tasks
+      .locator("[data-task]")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.task)),
+    ["8"],
+  );
+  assert.deepEqual(await page.evaluate(() => window.agents.tasks()), [6, 8]);
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
   console.log(
-    "Browser passed the tasks page: flow, run, join, stop, schedule, results",
+    "Browser passed the tasks page: flow, run, join, stop, schedule, results, remove",
   );
 }

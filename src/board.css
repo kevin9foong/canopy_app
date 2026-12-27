@@ -356,6 +356,19 @@
 .finished {
   margin-top: 36px;
 }
+.finished-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.finished-head button:not(.danger) {
+  border-color: transparent;
+  color: var(--muted);
+}
+.finished-head button:not(.danger):hover {
+  color: var(--ink);
+}
 .finished .singles {
   margin-top: 16px;
 }

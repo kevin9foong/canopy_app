@@ -544,6 +544,27 @@ mod board_tests {
     }
 
     #[test]
+    fn a_finished_chain_can_be_removed_one_task_at_a_time() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        let first = store.create(Task::new("First", "a"))?;
+        let mut task = Task::new("Last", "b");
+        task.dependencies = vec![first.task];
+        let last = store.create(task)?;
+        let run = store.start_selected(Selection::new(vec![first, last]))?;
+        for now in [1, 5] {
+            let (id, _) = store.claim_next(run, now)?.unwrap();
+            store.begin_send(id, now + 1)?;
+            store.acknowledge(id, &id.to_string(), now + 2)?;
+            store.finish(id, Outcome::success(now + 3, "ok"))?;
+        }
+        for key in store.board()? {
+            store.remove(key.task)?;
+        }
+        assert!(store.board()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn board_tasks_returns_current_revisions_in_position_then_id_order() -> Result<()> {
         let mut store = Store::open(":memory:")?;
         assert!(store.board_tasks()?.is_empty());

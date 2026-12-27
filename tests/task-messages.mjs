@@ -41,10 +41,20 @@ export async function taskMessages(page, origin, capture) {
     await button("New task").click();
     await form.getByLabel("Name").fill(name);
     await form.locator("textarea").fill("Say hello");
-    if (name === word) await form.getByLabel("Folder").fill("/work/gone");
+    if (name === word) {
+      // A folder that does not exist is refused here, also with the keys.
+      const folder = form.getByLabel("Folder", { exact: true });
+      await folder.fill("/work/gone");
+      await page.keyboard.press("Control+Enter");
+      await inView("This folder does not exist.");
+      assert.equal(await panel(name).count(), 0);
+      assert(await folder.evaluate((node) => node === document.activeElement));
+      await folder.fill("/work/later");
+    }
     await button("Save task", form).click();
     await panel(name).waitFor();
   }
+  await page.evaluate(() => (window.agents.gone = "/work/later"));
   await card(9).scrollIntoViewIfNeeded();
   const run = button("Run", panel(word));
   await run.click();
@@ -84,6 +94,14 @@ export async function taskMessages(page, origin, capture) {
   // The same place says why a form that has text stays open.
   await button("New task").click();
   await form.locator("textarea").fill("Half a thought");
+  const { y } = await card(1).boundingBox();
+  await button("New task").click();
+  await inView("Save or cancel this task first.");
+  // It is beside the buttons that it names, so the tasks do not move, and it
+  // goes away as the person types on.
+  assert.equal((await card(1).boundingBox()).y, y);
+  await form.locator("textarea").pressSequentially(" more");
+  await tasks.getByRole("alert").waitFor({ state: "detached" });
   await button("New task").click();
   await inView("Save or cancel this task first.");
   await button("Save task", form).click();

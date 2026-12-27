@@ -15,6 +15,8 @@ export type Agents = {
   locked?: boolean;
   /** Refuse to say what the tasks do now. */
   blind?: boolean;
+  /** A folder that was there when a task was saved, and is not now. */
+  gone?: string;
   /** What the folder picker answers next. */
   picks: string[];
   /** The instruction and images of a saved task. */
@@ -157,7 +159,7 @@ export function overnight(client: Client): SessionManager {
     },
     // The same words as in src/files.rs.
     checkFolder: async (path) =>
-      path === "/work/gone"
+      path === "/work/gone" || path === agents.gone
         ? "This folder does not exist. Choose another one."
         : "",
     listFolders: createFolders(),
@@ -224,7 +226,7 @@ export function overnight(client: Client): SessionManager {
         if (
           action.kind === "run" &&
           action.ids.includes(id) &&
-          draft.cwd === "/work/gone"
+          draft.cwd === agents.gone
         )
           throw Error(
             `“${draft.title}” cannot run: Choose a folder that exists, by its full path`,

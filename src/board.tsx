@@ -255,6 +255,7 @@ export function Board({
   const [lost, setLost] = useState(false);
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
+  const [stays, setStays] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [backups, setBackups] = useState<BackupV1[]>([]);
   const [localCodex, setLocalCodex] = useState(false);
@@ -450,7 +451,7 @@ export function Board({
   /** The form is open with changes, so nothing may take its place. */
   function held() {
     if (!edit || !dirty.current) return false;
-    setWarning("Save or cancel this task first.");
+    setStays("Save or cancel this task first.");
     return true;
   }
   function openEditor(next: Omit<Edit, "token"> & { token?: string }) {
@@ -461,6 +462,7 @@ export function Board({
   }
   function closeEditor() {
     dirty.current = false;
+    setStays("");
     setWarning("");
     setEdit(undefined);
   }
@@ -474,7 +476,7 @@ export function Board({
   const select = useCallback(
     (id: number) => {
       if (edit && dirty.current) {
-        setWarning("Save or cancel this task first.");
+        setStays("Save or cancel this task first.");
         return;
       }
       setEdit(undefined);
@@ -893,7 +895,11 @@ export function Board({
               checkpoint(null);
               closeEditor();
             }}
-            changed={(value) => (dirty.current = value)}
+            changed={(value) => {
+              dirty.current = value;
+              setStays("");
+            }}
+            stays={stays}
           />
         ) : (
           step && (

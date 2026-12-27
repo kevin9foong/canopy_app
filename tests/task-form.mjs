@@ -256,9 +256,13 @@ export async function taskForm(page, origin, capture) {
   await problem.waitFor({ state: "detached" });
   assert.equal(await folder.getAttribute("aria-invalid"), "false");
 
-  // The task can be saved, because an earlier task can make the folder. The
-  // form says so again when it opens.
+  // The first task of a chain could never run there. A later one can be saved,
+  // because the task before it can make the folder. The form says so again when
+  // it opens.
   await folder.fill("/work/gone");
+  await button("Save task", form).click();
+  await problem.waitFor();
+  await form.getByRole("checkbox").first().check();
   await button("Save task", form).click();
   await button("Edit", panel("git che")).click();
   await panel("Edit task").locator(".task-folder").getByRole("alert").waitFor();

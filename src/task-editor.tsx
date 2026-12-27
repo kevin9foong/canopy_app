@@ -117,6 +117,8 @@ export type EditorProps = {
   save: (draft: DraftV1) => Promise<void>;
   cancel: () => void;
   changed: (dirty: boolean) => void;
+  /** Why the form stays open, when a person tried to go elsewhere. */
+  stays: string;
 };
 
 export function TaskEditor({
@@ -139,6 +141,7 @@ export function TaskEditor({
   save,
   cancel,
   changed,
+  stays,
 }: EditorProps) {
   const old = restored ?? card?.draft;
   const source = cards.find((c) => c.id === after)?.draft;
@@ -325,6 +328,16 @@ export function TaskEditor({
     }
     setBusy(true);
     setError("");
+    // Only a task before this one can still make the folder.
+    const problem =
+      !picked.length && (await check?.(draft.cwd).catch(() => ""));
+    if (problem) {
+      checked.current++;
+      setFolderError(problem);
+      setBusy(false);
+      cwd.current?.focus();
+      return;
+    }
     try {
       await save(draft);
       checkpoint?.(null);
@@ -503,7 +516,7 @@ export function TaskEditor({
           </p>
         )}
         <div className="editor-bar">
-          {error && <p role="alert">{error}</p>}
+          {(error || stays) && <p role="alert">{error || stays}</p>}
           <button
             type="submit"
             className="primary"

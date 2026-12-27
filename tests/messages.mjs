@@ -166,6 +166,55 @@ export async function messages(page, origin) {
   }
   await page.setViewportSize(size);
 
+  // A copy that fails says what to do, for long enough to read it. The next
+  // click tries again. The clipboard of the computer stays as it is.
+  await page.evaluate(() => {
+    let refused = true;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          if (refused) throw Error("not allowed");
+        },
+      },
+    });
+    window.allowCopy = () => (refused = false);
+  });
+  await open("docs/plan.md");
+  const preview = page.getByRole("dialog", { name: "Preview" });
+  await preview.getByRole("button", { name: "Copy Markdown" }).click();
+  const again = preview.getByRole("button", {
+    name: "Could not copy. Try again.",
+  });
+  await again.waitFor();
+  // Longer than "Copied" stays, which is no wait that the scenario holds.
+  await page.waitForTimeout(1800);
+  await later(7);
+  assert.equal(await again.count(), 1);
+  const colour = (element) =>
+    element.evaluate((node) => getComputedStyle(node).color);
+  assert.notEqual(
+    await colour(again.locator("span")),
+    await colour(preview.getByRole("button", { name: "Copy for another" })),
+  );
+  await page.evaluate(() => window.allowCopy());
+  await again.click();
+  const copied = preview.getByRole("button", { name: "Copied" });
+  await copied.waitFor();
+  // The tick stands beside the word.
+  const gap = await copied.locator(".copy-label").evaluate((label) => {
+    const word = document.createRange();
+    word.selectNodeContents(label);
+    word.setStartAfter(label.querySelector("svg"));
+    return (
+      word.getBoundingClientRect().left -
+      label.querySelector("svg").getBoundingClientRect().right
+    );
+  });
+  assert.ok(gap >= 0 && gap < 8, `${gap} px after the tick`);
+  await press("Escape");
+  await focused(3);
+
   // Tab goes from the list of tabs to each button of the footer, and not into
   // the terminal, where the program takes the key. Escape goes back.
   const buttons = await footer.evaluate((node) =>

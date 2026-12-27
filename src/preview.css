@@ -87,6 +87,7 @@
   grid-template-columns: auto auto;
   align-items: center;
   justify-content: center;
+  text-align: start;
 }
 .copy-label::after {
   content: attr(data-label);
@@ -94,8 +95,12 @@
   height: 0;
   visibility: hidden;
 }
-/* The tick is drawn as the copy lands. */
+.copy-label[data-failed] {
+  color: var(--danger);
+}
+/* The tick is drawn as the copy lands. It stands beside its word. */
 .copy-label svg {
+  justify-self: end;
   margin: -4px 4px -4px -2px;
   color: var(--accent);
   stroke-width: 1.75;

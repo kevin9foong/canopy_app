@@ -11,12 +11,17 @@ function useCopy() {
   const say = (next: Said) => {
     setSaid(next);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setSaid(undefined), 1600);
+    // What failed stays as long as a message of the footer. A click on the
+    // button tries again.
+    timer.current = setTimeout(
+      () => setSaid(undefined),
+      next.done ? 1600 : 8000,
+    );
   };
   const run = (copy: () => Promise<void>, copied = "Copied") =>
     void copy().then(
       () => say({ text: copied, done: true }),
-      () => say({ text: "Copy failed", done: false }),
+      () => say({ text: "Could not copy. Try again.", done: false }),
     );
   return { said, run };
 }
@@ -25,7 +30,11 @@ function useCopy() {
 // nothing beside it.
 function Label({ label, said }: { label: string; said?: Said }) {
   return (
-    <span className="copy-label" data-label={label}>
+    <span
+      className="copy-label"
+      data-label={label}
+      data-failed={said?.done === false || undefined}
+    >
       {said?.done && (
         <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="m3.5 8.5 3 3 6-7" pathLength="1" />

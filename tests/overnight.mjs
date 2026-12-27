@@ -144,6 +144,19 @@ export async function overnight(page, capture) {
   await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
 
+  // Tasks that wait for nothing are one below the other, however wide the
+  // window is. The task that followed the linter is now alone, as this one is.
+  await button("New task").click();
+  await prompt.or(command).fill("Update the changelog");
+  await button("Save task", editor).click();
+  await panel("Update the changelog").waitFor();
+  await open(8);
+  await panel("Update the changelog").waitFor({ state: "detached" });
+  const [first, second] = await Promise.all([7, 8].map(place));
+  assert.equal(first.x, second.x);
+  assert(first.y < second.y);
+  await capture("tasks-alone");
+
   // In a narrow window the chart is a list that says what follows what.
   await page.setViewportSize({ width: 400, height: 670 });
   await step(4)

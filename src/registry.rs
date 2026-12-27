@@ -1301,7 +1301,9 @@ impl Registry {
         // Read the session only after releasing the registry lock.
         let cwd = entry
             .and_then(|entry| match &entry.session {
-                Some(session) => session.cwd(),
+                // A shell on Windows can keep its folder to itself. It is
+                // then most likely where it started.
+                Some(session) => session.cwd().or_else(|| Some(session.started().into())),
                 None => entry.folder.clone(),
             })
             .and_then(|dir| projects::directory(dir.to_str()?).ok())

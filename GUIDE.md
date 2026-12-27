@@ -168,7 +168,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 
 **When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top to go to it. The panel says what went wrong. Then:
 
-- **Run again** starts it over with a fresh context.
+- **Run again** starts it over with a fresh context. When several tasks failed, for example at a usage limit, **Run â€¦ again** at the top starts them all over.
 - **Mark as done** accepts the work as it is, and the next tasks start.
 - **Edit** changes the prompt first.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.

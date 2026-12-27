@@ -312,6 +312,10 @@ export function Board({
     (s) => s.phase === "needs" && s.card.draft.project !== project,
   )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
+  // One reason can end many tasks. What was not allowed needs another setting
+  // first, and a person has to check a task that Canopy lost.
+  const failed = list.filter((s) => s.activity?.status === "failed");
+  const again = new Set(failed.flatMap((s) => toRun(s.card.id, all)));
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -698,6 +702,14 @@ export function Board({
         )}
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space" />
+        {failed.length > 1 && queue && (
+          <button
+            title="Run every task that failed again"
+            onClick={() => void run([...again])}
+          >
+            Run {again.size} again
+          </button>
+        )}
         {busy.length > 0 && (
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>
             Stop all

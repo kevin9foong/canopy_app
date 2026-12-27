@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [2.0.0](https://github.com/kevin9foong/canopy_app/compare/v1.2.0...v2.0.0) (2026-12-27)
+
+### ⚠ BREAKING CHANGES
+
+* **tasks:** run agents as a flow on one page ([#151](https://github.com/kevin9foong/canopy_app/issues/151))
+
+### Features
+
+* **projects:** edit and delete projects, and choose their folders in Finder ([#149](https://github.com/kevin9foong/canopy_app/issues/149)) ([731d9f6](https://github.com/kevin9foong/canopy_app/commit/731d9f6a520a02d191eeee42f32f636f402d8da4))
+* **sidebar:** close a tab with the cross on its row ([#152](https://github.com/kevin9foong/canopy_app/issues/152)) ([2ac0248](https://github.com/kevin9foong/canopy_app/commit/2ac0248ab087097250279b2eeae8ea4b5c2bd879)), references [#153](https://github.com/kevin9foong/canopy_app/issues/153) [#154](https://github.com/kevin9foong/canopy_app/issues/154) [#155](https://github.com/kevin9foong/canopy_app/issues/155)
+* **sidebar:** list the tabs of a project under their folder ([#162](https://github.com/kevin9foong/canopy_app/issues/162)) ([1d0924b](https://github.com/kevin9foong/canopy_app/commit/1d0924b5dc0aebc4baca4765e48a0513caffe86e))
+* **tabs:** go through the tabs with the keyboard and reorder them in the sidebar ([#163](https://github.com/kevin9foong/canopy_app/issues/163)) ([6a49505](https://github.com/kevin9foong/canopy_app/commit/6a49505d27a1874ac47cd3bbeb4e6e6847557fa9))
+* **tasks:** run agents as a flow on one page ([#151](https://github.com/kevin9foong/canopy_app/issues/151)) ([70b93dd](https://github.com/kevin9foong/canopy_app/commit/70b93ddfe2ef5c68fb4a4bb04931af95c623185d))
+* **tasks:** run Claude Code and Codex tasks on macOS ([#148](https://github.com/kevin9foong/canopy_app/issues/148)) ([f1e91af](https://github.com/kevin9foong/canopy_app/commit/f1e91afd932ba52aee6a5218f9b39d676c6cc550))
+
+### Bug Fixes
+
+* **projects:** take a tab whose shell does not report its folder ([#156](https://github.com/kevin9foong/canopy_app/issues/156)) ([84b4215](https://github.com/kevin9foong/canopy_app/commit/84b4215e2d774afed19901f67a537ea8a62ca824))
+* **sidebar:** name the tabs below, not to the right, in the tab menu ([#160](https://github.com/kevin9foong/canopy_app/issues/160)) ([c4c81c7](https://github.com/kevin9foong/canopy_app/commit/c4c81c775dea9aa228f2d0173c28462ef46ca69b)), references [#165](https://github.com/kevin9foong/canopy_app/issues/165)
+* **sidebar:** show each tab with the name and signs that the tab strip uses ([#168](https://github.com/kevin9foong/canopy_app/issues/168)) ([d673aaf](https://github.com/kevin9foong/canopy_app/commit/d673aafcabc4d6e77d3e6df5b7f10fcaf5b30158))
+* **tabs:** name the tab that rang in the footer and go there first ([#157](https://github.com/kevin9foong/canopy_app/issues/157)) ([ab8486a](https://github.com/kevin9foong/canopy_app/commit/ab8486adba81759536232f53fd685a3a512998a5))
+* **tabs:** say a bell once and count the tabs that rang ([#167](https://github.com/kevin9foong/canopy_app/issues/167)) ([346d482](https://github.com/kevin9foong/canopy_app/commit/346d482f98e60a70ad10d14939eac7e8844216c5))
+* **window:** let Enter open a tab after the last one closes ([#158](https://github.com/kevin9foong/canopy_app/issues/158)) ([aabf515](https://github.com/kevin9foong/canopy_app/commit/aabf5155fc3f9a279fcc7f1cbbe9fc2f26071f8e))
+
 ## [1.2.0](https://github.com/kevin9foong/canopy_app/compare/v1.1.0...v1.2.0) (2026-12-27)
 
 ### Features

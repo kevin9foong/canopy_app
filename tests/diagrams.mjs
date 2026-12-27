@@ -175,7 +175,12 @@ export async function diagrams(page, origin) {
       JSON.stringify({ theme: "system" }),
     ),
   );
-  await show(["flowchart LR", "  A[Plan the work] --> B[Ship the work]"]);
+  await show([
+    "The plan:",
+    "",
+    "flowchart LR",
+    "  A[Plan the work] --> B[Ship the work]",
+  ]);
   await figures.locator("img").waitFor();
   assert.equal(await light(), false);
   const old = await figures.locator("img").getAttribute("src");

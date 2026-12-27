@@ -131,10 +131,10 @@ export async function workload({ page, cwd, until }) {
       return counters.every((n, i) => n > (previous?.[i] ?? 0)) && counters;
     });
   await progress();
-  const board = page.getByRole("dialog", { name: "Task board" });
+  const board = page.getByRole("dialog", { name: "Tasks" });
   await page.keyboard.press("Control+Shift+b");
   await board
-    .getByText("1000 of 1000 tasks", { exact: true })
+    .getByRole("button", { name: "Run 1000 tasks", exact: true })
     .waitFor({ timeout: 45000 });
   const boardBefore = await progress();
   const boardAfter = await progress(boardBefore);

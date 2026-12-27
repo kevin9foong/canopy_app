@@ -1,4 +1,4 @@
-import { Board } from "./board";
+import { Board, TasksButton } from "./board";
 import { createPortal, flushSync } from "react-dom";
 import { createRef } from "react";
 import { Splits, equalize, leaves, nudge, split, type Tree } from "./splits";
@@ -673,6 +673,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       setSwitching(false);
     }
   };
+  // A new tab whose shell runs this line first.
+  const inTerminal = async (line: string) => {
+    const before = catalog?.sessions.map((session) => session.id);
+    await change();
+    const tab = receiver.current;
+    // The line is only for the shell that just started.
+    if (typeof tab !== "number" || !before || before.includes(tab)) return;
+    await manager.client(tab)({ kind: "input", data: line + "\r" });
+  };
   // A new window starts with a shell of its own, in the folder of the pane
   // that has the keyboard. The shell opens here as a tab and moves out
   // before this window shows it, and this window keeps its place.
@@ -1342,6 +1351,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             visibleBoard={!board.hidden}
             queue={manager.queue}
             projects={projects.projects}
+            current={
+              projects.projects.find(
+                (p) => p.id === bindings.get(active!)?.project,
+              )?.name ?? ""
+            }
+            inTerminal={native ? inTerminal : undefined}
+            openLink={(url) => void manager.open?.(url)}
             initialText={board.initialText}
             close={() => setBoard({ hidden: true })}
           />,
@@ -1787,15 +1803,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         </svg>
                       </button>
                       {manager.board && (
-                        <button
+                        <TasksButton
+                          progress={manager.progress}
+                          watching={!board || !!board.hidden}
                           aria-keyshortcuts={aria("board.open")}
-                          title={`Task board (${hint("board.open")})`}
+                          title={`Tasks (${hint("board.open")})`}
                           aria-haspopup="dialog"
                           disabled={switching}
                           onClick={() => setBoard({})}
-                        >
-                          Board
-                        </button>
+                        />
                       )}{" "}
                       {pending.length > 0 && (
                         <button

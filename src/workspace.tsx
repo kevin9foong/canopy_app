@@ -25,6 +25,7 @@ import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
+import { phases } from "./flow";
 import { replyOnScreen, type ScreenText } from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
 import { fileKind, fileName } from "./file-links";
@@ -1238,10 +1239,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "group.select-last":
         return () => showTab(groups[groups.length - 1].id);
       // The key is taken also when nothing waits: on Windows the shell would
-      // read it as Ctrl+U and delete the line that the person types.
+      // read it as Ctrl+U and delete the line that the person types. A task
+      // that needs the person is on the page of tasks.
       case "pane.attention":
         return () => {
-          if (nextWaiting) void change(nextWaiting);
+          if (nextWaiting) return void change(nextWaiting);
+          void manager.progress?.({ kind: "list" }).then(
+            ({ activity }) => {
+              if (activity.some(({ status }) => phases[status] === "needs"))
+                setBoard({});
+            },
+            () => {},
+          );
         };
       case "group.move-up":
       case "group.move-down":

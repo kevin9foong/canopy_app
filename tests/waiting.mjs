@@ -205,5 +205,20 @@ export async function waiting(page, origin) {
   await page.waitForFunction(() => window.canopyDesk.typed(1).endsWith("x"));
   assert.equal(await desk("typed", 1), "x");
   assert.deepEqual((await desk("state")).groups, [1]);
+
+  // It opens the tasks when one of them needs the person and no agent waits.
+  await start("#overnight");
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  await press("Control+Shift+b");
+  await tasks.getByRole("button", { name: "Run 5 tasks" }).click();
+  await press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await press("Control+Shift+u");
+  await page.keyboard.type("x");
+  await page.waitForTimeout(100);
+  assert.equal(await tasks.isVisible(), false);
+  await page.evaluate(() => window.agents.finish(5, "failed", "3 problems"));
+  await press("Control+Shift+u");
+  await tasks.waitFor();
   console.log("Browser passed the signs and the key of an agent that waits");
 }

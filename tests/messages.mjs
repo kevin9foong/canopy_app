@@ -301,6 +301,11 @@ export async function messages(page, origin, capture = async () => {}) {
     await strip.getByRole("tab", { selected: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Close other tabs" }).click();
   };
+  const tabsOpen = (count) =>
+    page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length === count,
+      count,
+    );
   const before = await tabs.count();
   await others();
   const question = page.getByRole("dialog", {
@@ -311,9 +316,25 @@ export async function messages(page, origin, capture = async () => {}) {
   assert.equal(await tabs.count(), 1);
   for (let count = 2; count <= before; count++) {
     await press("Meta+Shift+t");
-    await page.waitForFunction(
-      (count) => window.canopyDesk.state().groups.length === count,
-      count,
-    );
+    await tabsOpen(count);
   }
+
+  // Of more than ten tabs, the last ten come back. The footer says that.
+  for (let count = before + 1; count <= 13; count++) {
+    await press("Meta+t");
+    await tabsOpen(count);
+  }
+  await others();
+  await page
+    .getByRole("dialog", { name: "Close 12 tabs, also in other projects?" })
+    .getByRole("button", { name: "End sessions" })
+    .click();
+  await says("Closed 12 tabs. ⇧⌘T reopens the last 10, one at a time.");
+  for (let count = 2; count <= 11; count++) {
+    await press("Meta+Shift+t");
+    await tabsOpen(count);
+  }
+  await press("Meta+Shift+t");
+  await page.waitForTimeout(200);
+  await tabsOpen(11);
 }

@@ -898,8 +898,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           await new Promise((done) => setTimeout(done, 20));
         }
       };
+      // Canopy keeps the last tabs of a window, and not each one of many.
+      let kept = 0;
       for (const g of whole) {
-        await manager.remember?.(g.ids[0]).then(setReopenable, () => {});
+        kept = (await manager.remember?.(g.ids[0]).catch(() => kept)) ?? 0;
+        setReopenable(kept);
         for (const id of g.ids) await shut(id);
       }
       const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
@@ -911,10 +914,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       const left = now.sessions.map((s) => s.id);
       const gone = whole.filter((g) => !g.ids.some((id) => left.includes(id)));
       const key = shortcutLabel("group.reopen", currentPlatform(), keys);
+      const back = kept < gone.length ? `the last ${kept}, ` : "";
       if (gone.length > 1)
         setSaid(
           `Closed ${gone.length} tabs` +
-            (key && manager.reopen ? `. ${key} reopens one at a time.` : ""),
+            (key && kept ? `. ${key} reopens ${back}one at a time.` : ""),
         );
     });
   // The panes of a question can go while it is open: their shells can

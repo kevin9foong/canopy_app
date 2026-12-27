@@ -243,17 +243,34 @@ export async function overnight(page, capture) {
   assert.deepEqual(await page.evaluate(() => window.agents.tasks()), [6, 8]);
 
   // Chains can take turns, so that agents of two never change one folder at
-  // the same time. The choice is there only when there are two to run.
+  // the same time. The choice is there when there are two, of which one can
+  // run already.
   await page.reload();
   await terminal.waitFor({ state: "attached" });
   await footer.click();
   const turns = tasks.getByLabel("One chain at a time");
   await turns.waitFor();
+  await open(1);
+  await button("Run this task", panel("Research the schema")).waitFor();
+  await button("Run chain (4)", panel("Research the schema")).waitFor();
+  await open(3);
+  await button("Run 2 tasks", panel("Build the page")).waitFor();
   await open(5);
   await button("Run", panel("Run the linter")).click();
-  await button("Run 4 tasks").waitFor();
-  assert.equal(await turns.count(), 0);
+  await phase(5, "running");
+  await turns.check();
+  await button("Run 4 tasks").click();
+  const waits = (id, text) =>
+    step(id).getByText(text, { exact: true }).waitFor();
+  await waits(1, "After “Run the linter”");
+  await finish(5, "done", "No problems.");
+  await phase(1, "running");
   await button("Stop all").click();
+  await turns.waitFor({ state: "detached" });
+  await page.reload();
+  await terminal.waitFor({ state: "attached" });
+  await footer.click();
+  await turns.uncheck();
   for (const [name, after] of [["Import"], ["Check the import", 7]]) {
     if (after) await step(after).hover();
     await button(after ? "Add a task after Import" : "New task").click();
@@ -264,12 +281,47 @@ export async function overnight(page, capture) {
   assert.equal(await turns.isChecked(), false);
   // The choice says what it is good for.
   await tasks.getByTitle(/agents of two chains do not change/).waitFor();
+  const order = () =>
+    tasks
+      .locator(".chain")
+      .evaluateAll((nodes) =>
+        nodes.map((node) =>
+          [
+            node.querySelector(".chain-turn")?.textContent,
+            node.querySelector("[data-task]").dataset.task,
+          ].join(":"),
+        ),
+      );
+  // A task alone is not below the chains that a person wrote after it.
+  assert.deepEqual(await order(), [":1", ":5", ":7"]);
   await turns.check();
+  assert.deepEqual(await order(), ["1:1", "2:5", "3:7"]);
+  // The order of the page is the order of the turns, and a person can set it.
+  await button("Move “Import” up").focus();
+  await page.keyboard.press("Enter");
+  await tasks.locator('.chain:nth-of-type(2) [data-task="7"]').waitFor();
+  assert.deepEqual(await order(), ["1:1", "2:7", "3:5"]);
+  assert(
+    await button("Move “Import” up").evaluate(
+      (node) => node === document.activeElement,
+    ),
+  );
+  await button("Move “Research the schema” down").click();
+  await tasks.locator('.chain:nth-of-type(1) [data-task="7"]').waitFor();
+  await button("Move “Research the schema” up").click();
+  await tasks.locator('.chain:nth-of-type(1) [data-task="1"]').waitFor();
+  assert.equal(
+    await button("Move “Research the schema” up").getAttribute("aria-disabled"),
+    "true",
+  );
+  // It is still so when the page opens again.
+  await button("Terminal").click();
+  await footer.click();
+  await turns.waitFor();
+  assert.deepEqual(await order(), ["1:1", "2:7", "3:5"]);
   await capture("tasks-turns-choice");
   await button("Run 7 tasks").click();
   await phase(1, "running");
-  const waits = (id, text) =>
-    step(id).getByText(text, { exact: true }).waitFor();
   await waits(2, "After “Research the schema”");
   await waits(7, "After the chain “Research the schema”");
   await waits(8, "After “Import”");
@@ -292,7 +344,8 @@ export async function overnight(page, capture) {
   await phase(2, "running");
   await phase(3, "running");
   await phase(5, "next");
-  // A person who runs one task from its panel does not wait for a turn.
+  // A person who runs one task from its panel does not wait for a turn. The
+  // next chain waits for that task.
   await open(8);
   await button("Run again", panel("Check the import")).click();
   await phase(8, "running");
@@ -300,6 +353,8 @@ export async function overnight(page, capture) {
   await finish(3, "done", "Built.");
   await phase(4, "running");
   await finish(4, "done", "Both are good.");
+  await waits(5, "After the chain “Import”");
+  await finish(8, "done", "It works.");
   await phase(5, "running");
 
   // The choice stays, and holds for a start time too.

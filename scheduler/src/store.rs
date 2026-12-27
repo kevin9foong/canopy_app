@@ -118,6 +118,29 @@ impl Store {
         })
     }
 
+    /// Put these tasks in this order, in the places that they have now.
+    pub fn reorder(&mut self, tasks: &[Id]) -> Result<()> {
+        let mut order: Vec<_> = self.board()?.into_iter().map(|key| key.task).collect();
+        let places = order.iter_mut().filter(|id| tasks.contains(id));
+        let places: Vec<_> = places.collect();
+        ensure!(
+            places.len() == tasks.len(),
+            "One of these tasks is no longer here"
+        );
+        for (place, task) in places.into_iter().zip(tasks) {
+            *place = *task;
+        }
+        self.write(|db| {
+            for (position, task) in (0i64..).zip(order) {
+                db.execute(
+                    "UPDATE tasks SET position = ? WHERE id = ?",
+                    [position, task],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn board(&self) -> Result<Vec<Key>> {
         let mut stmt = self.db.prepare(
             "SELECT id, revision FROM tasks WHERE id NOT IN removed ORDER BY position, id",

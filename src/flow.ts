@@ -100,7 +100,12 @@ export function steps(
     // A task that nobody runs holds the chain, so it is named first.
     const held = open.find((id) => ["needs", "idle"].includes(phase(id)));
     if (held !== undefined) return `Waits for ${quote(titles.get(held)!)}`;
-    const first = item.behind && chain(item.behind);
+    const ahead = item.behind && latest.get(item.behind);
+    // One that starts later than the chain before it says when.
+    const first =
+      ahead &&
+      Number(item.started) <= Math.max(now, Number(ahead.started)) &&
+      chain(ahead.id);
     if (first) return `After ${first}`;
     // Only the first task of a chain starts at the time.
     if (open.length) return `After ${quote(titles.get(open[0])!)}`;

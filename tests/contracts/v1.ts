@@ -69,7 +69,8 @@ export type BoardActionV1 =
       revision: number | null;
       draft: DraftV1;
     }
-  | { kind: "remove"; id: number };
+  | { kind: "remove"; id: number }
+  | { kind: "order"; ids: Array<number> };
 export type QueueActionV1 =
   | {
       kind: "run";

@@ -142,6 +142,51 @@ function Summary({
   );
 }
 
+/** The turn of a chain, and buttons that give it an earlier or a later one.
+ * One that cannot move has no buttons. */
+function ChainTurn({
+  name,
+  turn,
+  of,
+  moves,
+  move,
+}: {
+  name: string;
+  turn: number;
+  of: number;
+  moves?: { up: boolean; down: boolean };
+  move: (by: -1 | 1) => void;
+}) {
+  const button = (by: -1 | 1, word: "up" | "down") => {
+    const label = `Move “${name}” ${word}`;
+    return (
+      <button
+        data-move={word}
+        aria-label={label}
+        title={label}
+        // One that is disabled would lose the keyboard at the last step.
+        aria-disabled={!moves![word] || undefined}
+        onClick={() => {
+          if (moves![word]) move(by);
+        }}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d={by < 0 ? "m4 10 4-4 4 4" : "m4 6 4 4 4-4"} />
+        </svg>
+      </button>
+    );
+  };
+  return (
+    <div className="chain-turn" role="group" aria-label={`Turn of “${name}”`}>
+      {moves && button(-1, "up")}
+      <span title={`Runs as number ${turn} of ${of}`} aria-live="polite">
+        {turn}
+      </span>
+      {moves && button(1, "down")}
+    </div>
+  );
+}
+
 /** The next time that the clock shows this, in milliseconds. */
 export function nextTime(time: string, now: number) {
   const [hours, minutes] = time.split(":").map(Number);
@@ -292,7 +337,7 @@ export function Board({
     () => steps(cards ?? [], activity, seen ?? new Set(), now),
     [cards, activity, now, seen],
   );
-  const { open, singles, settled } = useMemo(() => {
+  const { open, settled } = useMemo(() => {
     const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
     // A done task stays with its chain while the rest of the chain goes on.
     const over = (flow: Flow) => phases(flow).every((s) => s.phase === "done");
@@ -302,12 +347,11 @@ export function Board({
     const rank = (flow: Flow) =>
       Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
     const found = flows(mine);
-    const left = found
-      .filter((flow) => !over(flow))
-      .sort((a, b) => rank(a) - rank(b));
     return {
-      open: left.filter((flow) => flow.places.length > 1),
-      singles: left.filter((flow) => flow.places.length === 1),
+      // The rest is in the order in which a person wrote or moved it.
+      open: found
+        .filter((flow) => !over(flow))
+        .sort((a, b) => rank(a) - rank(b)),
       settled: found.filter(over).sort((a, b) => ended(b) - ended(a)),
     };
   }, [mine, all]);
@@ -320,10 +364,24 @@ export function Board({
   )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
   // The tasks to run, chain by chain in the order of the page.
-  const chains = [...open, ...singles, ...settled]
-    .map((flow) => flow.places.map((p) => p.id))
-    .map((ids) => ids.filter((id) => all.get(id)!.phase === "idle"))
+  const idsOf = (flow: Flow) => flow.places.map((place) => place.id);
+  const chains = [...open, ...settled]
+    .map((flow) => idsOf(flow).filter((id) => all.get(id)!.phase === "idle"))
     .filter((ids) => ids.length > 0);
+  // Those that run or wait take a turn too.
+  const choice =
+    chains.length > 0 &&
+    [...open, ...settled].filter((flow) =>
+      idsOf(flow).some((id) =>
+        ["idle", "running", "next"].includes(all.get(id)!.phase),
+      ),
+    ).length > 1;
+  // The chains that nothing but their turn puts in a place of the page.
+  const movable = open.filter((flow) =>
+    idsOf(flow)
+      .map((id) => all.get(id)!)
+      .every((s) => s.phase === "idle" || (s.phase === "done" && !s.fresh)),
+  );
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -517,6 +575,19 @@ export function Board({
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null, turns }));
   const runAll = (at?: number) =>
     void run(turns ? chains.flat() : idle.map((s) => s.card.id), turns, at);
+  /** Give a chain the turn of the one before or after it. */
+  async function moveChain(flow: Flow, by: -1 | 1) {
+    const order = movable.filter((other) => other !== flow);
+    order.splice(movable.indexOf(flow) + by, 0, flow);
+    const button = document.activeElement;
+    await act(async () =>
+      setCards(
+        await request({ kind: "order", ids: order.flatMap((f) => idsOf(f)) }),
+      ),
+    );
+    // A chain that moves on the page loses the keyboard.
+    if (button instanceof HTMLElement) button.focus();
+  }
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
   const joins = (after: number[]) =>
     after.some((id) =>
@@ -543,6 +614,11 @@ export function Board({
   function actionsFor({ card, phase, activity: item }: Step): ReactNode {
     const { id } = card;
     const attemptId = item?.attempt;
+    const ids = toRun(id, all);
+    // With the tasks after it, and those beside them.
+    const rest = chains.find((chain) => chain.includes(id)) ?? [];
+    const chain = [...new Set([...ids, ...rest])];
+    const more = phase === "idle" && chain.length > ids.length;
     const again = (label: string) => (
       <button
         className="primary"
@@ -550,7 +626,6 @@ export function Board({
           void act(async () => {
             if (item?.status === "review" && attemptId)
               await control?.({ kind: "confirm", attempt: attemptId });
-            const ids = toRun(id, all);
             // A task that needed the person keeps the place of its chain.
             const back = ids.some((id) => all.get(id)!.phase === "needs");
             await queue?.({
@@ -593,7 +668,25 @@ export function Board({
             )}
           </>
         )}
-        {phase === "idle" && again("Run")}
+        {phase === "idle" && (
+          <>
+            {again(
+              ids.length > 1
+                ? `Run ${ids.length} tasks`
+                : more
+                  ? "Run this task"
+                  : "Run",
+            )}
+            {more && (
+              <button
+                title="Run every task of this chain"
+                onClick={() => void run(chain, turns)}
+              >
+                Run chain ({chain.length})
+              </button>
+            )}
+          </>
+        )}
         {phase === "running" && (
           <button onClick={() => void stop([id])}>Stop</button>
         )}
@@ -728,7 +821,7 @@ export function Board({
         )}
         {idle.length > 0 && queue && (
           <div className="run-group">
-            {chains.length > 1 && (
+            {choice && (
               <label className="run-turns" title={turnsHint}>
                 <input
                   type="checkbox"
@@ -816,10 +909,30 @@ export function Board({
                   </button>
                 </p>
               )}
-              {open.map(chart)}
-              {singles.length > 0 && (
-                <div className="singles">{singles.map(chart)}</div>
-              )}
+              {open.map((flow) => {
+                const turn = chains.findIndex((ids) =>
+                  idsOf(flow).some((id) => ids.includes(id)),
+                );
+                const at = movable.indexOf(flow);
+                return (
+                  <div className="chain" key={flow.places[0].id}>
+                    {turns && chains.length > 1 && turn >= 0 && (
+                      <ChainTurn
+                        name={all.get(flow.places[0].id)!.card.draft.title}
+                        turn={turn + 1}
+                        of={chains.length}
+                        moves={
+                          at < 0
+                            ? undefined
+                            : { up: at > 0, down: at < movable.length - 1 }
+                        }
+                        move={(by) => void moveChain(flow, by)}
+                      />
+                    )}
+                    {chart(flow)}
+                  </div>
+                );
+              })}
               {settled.length > 0 && (
                 <section className="settled" aria-label="Done">
                   <div className="settled-head">

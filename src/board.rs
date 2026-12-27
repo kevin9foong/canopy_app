@@ -60,6 +60,10 @@ pub enum BoardActionV1 {
     Remove {
         id: u32,
     },
+    /// Put these tasks in this order, in the places that they have now.
+    Order {
+        ids: Vec<u32>,
+    },
 }
 
 /// Something that can come next in the prompt of a task.
@@ -221,6 +225,11 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
         store.remove(id.into())?;
         return cards(store);
     }
+    if let BoardActionV1::Order { ids } = action {
+        let ids: Vec<_> = ids.into_iter().map(Id::from).collect();
+        store.reorder(&ids)?;
+        return cards(store);
+    }
     if let BoardActionV1::Save {
         id,
         revision,
@@ -307,6 +316,23 @@ fn board_bindings_match() {
             .replace("\r\n", "\n"),
         source
     );
+}
+
+#[test]
+fn tasks_take_a_new_order_and_a_later_one_is_last() -> Result<()> {
+    let mut db = Store::open(":memory:")?;
+    for name in ["a", "b", "c", "d"] {
+        db.create(Task::new(name, name))?;
+    }
+    let ids = |cards: Vec<CardV1>| cards.iter().map(|card| card.id).collect::<Vec<_>>();
+    // The task that is not in the list keeps its place.
+    let order = BoardActionV1::Order { ids: vec![4, 1, 3] };
+    assert_eq!(ids(apply(&mut db, order)?), [4, 2, 1, 3]);
+    db.create(Task::new("e", "e"))?;
+    let gone = BoardActionV1::Order { ids: vec![9, 1] };
+    assert!(apply(&mut db, gone).is_err());
+    assert_eq!(ids(apply(&mut db, BoardActionV1::List)?), [4, 2, 1, 3, 5]);
+    Ok(())
 }
 
 #[test]

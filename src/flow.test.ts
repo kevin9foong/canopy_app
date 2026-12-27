@@ -99,14 +99,28 @@ test("a task that waits for a turn names the chain before its own", () => {
   });
   const all = steps(
     cards,
-    // Also when the first task of that chain is done, and before the time.
-    [behind(3, 2), behind(4, 3, "9000"), did(1, "done"), did(5, "queued")],
+    [
+      // Also when the first task of that chain is done.
+      did(1, "done"),
+      did(2, "running"),
+      behind(3, 2),
+      behind(4, 3),
+      did(5, "queued"),
+    ],
     new Set(),
     0,
   );
   expect(all.get(3)!.line).toBe("After the chain “T1”");
   expect(all.get(4)!.line).toBe("After “T3”");
   expect(all.get(5)!.line).toBe("After “T4”");
+  const line = (first: string, second: string) =>
+    steps(cards, [behind(3, 2, first), behind(4, 3, second)], new Set(), 0).get(
+      4,
+    )!.line;
+  // Before the time too, when the chain before it starts then.
+  expect(line("9000", "9000")).toBe("After “T3”");
+  // One that starts later says when.
+  expect(line("0", "9000")).toMatch(/^Starts at /);
 });
 
 test("only the first task of a chain says when the chain starts", () => {

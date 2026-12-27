@@ -75,17 +75,34 @@ export function overnight(client: Client): SessionManager {
     const { project } = draftOf(id);
     const mine = line.filter((c) => draftOf(c[0]).project === project);
     const turn = mine.find((chain) => chain.includes(turns.get(project)!));
-    const order = [turn ?? [], ...mine.filter((chain) => chain !== turn)];
+    // The line waits for what a person started outside it.
+    const outside = cards
+      .filter((c) => c.draft.project === project && coming(c.id))
+      .map((c) => c.id)
+      .filter((other) => !line.some((chain) => chain.includes(other)));
+    const order = [
+      turn ?? [],
+      ...outside.map((other) => [other]),
+      ...mine.filter((chain) => chain !== turn),
+    ];
     const by = Math.max(at, Date.now());
     const goes = (other: number) =>
       running(other) ||
       (ready(other) && waiting.some((w) => w.id === other && w.at <= by));
     const place = order.findIndex((chain) => chain.includes(id));
-    if (place < 0 || !ready(id)) return;
+    if (place < 0 || outside.includes(id) || !ready(id)) return;
     return order.slice(0, place).reverse().flat().find(goes);
   }
-  /** With `join`, only for a chain that is in line. */
-  function lineUp(ids: number[], join: boolean) {
+  /** With `join`, only for a chain that is in line. Without it, the chains
+   * that run or wait already go first. */
+  function lineUp(asked: number[], join: boolean) {
+    const projects = asked.map((id) => draftOf(id).project);
+    const going = cards
+      .filter((c) => projects.includes(c.draft.project) && coming(c.id))
+      .map((c) => c.id)
+      .sort((a, b) => Number(running(b)) - Number(running(a)));
+    const ids = join ? asked : [...going, ...asked];
+    const front: number[][] = [];
     const at = ({ places }: Flow) =>
       ids.findIndex((id) => places.some((place) => place.id === id));
     for (const flow of flows(cards).sort((a, b) => at(a) - at(b))) {
@@ -94,8 +111,13 @@ export function overnight(client: Client): SessionManager {
       const mine = (other: number[]) => other.some((id) => chain.includes(id));
       const old = line.find((c) => mine(c) && (join || c.some(coming)));
       if (old) old.push(...chain.filter((id) => !old.includes(id)));
-      else if (!join) line = [...line.filter((c) => !mine(c)), chain];
+      else if (!join) {
+        line = line.filter((c) => !mine(c));
+        if (at(flow) < going.length) front.push(chain);
+        else line.push(chain);
+      }
     }
+    line = [...front, ...line];
   }
   function start() {
     for (const { id, at } of [...waiting]) {
@@ -170,6 +192,14 @@ export function overnight(client: Client): SessionManager {
             );
             return { ...card, draft: { ...card.draft, dependencies } };
           });
+      }
+      if (action.kind === "order") {
+        const places = cards.flatMap((c, at) =>
+          action.ids.includes(c.id) ? [at] : [],
+        );
+        const moved = action.ids.map((id) => cards.find((c) => c.id === id)!);
+        cards = [...cards];
+        places.forEach((at, n) => (cards[at] = moved[n]));
       }
       if (action.kind === "save") {
         await agents.save;

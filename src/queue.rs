@@ -176,8 +176,9 @@ fn ready(
 }
 /// The tasks that could start but for the turn of another chain, each with a
 /// task of the chain before theirs. In each project, the chain with the turn
-/// keeps it until it cannot go on by itself. The first one in line that can is
-/// next.
+/// keeps it until it cannot go on by itself. Then come the tasks that a person
+/// started outside the line. They wait for nobody, but the line waits for them.
+/// The first chain in line that can go on is next.
 fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
     let mut found = BTreeMap::new();
     if work.line.is_empty() {
@@ -186,8 +187,20 @@ fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
     let keys = db.board().into_iter().flatten();
     let keys: BTreeMap<_, _> = keys.map(|key| (key.task, key)).collect();
     let waiting: BTreeMap<_, _> = work.waiting.iter().copied().collect();
-    let mut line: Vec<_> = work.line.iter().collect();
-    line.sort_by_key(|chain| !chain.turn);
+    let lined = |id: &Id| work.line.iter().any(|chain| chain.tasks.contains(id));
+    let outside = work.live.keys().chain(waiting.keys());
+    let outside: Vec<_> = outside
+        .filter(|id| !lined(id))
+        .filter_map(|id| {
+            Some(Chain {
+                project: db.task(*keys.get(id)?).ok()?.project,
+                tasks: BTreeSet::from([*id]),
+                turn: false,
+            })
+        })
+        .collect();
+    let (turn, rest): (Vec<_>, Vec<_>) = work.line.iter().partition(|chain| chain.turn);
+    let line = turn.into_iter().chain(&outside).chain(rest);
     let mut ahead: Vec<(&str, i64, Id)> = vec![];
     for chain in line {
         // When this chain goes on by itself, and with which task.
@@ -213,11 +226,12 @@ fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
         }
         ahead.extend(next.map(|(start, id)| (chain.project.as_str(), start, id)));
     }
+    found.retain(|id, _| lined(id));
     found
 }
-/// Put the chains of these tasks in line, in this order. A chain that waits or
-/// runs in line keeps its place. With `join`, a chain that was never in line
-/// stays out of it.
+/// Put the chains of these tasks in line, in this order, after every chain of
+/// the project that runs or waits already. A chain that waits or runs in line
+/// keeps its place. With `join`, a chain that was never in line stays out of it.
 fn line_up(db: &Store, work: &mut Work, ids: &[u32], join: bool) -> Result<()> {
     let board = db.board_tasks()?;
     let mut chains: Vec<BTreeSet<Id>> = vec![];
@@ -234,12 +248,23 @@ fn line_up(db: &Store, work: &mut Work, ids: &[u32], join: bool) -> Result<()> {
         });
         chains.push(tasks);
     }
-    for id in ids.iter().map(|id| Id::from(*id)) {
+    let goes = |id: &Id| work.live.contains_key(id) || work.waiting.iter().any(|(w, _)| w == id);
+    let ids: Vec<_> = ids.iter().map(|id| Id::from(*id)).collect();
+    let mut going = vec![];
+    if !join {
+        let asked = board.iter().filter(|(key, _)| ids.contains(&key.task));
+        let projects: BTreeSet<_> = asked.map(|(_, task)| &task.project).collect();
+        let mine = board.iter().filter(|(_, t)| projects.contains(&t.project));
+        going.extend(mine.map(|(key, _)| key.task).filter(goes));
+        going.sort_by_key(|id| !work.live.contains_key(id));
+    }
+    let first = going.len();
+    let mut front = 0;
+    for (n, id) in going.into_iter().chain(ids).enumerate() {
         let Some(found) = chains.iter().position(|tasks| tasks.contains(&id)) else {
             continue; // Another task put its chain in line.
         };
         let tasks = chains.swap_remove(found);
-        let goes = |id| work.live.contains_key(id) || work.waiting.iter().any(|(w, _)| w == id);
         let place = work.line.iter().position(|chain| {
             !chain.tasks.is_disjoint(&tasks) && (join || chain.tasks.iter().any(goes))
         });
@@ -249,12 +274,17 @@ fn line_up(db: &Store, work: &mut Work, ids: &[u32], join: bool) -> Result<()> {
         if let Some(place) = place {
             work.line[place].tasks.extend(tasks);
         } else if !join {
-            let project = db.task(head(db, id)?)?.project;
-            work.line.push(Chain {
-                project,
+            let chain = Chain {
+                project: db.task(head(db, id)?)?.project,
                 tasks,
                 turn: false,
-            });
+            };
+            if n < first {
+                work.line.insert(front, chain);
+                front += 1;
+            } else {
+                work.line.push(chain);
+            }
         }
     }
     work.line.retain(|chain| !chain.tasks.is_empty());
@@ -1403,6 +1433,7 @@ fn a_chain_keeps_its_turn_while_another_task_uses_its_folder() -> Result<()> {
     let a = page.chain("a", &["echo a1 >>../trace"])?;
     let b = page.chain("b", &["echo b1 >>../trace"])?;
     let mut task = canopy_scheduler::Task::new("Other", WAIT);
+    task.project = "Other".into();
     task.cwd = page.dir.join("a").to_string_lossy().into_owned();
     let other = page.runner.open(&page.path)?.create(task)?.task;
     page.start(&[other], None, Some(false))?;
@@ -1436,5 +1467,79 @@ fn a_task_can_join_the_chain_that_runs_or_start_by_itself() -> Result<()> {
     std::fs::write(page.dir.join("go"), "")?;
     page.settle()?;
     assert_eq!(page.trace(), "alone wait next b1 last");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn chains_that_take_turns_wait_for_the_ones_that_already_run_or_wait() -> Result<()> {
+    let page = Page::new("already")?;
+    let a = page.chain("a", &[WAIT, "echo a2 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let c = page.chain("c", &["echo c1 >>../trace"])?;
+    let d = page.chain("d", &["echo d1 >>../trace"])?;
+    let other = page.chain_of("Other", "other", &[WAIT])?;
+    // These start without turns: one from a run of all, one for later.
+    page.start(&[&a[..], &other].concat(), None, Some(false))?;
+    page.start(&d, Some(now() + 3_000), Some(false))?;
+    page.until(a[0], "running")?;
+    page.until(other[0], "running")?;
+    page.start(&[&b[..], &c].concat(), None, Some(true))?;
+    // The one for later holds nobody before its time, and then has its turn.
+    let behind = [(b[0], a[0]), (c[0], b[0]), (d[0], a[0])];
+    assert_eq!(page.behind()?, BTreeMap::from(behind));
+    thread::sleep(std::time::Duration::from_millis(3_100));
+    assert_eq!(page.states()?[&(d[0] as u64)], "queued");
+    std::fs::write(page.dir.join("go"), "")?;
+    page.settle()?;
+    let trace = page.trace().replacen("wait ", "", 1);
+    assert_eq!(trace, "wait a2 d1 b1 c1");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chain_that_failed_or_was_stopped_or_cut_off_holds_nobody() -> Result<()> {
+    let mut page = Page::new("holds")?;
+    let cut = page.chain("cut", &["echo cut"])?;
+    page.crash(cut[0])?;
+    let a = page.chain("a", &["exit 1", "echo a2 >>../trace"])?;
+    let b = page.chain("b", &["sleep 60", "echo b2 >>../trace"])?;
+    let c = page.chain("c", &["echo c1 >>../trace"])?;
+    let d = page.chain("d", &["echo d1 >>../trace"])?;
+    page.start(&[&a[..], &b].concat(), None, Some(false))?;
+    page.until(a[0], "failed")?;
+    page.until(b[0], "running")?;
+    page.start(&[&c[..], &d].concat(), None, Some(true))?;
+    assert_eq!(page.behind()?, BTreeMap::from([(c[0], b[0]), (d[0], c[0])]));
+    let ids = b.iter().map(|id| *id as u32).collect();
+    let stop = QueueActionV1::Stop { ids };
+    page.runner.request(page.path.clone(), stop)?;
+    page.settle()?;
+    assert_eq!(page.trace(), "c1 d1");
+    // The one that failed has its turn when it can go on.
+    page.runner.accept(&page.path, a[0])?;
+    page.settle()?;
+    assert_eq!(page.trace(), "c1 d1 a2");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_next_chain_waits_for_a_task_that_started_by_itself() -> Result<()> {
+    let page = Page::new("itself")?;
+    let a = page.chain("a", &["until [ -e ../first ]; do sleep 0.02; done"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let alone = page.chain("alone", &[WAIT])?;
+    page.start(&[&a[..], &b].concat(), None, Some(true))?;
+    page.until(a[0], "running")?;
+    page.start(&alone, None, Some(false))?;
+    page.until(alone[0], "running")?;
+    std::fs::write(page.dir.join("first"), "")?;
+    page.until(a[0], "done")?;
+    assert_eq!(page.behind()?, BTreeMap::from([(b[0], alone[0])]));
+    std::fs::write(page.dir.join("go"), "")?;
+    page.settle()?;
+    assert_eq!(page.trace(), "wait b1");
     Ok(())
 }

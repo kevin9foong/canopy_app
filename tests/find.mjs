@@ -106,6 +106,18 @@ export async function find(page, origin) {
       return event.clipboardData.getData("text/plain");
     });
 
+  // What Canopy itself writes to the clipboard. This replaces the clipboard of
+  // the page only.
+  const catchCopies = () =>
+    page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (value) => void (window.copied = value) },
+      }),
+    );
+  const has = (text) =>
+    page.waitForFunction((text) => window.copied === text, text);
+
   const cases = {
     async "Find starts at the newest match and Enter goes to older ones"() {
       await open();
@@ -393,6 +405,85 @@ export async function find(page, origin) {
       await print("\r\nIt comes later\r\nCANOPY> ");
       await at("1 of 1", "It comes later");
     },
+    async "Find opened again searches for its last word"() {
+      await open();
+      await print(needles(3));
+      await search();
+      await press("Enter");
+      await at("2 of 3", "Needle 1.");
+      // The match is still selected, and the search goes on from it.
+      await press("Escape");
+      await focused(1);
+      await press("Meta+f");
+      await at("2 of 3", "Needle 1.");
+      await press("Enter");
+      await at("1 of 3", "Needle 0.");
+      // Typing took the selection away. The search starts at the newest one.
+      await press("Escape");
+      await focused(1);
+      await page.keyboard.type("x");
+      await print("\r\nNeedle 3.\r\nCANOPY> ");
+      await press("Meta+f");
+      await at("4 of 4", "Needle 3.");
+      // The word is selected, so typing replaces it.
+      await page.keyboard.type("canopy");
+      assert.equal(await field.inputValue(), "canopy");
+      const boxes = await bar.getByRole("button").evaluateAll((all) =>
+        all.map((one) => {
+          const { left, right, width, height } = one.getBoundingClientRect();
+          return { left, right, width, height };
+        }),
+      );
+      boxes.forEach(({ left, width, height }, i) => {
+        assert.deepEqual([width, height], [24, 24]);
+        assert.ok(!i || left > boxes[i - 1].right);
+      });
+    },
+    async "the pane menu copies the selected text and opens Find"() {
+      await open();
+      await catchCopies();
+      await print("\r\nThe build is green.\r\nCANOPY> ");
+      const menu = page.getByRole("menu", { name: "Pane actions" });
+      const item = (name) => menu.getByRole("menuitem", { name, exact: true });
+      // Nothing is selected: there is nothing to copy.
+      await page.locator("footer").getByLabel("Pane actions").click();
+      await item("Split right").waitFor();
+      assert.equal(await item("Copy").count(), 0);
+      await item("Find…").click();
+      await field.and(page.locator(":focus")).waitFor();
+      await press("Escape");
+      await focused(1);
+
+      // A program can draw over the selected rows while the menu is open. The
+      // copy is the text that the person chose.
+      const line = rows.locator(":scope > div", { hasText: "The build" });
+      const box = await line.boundingBox();
+      await page.mouse.click(box.x + 10, box.y + 8, { clickCount: 3 });
+      await page.locator(".xterm-selection > div").first().waitFor();
+      // Find with no word yet leaves the selection as it is.
+      await press("Meta+f");
+      await field.waitFor();
+      await press("Escape");
+      await focused(1);
+      assert.equal(await copied(), "The build is green.");
+      await page.mouse.click(box.x + 60, box.y + 8, { button: "right" });
+      await item("Copy").waitFor();
+      assert.match(await item("Copy").innerText(), /⌘C/);
+      await send("\x1b[2;1HThe build is red.  ");
+      await rows.filter({ hasText: "red." }).waitFor();
+      await item("Copy").click();
+      await has("The build is green.");
+      await focused(1);
+
+      // The menu of a pane beside the keyboard opens Find in that pane.
+      await press("Meta+d");
+      await focused(2);
+      await page
+        .locator('[data-pane="1"] .xterm-screen')
+        .click({ button: "right", position: { x: 200, y: 200 } });
+      await item("Find…").click();
+      await field.and(page.locator(":focus")).waitFor();
+    },
     async "a copy in the find field takes its selected text or the match"() {
       await open();
       await print(needles(1));
@@ -404,12 +495,7 @@ export async function find(page, origin) {
     },
     async "Windows copy keys in the find field do the same"() {
       await open(false);
-      await page.evaluate(() =>
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: { writeText: async (value) => void (window.copied = value) },
-        }),
-      );
+      await catchCopies();
       await print(needles(1));
       await press("Control+Shift+f");
       await field.fill("needle");
@@ -422,8 +508,6 @@ export async function find(page, origin) {
         await button("Next match").getAttribute("title"),
         "Next match (Shift+Enter)",
       );
-      const has = (text) =>
-        page.waitForFunction((text) => window.copied === text, text);
       await press("Control+Shift+c");
       await has("Needle");
       await field.evaluate((field) => field.setSelectionRange(1, 4));

@@ -82,9 +82,9 @@ main {
 .terminal-find button {
   display: grid;
   place-content: center;
-  width: 22px;
-  height: 22px;
-  margin: 0 -4px;
+  width: 24px;
+  height: 24px;
+  margin: 0 -3px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -107,6 +107,9 @@ main {
 }
 :root[data-palette="light"] .terminal-find button:hover {
   background: #0000001a;
+}
+.terminal-find input::placeholder {
+  color: var(--muted);
 }
 .terminal-find input {
   min-width: 0;

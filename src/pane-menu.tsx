@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { Keymap } from "./keymap";
 import {
   ariaShortcut,
@@ -12,8 +18,11 @@ export type PaneAction =
   | "down"
   | "zoom"
   | "rename"
+  | "find"
   | "preview"
   | "close"
+  // The text that was selected when the menu opened.
+  | { copy: string }
   | { window: number; target: number | null };
 export interface MenuPosition {
   id: number;
@@ -224,6 +233,7 @@ export function PaneMenu({
   position,
   zoom,
   canZoom,
+  selection,
   rename,
   destinations,
   choose,
@@ -233,6 +243,8 @@ export function PaneMenu({
   position: MenuPosition;
   zoom: boolean;
   canZoom: boolean;
+  /** The text that is selected in the pane. */
+  selection: () => string;
   // The tab of the pane can take a name.
   rename?: boolean;
   destinations?: {
@@ -246,11 +258,26 @@ export function PaneMenu({
 }) {
   const platform = currentPlatform();
   const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
+  // An agent can draw over the selected rows while the menu is open.
+  const [copy] = useState(selection);
   // Windows menus keep their compact form: "Ctrl ⇧ D".
   const hint = (id: CommandId) =>
     shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
   return (
     <Menu label="Pane actions" position={position} close={close}>
+      {copy && (
+        <>
+          <button
+            role="menuitem"
+            aria-label="Copy"
+            aria-keyshortcuts={aria("terminal.copy")}
+            onClick={() => choose({ copy })}
+          >
+            Copy <kbd>{hint("terminal.copy")}</kbd>
+          </button>
+          <hr />
+        </>
+      )}
       <button
         role="menuitem"
         aria-label="Split right"
@@ -282,6 +309,14 @@ export function PaneMenu({
         </button>
       )}
       <hr />
+      <button
+        role="menuitem"
+        aria-label="Find…"
+        aria-keyshortcuts={aria("terminal.find")}
+        onClick={() => choose("find")}
+      >
+        Find… <kbd>{hint("terminal.find")}</kbd>
+      </button>
       <button
         role="menuitem"
         aria-label="Preview output"

@@ -61,6 +61,9 @@ type Internals = {
   };
 };
 
+/** What the pane menu asks of a terminal. */
+export type MenuActions = { copy(text: string): void; find(): void };
+
 export function App({
   client,
   sleep,
@@ -71,6 +74,7 @@ export function App({
   focusTerminal,
   typing,
   readSelection,
+  menuActions,
   readScreen,
   focused = true,
   screenReader = false,
@@ -93,6 +97,7 @@ export function App({
   /** False while the pane is not in view. Its terminal stays as it is. */
   shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
+  menuActions?: RefObject<MenuActions | null>;
   readScreen?: RefObject<(() => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
   /** Input that did not come through the keyboard of this terminal, such as
@@ -140,7 +145,7 @@ export function App({
   // Moves to the next match, which is newer (1), or to the previous one
   // (-1), or closes the bar.
   const findControl = useRef<
-    ((step: 1 | -1 | "close" | "stop") => void) | null
+    ((step: 1 | -1 | "open" | "close" | "stop") => void) | null
   >(null);
   const [result, setResult] = useState("");
   const inView = useRef(shown);
@@ -159,6 +164,7 @@ export function App({
       // The last search stays in the field, selected: typing replaces it.
       find.current?.focus();
       find.current?.select();
+      findControl.current?.("open");
     }
   }, [finding, focused, switching]);
   // Find marks its matches in the text, which a drawing covers.
@@ -590,10 +596,9 @@ export function App({
     };
     term.textarea?.addEventListener("blur", invalidatePaste);
     let noticeTimer: number | undefined;
-    const clipboard = async (action: "copy" | "paste") => {
+    const clipboard = async (action: "copy" | "paste", text = selected()) => {
       try {
         if (action === "copy") {
-          const text = selected();
           if (text) await navigator.clipboard.writeText(text);
         } else if (active && ready) {
           const generation = focusGeneration;
@@ -620,6 +625,12 @@ export function App({
     const search = () => navigate(0);
     findControl.current = (step) => {
       if (step === "stop") return highlights.clear();
+      // The last word is searched again: from its match, if that is still
+      // selected, or else from the newest one.
+      if (step === "open") {
+        if (field.value) navigate(term.hasSelection() ? "stay" : 0);
+        return;
+      }
       if (step !== "close") return navigate(step);
       setFinding(false);
       term.focus();
@@ -634,6 +645,16 @@ export function App({
     };
     field.addEventListener("blur", onFindBlur);
     field.addEventListener("input", search);
+    const openFind = () => {
+      if (!quit.current || node.inert) return;
+      setResult("");
+      setFinding(true);
+    };
+    if (menuActions)
+      menuActions.current = {
+        copy: (text) => void clipboard("copy", text.replace(/[\r\n]+$/, "")),
+        find: openFind,
+      };
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
       const platform = currentPlatform();
@@ -644,13 +665,8 @@ export function App({
       };
       if (command === "terminal.find") {
         taken();
-        if (quit.current && !node.inert) {
-          if (event.target === field) field.select();
-          else {
-            setResult("");
-            setFinding(true);
-          }
-        }
+        if (event.target === field) field.select();
+        else openFind();
         return;
       }
       if (
@@ -825,6 +841,7 @@ export function App({
       unwatch();
       input.dispose();
       if (readSelection) readSelection.current = null;
+      if (menuActions) menuActions.current = null;
       if (readScreen) readScreen.current = null;
       if (focusTerminal) focusTerminal.current = null;
       if (typing) typing.current = null;
@@ -850,7 +867,15 @@ export function App({
       applyReader.current = null;
       term.dispose();
     };
-  }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);
+  }, [
+    client,
+    sleep,
+    focusTerminal,
+    typing,
+    readSelection,
+    menuActions,
+    readScreen,
+  ]);
   // Change only the accessibility tree. Restarting the pump would lose
   // selection and reset the scroll position on every pane switch.
   useLayoutEffect(() => {

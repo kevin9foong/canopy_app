@@ -22,7 +22,7 @@ import type { SessionManager } from "./client";
 import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
 import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
 import { useTabDrag } from "./tab-drag";
-import { App } from "./view";
+import { App, type MenuActions } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
 import { replyOnScreen, type ScreenText } from "./preview-text";
@@ -338,6 +338,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
+          menu: React.RefObject<MenuActions | null>;
           screen: React.RefObject<(() => ScreenText) | null>;
           focus: React.RefObject<(() => void) | null>;
           typing: React.RefObject<Typing | null>;
@@ -352,6 +353,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       item = {
         client: manager.client(id),
         selection: createRef<() => string>(),
+        menu: createRef<MenuActions>(),
         screen: createRef<() => ScreenText>(),
         focus: createRef<() => void>(),
         typing: createRef<Typing>(),
@@ -817,8 +819,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       if (menu) focus();
       return;
     }
-    if (typeof action === "object")
+    if (typeof action === "object" && "copy" in action) {
+      view(target).menu.current?.copy(action.copy);
+      focus();
+    } else if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
+    else if (action === "find") view(target).menu.current?.find();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);
     else if (action === "close") {
@@ -1884,6 +1890,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   shown={inView.includes(id)}
                   bell={() => ring(id)}
                   readSelection={view(id).selection}
+                  menuActions={view(id).menu}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
                   typing={view(id).typing}
@@ -2157,6 +2164,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           position={menu}
           zoom={zoom}
           canZoom={multiple}
+          selection={() => view(menu.id).selection.current?.() ?? ""}
           rename={!!manager.rename}
           destinations={
             native

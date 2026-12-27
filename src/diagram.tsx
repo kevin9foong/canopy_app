@@ -79,7 +79,10 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
       (error: unknown) => {
         if (stale) return;
         const text = error instanceof Error ? error.message : String(error);
-        setDrawn({ state: "failed", message: text.split("\n", 1)[0] });
+        setDrawn({
+          state: "failed",
+          message: text.split("\n", 1)[0].replace(/[\s.:]*$/, "."),
+        });
       },
     );
     return () => {
@@ -113,7 +116,10 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
       ) : (
         <>
           {drawn.state === "failed" && (
-            <p role="alert">Could not draw this diagram. {drawn.message}</p>
+            <p role="alert">
+              Could not draw this diagram. {drawn.message} Copy the source and
+              ask the agent to fix it.
+            </p>
           )}
           <pre tabIndex={0} aria-busy={drawn.state === "loading"}>
             <code>{source}</code>

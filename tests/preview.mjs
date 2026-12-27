@@ -654,6 +654,17 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("step 6 of", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  // Preview says so, and the reply is one press away, by key too. The
+  // document then has the keyboard.
+  await body.getByText("The last reply is further up.").waitFor();
+  const last = body.getByRole("button", { name: "Show last reply" });
+  await page.keyboard.press("Tab");
+  assert.ok(await last.evaluate((node) => node === document.activeElement));
+  await page.keyboard.press("Enter");
+  await body.getByRole("heading", { name: "Retry plan" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Last reply");
+  assert.equal(await last.count(), 0);
+  assert.ok(await body.evaluate((node) => node === document.activeElement));
   await close();
   // The same reply again, under a line that the screen did not have, so
   // that the wait is for this screen and not for the one before it.
@@ -663,6 +674,9 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("Then tell me", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  // It says why, and offers no reply that it is not sure of.
+  await body.getByText("it does not end with a long reply").waitFor();
+  assert.equal(await last.count(), 0);
   await close();
   // An app that cannot say what agents wrote still shows the screen.
   await page.evaluate(() => window.canopyDesk.replies(undefined));

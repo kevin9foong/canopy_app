@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   fenceDiagrams,
+  replyAbove,
   replyOnScreen,
   isDiagram,
   outputEnd,
@@ -319,4 +320,40 @@ test("a reply that only ends like the one on the screen is not taken", () => {
 
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
+});
+
+test("the last reply is found above what came after it, or not at all", () => {
+  const first = {
+    text: "## Plan\n\nThe worker retries a page three times, then it stops.",
+  };
+  const second = {
+    text: "The mail now tells the owner of the form what failed, and when.",
+  };
+  const drew = ({ text }: { text: string }) =>
+    `⏺ ${text.replace(/[#*]/g, "")}\n\n`;
+  const after = "❯ now do it\n\n⏺ Bash(npm test)\n  ⎿  Running…\n\n❯ ";
+  expect(replyAbove([first], drew(first) + after)).toBe(first);
+  // The lower one is the last one, whichever session wrote later.
+  const both = drew(first) + drew(second) + after;
+  expect(replyAbove([first, second], both)).toBe(second);
+  expect(replyAbove([second, first], both)).toBe(second);
+  // One that the screen shows in part, or in other words, is not certain.
+  expect(replyAbove([first], drew(first).slice(30) + after)).toBeUndefined();
+  expect(replyAbove([second], drew(first) + after)).toBeUndefined();
+  // Another reply can end in the same words.
+  const ends = "Run cargo test in the workspace when you are ready to go.";
+  const [one, two] = ["reader", "writer"].map((part) => ({
+    text: `The ${part} of the export now keeps ${part}s apart, each with a ${part} lock of its own and a limit for the ${part}.\n\n${ends}`,
+  }));
+  expect(replyAbove([two], drew(one) + after)).toBeUndefined();
+  expect(replyAbove([two, one], drew(one) + after)).toBe(one);
+  // A few words came last. They say too little to tell whose they are.
+  const short = { text: "Done." };
+  expect(
+    replyAbove([short, first], drew(first) + "⏺ Done.\n\n" + after),
+  ).toBeUndefined();
+  // The same words in the output of a tool are no reply.
+  expect(
+    replyAbove([short, first], drew(first) + after + "\n  step 1 is done"),
+  ).toBe(first);
 });

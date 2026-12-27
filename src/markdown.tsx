@@ -8,7 +8,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import { fileBeside, fileKind, fileName } from "./file-links";
+import { fileBeside, fileKind, fileName, notShown } from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -80,12 +80,13 @@ export function frontMatter(source: string): [string, string] {
 export type ImageLoader = (href: string) => Promise<Blob> | undefined;
 export const Images = createContext<ImageLoader | undefined>(undefined);
 
+const missing = "It is not in";
 /** Why a file was not read, as a sentence. The app rejects with a text. The
  * name of the file is in the words before this. */
 export const because = (reason: unknown) => {
   const text = reason instanceof Error ? reason.message : String(reason);
   const [, folder] = /^(.*)[\\/][^\\/]+ not found$/.exec(text) ?? [];
-  return folder === undefined ? text + "." : `It is not in ${folder || "/"}.`;
+  return folder === undefined ? text + "." : `${missing} ${folder || "/"}.`;
 };
 
 // An image of the document. The image shows from a blob address, which can
@@ -104,6 +105,7 @@ function Picture({
   const [url, setUrl] = useState<string>();
   // Why the image cannot be shown.
   const [lost, setLost] = useState("");
+  const linked = useContext(Linked);
   useEffect(() => {
     let made: string | undefined;
     let gone = false;
@@ -132,7 +134,8 @@ function Picture({
     />
   ) : (
     <>
-      {children}
+      {/* A link to a file that is not there would fail in the same way. */}
+      <Linked value={linked || lost.startsWith(missing)}>{children}</Linked>
       {load && web.test(href) ? (
         <span className="md-lost"> (not loaded from the web)</span>
       ) : (
@@ -140,7 +143,8 @@ function Picture({
           <span className="md-lost">
             {" "}
             Could not show {fileName(fileBeside(undefined, href) ?? href)}.{" "}
-            {lost}
+            {/* The text after an image can start with a full stop. */}
+            {lost.replace(/\.$/, "")}
           </span>
         )
       )}
@@ -189,11 +193,7 @@ function Link({
   ) : (
     <span
       className="md-link"
-      title={
-        other && !fileKind(other)
-          ? `${href}\nPreview does not open ${other} files`
-          : href
-      }
+      title={other && !fileKind(other) ? `${href}\n${notShown(other)}` : href}
     >
       <Linked value={true}>{children}</Linked>
     </span>

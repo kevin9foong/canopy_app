@@ -90,6 +90,7 @@ export function Preview({
   readFile,
   openFile,
   onLink,
+  onReply,
   onClose,
 }: {
   source: PreviewSource;
@@ -98,6 +99,8 @@ export function Preview({
   /** Shows another file in place of this one. */
   openFile?: (path: string) => Promise<void>;
   onLink?: (url: string) => void;
+  /** Shows the last reply in place of the screen. */
+  onReply: (text: string) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -262,6 +265,22 @@ export function Preview({
           <p className="preview-empty">
             The start of this output is cut. Preview shows at most its last{" "}
             {outputLimit.toLocaleString("en")} lines.
+          </p>
+        )}
+        {"last" in source && source.last && (
+          <p className="preview-why">
+            {source.last.text
+              ? "This is the screen. The last reply is further up."
+              : "This is the screen, because it does not end with a long reply."}
+            {source.last.text && (
+              <button
+                type="button"
+                className="copy-button"
+                onClick={() => onReply(source.last!.text!)}
+              >
+                Show last reply
+              </button>
+            )}
           </p>
         )}
         {image && image === broken ? (

@@ -25,9 +25,14 @@ import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import { replyOnScreen, type ScreenText } from "./preview-text";
+import {
+  agentDrew,
+  replyAbove,
+  replyOnScreen,
+  type ScreenText,
+} from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
-import { fileKind, fileName } from "./file-links";
+import { fileKind, fileName, notShown } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -338,7 +343,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
-          screen: React.RefObject<(() => ScreenText) | null>;
+          screen: React.RefObject<((all?: boolean) => ScreenText) | null>;
           focus: React.RefObject<(() => void) | null>;
           typing: React.RefObject<Typing | null>;
           host: HTMLElement;
@@ -352,7 +357,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       item = {
         client: manager.client(id),
         selection: createRef<() => string>(),
-        screen: createRef<() => ScreenText>(),
+        screen: createRef<(all?: boolean) => ScreenText>(),
         focus: createRef<() => void>(),
         typing: createRef<Typing>(),
         host: Object.assign(document.createElement("div"), {
@@ -780,12 +785,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!("origin" in shown)) return;
     // The screen can hold a diagram with its long lines cut. Each one gets
     // its source back, also in a selection and in an older reply.
-    const restore = () =>
+    const restore = (from = shown) =>
       void manager.diagramReplies?.(pane).then(
         (replies) => {
           const text = restoreDiagrams(shown.text, diagramsIn(replies));
           if (text !== shown.text && Date.now() - asked < REPLY_WAIT)
-            setPreview((now) => (now === shown ? { ...shown, text } : now));
+            setPreview((now) => (now === from ? { ...from, text } : now));
         },
         () => {},
       );
@@ -798,14 +803,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     // reply if it still shows this screen.
     void manager.agentReplies?.(pane).then(
       (replies) => {
+        if (Date.now() - asked >= REPLY_WAIT) return;
         const reply = replyOnScreen(replies, shown.text);
-        if (!reply) restore();
-        else if (Date.now() - asked < REPLY_WAIT)
-          setPreview((now) =>
-            now === shown
-              ? { pane, text: reply.text, origin: "Last reply" }
-              : now,
-          );
+        const instead = (next: typeof shown) =>
+          setPreview((now) => (now === shown ? next : now));
+        if (reply)
+          return instead({ pane, text: reply.text, origin: "Last reply" });
+        // The person asked for a reply and gets the screen: say why.
+        const above = replyAbove(
+          replies,
+          view(pane).screen.current?.(true).text ?? "",
+        );
+        if (!above && !(replies.length && agentDrew(shown.text)))
+          return restore();
+        const said = { ...shown, last: { text: above?.text } };
+        instead(said);
+        restore(said);
       },
       () => {},
     );
@@ -1789,6 +1802,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 setError("Could not open link"),
               ))
           }
+          onReply={(text) =>
+            setPreview({ pane: preview.pane, text, origin: "Last reply" })
+          }
           onClose={() => setPreview(undefined)}
         />
       )}
@@ -1906,9 +1922,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   openFile={
                     manager.readFile &&
                     ((path) =>
-                      void showFile(id, path).catch(() =>
-                        setError("Could not open " + fileName(path)),
-                      ))
+                      fileKind(path)
+                        ? void showFile(id, path).catch(() =>
+                            setError("Could not open " + fileName(path)),
+                          )
+                        : setError(notShown(path)))
                   }
                   openPasted={
                     manager.pastedImage && currentPlatform() === "mac"

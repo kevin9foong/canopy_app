@@ -123,7 +123,7 @@
   padding: 4px 10px;
 }
 /* Every button of the header has the line of Close. */
-.preview header .copy-button {
+:is(.preview header, .preview-why) .copy-button {
   border-color: var(--control);
 }
 .copy-button:is(:hover, [aria-expanded="true"]):enabled {
@@ -159,8 +159,17 @@
   outline-offset: -2px;
 }
 .preview-empty,
+.preview-why,
 .md-lost {
   color: var(--muted);
+}
+/* A note about the document, which is no part of it. */
+.preview-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  user-select: none;
 }
 .preview-body :is(h3, h4, h5, h6) {
   margin: 1.3em 0 0.4em;

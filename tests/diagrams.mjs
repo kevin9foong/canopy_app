@@ -90,7 +90,7 @@ export async function diagrams(page, origin) {
   const broken = figures.nth(2);
   assert.match(
     await broken.getByRole("alert").textContent(),
-    /^Could not draw this diagram\. Error at line 2/,
+    /^Could not draw this diagram\. Error at line 2.*[^.]\. Copy the source and ask the agent to fix it\.$/,
   );
   assert.equal(await broken.locator("img").count(), 0);
   assert.equal(

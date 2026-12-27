@@ -31,8 +31,10 @@ import {
 } from "./preview-text";
 import { freshLinks } from "./fresh-links";
 import {
+  fileKind,
   linkedFile,
   markerRanges,
+  otherFiles,
   pathRanges,
   webAddress,
   type Cell,
@@ -51,6 +53,9 @@ import { inlineDiagrams } from "./inline-diagrams";
 import { programStatus } from "./program-status";
 import { promptMarks } from "./prompt-marks";
 import type { Typing } from "./type-ahead";
+
+/** The rows of output in which Preview looks for the last reply. */
+const nearRows = 2000;
 
 // xterm says only inside that data came from a person. The rest is what the
 // terminal answers to a program.
@@ -93,7 +98,8 @@ export function App({
   /** False while the pane is not in view. Its terminal stays as it is. */
   shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
-  readScreen?: RefObject<(() => ScreenText) | null>;
+  /** Reads what Preview shows, or all the output that is near. */
+  readScreen?: RefObject<((all?: boolean) => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
   /** Input that did not come through the keyboard of this terminal, such as
    * the path of a dropped file. */
@@ -210,6 +216,8 @@ export function App({
       else {
         const path = linkedFile(uri);
         if (path) show.current?.(path);
+        // It says that Preview does not open this type.
+        else if (/^file:/i.test(uri) && !fileKind(uri)) show.current?.(uri);
       }
     };
     const hint = (shown: boolean) => {
@@ -287,6 +295,16 @@ export function App({
             links.push(
               link(range, line.first, path, () => show.current?.(path)),
             );
+        // A press on another file says that Preview does not open it. It has
+        // no line under it: that is the sign of a file that opens.
+        if (show.current)
+          for (const { path, ...range } of pathRanges(line.rows, otherFiles))
+            links.push({
+              ...link(range, line.first, path, () => show.current?.(path)),
+              decorations: { underline: false, pointerCursor: false },
+              hover: undefined,
+              leave: undefined,
+            });
         if (showPasted.current) {
           const above = line.first > 1 ? lineAt(line.first - 1) : undefined;
           const below = lineAt(line.first + line.rows.length);
@@ -372,8 +390,23 @@ export function App({
     window.addEventListener(settingsEvent, applySettings);
     if (readSelection) readSelection.current = () => term.getSelection();
     if (readScreen)
-      readScreen.current = () => {
+      readScreen.current = (all) => {
         const buffer = term.buffer.active;
+        const rows = (start: number, end: number) =>
+          Array.from({ length: end - start }, (_, row) => {
+            const line = buffer.getLine(start + row);
+            return {
+              text: line?.translateToString(true) ?? "",
+              wrapped: !!line?.isWrapped,
+            };
+          });
+        if (all)
+          return {
+            text: screenText(
+              rows(Math.max(0, buffer.length - nearRows), buffer.length),
+            ),
+            origin: "Screen",
+          };
         const selected = term.getSelection();
         if (selected.trim()) {
           const { x, y } = term.getSelectionPosition()!.start;
@@ -389,14 +422,6 @@ export function App({
             origin: "Selection",
           };
         }
-        const rows = (start: number, end: number) =>
-          Array.from({ length: end - start }, (_, row) => {
-            const line = buffer.getLine(start + row);
-            return {
-              text: line?.translateToString(true) ?? "",
-              wrapped: !!line?.isWrapped,
-            };
-          });
         // The shell marked what the last command printed: that is the
         // document, however far it scrolled, and without the command line.
         // A person who scrolled back above it reads something older.

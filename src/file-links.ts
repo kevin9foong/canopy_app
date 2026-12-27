@@ -15,6 +15,12 @@ const kinds: Record<string, FileKind> = {
   bmp: "image",
   avif: "image",
 };
+// Files that agents often name and Preview does not open.
+const others =
+  "ts tsx mts cts js jsx mjs cjs json jsonc yaml yml toml ini lock txt log csv " +
+  "tsv xml html htm css scss less rs go py rb php java kt swift c h cc cpp hpp " +
+  "cs sh bash zsh fish ps1 bat sql graphql proto vue svelte tf ipynb pdf docx " +
+  "xlsx pptx zip";
 const types: Record<string, string> = {
   jpg: "image/jpeg",
   svg: "image/svg+xml",
@@ -27,6 +33,12 @@ const extension = (path: string) =>
 export const fileKind = (path: string): FileKind | undefined =>
   kinds[extension(path)];
 
+/** Why Preview does not show a file. */
+export const notShown = (path: string) => {
+  const type = extension(path);
+  return `Preview does not open ${type ? `.${type}` : "such"} files`;
+};
+
 /** The media type of an image path. */
 export const imageType = (path: string) =>
   types[extension(path)] ?? "image/" + extension(path);
@@ -37,12 +49,16 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop()!;
 // closing single quote is not here: it is also an apostrophe.
 const enclosing = "\u201c\u201d\u2018\u2500-\u259f";
 
-const pattern = new RegExp(
-  `[^\\s"'\`<>()\\[\\]{}|,;${enclosing}]+\\.(?:` +
-    Object.keys(kinds).join("|") +
-    ")(?!_*(?:[a-z0-9/-]|\\.\\w))",
-  "gi",
-);
+const pathsWith = (extensions: string[]) =>
+  new RegExp(
+    `[^\\s"'\`<>()\\[\\]{}|,;${enclosing}]+\\.(?:` +
+      extensions.join("|") +
+      ")(?!_*(?:[a-z0-9/-]|\\.\\w))",
+    "gi",
+  );
+const pattern = pathsWith(Object.keys(kinds));
+/** Finds the paths that Preview does not open. */
+export const otherFiles = pathsWith(others.split(" "));
 // Marks before a path: bold, a mention, or a word such as "file:". One
 // letter and a colon is a drive. An underscore can start a name, so it is
 // a mark only when one follows the path too.
@@ -51,8 +67,11 @@ const italicMarks = /^(?:[*@_]|[a-z]{2,}:(?!\/\/))+/i;
 
 /** Paths in a line of terminal text that Preview can show. Web addresses
  * are not paths, and neither is an extension alone, as in "*.md". */
-export function findPaths(line: string): { path: string; start: number }[] {
-  return [...line.matchAll(pattern)]
+export function findPaths(
+  line: string,
+  files = pattern,
+): { path: string; start: number }[] {
+  return [...line.matchAll(files)]
     .map(({ 0: text, index }) => {
       const italic = line[index + text.length] === "_";
       const bare = text.replace(italic ? italicMarks : marks, "");
@@ -125,9 +144,9 @@ function readLine(rows: Line) {
 }
 
 /** The paths in one line of output and the cells each covers. */
-export function pathRanges(rows: Line) {
+export function pathRanges(rows: Line, files?: RegExp) {
   const { text, cells } = readLine(rows);
-  return findPaths(text).map(({ path, start }) => ({
+  return findPaths(text, files).map(({ path, start }) => ({
     path,
     ...cells(start, path.length),
   }));

@@ -31,6 +31,9 @@ export type ScreenText = {
   origin: "Selection" | "Screen" | "Last command" | "Last reply" | "Diagram";
   /** The start of the output is not in the text. */
   cut?: boolean;
+  /** An agent is here, and its screen does not end with a reply. The text is
+   * its last reply, when that is further up. */
+  last?: { text?: string };
 };
 
 /** The most lines of one command that Preview lays out as a document. */
@@ -215,6 +218,9 @@ const under = 240;
 // do. One under a reply says that the agent has gone on from it.
 const goesOn = /^[ \t]*[⏺●•][ \t]+\S/m;
 
+/** Whether an agent drew a part of a screen. */
+export const agentDrew = (screen: string) => goesOn.test(screen);
+
 /**
  * The reply that ends a screen, of the replies that agents wrote last.
  * Stretches of letters from its end are on the screen, and under the place
@@ -248,6 +254,48 @@ export function replyOnScreen<Reply extends { text: string }>(
     ).length;
     // Of two replies that end the screen, the one with more of it there.
     if (hits > most && hits >= count - 1) [found, most] = [reply, hits];
+  }
+  return found;
+}
+
+/**
+ * The last of the replies that the output of a terminal holds, whatever is
+ * under it. It is never a guess: the end of the reply is there letter for
+ * letter, with the rest of it above. As in replyOnScreen, one stretch of a
+ * long reply can differ. When a reply of a few words is the last one, or when
+ * two replies end in the same way, there is none to show.
+ */
+export function replyAbove<Reply extends { text: string }>(
+  replies: Reply[],
+  output: string,
+): Reply | undefined {
+  const shown = letters(output);
+  let found: Reply | undefined;
+  let lowest = 0;
+  for (const reply of replies) {
+    const wrote = letters(reply.text.replace(fences, "")).text;
+    const count = Math.min(4, Math.floor(wrote.length / probe));
+    const tail = wrote.slice(-probe);
+    const at = tail ? shown.text.lastIndexOf(tail) : -1;
+    if (at < 0) continue;
+    const end = at + tail.length;
+    let hits = 1;
+    for (let part = 1; part < count; part++) {
+      const from = wrote.length - (part + 1) * probe;
+      const place = at - part * probe;
+      const near = shown.text.lastIndexOf(
+        wrote.slice(from, from + probe),
+        place,
+      );
+      // The agent draws a label or an address between two of them.
+      if (place >= 0 && near >= 0 && place - near <= under) hits++;
+    }
+    if (count && hits < Math.max(Math.min(2, count), count - 1)) continue;
+    // A few words can stand anywhere. The mark of the agent makes them a reply.
+    const before = output.slice(0, shown.at[at]).slice(-8);
+    if (!count && !/[⏺●•][^\p{L}\p{N}]*$/u.test(before)) continue;
+    if (end > lowest) [found, lowest] = [count ? reply : undefined, end];
+    else if (end === lowest && found?.text !== reply.text) found = undefined;
   }
   return found;
 }

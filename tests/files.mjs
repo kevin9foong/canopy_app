@@ -204,6 +204,33 @@ export async function files(page, origin, capture) {
       .waitFor();
     assert.equal(await dialog.count(), 0);
 
+    // A file of a type that Preview does not open looks like text, and a press
+    // on it says so. So does a file that a program linked.
+    await page.evaluate(() => {
+      window.canopyFixture.output(
+        "\r\nEdited src/reader.ts and \x1b]8;;file:///code/app/run.py\x1b\\[Runner]\x1b]8;;\x1b\\\r\n",
+      );
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "Runner" }).waitFor();
+    for (const [needle, type, cursor] of [
+      ["src/reader.ts", ".ts", 0],
+      ["[Runner]", ".py", 1],
+    ]) {
+      const { x, y } = await centre(needle);
+      await page.mouse.move(x - 4, y);
+      await page.mouse.move(x, y);
+      await page.keyboard.down(modifier);
+      await page.mouse.click(x, y);
+      await page.keyboard.up(modifier);
+      await page
+        .getByRole("alert")
+        .filter({ hasText: `Preview does not open ${type} files` })
+        .waitFor();
+      assert.equal(await page.locator(".xterm-cursor-pointer").count(), cursor);
+      assert.equal(await dialog.count(), 0);
+    }
+
     // A path that folds over two rows is one link, from either row.
     await page.evaluate(() => {
       const { cols } = window.canopyFixture
@@ -365,7 +392,7 @@ export async function files(page, origin, capture) {
       desk.file(
         "docs/report.md",
         "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
-          "![Gone](img/gone.png) ![Logo](https://example.com/logo.png)\n\n" +
+          "![Gone](img/gone.png). ![Logo](https://example.com/logo.png)\n\n" +
           "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n\n" +
           "[Lost](lost.md) [Step](plan.md:3)\n",
       );
@@ -396,8 +423,15 @@ export async function files(page, origin, capture) {
     await dialog.getByText("Image: Gone").waitFor();
     // Each says why.
     await dialog
-      .getByText("Could not show gone.png. It is not in docs/img.")
+      .getByText("Could not show gone.png. It is not in docs/img")
       .waitFor();
+    // The text goes on after it with one full stop. The name is no link: the
+    // file would be missing there too.
+    assert.doesNotMatch(
+      await dialog.locator(".preview-body").innerText(),
+      /\.\./,
+    );
+    assert.equal(await dialog.getByRole("link", { name: "Gone" }).count(), 0);
     await dialog.getByText("Image: Logo").waitFor();
     await dialog.getByText("(not loaded from the web)").waitFor();
     // Each file is read one time, and the web address is not read.

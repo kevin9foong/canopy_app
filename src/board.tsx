@@ -22,6 +22,7 @@ import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
+import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
 import { currentPlatform } from "./commands";
 import "./board.css";
@@ -206,6 +207,7 @@ export function Board({
   const [chosen, setChosen] = useState<string>();
   const [selected, setSelected] = useState<number>();
   const [edit, setEdit] = useState<Edit>();
+  const side = useSide(taskSide);
   const dirty = useRef(false);
   const seen = useRef<Set<number>>(undefined);
   const [seenAt, setSeenAt] = useState(0);
@@ -658,7 +660,10 @@ export function Board({
           New task
         </button>
       </header>
-      <div className="board-main">
+      <div
+        className="board-main"
+        style={{ "--side-width": side.width + "px" } as React.CSSProperties}
+      >
         <div className="board-body" tabIndex={-1}>
           {warning && (
             <p className="board-warning" role="alert">
@@ -745,6 +750,9 @@ export function Board({
             </>
           )}
         </div>
+        {((edit && cards) || step) && (
+          <SideEdge {...side} label="Resize task panel" />
+        )}
         {edit && cards ? (
           <TaskEditor
             key={edit.token}

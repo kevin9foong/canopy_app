@@ -31,8 +31,11 @@ export async function sidebar(page, origin) {
   await press("Meta+b");
   await nav.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(2);
+  // A new tab is in the project of the tab that it comes from.
   await press("Meta+t");
   await focused(3);
+  await nav.locator('.project-folder [data-tab="3"]').waitFor();
+  assert.equal(await nav.locator('[data-project=""] [data-tab]').count(), 1);
 
   // The cross shows on the tab in view and on the row under the pointer.
   // The name does not move when it does.
@@ -76,7 +79,7 @@ export async function sidebar(page, origin) {
   const listed = await facts(nav.locator("[data-tab]"));
   await press("Meta+b");
   assert.deepEqual(await facts(strip.getByRole("tab")), listed);
-  assert.equal(listed[2].about, "Needs attention, /code/atlas-web");
+  assert.equal(listed[1].about, "Needs attention, /code/atlas-web");
   await press("Meta+b");
   await row(1).click();
   await row(2).click();

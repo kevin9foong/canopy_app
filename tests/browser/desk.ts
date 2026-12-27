@@ -345,6 +345,9 @@ export function createDesk(shell: () => Fixture) {
           // A pane that splits a named tab is of that tab.
           const name = target !== null && titles.get(target)?.name;
           if (name) titles.set(id, { id, name });
+          // As in registry.rs, it is in the project of the pane it comes from.
+          const binding = bindings.get(target ?? active);
+          if (binding) bindings.set(id, { ...binding });
           if (target !== null && (axis === "x" || axis === "y"))
             groups[index(target)] = split(
               groups[index(target)],

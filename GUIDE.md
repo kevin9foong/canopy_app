@@ -28,11 +28,11 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 
 | Action | Default keys or control |
 | --- | --- |
-| Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
+| Open a new tab or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
 | Go through the tabs with the keyboard | Ctrl+Shift+S, or ⇧⌘S on macOS, goes to the current tab in the sidebar or in the tab strip. The arrow keys, Home and End move through the list, and Enter opens the tab. In the sidebar they also reach each folder and **New project…**. Press Shift+F10 on a tab for its menu, and Escape to go back to the terminal |
 | See which tab wants you | A tab that is not in view shows a dot when its work is done: an agent ended its turn, or a command ended. It shows a bell when it needs attention: an agent waits for your answer, or a program rang the terminal bell. An agent that waits keeps its bell until it has the answer. A tab that still works shows no sign. The footer names the tab that needs attention, also when the tab is scrolled out of view. Select the name to go there. A tab that needs attention while Canopy is behind another app is marked also when its pane is in view, and bounces the Dock icon once on macOS or flashes the taskbar button on Windows. Canopy knows that an agent is done or waits when the agent reports its status with OSC 7501, as Claude Code and Codex do. It knows that a command ended when the shell marks its commands with OSC 133 C and its prompts with OSC 133 A. On macOS, zsh does that with no setup. In other shells a command that ends shows no dot. |
-| Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
-| Group work by folder | Choose **New project…** at the end of the sidebar. The tabs of a project are listed under their folder. Select a folder to open a tab in it. The pencil beside a project edits or deletes it |
+| Open another window | On macOS press ⌘N. The window starts a shell in the project and folder of the current pane. On Windows, use **Move to new window** in Pane actions |
+| Group work by folder | Choose **New project…** at the end of the sidebar. The tabs of a project are listed under their folder. Select a folder to open a tab in it. A new tab from the keyboard or the plus button is in the same project and folder as the current tab. The pencil beside a project edits or deletes it |
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
@@ -64,6 +64,8 @@ A project has a name and a list of folders. In the dialog, **Choose folders…**
 To change a project, choose the pencil beside its name in the sidebar. A terminal stays in the project while the project lists its folder. When you remove the folder, the terminal moves to **Scratch** and keeps running. You can rename a project while one of its folders is missing. Task cards keep the project name that they were saved with.
 
 To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch**, or choose **Move to Scratch**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
+
+To make the sidebar wider or narrower, drag the line at its edge. The panel of a task on the **Tasks** page has the same line. From the keyboard, press Tab until the line is marked, then use the arrow keys. Canopy keeps each width after a relaunch, and a double-click on the line brings the first width back.
 
 With no tab open, the sidebar still lists your projects. Choose a folder there to start in it, or press the sidebar key to hide the list.
 
@@ -173,7 +175,7 @@ A command runs in a separate shell with a limited environment, so use full paths
 
 A task for **Claude Code** or **Codex** runs the command line tool that you installed, with your account and your settings, in the folder of the task. Install the tool and sign in once in a terminal first. Canopy finds it with the PATH of your login shell.
 
-- An agent can edit files in its folder. For everything else it follows your own settings, because nobody is there to answer a question. Claude Code runs a command only when your settings allow it. Codex works in its workspace sandbox.
+- Nobody is there to answer a question, so Claude Code works in [auto mode](https://code.claude.com/docs/en/permission-modes). An automatic check allows or blocks each action, including commands and changes outside the folder. The deny rules in your settings still apply. Where auto mode is not available, Claude Code can edit files in its folder, and runs a command only when it is read-only or your settings allow it. Codex works in its workspace sandbox.
 - When an agent could not take an action, the task needs you and names what was not allowed. Allow it in your settings, then run the task again.
 - Two agents can work in one folder at the same time. They see each other's changes, so give them separate files, or run one after the other. A command has the folder to itself.
 - Canopy leaves out an earlier result that looks like it holds a credential, and cuts a long one. The next agent can read the files.

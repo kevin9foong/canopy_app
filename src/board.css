@@ -346,9 +346,8 @@
   margin-top: 20px;
 }
 .singles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px 16px;
+  display: grid;
+  gap: 18px;
 }
 .flow-scroll + .singles {
   margin-top: 36px;
@@ -515,7 +514,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  width: 400px;
+  box-sizing: border-box;
+  width: var(--side-width);
   border-left: 1px solid var(--edge);
   background: var(--bar);
 }
@@ -852,6 +852,9 @@
     width: auto;
     border-left: 0;
   }
+  .side-edge {
+    display: none;
+  }
   .board-body {
     padding: 16px;
   }
@@ -860,9 +863,6 @@
     height: auto !important;
     display: grid;
     gap: 10px;
-  }
-  .singles {
-    display: grid;
   }
   .flow-scroll,
   .singles .flow-scroll {

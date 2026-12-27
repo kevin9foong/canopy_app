@@ -274,6 +274,33 @@ fn a_tab_goes_to_a_project_and_back_with_its_shells() -> Result<()> {
 }
 
 #[test]
+fn a_new_tab_is_in_the_project_of_the_pane_with_the_keyboard() -> Result<()> {
+    let folders = Folders::new("new-tab")?;
+    let registry = Registry::open(folders.launch())?;
+    let atlas = add(&registry, "Atlas", folders.paths(&["a", "b"]))?;
+    let new_tab = || -> Result<u32> {
+        let action = ActionV1::Create {
+            target: None,
+            axis: None,
+        };
+        Ok(registry.apply(1, action)?.active)
+    };
+    let scratch = new_tab()?;
+    assert_eq!(bound(&registry, 1), []);
+
+    let in_b = open(&registry, atlas, 1)?;
+    let next = new_tab()?;
+    assert_eq!(bound(&registry, 1), [(in_b, atlas, 1), (next, atlas, 1)]);
+
+    // From a tab of no project, a new tab is of no project.
+    registry.apply(1, ActionV1::Select { id: scratch })?;
+    let other = new_tab()?;
+    assert_eq!(bound(&registry, 1), [(in_b, atlas, 1), (next, atlas, 1)]);
+    running(&registry, 1, &[scratch, in_b, next, other])?;
+    close_all(&registry)
+}
+
+#[test]
 fn a_tab_with_no_folder_named_gets_the_folder_its_shell_is_in() -> Result<()> {
     let folders = Folders::new("assign-near")?;
     let registry = Registry::open(folders.launch())?;

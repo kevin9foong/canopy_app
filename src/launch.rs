@@ -501,7 +501,8 @@ mod tests {
         // A person who turns the marks off.
         let off = home("off", &[(".zshrc", "CANOPY_PROMPT_MARKS=off\n")]);
         let shown = zsh_shows(&off, None, "true\nexit\n");
-        assert!(!shown.contains("133"), "{shown:?}");
+        // The prompt shows the name of the computer, which can have a 133 in it.
+        assert!(!shown.contains("\x1b]133"), "{shown:?}");
 
         std::fs::remove_dir_all(root).unwrap();
     }

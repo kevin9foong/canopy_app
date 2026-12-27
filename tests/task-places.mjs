@@ -110,6 +110,27 @@ export async function taskPlaces(page, origin, capture) {
   await page.mouse.up();
   await page.waitForTimeout(900);
   assert.deepEqual((await runs(7)).slice(3), ["failed"]);
+
+  // The buttons have one order, also in the panel of a task that is done.
+  const actions = () => linter.locator(".panel-actions button").allInnerTexts();
+  const failed = ["Run again", "Mark as done", "Edit", "Remove"];
+  assert.deepEqual(await actions(), failed);
+  await button("Mark as done", linter).click();
+  await phase(7, "done");
+  assert.deepEqual(await actions(), ["Run again", "Edit", "Remove"]);
+
+  // The top one that needs a person comes first, not the oldest one.
+  await button("Run again", linter).click();
+  await phase(7, "running");
+  await finish(7, "failed", "No space left");
+  await phase(7, "needs");
+  await tasks.getByLabel("Project").selectOption("FormSG");
+  await card(6).waitFor();
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await phase(1, "running");
+  await finish(1, "failed", "No connection");
+  await button("2 need you").click();
+  await linter.waitFor();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });

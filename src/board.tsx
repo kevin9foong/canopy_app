@@ -322,7 +322,11 @@ export function Board({
     .filter((ids) => ids.every((id) => all.get(id)!.phase === "done"))
     .flat();
   const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
-  const list = mine.map((card) => all.get(card.id)!);
+  // In the order of the page, so the first that needs a person is the top one.
+  // What is done has the last one at the top, and is read from the first on.
+  const list = [...open, ...singles, ...[...settled].reverse()]
+    .flatMap((flow) => flow.places)
+    .map((place) => all.get(place.id)!);
   // The footer counts every project, so the page names the other ones.
   const elsewhere = [...all.values()].find(
     (s) => s.phase === "needs" && s.card.draft.project !== project,
@@ -947,9 +951,6 @@ export function Board({
               actions={
                 <>
                   {actionsFor(step)}
-                  <button onClick={() => openEditor({ card: step.card })}>
-                    Edit
-                  </button>
                   {step.phase === "done" && (
                     <ActionButton
                       waits={settling}
@@ -958,6 +959,9 @@ export function Board({
                       Run again
                     </ActionButton>
                   )}
+                  <button onClick={() => openEditor({ card: step.card })}>
+                    Edit
+                  </button>
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}

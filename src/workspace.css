@@ -227,7 +227,7 @@
   text-align: center;
 }
 .empty-window button,
-.pane-confirm button {
+.pane-confirm button:not(.plain) {
   color: inherit;
   background: #303744;
   font: inherit;
@@ -244,7 +244,7 @@
   text-align: right;
 }
 .empty-window button:hover,
-.pane-confirm button:hover {
+.pane-confirm button:not(.plain):hover {
   background: #414956;
 }
 /* The empty window has no tab strip, so it draws the band that holds the
@@ -270,13 +270,13 @@
   margin-top: var(--titlebar);
 }
 /* The answer is the default button, which Enter presses. */
-.pane-confirm button:last-child {
+.pane-confirm div:not(.add-folder) > button:last-child {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--graphite);
   font-weight: 600;
 }
-.pane-confirm button:last-child:hover {
+.pane-confirm div:not(.add-folder) > button:last-child:hover {
   filter: brightness(1.08);
 }
 .pane-menu button {
@@ -443,8 +443,7 @@
 .pane-confirm p {
   margin: 0 0 16px;
 }
-.project-dialog input,
-.project-dialog textarea {
+.project-dialog input {
   min-width: 0;
   font: inherit;
   color: inherit;
@@ -452,12 +451,14 @@
   padding: 8px;
   border-radius: var(--r-control);
   border: 1px solid var(--control);
-  margin-bottom: 8px;
-  resize: vertical;
 }
-/* A hint belongs to the field above it. */
-.project-dialog input:has(+ small) {
-  margin-bottom: 0;
+.project-dialog input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+/* A label is close to its field, and the next group stands apart. */
+.project-dialog input + label {
+  margin-top: 12px;
 }
 .project-dialog small {
   font-size: 12px;
@@ -465,23 +466,89 @@
 }
 .project-dialog p {
   overflow-wrap: anywhere;
-  margin: 0 0 8px;
+  margin: 4px 0 0;
 }
-.project-dialog form div {
-  text-align: right;
+.project-folders {
+  max-height: 176px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.project-folders li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+.project-folders svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.project-folders span,
+.project-folders small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-folders span {
+  flex: 0 1 auto;
+  max-width: 60%;
+}
+.project-folders small {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+/* A button that is only its mark or its words, until the pointer is on it. */
+.pane-confirm .plain {
+  margin: 0;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: var(--r-control);
+}
+.pane-confirm .plain:hover {
+  color: inherit;
+  background: #303744;
+}
+.project-folders .plain {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
 }
 .project-dialog form > div {
   display: flex;
   justify-content: end;
-  margin-top: 8px;
+  margin-top: 16px;
 }
-.project-dialog .choose-folders {
-  justify-self: start;
-  margin-bottom: 8px;
+.project-dialog form > .add-folder {
+  gap: 8px;
+  margin-top: 0;
 }
-/* The delete stands apart from the answers. */
+.add-folder input {
+  flex: 1;
+}
+.add-folder button {
+  flex: none;
+}
+.pane-confirm .add-folder button {
+  margin: 0;
+}
+/* The delete stands apart from the answers. Its words line up with the
+   fields. */
 .project-dialog .delete-project {
-  margin-right: auto;
+  margin: 0 auto 0 -8px;
 }
 .empty-project {
   margin: 8px;

@@ -27,6 +27,12 @@ export async function overnight(page, capture) {
   await footer.click();
   await step(5).waitFor();
   assert.equal(await tasks.locator("[data-task]").count(), 5);
+  // No button looks chosen before a person moves. Tab starts at the first one.
+  const focused = (locator) =>
+    locator.evaluate((el) => el === document.activeElement);
+  assert(await focused(tasks), "Focus the page, not its first button");
+  await page.keyboard.press("Tab");
+  assert(await focused(button("Terminal")), "Start Tab at the first button");
   await tasks.getByLabel("Project").selectOption("FormSG");
   await step(6).waitFor();
   assert.equal(await tasks.locator("[data-task]").count(), 1);

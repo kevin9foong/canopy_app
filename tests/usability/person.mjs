@@ -45,6 +45,8 @@ export function person(page) {
     press: (keys) => act(() => page.keyboard.press(keys)),
     /** Text typed in one go, for example a prompt or a name. */
     type: (text) => act(() => page.keyboard.insertText(text)),
+    /** Letters pressed one after the other, outside a text field. */
+    letters: (text) => act(() => page.keyboard.type(text)),
     drag: (from, to) => act(() => from.dragTo(to)),
     get actions() {
       return actions;

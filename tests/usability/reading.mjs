@@ -37,6 +37,8 @@ async function show(page, origin, text) {
   await first(page, origin);
   await desk(page, "file", "docs/plan.md", "# The plan\n\nFirst this.\n");
   await print(page, text);
+  // A small window shows only the end of the text. The selection has it all.
+  await page.keyboard.press("Meta+a");
   await page.keyboard.press("Meta+Shift+R");
   await preview(page).waitFor();
 }

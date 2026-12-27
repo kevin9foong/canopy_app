@@ -99,7 +99,7 @@ export const keyTasks = [
               document.activeElement.innerText,
           ),
         );
-      await user.type("cod");
+      await user.letters("cod");
       await page.waitForTimeout(100);
       for (let i = 0; i < 20 && !(await at()); i++) await user.press("ArrowUp");
       await user.press("Enter");

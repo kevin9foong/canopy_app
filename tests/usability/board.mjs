@@ -47,7 +47,10 @@ export async function chains(page, count, length, name) {
       else {
         const [id] = await newest(page);
         // The panel of the task before it can cover the card.
-        await board(page).locator(`[data-task="${id}"] .step-add`).focus();
+        const add = board(page).locator(`[data-task="${id}"] .step-add`);
+        if (await add.evaluate((el) => !!el.closest("[inert]")))
+          await page.keyboard.press("Escape");
+        await add.focus();
         await page.keyboard.press("Enter");
       }
       await write(page, name(chain, step));

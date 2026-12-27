@@ -400,3 +400,12 @@ test("each item of the macOS menu bar has the key of its command", () => {
   for (const [id, key] of items)
     expect(commands[id as CommandId].mac?.[0], id).toBe(key);
 });
+
+test("each item of the macOS menu bar names a command that has a key", () => {
+  const names = [...menuBar.matchAll(/item\(\s*"([a-z]+\.[\w-]+)"/g)]
+    .map(([, id]) => id)
+    .filter((id) => id !== "project.new");
+  expect(names).toContain("terminal.prompt-next");
+  for (const id of names)
+    expect(commands[id as CommandId]?.mac?.[0], id).toBeDefined();
+});

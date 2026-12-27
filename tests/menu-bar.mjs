@@ -35,6 +35,24 @@ export async function menuBar(page, origin) {
     assert.equal(await tabs(), 2, item);
   }
 
+  // The prompts have items too. With no mark to go to, an item types nothing
+  // into the program, as its key would.
+  await choose("terminal.prompt-previous");
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.canopyDesk.typed(2)), "");
+  const rows = page.locator('[data-pane="2"] .xterm-rows');
+  const shows = (text) => rows.filter({ hasText: text }).waitFor();
+  const prompt = "\x1b]133;A\x07CANOPY> ";
+  await page.evaluate(
+    (text) => window.canopyDesk.output(2, text),
+    `\r\n${prompt}first build\r\n${"step\r\n".repeat(80)}${prompt}last build`,
+  );
+  await shows("last build");
+  await choose("terminal.prompt-previous");
+  await shows("first build");
+  await choose("terminal.prompt-next");
+  await shows("last build");
+
   // An item that is chosen with no window open brings the window back, and
   // runs once when its tab is there.
   await page.goto(origin + "/index.html?platform=mac&menu=settings.open#tabs");

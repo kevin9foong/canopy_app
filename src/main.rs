@@ -701,8 +701,18 @@ fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
                 &item("guide", "Canopy Guide", None)?,
             ])?;
         } else if group.text()? == "View" {
-            let tasks = item("board.open", "Tasks", Some("Cmd+Shift+B"))?;
-            group.insert_items(&[&tasks, &line()?], 0)?;
+            // The keys of the prompts stay out of the menu bar: in a field
+            // of text they move the cursor.
+            group.insert_items(
+                &[
+                    &item("board.open", "Tasks", Some("Cmd+Shift+B"))?,
+                    &line()?,
+                    &item("terminal.prompt-previous", "Previous Prompt", None)?,
+                    &item("terminal.prompt-next", "Next Prompt", None)?,
+                    &line()?,
+                ],
+                0,
+            )?;
         } else if group.text()? == "File" {
             // Close Window comes with the key that closes a pane here. The
             // window takes the key that a browser gives it. Command+W stays

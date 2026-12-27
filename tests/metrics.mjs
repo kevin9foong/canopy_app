@@ -189,15 +189,9 @@ export async function metrics({ page, until, info }) {
   const board = page.locator(".task-board[open]");
   const cards = board.locator("[data-task]");
   await until("full board", async () => (await cards.count()) === cardCount);
-  await board.getByLabel("Search tasks").click();
-  await page.keyboard.type("benchmark 0001", { delay: 40 });
-  await until("filtered board", async () => (await cards.count()) === 1);
-  await page.keyboard.press("Control+a");
-  await page.keyboard.press("Backspace");
-  await until(
-    "restored board",
-    async () => (await cards.count()) === cardCount,
-  );
+  await cards.first().locator(".step-card").click();
+  await page.keyboard.press("Control+End");
+  await cards.last().scrollIntoViewIfNeeded();
   await page.keyboard.press("Control+Shift+b");
   await until("focus restored", () =>
     page.evaluate((id) => window.bench92.ready(id), active),

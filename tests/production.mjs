@@ -70,7 +70,7 @@ async function verifyManagedDisabled(page) {
   );
 
   assert.deepEqual(await invoke("board_action", { kind: "list" }), []);
-  const [{ id, revision }] = await invoke("board_action", {
+  const [{ id }] = await invoke("board_action", {
     kind: "save",
     id: null,
     revision: null,
@@ -90,28 +90,14 @@ async function verifyManagedDisabled(page) {
       timeoutSeconds: 60,
     },
   });
-  const ordered = [{ id, revision }];
-  const initial = await invoke("queue_action", { kind: "list" });
-  assert.deepEqual(initial.ordered, []);
-  const preview = await invoke("queue_action", {
-    kind: "replace",
-    version: initial.version,
-    ordered,
-  });
-  assert.deepEqual(
-    preview.ordered.map(({ id, revision }) => ({ id, revision })),
-    ordered,
-  );
   await assert.rejects(
-    invoke("queue_action", {
-      kind: "start",
-      version: preview.version,
-      ordered,
-      concurrency: 1,
-    }),
+    invoke("queue_action", { kind: "run", ids: [id], at: null }),
     /Managed Codex is not configured/,
   );
-  assert.deepEqual(await invoke("queue_action", { kind: "list" }), preview);
+  assert.deepEqual(
+    (await invoke("progress_action", { kind: "list" })).activity,
+    [],
+  );
   const details = await invoke("progress_action", { kind: "details", id });
   assert.deepEqual(details.history, []);
 }
@@ -149,11 +135,6 @@ async function verify() {
     });
     if (response.kind !== "frame" || !response.reset)
       throw Error("Production bridge unavailable");
-    const progress = await invoke("progress_action", {
-      action: { kind: "list" },
-    });
-    if (progress.fixture !== false)
-      throw Error("Managed provider fixture shipped");
     let denied = false;
     try {
       await invoke("progress_action", {

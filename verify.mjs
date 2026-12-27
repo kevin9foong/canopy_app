@@ -101,11 +101,7 @@ if (mac) {
   node("tests/projects.mjs");
   node("tests/restart.mjs");
   node("tests/activity.mjs");
-  node("tests/board.mjs");
-  node("tests/queue.mjs");
-  node("tests/run.mjs");
-  node("tests/night.mjs");
-  node("tests/recover.mjs");
+  node("tests/tasks.mjs");
   node("tests/palette.mjs");
   node("tests/desktop.mjs");
 }

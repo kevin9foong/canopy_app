@@ -4,16 +4,10 @@ import assert from "node:assert/strict";
 // same Close button with its key, on the same fill and inside the same line,
 // in both palettes.
 export async function dialogs(page, origin) {
-  const button = (name) => page.getByRole("button", { name }).first();
   const openers = [
     ["Keyboard shortcuts", () => page.keyboard.press("Meta+Slash")],
     ["Settings", () => page.keyboard.press("Meta+Comma")],
     ["Preview", () => page.keyboard.press("Meta+Shift+R")],
-    ["Task board", () => page.keyboard.press("Meta+Shift+B")],
-    ["Dependency graph", () => button("Dependency graph").click()],
-    ["Task evidence", () => button("Details").click()],
-    ["Morning report", () => button("Morning report").click()],
-    ["Queue preview", () => button(/^Queue \(/).click()],
   ];
   // The computed styles of the title and of Close in the dialog on top.
   const header = () =>
@@ -56,8 +50,6 @@ export async function dialogs(page, origin) {
       await open();
       const dialog = page.getByRole("dialog", { name });
       await dialog.waitFor();
-      // The board fills the window. Its dialogs open on top of it.
-      if (name === "Task board") continue;
       const found = { name, ...(await header()) };
       first.push(found);
       assert.equal(found.label, "Close Esc", name);

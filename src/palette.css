@@ -13,22 +13,17 @@
   --box-line: #c3ceda;
   --muted: #49596f;
 
-  .workspace,
-  .task-board {
+  .workspace {
     --divider: #b8c3d1;
     --edge: #c3ceda;
   }
   body,
   main,
-  .workspace nav .open-folder,
-  .task-board,
-  .board-card strong,
-  .task-evidence :is(.evidence-bar h2, h3) {
+  .workspace nav .open-folder {
     color: var(--ink);
   }
   .workspace nav,
-  footer,
-  .board-tools {
+  footer {
     background: var(--panel);
     border-color: var(--divider);
   }
@@ -41,7 +36,6 @@
   .empty-window button:hover,
   .pane-confirm button:hover,
   .shortcut-help button:hover,
-  .task-editor .te-links label:hover,
   .pane-menu button:is(:hover, :focus):enabled {
     background: var(--hover);
   }
@@ -65,8 +59,7 @@
   }
   .workspace nav span,
   footer [data-state="Connection lost"],
-  footer [data-state="Session ended"],
-  .task-queue :is(.queue-excluded, .queue-warning, .queue-changed) {
+  footer [data-state="Session ended"] {
     color: var(--warning);
   }
   .workspace footer button.new-output,
@@ -83,17 +76,14 @@
   footer [data-state="Live"]::before {
     background: var(--success);
   }
-  :is(.workspace, .task-board) [role="alert"] {
+  .workspace [role="alert"] {
     color: var(--danger);
   }
 
   .pane-menu,
   .pane-confirm,
   .shortcut-help,
-  .terminal-find:not([hidden]),
-  dialog.task-editor,
-  dialog.task-queue,
-  .task-evidence {
+  .terminal-find:not([hidden]) {
     color-scheme: light;
     background: #fff;
     color: var(--ink);
@@ -103,34 +93,6 @@
     background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--edge);
   }
-  .task-queue code {
-    background: var(--panel);
-  }
-  .task-queue li,
-  .task-evidence article,
-  .task-choice {
-    background: #fff;
-  }
-  .board-lanes [data-state="blocked"] {
-    --marker: var(--warning);
-  }
-  .board-lanes [data-state="done"] {
-    --marker: var(--success);
-  }
-  .board-reason {
-    color: var(--marker, var(--ink));
-  }
-  .task-choice input,
-  .night-limits input[type="checkbox"] {
-    accent-color: var(--accent);
-  }
-  .task-board
-    :is(.board-tools, .board-message, .board-lanes)
-    :is(input, select, button),
-  .task-editor :is(input, textarea, select, button),
-  .task-queue :is(button, select),
-  .task-evidence button,
-  .night-limits input,
   .shortcut-help button,
   .empty-window button,
   .pane-confirm button,
@@ -146,49 +108,9 @@
     color: #536378;
     opacity: 1;
   }
-  .task-board .board-lanes button.board-card {
-    color: var(--muted);
-    background: #fff;
-    border-color: var(--edge);
-  }
-  .task-board .board-lanes .task-choice button.board-card {
-    background: none;
-  }
-  .task-choice:hover {
-    border-color: var(--control);
-  }
-  .task-choice:has(> input:checked) {
-    border-color: var(--accent);
-    background: #eef5fd;
-  }
-  .task-board .board-lanes .task-actions button {
-    color: var(--muted);
-    background: none;
-  }
-  .task-board .board-lanes .task-actions button:enabled:hover {
-    color: var(--ink);
-    background: var(--hover);
-  }
-  /* The hover of the board's other buttons darkens them. These two show
-     it another way, as in the dark palette. */
-  .task-board .board-lanes .task-choice button:enabled:hover {
-    filter: none;
-  }
-  .task-board .board-tools button.board-new,
-  .task-editor button[type="submit"],
-  .task-queue .queue-start,
   .pane-confirm button:last-child {
     color: #fff;
     background: var(--accent);
-    border-color: var(--accent);
-  }
-  .task-board
-    :is(.board-tools, .board-message, .board-lanes)
-    button:enabled:hover,
-  .task-editor button:enabled:hover,
-  .task-queue button:enabled:hover,
-  .task-evidence button:enabled:hover {
-    filter: brightness(0.95);
     border-color: var(--accent);
   }
 }

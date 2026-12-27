@@ -322,6 +322,59 @@ export async function sidebar(page, origin) {
   await press("Enter");
   await focused(5);
 
+  // A row that is dragged past others of its folder goes there, and a line
+  // shows the place. The tab in use stays in use.
+  await press("Meta+t");
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 4,
+  );
+  const inScratch = () => within("Scratch");
+  const [one, two, three] = await inScratch();
+  const slot = () =>
+    nav
+      .locator("[data-slot]")
+      .evaluateAll((rows) =>
+        rows.map((row) => [
+          row.querySelector(".tab-label").textContent,
+          row.dataset.slot,
+        ]),
+      );
+  const hold = async (name, onto, part) => {
+    const at = (label) =>
+      section("Scratch").getByLabel(label, { exact: true }).boundingBox();
+    const [from, to] = [await at(name), await at(onto)];
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + to.height * part, { steps: 6 });
+  };
+  const used = await nav.locator("[aria-current]").getAttribute("data-tab");
+  await hold(one, three, 0.8);
+  assert.deepEqual(await slot(), [[three, "after"]]);
+  assert.equal(await marked(), 0);
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('[data-project=""] .tab-label')].at(-1)
+        .textContent === name,
+    one,
+  );
+  assert.deepEqual(await inScratch(), [two, three, one]);
+  await hold(one, three, 0.2);
+  assert.deepEqual(await slot(), [[three, "before"]]);
+  await press("Escape");
+  assert.deepEqual(await slot(), []);
+  await page.mouse.up();
+  // Over its own row there is nowhere to go.
+  await hold(two, two, 0.1);
+  assert.deepEqual(await slot(), []);
+  await page.mouse.up();
+  assert.deepEqual(await inScratch(), [two, three, one]);
+  assert.equal(
+    await nav.locator("[aria-current]").getAttribute("data-tab"),
+    used,
+  );
+
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);
   console.log(

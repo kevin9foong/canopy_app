@@ -1036,6 +1036,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? (id, { project = null, folder = null }) =>
           void apply({ kind: "assign", id, project, folder })
       : undefined,
+    manager.reorder && !switching
+      ? (id, steps) => void moveGroup(id, steps)
+      : undefined,
   );
   const showGroup = (id: number) => {
     const tab = groups.find((g) => g.id === id);
@@ -1362,6 +1365,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         key={id}
         className="terminal-row"
         data-held={held?.id === id || undefined}
+        data-slot={
+          held?.slot?.beside === id
+            ? held.slot.after
+              ? "after"
+              : "before"
+            : undefined
+        }
       >
         <button
           ref={id === group?.id ? selected : null}

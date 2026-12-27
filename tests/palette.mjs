@@ -177,15 +177,24 @@ async function exercise(root, scale) {
   }
 
   async function capture(name) {
-    const visible = await page.evaluate(() =>
-      [
-        document.body.innerText,
-        ...Array.from(
-          document.querySelectorAll("input, textarea"),
-          (el) => el.value,
-        ),
-      ]
-        .join(" ")
+    // A task shows its folder. The capture covers it there, and a path in any
+    // other place fails.
+    const folders = page.locator(
+      '.task-board dt:text-is("Folder") + dd, .task-board input[name="cwd"]',
+    );
+    const visible = await folders.evaluateAll((shown) =>
+      shown
+        .filter((el) => el.checkVisibility())
+        .reduce(
+          (text, el) => text.replace(el.value ?? el.innerText, () => ""),
+          [
+            document.body.innerText,
+            ...Array.from(
+              document.querySelectorAll("input, textarea"),
+              (el) => el.value,
+            ),
+          ].join(" "),
+        )
         .toLowerCase()
         .replace(/\s/g, ""),
     );
@@ -211,7 +220,11 @@ async function exercise(root, scale) {
       "Horizontal overflow",
     );
     const file = prefix + "-" + name + ".png";
-    await page.screenshot({ path: join(evidence, file) });
+    await page.screenshot({
+      path: join(evidence, file),
+      mask: [folders],
+      maskColor: "#555964",
+    });
     captures.push(file);
   }
 

@@ -269,6 +269,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ...sections.flatMap(({ folders }) => folders.flatMap(({ tabs }) => tabs)),
   ];
   const group = groups.find((g) => g.ids.includes(active!));
+  const atWork = new Set(
+    catalog?.sessions.filter((s) => s.working && !s.ended).map((s) => s.id),
+  );
   const done = new Set(
     catalog?.sessions.filter((s) => s.done && !s.ended).map((s) => s.id),
   );
@@ -1094,6 +1097,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         binding!.folder
       ],
       current: g === group,
+      working: g.ids.some((pane) => atWork.has(pane)),
       done: g.ids.some((pane) => finished.includes(pane)),
       bell: g.ids.some((pane) => bells.has(pane)),
       ended: !!g.ended,

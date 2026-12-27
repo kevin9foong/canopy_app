@@ -1,5 +1,6 @@
-/// What the programs in a terminal say about their work. A tab shows two
-/// things from it: that work is done, and that a program waits for a person.
+/// What the programs in a terminal say about their work. A tab shows three
+/// things from it: that an agent works, that work is done, and that a program
+/// waits for a person.
 ///
 /// Programs report with OSC 7501, the Program Status Protocol:
 /// https://www.superlogical.com/rex/docs/build/program-status
@@ -25,9 +26,15 @@ enum State {
 const RECORDS: usize = 256;
 
 impl Status {
+    /// An agent works. A command that runs does not count, because the shell
+    /// runs one also while an agent in it is idle.
+    pub(super) fn working(&self) -> bool {
+        self.any(State::Working)
+    }
+
     /// Work ended since the last look at the terminal, and none goes on.
     pub(super) fn done(&self) -> bool {
-        (self.ended || self.any(State::Done)) && !self.any(State::Working)
+        (self.ended || self.any(State::Done)) && !self.working()
     }
 
     /// A program cannot go on until a person acts.
@@ -137,25 +144,26 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_of_an_agent_shows_only_when_it_waits_and_when_it_ends() {
+    fn a_turn_of_an_agent_shows_when_it_works_and_waits_and_ends() {
         // As Claude Code 2.1.354 sends them.
         let mut status = Status::default();
-        for (report, done, blocked) in [
-            ("?", false, false),
-            ("state=idle:app=claude-code", false, false),
-            ("state=working:app=claude-code", false, false),
+        for (report, working, done, blocked) in [
+            ("?", false, false, false),
+            ("state=idle:app=claude-code", false, false, false),
+            ("state=working:app=claude-code", true, false, false),
             (
                 "state=blocked:app=claude-code:kind=permission:msg=YXBwcm92ZQ==",
                 false,
+                false,
                 true,
             ),
-            ("state=working:app=claude-code", false, false),
-            ("state=done:app=claude-code", true, false),
+            ("state=working:app=claude-code", true, false, false),
+            ("state=done:app=claude-code", false, true, false),
         ] {
             status.report(report.as_bytes());
             assert_eq!(
-                (status.done(), status.blocked()),
-                (done, blocked),
+                (status.working(), status.done(), status.blocked()),
+                (working, done, blocked),
                 "{report}"
             );
         }
@@ -223,10 +231,12 @@ mod tests {
         status.mark(b"A");
         assert!(!status.done());
         status.mark(b"C");
+        assert!(!status.working());
         status.report(b"state=blocked");
-        assert!(!status.done());
+        status.report(b"state=working:id=a");
+        assert!(status.working() && !status.done());
         status.mark(b"A;cl=m");
-        assert!(status.done() && !status.blocked());
+        assert!(status.done() && !status.blocked() && !status.working());
         // The next command starts before anyone looks.
         status.mark(b"C");
         assert!(!status.done());

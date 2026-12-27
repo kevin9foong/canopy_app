@@ -147,6 +147,26 @@
   border-radius: 50%;
   background: var(--tab-done);
 }
+/* The half of the circle that is filled goes round in four steps, and not
+   smoothly: a tab can work for hours, and each frame costs power. */
+.tab-working {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  animation: tab-working 2s steps(4) infinite;
+}
+.tab-working path {
+  fill: currentColor;
+  stroke: none;
+}
+@keyframes tab-working {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .tab-strip .tab-bell,
 .workspace nav .tab-bell {
   flex: none;
@@ -246,6 +266,9 @@
 @media (prefers-reduced-motion: reduce) {
   .tab-strip .tab {
     transition: none;
+  }
+  .tab-working {
+    animation: none;
   }
 }
 @media (forced-colors: active) {

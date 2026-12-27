@@ -15,7 +15,12 @@ type Fixture = {
     inspect(): { requests: { kind: string; data?: string }[] };
   };
 };
-type Shell = Fixture & { ended: boolean; done: boolean; bell: boolean };
+type Shell = Fixture & {
+  ended: boolean;
+  working: boolean;
+  done: boolean;
+  bell: boolean;
+};
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -125,6 +130,7 @@ export function createDesk(shell: () => Fixture) {
     shells.set(++last, {
       ...shell(),
       ended: false,
+      working: false,
       done: false,
       bell: false,
     });
@@ -202,9 +208,10 @@ export function createDesk(shell: () => Fixture) {
     groups: structuredClone(groups),
     sessions: [...shells]
       .filter(([id]) => !away.includes(id))
-      .map(([id, { ended, done, bell }]) => ({
+      .map(([id, { ended, working, done, bell }]) => ({
         id,
         ended,
+        ...(working && { working }),
         ...(done && { done }),
         ...(bell && { bell }),
       })),
@@ -579,7 +586,12 @@ export function createDesk(shell: () => Fixture) {
     },
     checks: () => checks,
     installs: () => [...installs],
+    /** The agent in a pane works, or stops. */
+    working(id: number, yes = true) {
+      shells.get(id)!.working = yes;
+    },
     done(id: number) {
+      shells.get(id)!.working = false;
       shells.get(id)!.done = true;
     },
     /** A program in a pane that is not in view needs attention. */

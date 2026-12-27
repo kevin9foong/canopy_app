@@ -530,6 +530,9 @@ impl Grid {
             self.tail.shrink_to(2 * LIMIT);
         }
     }
+    fn has_working(&self) -> bool {
+        self.control.status.working() && !self.ended
+    }
     fn has_done(&self) -> bool {
         self.control.status.done() && !self.ended
     }
@@ -920,6 +923,11 @@ impl Session {
         &self.started
     }
 
+    /// An agent in this live session works, in view or not.
+    pub fn has_working(&self) -> bool {
+        self.grid.lock().unwrap().has_working()
+    }
+
     /// Work in this live session ended and no view has shown it since. Output
     /// alone is not news: a program prints all the time while it works.
     pub fn has_done(&self) -> bool {
@@ -1105,13 +1113,16 @@ fn output_alone_is_not_done() {
     let mut g = Grid::new(10, 40);
     // An agent draws its spinner and changes its title while it works.
     g.push(b"\x1b]7501;state=working\x1b\\prompt % \x1b]0;\xe2\x97\x90 agent\x07");
-    assert!(!g.has_done() && !g.has_bell());
+    assert!(g.has_working() && !g.has_done() && !g.has_bell());
+    // A look at the terminal does not end the work.
+    g.read(None);
+    assert!(g.has_working());
     // A report can arrive in pieces.
     for chunk in [&b"\x1b]7501;state=do"[..], b"ne\x1b", b"\\"] {
         assert!(!g.has_done());
         g.push(chunk);
     }
-    assert!(g.has_done() && !g.has_bell());
+    assert!(g.has_done() && !g.has_bell() && !g.has_working());
 }
 
 #[test]

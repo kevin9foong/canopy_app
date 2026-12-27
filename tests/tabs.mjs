@@ -193,8 +193,28 @@ export async function tabs(page, origin) {
   await press("Meta+b");
   await strip.waitFor();
 
+  // A tab turns a sign while its agent works. A look at the tab keeps it, and
+  // the sign stands still for a person who wants less motion.
+  const working = strip.locator('[role="tab"][aria-description*="Working"]');
+  const motion = () =>
+    working
+      .locator(".tab-working")
+      .evaluate((node) => getComputedStyle(node).animationName);
+  await page.evaluate(() => window.canopyDesk.working(2));
+  await working.waitFor();
+  assert.notEqual(await motion(), "none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await motion(), "none");
+  await page.emulateMedia({ reducedMotion: null });
+  await tab("vim notes.md").click();
+  await focused(2);
+  assert.equal(await working.getAttribute("aria-selected"), "true");
+  await tab("Terminal 1").click();
+  await focused(3);
+
   // Work that is done in a background tab marks it. Selecting the tab clears the mark.
   await page.evaluate(() => window.canopyDesk.done(2));
+  await working.waitFor({ state: "detached" });
   await strip.locator('[role="tab"][aria-description*="Done"]').waitFor();
   await tab("vim notes.md").click();
   await focused(2);

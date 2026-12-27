@@ -1391,10 +1391,15 @@ fn a_chain_that_needed_the_person_gets_the_turn_after_the_one_that_runs() -> Res
     // To run it again is like to accept it, also when it is the last task.
     std::fs::create_dir(page.dir.join("c/ready"))?;
     page.run(&c, None)?;
-    assert_eq!(
-        page.behind()?,
-        BTreeMap::from([(a[1], d[0]), (c[0], a[1]), (e[0], c[0])])
-    );
+    // The task that ran alone counts until the runner has let it go.
+    let order = BTreeMap::from([(a[1], d[0]), (c[0], a[1]), (e[0], c[0])]);
+    for _ in 0..200 {
+        if page.behind()? == order {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(page.behind()?, order);
     std::fs::write(page.dir.join("go"), "")?;
     page.settle()?;
     assert_eq!(page.trace(), "wait d2 a2 c1 e1");

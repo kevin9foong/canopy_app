@@ -167,7 +167,11 @@ async function exercise(root, scale) {
 
     // A failure holds the chain, and says so. A retry lets it go on, and
     // does not repeat what is done.
-    await button("Run 3 tasks").click();
+    // The panel of the last task has the same button for its chain.
+    await tasks()
+      .getByRole("banner")
+      .getByRole("button", { name: "Run 3 tasks", exact: true })
+      .click();
     await status(1, "done");
     await status(2, "failed");
     await status(3, "queued");

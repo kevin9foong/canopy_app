@@ -111,7 +111,12 @@ export async function candidate({
     { ...next, marker: "reviewed" },
   ];
   assert(!existsSync(log) && !existsSync(file("continue.flag")));
-  await button("Run 2 tasks").click();
+  // The panel of the last task has the same button for its chain.
+  await page
+    .getByRole("dialog", { name: "Tasks" })
+    .getByRole("banner")
+    .getByRole("button", { name: "Run 2 tasks", exact: true })
+    .click();
   // This one is not in the run, so it must not start.
   const excluded = await draft(
     "Publish candidate",

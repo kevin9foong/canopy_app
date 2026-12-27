@@ -9,6 +9,10 @@ export type Agents = {
   finish(id: number, status: string, text: string): void;
   /** The tasks that are saved. */
   tasks(): number[];
+  /** How each run of a task went. */
+  runs(id: number): string[];
+  /** Hold each stop until it is let go, as an agent that is slow to end. */
+  stop?: Promise<void>;
   /** Hold each save until it is let go. */
   save?: Promise<void>;
   /** What the folder picker answers next. */
@@ -59,11 +63,24 @@ export function overnight(client: Client): SessionManager {
 
   const last = (id: number) => attempts.filter((a) => a.task === id).at(-1);
   const running = (id: number) => last(id)?.status === "running";
+  /** A change makes a result out of date, and so does a later result of a task
+   * before it. */
+  function status(id: number): string | undefined {
+    const attempt = last(id);
+    const card = cards.find((c) => c.id === id)!;
+    const old = (source: number) =>
+      status(source) === "stale" || last(source)!.id > attempt!.id;
+    return attempt?.status === "done" &&
+      (attempt.revision < card.revision ||
+        card.draft.dependencies.some((d) => last(d) && old(d)))
+      ? "stale"
+      : attempt?.status;
+  }
   function start() {
     for (const { id, at } of [...waiting]) {
       const { draft } = cards.find((c) => c.id === id)!;
       const { provider, cwd } = draft;
-      const ready = draft.dependencies.every((d) => last(d)?.status === "done");
+      const ready = draft.dependencies.every((d) => status(d) === "done");
       if (at > Date.now() || !ready) continue;
       waiting = waiting.filter((w) => w.id !== id);
       attempts.push({
@@ -89,6 +106,7 @@ export function overnight(client: Client): SessionManager {
   const images = new Map<string, Blob>();
   const agents: Agents = {
     tasks: () => cards.map((card) => card.id),
+    runs: (id) => attempts.filter((a) => a.task === id).map((a) => a.status),
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
@@ -201,6 +219,7 @@ export function overnight(client: Client): SessionManager {
         attempts.push({
           ...last(action.task)!,
           id: attempts.length + 1,
+          revision: cards.find((c) => c.id === action.task)!.revision,
           status: "done",
           evidence: ["Marked as done by you"],
         });
@@ -221,8 +240,15 @@ export function overnight(client: Client): SessionManager {
             .map((id) => ({ id, at: Number(action.at ?? 0) })),
         );
       else
-        for (const id of action.ids)
-          if (running(id)) agents.finish(id, "cancelled", "");
+        for (const id of action.ids.filter(running)) {
+          const attempt = last(id);
+          const end = () => {
+            if (last(id) === attempt && running(id))
+              agents.finish(id, "cancelled", "");
+          };
+          if (agents.stop) void agents.stop.then(end);
+          else end();
+        }
       start();
     },
     async progress(action) {
@@ -244,12 +270,19 @@ export function overnight(client: Client): SessionManager {
             finished: "",
           };
         if (!attempt) return [];
-        const { status, started, finished } = attempt;
+        const { started, finished } = attempt;
         const summary =
-          status === "running"
+          attempt.status === "running"
             ? "Editing client.ts"
             : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
-        return { id, status, summary, attempt: attempt.id, started, finished };
+        return {
+          id,
+          status: status(id)!,
+          summary,
+          attempt: attempt.id,
+          started,
+          finished,
+        };
       });
       return { activity, history: [] };
     },

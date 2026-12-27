@@ -235,3 +235,13 @@ export function followers(id: number, cards: CardV1[]): Set<number> {
   found.delete(id);
   return found;
 }
+
+/** How many tasks after this one are done. When it runs again, their results
+ * no longer count. */
+export const doneAfter = (id: number, all: Map<number, Step>) =>
+  [
+    ...followers(
+      id,
+      [...all.values()].map((step) => step.card),
+    ),
+  ].filter((after) => all.get(after)!.phase === "done").length;

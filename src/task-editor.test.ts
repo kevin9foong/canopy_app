@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { DraftV1 } from "./board-api";
-import { draftFrom, nameOf } from "./task-editor";
+import { draftFrom, isSaved, nameOf } from "./task-editor";
 
 vi.stubGlobal("document", {
   documentElement: { dataset: { platform: "mac" } },
@@ -55,4 +55,14 @@ test("saving an old task keeps its inputs and gives it a fresh session", () => {
   expect(agent.timeoutSeconds).toBe(14400);
   const command = draftFrom({ ...form, provider: "shell" }, "Canopy", old);
   expect(command).toMatchObject({ checks: old.checks, inputs: [], retries: 2 });
+});
+
+test("a form knows whether it has what is saved", () => {
+  const saved = draftFrom({ ...form, images: [] }, "Canopy");
+  const again = draftFrom({ ...form, images: [] }, "Canopy", saved);
+  expect(isSaved(again, saved)).toBe(true);
+  expect(isSaved(again, { ...saved, images: undefined })).toBe(true);
+  expect(isSaved({ ...again, title: "Another name" }, saved)).toBe(false);
+  // The rules of a task from an earlier version change with a save.
+  expect(isSaved(again, { ...saved, mode: "resume" })).toBe(false);
 });

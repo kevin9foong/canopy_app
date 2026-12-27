@@ -11,6 +11,7 @@ import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
+  doneAfter,
   flows,
   phaseWord,
   steps,
@@ -22,7 +23,8 @@ import {
 import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
-import { TaskEditor, nameOf } from "./task-editor";
+import { restart } from "./restart";
+import { TaskEditor, alsoAgain, isSaved, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
 import { currentPlatform } from "./commands";
@@ -502,7 +504,10 @@ export function Board({
   }
   const run = (ids: number[], at?: number) =>
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
-  const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  const stop = (ids: number[]) => {
+    for (const id of ids) restarts.current.delete(id);
+    return act(() => queue?.({ kind: "stop", ids }));
+  };
   const joins = (after: number[]) =>
     after.some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
@@ -516,18 +521,28 @@ export function Board({
   async function save(draft: DraftV1, again: boolean) {
     const card = edit?.card;
     const known = new Set(cards?.map((c) => c.id));
-    const result = await request({
-      kind: "save",
-      id: card?.id ?? null,
-      revision: card?.revision ?? null,
-      draft,
-    });
+    // A save makes a result out of date, also when it changes nothing.
+    const result =
+      card && isSaved(draft, card.draft)
+        ? cards!
+        : await request({
+            kind: "save",
+            id: card?.id ?? null,
+            revision: card?.revision ?? null,
+            draft,
+          });
     const id = card?.id ?? result.find((c) => !known.has(c.id))?.id;
     setCards(result);
     setSelected(id);
     closeEditor();
     const saved = result.find((c) => c.id === id);
-    if (again && edited && saved) return runAgain({ ...edited, card: saved });
+    if (again && edited && saved) {
+      const step = { ...edited, card: saved };
+      // The form can close now. A stop can take a while.
+      if (live) void stopAndRun(step);
+      else await runAgain(step);
+      return;
+    }
     // A new task after one that already runs is part of that run.
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
@@ -541,6 +556,35 @@ export function Board({
       const ids = toRun(card.id, new Map(all).set(card.id, step));
       await queue?.({ kind: "run", ids, at: null });
     });
+
+  /** The tasks that stop now, to run again with a change. */
+  const [restarting, setRestarting] = useState<ReadonlySet<number>>(new Set());
+  const restarts = useRef(new Map<number, symbol>());
+  /** Stop this task, and run it again with what is saved. */
+  function stopAndRun({ card, activity }: Step) {
+    if (!progress || !queue) return;
+    const { id, revision } = card;
+    // Another change, or a stop, takes the place of this one.
+    const mark = Symbol();
+    const wanted = () => restarts.current.get(id) === mark;
+    const show = () => setRestarting(new Set(restarts.current.keys()));
+    restarts.current.set(id, mark);
+    show();
+    const task = {
+      id,
+      revision,
+      attempt: activity?.attempt ?? undefined,
+      run: toRun(id, new Map(all).set(id, { ...all.get(id)!, card })),
+    };
+    return act(async () => {
+      try {
+        await restart(task, { progress, queue }, wanted);
+      } finally {
+        if (wanted()) restarts.current.delete(id);
+        show();
+      }
+    });
+  }
 
   function actionsFor(step: Step): ReactNode {
     const { card, phase, activity: item } = step;
@@ -859,6 +903,10 @@ export function Board({
             key={edit.token}
             {...edit}
             live={live}
+            stops={edited?.phase === "running"}
+            doneAfter={
+              edited?.phase === "done" ? doneAfter(edited.card.id, all) : 0
+            }
             again={
               !live && (edited?.phase === "needs" || edited?.stopped === true)
             }
@@ -888,6 +936,7 @@ export function Board({
               step={step}
               all={all}
               now={now}
+              restarts={restarting.has(step.card.id)}
               request={progress}
               readImage={taskImages?.read}
               resume={
@@ -909,6 +958,13 @@ export function Board({
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}
+                  {step.phase === "done" &&
+                    doneAfter(step.card.id, all) > 0 && (
+                      <small className="panel-quiet">
+                        If it runs again,{" "}
+                        {alsoAgain(doneAfter(step.card.id, all))}.
+                      </small>
+                    )}
                 </>
               }
             />

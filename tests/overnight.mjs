@@ -177,8 +177,8 @@ export async function overnight(page, capture) {
   await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
 
-  // A task that failed runs with its new prompt after one press. The note
-  // stays when the run ends in the meantime.
+  // A task that failed runs with its new prompt after one press. A note stays
+  // when the run ends in the meantime.
   const linted = panel("Fix what the linter found");
   await open(7);
   await button("Run", linted).click();
@@ -188,7 +188,7 @@ export async function overnight(page, capture) {
   assert.equal(await form.getByText("The tasks after it").count(), 0);
   await finish(7, "failed", "No linter here");
   await button("Save and run", form).waitFor();
-  await form.getByText(note).waitFor();
+  await form.getByText("This run ended without your change.").waitFor();
   await capture("tasks-save-and-run");
   await prompt.or(command).fill("Install the linter first");
   await button("Save and run", form).click();

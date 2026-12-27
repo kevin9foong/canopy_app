@@ -92,6 +92,20 @@ export function draftFrom(
   };
 }
 
+/** The form has what is saved already. */
+export const isSaved = (draft: DraftV1, old: DraftV1) =>
+  (Object.keys(draft) as (keyof DraftV1)[]).every(
+    // Older tasks have no list of images.
+    (key) =>
+      JSON.stringify(draft[key] ?? []) === JSON.stringify(old[key] ?? []),
+  );
+
+/** What happens to the done tasks after one that changes or runs again. */
+export const alsoAgain = (count: number) =>
+  count > 1
+    ? `the ${count} done tasks after it must also run again`
+    : "the done task after it must also run again";
+
 export type EditorProps = {
   card?: CardV1;
   restored?: DraftV1;
@@ -100,6 +114,10 @@ export type EditorProps = {
   after?: number;
   /** The saved task runs now, and that run goes on without the change. */
   live: boolean;
+  /** That run can stop, so that the task runs with the change now. */
+  stops: boolean;
+  /** How many tasks after a done one are done as well. */
+  doneAfter: number;
   /** The saved task ran and did not end well, so it must run again. */
   again: boolean;
   /** The tasks before it already run, so this one joins them when saved. */
@@ -128,6 +146,8 @@ export function TaskEditor({
   initialText,
   after,
   live,
+  stops,
+  doneAfter,
   again,
   joins,
   cards,
@@ -166,6 +186,7 @@ export function TaskEditor({
   // The run can end while a person types, and it still had the old task.
   const [missed, setMissed] = useState(live);
   if (live && !missed) setMissed(true);
+  const runs = again || (missed && !live);
   const [busy, setBusy] = useState(false);
   const cwd = useRef<HTMLInputElement>(null);
   // The ref has the images before the next render, for a backup.
@@ -347,7 +368,7 @@ export function TaskEditor({
         autoComplete="off"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(again);
+          void submit(runs);
         }}
         onKeyDown={(event) => {
           if (
@@ -356,14 +377,24 @@ export function TaskEditor({
             !event.nativeEvent.isComposing
           ) {
             event.preventDefault();
-            void submit(again);
+            void submit(runs);
           }
         }}
       >
         {missed && (
           <p className="editor-note">
-            This run does not get your change. When it ends, run the task again.
-            {late.size > 0 && " The tasks after it wait for that."}
+            {!live
+              ? "This run ended without your change. Save and run to use it."
+              : stops
+                ? "This run does not get your change. Stop and run starts the task over with it now. If you only save, run the task again when this run ends."
+                : "This run does not get your change. When it ends, run the task again."}
+            {live && late.size > 0 && " The tasks after it wait for that."}
+          </p>
+        )}
+        {doneAfter > 0 && !missed && (
+          <p className="editor-note">
+            If you change this task, it must run again, and{" "}
+            {alsoAgain(doneAfter)}.
           </p>
         )}
         <div className="prompt-field">
@@ -513,13 +544,27 @@ export function TaskEditor({
             className="primary"
             disabled={busy || adding > 0 || picking}
           >
-            {again
+            {runs
               ? "Save and run"
               : !card && joins(picked)
                 ? "Add and run"
                 : "Save task"}
           </button>
-          {again && (
+          {live && stops && (
+            <button
+              type="button"
+              title={
+                agent
+                  ? "Start over with this change and a fresh context. What the run did in the folder stays."
+                  : "Start over with this change. What the run did in the folder stays."
+              }
+              disabled={busy || adding > 0 || picking}
+              onClick={() => void submit(true)}
+            >
+              Stop and run
+            </button>
+          )}
+          {runs && (
             <button
               type="button"
               disabled={busy || adding > 0 || picking}

@@ -64,6 +64,7 @@ export function TaskPanel({
   step,
   all,
   now,
+  restarts,
   request,
   readImage,
   actions,
@@ -74,6 +75,8 @@ export function TaskPanel({
   step: Step;
   all: Map<number, Step>;
   now: number;
+  /** It stops now, and then runs again with the last change. */
+  restarts: boolean;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
   readImage?: TaskImages["read"];
   actions: ReactNode;
@@ -158,8 +161,9 @@ export function TaskPanel({
           <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
           {missed && (
             <p className="panel-quiet">
-              This run started before the last change. When it ends, run the
-              task again.
+              {restarts
+                ? "This run stops now. Then the task runs again with the last change."
+                : "This run started before the last change. To use the change, stop the task and run it again, or run it again when it ends."}
             </p>
           )}
           <pre className="panel-prompt" dir="auto">

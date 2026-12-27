@@ -368,6 +368,8 @@ async function scenario(browser, files) {
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);
+  const { taskChange } = await import("./task-change.mjs");
+  await taskChange(page, origin, capture);
   const { taskForm } = await import("./task-form.mjs");
   await taskForm(page, origin, capture);
   assert.deepEqual(errors, []);

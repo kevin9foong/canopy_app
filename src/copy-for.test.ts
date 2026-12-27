@@ -4,13 +4,13 @@ import { notionMarkdown, slackHtml } from "./copy-for";
 test("Slack gets the formatting that its message box has", () => {
   expect(
     slackHtml(
-      "# Plan\n\n**bold** _it_ ~~old~~ `a < b` [docs](https://example.com)  \nnext\n\n> quoted\n\n***\n\n```sh\nnpm test\n```\n",
+      "# Plan\n\n**bold** _it_ ~~old~~ `a < b` [docs](https://example.com)  \nnext\n\n> quoted\n> on\n\n***\n\n```sh\nnpm test\n```\n",
     ),
   ).toBe(
     "<p><strong>Plan</strong></p>" +
       "<p><strong>bold</strong> <em>it</em> <del>old</del> <code>a &lt; b</code> " +
       '<a href="https://example.com">docs</a><br>next</p>' +
-      "<blockquote><p>quoted</p></blockquote>" +
+      "<blockquote><p>quoted on</p></blockquote>" +
       "<p>———</p>" +
       "<pre>npm test</pre>",
   );

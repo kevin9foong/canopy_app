@@ -157,7 +157,8 @@ function inline(tokens: Token[] | undefined, linked = false): string {
         case "text":
           return token.tokens
             ? inline(token.tokens, linked)
-            : escape(decode(token.text));
+            : // A line break in a paragraph is a space, as Preview draws it.
+              escape(decode(token.text)).replace(/\n/g, " ");
         case "escape":
           return escape(token.text);
         default:

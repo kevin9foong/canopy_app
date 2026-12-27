@@ -83,6 +83,9 @@ export function fileText(data: ArrayBuffer): string {
   return new TextDecoder(encoding).decode(data);
 }
 
+// The document takes the keyboard without a ring when it opens. Tab shows one.
+const quiet = { preventScroll: true, focusVisible: false } as FocusOptions;
+
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
 export function Preview({
@@ -148,7 +151,7 @@ export function Preview({
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     if (!dialog.current?.contains(document.activeElement))
-      body.current?.focus();
+      body.current?.focus(quiet);
     setLost("");
   }, [source]);
   // A link to another document or image opens it here.
@@ -173,7 +176,7 @@ export function Preview({
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    body.current?.focus();
+    body.current?.focus(quiet);
     return () => element.close();
   }, []);
 
@@ -191,7 +194,7 @@ export function Preview({
       onClick={() => {
         const active = document.activeElement;
         if (active === dialog.current || active === document.body)
-          body.current?.focus({ preventScroll: true });
+          body.current?.focus(quiet);
       }}
     >
       <header className="dialog-header">

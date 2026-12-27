@@ -546,6 +546,54 @@ export async function settings(page, origin, capture) {
   await press("Control+Shift+d");
   await focused(2);
   await page.evaluate(() => localStorage.clear());
+
+  // The edge of a button and of a field shows against what is around it, in
+  // both themes and with each of the named colours.
+  await page.goto(origin + "/index.html?platform=other#tabs");
+  await page.reload();
+  await focused(1);
+  await press("Control+Comma");
+  await dialog.waitFor();
+  const edge = (control, around) =>
+    control.evaluate((node, around) => {
+      const pixel = document
+        .createElement("canvas")
+        .getContext("2d", { willReadFrequently: true });
+      const light = (colour) => {
+        pixel.fillStyle = colour;
+        pixel.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map(
+          (part) => {
+            const value = part / 255;
+            return value <= 0.04045
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4;
+          },
+        );
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [high, low] = [
+        light(getComputedStyle(node).borderTopColor),
+        light(getComputedStyle(node.closest(around)).backgroundColor),
+      ].sort((a, b) => b - a);
+      return (high + 0.05) / (low + 0.05);
+    }, around);
+  for (const mode of ["Dark", "Light"]) {
+    await theme(mode).check();
+    for (const name of await names()) {
+      await colours.selectOption({ label: name });
+      for (const [control, around] of [
+        [page.locator("footer .quit"), "footer"],
+        [dialog.getByLabel("Font", { exact: true }), "dialog"],
+      ]) {
+        const ratio = await edge(control, around);
+        assert.ok(ratio >= 3, `${name}, ${mode}, ${around}: ${ratio}`);
+      }
+    }
+  }
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  await press("Escape");
+  await focused(1);
   console.log(
     "Browser passed settings for theme, colours, font, cursor, Option key and screen reader",
   );

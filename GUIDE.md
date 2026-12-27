@@ -65,6 +65,8 @@ To change a project, choose the pencil beside its name in the sidebar. A termina
 
 To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch**, or choose **Move to Scratch**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
 
+To make the sidebar wider or narrower, drag the line at its edge. The panel of a task on the **Tasks** page has the same line. From the keyboard, press Tab until the line is marked, then use the arrow keys. Canopy keeps each width after a relaunch, and a double-click on the line brings the first width back.
+
 With no tab open, the sidebar still lists your projects. Choose a folder there to start in it, or press the sidebar key to hide the list.
 
 To put the tabs of a folder in another order, drag a row up or down in the sidebar. A line shows where the tab goes.

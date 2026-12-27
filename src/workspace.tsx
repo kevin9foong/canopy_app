@@ -48,6 +48,7 @@ import {
 import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
+import { SideEdge, terminalsSide, useSide } from "./side-edge";
 import { listKeys, loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, settingsEvent } from "./settings";
@@ -112,6 +113,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setNavigation(shown ? "sidebar" : "tabs");
     saveNavigation(shown ? "sidebar" : "tabs");
   };
+  const terminals = useSide(terminalsSide);
   const overlay = hasOverlayTitlebar();
   useEffect(() => {
     if (!overlay || !manager.drag || !manager.zoom) return;
@@ -1479,119 +1481,124 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     );
   };
   const over = held?.over;
+  const leaveSidebar = active
+    ? focus
+    : () =>
+        document.querySelector<HTMLElement>(".empty-window button")?.focus();
   const sidebar = (
-    <nav
-      aria-label="Terminals"
-      aria-keyshortcuts="Control+PageUp Control+PageDown"
-      data-dragging={!!held || undefined}
-      onKeyDown={(event) =>
-        listKeys(
-          event,
-          "[data-tab], .open-folder, .new-project",
-          ["ArrowUp", "ArrowDown"],
-          active
-            ? focus
-            : () =>
-                document
-                  .querySelector<HTMLElement>(".empty-window button")
-                  ?.focus(),
-        )
-      }
-    >
-      {/* An empty Scratch says nothing in a window with no tab. */}
-      {!empty && (
-        <div
-          className="project-section"
-          data-project=""
-          data-drop={(over && over.project === undefined) || undefined}
-        >
-          <h2>
-            {metadataMissing
-              ? "Unverified terminals"
-              : manager.project
-                ? "Scratch"
-                : "Terminals"}
-          </h2>
-          {scratch.map(terminalRow)}
-        </div>
-      )}
-      {sections.map(({ project, folders }) => (
-        <div
-          key={project.id}
-          className="project-section"
-          data-project={project.id}
-          data-drop={
-            (over?.project === project.id && over.folder === undefined) ||
-            undefined
-          }
-        >
-          <div className="project-heading">
-            <h2 title={project.name}>{project.name}</h2>
-            {manager.editProject && (
-              <button
-                className="edit-project"
-                aria-label={"Edit project " + project.name}
-                title="Edit project"
-                aria-haspopup="dialog"
-                disabled={switching}
-                onClick={() => showProjectDialog({ kind: "edit", project })}
-              >
-                <svg aria-hidden="true" viewBox="0 0 16 16">
-                  <path d="m11 2.5 2.5 2.5-8 8-3.5 1 1-3.5zM9.5 4 12 6.5" />
-                </svg>
-              </button>
-            )}
+    <>
+      <nav
+        style={{ width: terminals.width }}
+        aria-label="Terminals"
+        aria-keyshortcuts="Control+PageUp Control+PageDown"
+        data-dragging={!!held || undefined}
+        onKeyDown={(event) =>
+          listKeys(
+            event,
+            "[data-tab], .open-folder, .new-project",
+            ["ArrowUp", "ArrowDown"],
+            leaveSidebar,
+          )
+        }
+      >
+        {/* An empty Scratch says nothing in a window with no tab. */}
+        {!empty && (
+          <div
+            className="project-section"
+            data-project=""
+            data-drop={(over && over.project === undefined) || undefined}
+          >
+            <h2>
+              {metadataMissing
+                ? "Unverified terminals"
+                : manager.project
+                  ? "Scratch"
+                  : "Terminals"}
+            </h2>
+            {scratch.map(terminalRow)}
           </div>
-          {folders.length === 0 && <p className="empty-project">No folders</p>}
-          {folders.map(({ path, label, tabs }, folder) => (
-            <div
-              key={folder}
-              className="project-folder"
-              data-folder={folder}
-              data-drop={
-                (over?.project === project.id && over.folder === folder) ||
-                undefined
-              }
-            >
-              <button
-                title={`New tab in ${label}\n${path}`}
-                aria-label={"New tab in " + label}
-                className="open-folder"
-                disabled={switching}
-                onClick={(event) => {
-                  // A double-click asks for one tab, which keeps the keyboard.
-                  if (event.detail > 1) focus();
-                  else
-                    void apply({ kind: "open", project: project.id, folder });
-                }}
-              >
-                <svg aria-hidden="true" viewBox="0 0 16 16">
-                  <path d="M1.5 3h5l2 2h6v8h-13z" />
-                </svg>
-                <span className="tab-label">{label}</span>
-                <svg aria-hidden="true" viewBox="0 0 16 16">
-                  <path d="M8 3v10M3 8h10" />
-                </svg>
-              </button>
-              {tabs.map(terminalRow)}
+        )}
+        {sections.map(({ project, folders }) => (
+          <div
+            key={project.id}
+            className="project-section"
+            data-project={project.id}
+            data-drop={
+              (over?.project === project.id && over.folder === undefined) ||
+              undefined
+            }
+          >
+            <div className="project-heading">
+              <h2 title={project.name}>{project.name}</h2>
+              {manager.editProject && (
+                <button
+                  className="edit-project"
+                  aria-label={"Edit project " + project.name}
+                  title="Edit project"
+                  aria-haspopup="dialog"
+                  disabled={switching}
+                  onClick={() => showProjectDialog({ kind: "edit", project })}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="m11 2.5 2.5 2.5-8 8-3.5 1 1-3.5zM9.5 4 12 6.5" />
+                  </svg>
+                </button>
+              )}
             </div>
-          ))}
-        </div>
-      ))}
-      {manager.project && (
-        <button
-          className="new-project"
-          disabled={switching}
-          aria-haspopup="dialog"
-          onClick={() => showProjectDialog({ kind: "new" })}
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 16">
-            <path d="M8 2v12M2 8h12" />
-          </svg>
-          New project…
-        </button>
-      )}
-    </nav>
+            {folders.length === 0 && (
+              <p className="empty-project">No folders</p>
+            )}
+            {folders.map(({ path, label, tabs }, folder) => (
+              <div
+                key={folder}
+                className="project-folder"
+                data-folder={folder}
+                data-drop={
+                  (over?.project === project.id && over.folder === folder) ||
+                  undefined
+                }
+              >
+                <button
+                  title={`New tab in ${label}\n${path}`}
+                  aria-label={"New tab in " + label}
+                  className="open-folder"
+                  disabled={switching}
+                  onClick={(event) => {
+                    // A double-click asks for one tab, which keeps the keyboard.
+                    if (event.detail > 1) focus();
+                    else
+                      void apply({ kind: "open", project: project.id, folder });
+                  }}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="M1.5 3h5l2 2h6v8h-13z" />
+                  </svg>
+                  <span className="tab-label">{label}</span>
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="M8 3v10M3 8h10" />
+                  </svg>
+                </button>
+                {tabs.map(terminalRow)}
+              </div>
+            ))}
+          </div>
+        ))}
+        {manager.project && (
+          <button
+            className="new-project"
+            disabled={switching}
+            aria-haspopup="dialog"
+            onClick={() => showProjectDialog({ kind: "new" })}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="M8 2v12M2 8h12" />
+            </svg>
+            New project…
+          </button>
+        )}
+      </nav>
+      <SideEdge {...terminals} label="Resize sidebar" leave={leaveSidebar} />
+    </>
   );
   const projectQuestion =
     projectDialog?.kind === "delete" ? (

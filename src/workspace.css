@@ -50,7 +50,7 @@
 .workspace nav {
   grid-area: nav;
   overflow: auto;
-  width: clamp(152px, 20vw, 216px);
+  box-sizing: border-box;
   padding: 0 8px;
   background: #1c1f25;
   border-right: 1px solid var(--divider);

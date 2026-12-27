@@ -1,0 +1,25 @@
+/* The line itself is the border of the side. The edge takes the pointer around
+   it, mostly to the right: there it covers no scrollbar. */
+.side-edge {
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.side-edge:is(:hover, :focus-visible, :active) {
+  background: linear-gradient(var(--accent), var(--accent)) 1px 0 / 3px 100%
+    no-repeat;
+  outline: none;
+}
+.workspace > .side-edge {
+  z-index: 11;
+  grid-area: nav;
+  justify-self: end;
+  margin-right: -6px;
+}
+.board-main > .side-edge {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  margin: 0 -7px 0 -2px;
+}

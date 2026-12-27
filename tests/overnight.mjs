@@ -69,12 +69,23 @@ export async function overnight(page, capture) {
   await phase(3, "running");
   await capture("tasks-running");
 
+  // The form of a task that runs says that this run does not change.
+  const form = panel("Edit task");
+  const note = "This run does not get your change.";
+  await open(2);
+  await button("Edit", panel("Build the client")).click();
+  await form.getByText(note).waitFor();
+  await form.getByText("The tasks after it wait for that.").waitFor();
+  assert.equal(await button("Save and run", form).count(), 0);
+  await capture("tasks-edit-running");
+  await button("Cancel", form).click();
+
   // A task added after one that runs joins the run.
   await step(5).hover();
   await button("Add a task after Run the linter").click();
   const editor = panel("New task");
-  const prompt = editor.getByLabel("What should the agent do?");
-  const command = editor.getByLabel("Which command should run?");
+  const prompt = tasks.getByLabel("What should the agent do?");
+  const command = tasks.getByLabel("Which command should run?");
   await prompt.or(command).fill("Fix what the linter found\nKeep it small");
   // A half-written task stays until the person decides.
   await open(1);
@@ -156,6 +167,35 @@ export async function overnight(page, capture) {
   await button("Remove", panel("Lint")).click();
   await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
+
+  // A task that failed runs with its new prompt after one press. The note
+  // stays when the run ends in the meantime.
+  const linted = panel("Fix what the linter found");
+  await open(7);
+  await button("Run", linted).click();
+  await phase(7, "running");
+  await button("Edit", linted).click();
+  await form.getByText(note).waitFor();
+  assert.equal(await form.getByText("The tasks after it").count(), 0);
+  await finish(7, "failed", "No linter here");
+  await button("Save and run", form).waitFor();
+  await form.getByText(note).waitFor();
+  await capture("tasks-save-and-run");
+  await prompt.or(command).fill("Install the linter first");
+  await button("Save and run", form).click();
+  await phase(7, "running");
+  assert.equal(
+    await page.evaluate(() => window.agents.saved(7).instruction),
+    "Install the linter first",
+  );
+  // To save alone stays possible.
+  await finish(7, "failed", "No linter here");
+  await button("Edit", linted).click();
+  await button("Save task", form).click();
+  await phase(7, "needs");
+  await button("Run again", linted).click();
+  await button("Stop", linted).click();
+  await phase(7, "idle");
 
   // Tasks that wait for nothing are one below the other, however wide the
   // window is. The task that followed the linter is now alone, as this one is.

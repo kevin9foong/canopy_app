@@ -508,7 +508,12 @@ export function Board({
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
     );
 
-  async function save(draft: DraftV1) {
+  // The saved task that is in the form. One that waits for an answer runs.
+  const edited = edit?.card && all.get(edit.card.id);
+  const live =
+    edited?.phase === "running" || edited?.activity?.status === "waiting";
+
+  async function save(draft: DraftV1, again: boolean) {
     const card = edit?.card;
     const known = new Set(cards?.map((c) => c.id));
     const result = await request({
@@ -521,24 +526,28 @@ export function Board({
     setCards(result);
     setSelected(id);
     closeEditor();
+    const saved = result.find((c) => c.id === id);
+    if (again && edited && saved) return runAgain({ ...edited, card: saved });
     // A new task after one that already runs is part of that run.
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
-  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
+  /** Run this task, and those before it that must run first. */
+  const runAgain = (step: Step) =>
+    act(async () => {
+      const { card, activity: item } = step;
+      if (item?.status === "review" && item.attempt)
+        await control?.({ kind: "confirm", attempt: item.attempt });
+      const ids = toRun(card.id, new Map(all).set(card.id, step));
+      await queue?.({ kind: "run", ids, at: null });
+    });
+
+  function actionsFor(step: Step): ReactNode {
+    const { card, phase, activity: item } = step;
     const { id } = card;
     const attemptId = item?.attempt;
     const again = (label: string) => (
-      <button
-        className="primary"
-        onClick={() =>
-          void act(async () => {
-            if (item?.status === "review" && attemptId)
-              await control?.({ kind: "confirm", attempt: attemptId });
-            await queue?.({ kind: "run", ids: toRun(id, all), at: null });
-          })
-        }
-      >
+      <button className="primary" onClick={() => void runAgain(step)}>
         {label}
       </button>
     );
@@ -849,6 +858,10 @@ export function Board({
           <TaskEditor
             key={edit.token}
             {...edit}
+            live={live}
+            again={
+              !live && (edited?.phase === "needs" || edited?.stopped === true)
+            }
             joins={joins}
             cards={cards}
             project={project}

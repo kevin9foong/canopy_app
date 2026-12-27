@@ -874,6 +874,9 @@
   margin: 0;
   accent-color: var(--accent);
 }
+.editor-note {
+  line-height: 1.5;
+}
 .editor-bar {
   position: sticky;
   bottom: -18px;

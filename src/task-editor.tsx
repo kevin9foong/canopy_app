@@ -98,6 +98,10 @@ export type EditorProps = {
   initialText?: string;
   /** The task that the new one follows. */
   after?: number;
+  /** The saved task runs now, and that run goes on without the change. */
+  live: boolean;
+  /** The saved task ran and did not end well, so it must run again. */
+  again: boolean;
   /** The tasks before it already run, so this one joins them when saved. */
   joins: (after: number[]) => boolean;
   cards: CardV1[];
@@ -113,7 +117,7 @@ export type EditorProps = {
   listFolders?: ListFolders;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
-  save: (draft: DraftV1) => Promise<void>;
+  save: (draft: DraftV1, run: boolean) => Promise<void>;
   cancel: () => void;
   changed: (dirty: boolean) => void;
 };
@@ -123,6 +127,8 @@ export function TaskEditor({
   restored,
   initialText,
   after,
+  live,
+  again,
   joins,
   cards,
   project,
@@ -157,6 +163,9 @@ export function TaskEditor({
         ? []
         : [after],
   );
+  // The run can end while a person types, and it still had the old task.
+  const [missed, setMissed] = useState(live);
+  if (live && !missed) setMissed(true);
   const [busy, setBusy] = useState(false);
   const cwd = useRef<HTMLInputElement>(null);
   // The ref has the images before the next render, for a backup.
@@ -304,7 +313,7 @@ export function TaskEditor({
       cwd.current?.focus();
     }
   }
-  async function submit() {
+  async function submit(run: boolean) {
     if (busy || adding || picking) return;
     const draft = read();
     if (!draft.instruction.trim()) {
@@ -319,7 +328,7 @@ export function TaskEditor({
     setBusy(true);
     setError("");
     try {
-      await save(draft);
+      await save(draft, run);
       checkpoint?.(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -338,7 +347,7 @@ export function TaskEditor({
         autoComplete="off"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          void submit(again);
         }}
         onKeyDown={(event) => {
           if (
@@ -347,10 +356,16 @@ export function TaskEditor({
             !event.nativeEvent.isComposing
           ) {
             event.preventDefault();
-            void submit();
+            void submit(again);
           }
         }}
       >
+        {missed && (
+          <p className="editor-note">
+            This run does not get your change. When it ends, run the task again.
+            {late.size > 0 && " The tasks after it wait for that."}
+          </p>
+        )}
         <div className="prompt-field">
           <label>
             {agent ? "What should the agent do?" : "Which command should run?"}
@@ -498,8 +513,21 @@ export function TaskEditor({
             className="primary"
             disabled={busy || adding > 0 || picking}
           >
-            {!card && joins(picked) ? "Add and run" : "Save task"}
+            {again
+              ? "Save and run"
+              : !card && joins(picked)
+                ? "Add and run"
+                : "Save task"}
           </button>
+          {again && (
+            <button
+              type="button"
+              disabled={busy || adding > 0 || picking}
+              onClick={() => void submit(false)}
+            >
+              Save task
+            </button>
+          )}
           <button type="button" disabled={busy} onClick={cancel}>
             Cancel
           </button>

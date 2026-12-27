@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CopyButton } from "./copy-button";
+import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
@@ -60,6 +60,15 @@ const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const isPng = (data: ArrayBuffer) =>
   data.byteLength >= signature.length &&
   signature.every((byte, at) => new Uint8Array(data)[at] === byte);
+
+/** The message box of Slack takes the HTML, and a plain text field the rest. */
+const copyForSlack = (markdown: string) =>
+  navigator.clipboard.write([
+    new ClipboardItem({
+      "text/html": new Blob([slackHtml(markdown)], { type: "text/html" }),
+      "text/plain": new Blob([markdown], { type: "text/plain" }),
+    }),
+  ]);
 
 /** The text of a file. Windows PowerShell 5.1 writes UTF-16 with a mark. */
 export function fileText(data: ArrayBuffer): string {
@@ -192,34 +201,18 @@ export function Preview({
               }
             />
           ) : (
-            <>
-              <CopyButton
-                label={diagram ? "Copy source" : "Copy Markdown"}
-                text={text}
-              />
-              <CopyButton
-                label="Copy for Slack"
-                text={text}
-                copy={() => {
-                  const plain = markdown();
-                  const blob = (data: string, type: string) =>
-                    new Blob([data], { type });
-                  return navigator.clipboard.write([
-                    new ClipboardItem({
-                      "text/html": blob(slackHtml(plain), "text/html"),
-                      "text/plain": blob(plain, "text/plain"),
-                    }),
-                  ]);
-                }}
-              />
-              <CopyButton
-                label="Copy for Notion"
-                text={text}
-                copy={() =>
-                  navigator.clipboard.writeText(notionMarkdown(markdown()))
-                }
-              />
-            </>
+            <CopyMenu
+              label={diagram ? "Copy source" : "Copy Markdown"}
+              text={text}
+              apps={[
+                { name: "Slack", copy: () => copyForSlack(markdown()) },
+                {
+                  name: "Notion",
+                  copy: () =>
+                    navigator.clipboard.writeText(notionMarkdown(markdown())),
+                },
+              ]}
+            />
           )}
           <button
             type="button"

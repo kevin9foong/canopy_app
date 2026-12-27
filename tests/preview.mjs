@@ -53,8 +53,13 @@ export async function preview(page, origin) {
     );
   const copyFor = async (app) => {
     await page.evaluate(() => (window.copied = undefined));
-    await dialog.getByRole("button", { name: "Copy for " + app }).click();
-    await page.waitForFunction(() => window.copied !== undefined);
+    const top = (await body.boundingBox()).y;
+    await dialog.getByRole("button", { name: "Copy for another app" }).click();
+    await dialog.getByRole("menuitem", { name: "Copy for " + app }).click();
+    await dialog.getByRole("button", { name: "Copied for " + app }).waitFor();
+    // The answer moves nothing under the header.
+    assert.equal((await body.boundingBox()).y, top);
+    assert.equal(await dialog.getByRole("menu").count(), 0);
     return clipboard();
   };
   const terminal = () =>
@@ -180,7 +185,7 @@ export async function preview(page, origin) {
 
     // A code block copies its own text, with its inner indent.
     const code = body.locator(".md-code");
-    assert.equal(await code.locator("figcaption span").textContent(), "sh");
+    assert.equal(await code.locator("figcaption > span").textContent(), "sh");
     await code.getByRole("button", { name: "Copy" }).click();
     await code.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(
@@ -668,9 +673,9 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await dialog.locator("h2 small").filter({ hasText: "Selection" }).waitFor();
   await close();
-  // A diagram alone is copied with the fence that other apps need. In a
-  // narrow window the header wraps: each button shows whole, clear of the
-  // others and of a long name.
+  // A diagram alone is copied with the fence that other apps need. In
+  // the narrowest window each button shows whole, clear of the others and of
+  // a long name, also while it says what it copied.
   await print(ran(["flowchart LR", "  A --> B"]), "A --> B");
   await page.keyboard.press("Control+Shift+R");
   await body.locator("img").waitFor();
@@ -678,7 +683,8 @@ export async function preview(page, origin) {
   assert.equal(await copyFor("Notion"), fenced);
   assert.equal((await copyFor("Slack"))["text/plain"], fenced);
   const size = page.viewportSize();
-  await page.setViewportSize({ width: 480, height: size.height });
+  await page.setViewportSize({ width: 450, height: size.height });
+  await copyFor("Slack");
   assert.deepEqual(
     await dialog.locator("header").evaluate((header) => {
       header.querySelector("small").textContent = "long-name-".repeat(20);
@@ -709,6 +715,26 @@ export async function preview(page, origin) {
   if (process.env.CANOPY_HEADER_SHOT)
     await dialog.screenshot({ path: process.env.CANOPY_HEADER_SHOT });
   await page.setViewportSize(size);
+  // The menu works from the keyboard. Escape closes the menu and leaves the
+  // document open, and a second press on the arrow closes the menu too.
+  const arrow = dialog.getByRole("button", { name: "Copy for another app" });
+  const menu = dialog.getByRole("menu");
+  await arrow.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(
+    await page.evaluate(() => document.activeElement.textContent),
+    "Copy for Notion",
+  );
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  assert(await arrow.evaluate((button) => button.matches(":focus")));
+  await arrow.click();
+  await menu.waitFor();
+  await arrow.click();
+  await menu.waitFor({ state: "detached" });
+  await arrow.click();
+  await body.click({ position: { x: 4, y: 4 } });
+  await menu.waitFor({ state: "detached" });
   await close();
   console.log("Browser passed the Markdown preview, code copy and inert HTML");
 }

@@ -160,9 +160,9 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 
 A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
 
-You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When you come back, each new result says **To acknowledge**. Choose **to acknowledge** at the top to go to the next one, read the result, then choose **Acknowledge**. **Mark as done** also acknowledges. When every task of a chain is done and acknowledged, the chain moves to **Done, acknowledged** at the end of the page.
+You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When you come back, each result that you have not opened says **New**. Choose **new results** at the top to open them one after the other. When every task of a chain is done and you have opened each result, the chain moves to **Done** at the end of the page.
 
-To clear those tasks, choose **Remove all** beside **Done, acknowledged**, then **Remove all … for good**. This cannot be undone. All other tasks stay.
+To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This cannot be undone. All other tasks stay.
 
 **When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top to go to it. The panel says what went wrong. Then:
 

@@ -17,7 +17,7 @@ export type Step = {
   /** One line about the task now. */
   line: string;
   activity?: ActivityV1;
-  /** Done, and nobody has acknowledged it. */
+  /** Done, and nobody has opened the result. */
   fresh: boolean;
   /** A person stopped it, so it started once. */
   stopped: boolean;
@@ -41,13 +41,8 @@ export function before(draft: DraftV1): number[] {
   return [...new Set(ids)];
 }
 
-/** The phase, and for a done task whether a person acknowledged it. */
 export const stateWord = ({ phase, fresh, stopped }: Step) =>
-  phase === "done"
-    ? `Done, ${fresh ? "not " : ""}acknowledged`
-    : stopped
-      ? "Stopped"
-      : phaseWord[phase];
+  fresh ? "Done, new" : stopped ? "Stopped" : phaseWord[phase];
 
 export function clock(ms: number) {
   return new Date(ms).toLocaleTimeString([], {
@@ -80,7 +75,7 @@ const quote = (title: string) => `“${title}”`;
 export function steps(
   cards: CardV1[],
   activity: ActivityV1[],
-  acknowledged: ReadonlySet<number>,
+  seen: ReadonlySet<number>,
   now: number,
 ): Map<number, Step> {
   const latest = new Map(activity.map((item) => [item.id, item]));
@@ -116,8 +111,7 @@ export function steps(
               : [item!.status === "failed" && "Failed", plain(item!.summary)]
                   .filter(Boolean)
                   .join(" · ") || phaseWord[at];
-      const fresh =
-        at === "done" && !!item?.attempt && !acknowledged.has(item.attempt);
+      const fresh = at === "done" && !!item?.attempt && !seen.has(item.attempt);
       const stopped = at === "idle" && item?.status === "cancelled";
       return [
         card.id,

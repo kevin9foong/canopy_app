@@ -8,7 +8,7 @@ const HEIGHT = 68;
 const ACROSS = 60;
 const DOWN = 18;
 
-/** A filled circle asks a person for something. The others only inform. */
+/** A filled circle asks a person to look. The others only inform. */
 export function PhaseIcon({
   phase,
   fresh,
@@ -98,7 +98,7 @@ function StepCard({
         <strong dir="auto">{title}</strong>
         <AgentMark provider={provider} />
         <span className="step-line" dir="auto">
-          {fresh && <b>To acknowledge</b>}
+          {fresh && <b>New</b>}
           {fresh && line !== phaseWord.done && " · "}
           {!(fresh && line === phaseWord.done) && line}
         </span>
@@ -186,7 +186,6 @@ export const FlowChart = memo(function FlowChart({
               data-task={id}
               data-status={step.activity?.status ?? "idle"}
               data-phase={step.phase}
-              data-fresh={step.fresh ? "" : undefined}
               data-last={sources.has(id) ? undefined : ""}
               style={{
                 left: left(column),

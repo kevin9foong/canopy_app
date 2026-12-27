@@ -59,26 +59,20 @@ type Edit = {
   after?: number;
 };
 
-// The name is from when a look at the page was enough. The list still counts.
-const acknowledgedKey = "canopy.tasks.seen";
-function saveAcknowledged(attempts: Set<number>) {
-  localStorage.setItem(
-    acknowledgedKey,
-    JSON.stringify([...attempts].slice(-2000)),
-  );
+const seenKey = "canopy.tasks.seen";
+function saveSeen(attempts: Set<number>) {
+  localStorage.setItem(seenKey, JSON.stringify([...attempts].slice(-2000)));
 }
-/** The results that a person has acknowledged. At the first use, all of them. */
-function loadAcknowledged(activity: ActivityV1[]): Set<number> {
+/** The results that a person has opened. None is new at the first use. */
+function loadSeen(activity: ActivityV1[]): Set<number> {
   try {
-    const saved: unknown = JSON.parse(
-      localStorage.getItem(acknowledgedKey) ?? "",
-    );
+    const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "");
     if (Array.isArray(saved)) return new Set(saved.map(Number));
   } catch {
     // Nothing saved yet.
   }
   const first = new Set(activity.flatMap((item) => item.attempt ?? []));
-  saveAcknowledged(first);
+  saveSeen(first);
   return first;
 }
 
@@ -131,7 +125,11 @@ function Summary({
         needs.length === 1 ? "needs you" : "need you",
         "Show the next task that needs you",
       )}
-      {jump(fresh, "to acknowledge", "Show the next result to acknowledge")}
+      {jump(
+        fresh,
+        fresh.length === 1 ? "new result" : "new results",
+        "Show the next new result",
+      )}
       {count("running", at("running"))}
       {count("next", at("next"))}
       {count(
@@ -260,11 +258,11 @@ export function Board({
   const [localCodex, setLocalCodex] = useState(false);
   const [chosen, setChosen] = useState<string>();
   const [selected, setSelected] = useState<number>();
-  const [showAcknowledged, setShowAcknowledged] = useState(false);
+  const [showSettled, setShowSettled] = useState(false);
   const [edit, setEdit] = useState<Edit>();
   const side = useSide(taskSide);
   const dirty = useRef(false);
-  const [acknowledged, setAcknowledged] = useState<Set<number>>();
+  const [seen, setSeen] = useState<Set<number>>();
   const position = useRef(0);
 
   // The names of the projects, and of the tasks whose project has gone.
@@ -282,14 +280,20 @@ export function Board({
     () => (cards ?? []).filter((c) => c.draft.project === project),
     [cards, project],
   );
-  const all = useMemo(
-    () => steps(cards ?? [], activity, acknowledged ?? new Set(), now),
-    [cards, activity, now, acknowledged],
-  );
+  // The task in the panel is not new. It counts as seen when the panel leaves
+  // it, so its chain does not move away while a person reads.
+  const reading = visibleBoard && !edit ? selected : undefined;
+  const all = useMemo(() => {
+    const read = activity.find((item) => item.id === reading)?.attempt;
+    return steps(cards ?? [], activity, new Set(seen).add(read ?? 0), now);
+  }, [cards, activity, now, seen, reading]);
   const { open, singles, settled } = useMemo(() => {
     const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
     const over = (flow: Flow) =>
-      phases(flow).every((s) => s.phase === "done" && !s.fresh);
+      phases(flow).every(
+        ({ phase, activity: item }) =>
+          phase === "done" && (!item?.attempt || seen?.has(item.attempt)),
+      );
     // What needs a person comes first, then what goes on by itself.
     const rank = (flow: Flow) =>
       Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
@@ -302,7 +306,7 @@ export function Board({
       singles: left.filter((flow) => flow.places.length === 1),
       settled: found.filter(over),
     };
-  }, [mine, all]);
+  }, [mine, all, seen]);
   const settledIds = settled.flatMap((flow) => flow.places.map((p) => p.id));
   const list = mine.map((card) => all.get(card.id)!);
   // The footer counts every project, so the page names the other ones.
@@ -317,25 +321,30 @@ export function Board({
     if (!progress) return;
     try {
       const { activity } = await progress({ kind: "list" });
-      // Another window can have acknowledged some.
-      const saved = loadAcknowledged(activity);
-      setAcknowledged((old) => (old?.size === saved.size ? old : saved));
+      // A person can have seen some in another window.
+      const saved = loadSeen(activity);
+      setSeen((old) => (old?.size === saved.size ? old : saved));
       setActivity((old) =>
         JSON.stringify(old) === JSON.stringify(activity) ? old : activity,
       );
       setLost(false);
-      return activity;
     } catch {
       setLost(true);
     }
   }, [progress]);
 
-  function acknowledge(item?: ActivityV1) {
-    if (!item?.attempt) return;
-    const next = loadAcknowledged([]).add(item.attempt);
-    saveAcknowledged(next);
-    setAcknowledged(next);
-  }
+  const latest = useRef(all);
+  latest.current = all;
+  useLayoutEffect(() => {
+    if (reading === undefined) return;
+    return () => {
+      const step = latest.current.get(reading);
+      if (step?.phase !== "done" || !step.activity?.attempt) return;
+      const next = loadSeen([]).add(step.activity.attempt);
+      saveSeen(next);
+      setSeen(next);
+    };
+  }, [reading]);
 
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -518,7 +527,7 @@ export function Board({
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
-  function actionsFor({ card, phase, activity: item, fresh }: Step): ReactNode {
+  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
     const { id } = card;
     const attemptId = item?.attempt;
     const again = (label: string) => (
@@ -555,22 +564,13 @@ export function Board({
               <button
                 title="Go on with the next tasks"
                 onClick={() =>
-                  void act(async () => {
-                    await control?.({ kind: "accept", task: id });
-                    const latest = await refresh();
-                    acknowledge(latest?.find((a) => a.id === id));
-                  })
+                  void act(() => control?.({ kind: "accept", task: id }))
                 }
               >
                 Mark as done
               </button>
             )}
           </>
-        )}
-        {fresh && (
-          <button className="primary" onClick={() => acknowledge(item)}>
-            Acknowledge
-          </button>
         )}
         {phase === "idle" && again("Run")}
         {phase === "running" && (
@@ -796,29 +796,24 @@ export function Board({
                 <div className="singles">{singles.map(chart)}</div>
               )}
               {settled.length > 0 && (
-                <section
-                  className="acknowledged"
-                  aria-label="Done, acknowledged"
-                >
-                  <div className="acknowledged-head">
+                <section className="settled" aria-label="Done">
+                  <div className="settled-head">
                     {/* A button inside a summary is hard to reach with a
                         screen reader, so the tasks are beside it. */}
                     <details
-                      open={showAcknowledged}
+                      open={showSettled}
                       onToggle={(event) =>
-                        setShowAcknowledged(event.currentTarget.open)
+                        setShowSettled(event.currentTarget.open)
                       }
                     >
-                      <summary>
-                        Done, acknowledged ({settledIds.length})
-                      </summary>
+                      <summary>Done ({settledIds.length})</summary>
                     </details>
                     <RemoveButton
                       count={settledIds.length}
                       remove={() => removeAll(settledIds)}
                     />
                   </div>
-                  {showAcknowledged && (
+                  {showSettled && (
                     <>
                       {settled.filter((f) => f.places.length > 1).map(chart)}
                       <div className="singles">

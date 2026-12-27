@@ -327,6 +327,32 @@ export async function preview(page, origin) {
     await dialog.waitFor({ state: "detached" });
     await terminal();
 
+    // What a program prints line by line stays on lines of its own. Prose
+    // that is folded has no break in its middle.
+    const results = [
+      "PASS tests/export.test.ts",
+      "reads in pages (12 ms)",
+      "PASS tests/mail.test.ts",
+    ];
+    await page.evaluate((text) => {
+      window.canopyFixture.output(
+        "npm test\r\n\x1b]133;C\x07" + text + "\r\n\x1b]133;A\x07P> ",
+      );
+      window.canopyFixture.advance(25);
+    }, results.join("\r\n"));
+    await page.locator(".xterm-rows").filter({ hasText: "mail" }).waitFor();
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(await body.innerText(), results.join("\n"));
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await page.waitForFunction(
+      (text) => window.copied === text,
+      results.join("\n"),
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+
     // Selected text of the document holds no label and no button. A table
     // with many columns keeps its words whole and scrolls sideways.
     const columns =

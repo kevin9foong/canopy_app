@@ -31,6 +31,8 @@ export type ScreenText = {
   origin: "Selection" | "Screen" | "Last command" | "Last reply" | "Diagram";
   /** The start of the output is not in the text. */
   cut?: boolean;
+  /** The columns of the terminal, for text as a program printed it. */
+  cols?: number;
   /** An agent is here, and its screen does not end with a reply. The text is
    * its last reply, when that is further up. */
   last?: { text?: string };
@@ -94,6 +96,60 @@ export function screenText(
     out += row.text;
   });
   return out;
+}
+
+// A line that Markdown reads as more than text: a heading, an item of a list,
+// a quote or a row of a table. Its end is a line end already.
+const blockLine = /^\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||`{3}|~{3})/;
+// Text in columns: two spaces inside a line, and not after a sentence.
+const inColumns = /[^\s.?!:] {2,}\S/;
+
+/**
+ * Text of a terminal, in which a line that ended early still ends there.
+ * Markdown joins the lines of a paragraph. That is right for prose that was
+ * folded to fit, and wrong for what a program printed line by line. A folded
+ * line has no room for the first word of the next one: at the edge of the
+ * terminal, or at the width of its paragraph. When most lines of a paragraph
+ * end early, or stand in columns, a program printed them. Two spaces at its
+ * end keep a line in Markdown.
+ */
+export function keepLines(text: string, cols: number): string {
+  const lines = text.split("\n");
+  // An agent folds its text some columns before the edge.
+  const edge = cols - 10;
+  /** The length of a line with the first word of the next one. */
+  const joined = (at: number) =>
+    lines[at].length + 1 + /^\s*(\S*)/.exec(lines[at + 1])![1].length;
+  let fence: Fence | undefined;
+  for (let start = 0, next = 1; start < lines.length; start = next++) {
+    const inside = fence;
+    fence = nextFence(fence, lines[start]);
+    if (inside || fence || !lines[start].trim()) continue;
+    // The lines up to a blank line or a block of code.
+    while (lines[next]?.trim() && !nextFence(undefined, lines[next])) next++;
+    const part = lines.slice(start, next);
+    // Four spaces make it code, and lines make it a drawing.
+    if (/^ {4}/.test(part[0]) || /[\u2500-\u257f]/.test(part.join("")))
+      continue;
+    const ends = part
+      .map((_, at) => start + at)
+      .filter(
+        (at) =>
+          at + 1 < next &&
+          !blockLine.test(lines[at + 1]) &&
+          !/^#/.test(lines[at]),
+      );
+    const widest = Math.max(...part.map((line) => line.length));
+    const full = Math.max(widest * 0.8, Math.min(60, edge));
+    const early = ends.filter((at) => joined(at) <= full);
+    const printed =
+      widest > cols ||
+      early.length * 2 > ends.length ||
+      part.some((line) => inColumns.test(line.trim()));
+    for (const at of printed ? ends : early)
+      if (joined(at) <= edge || lines[at].length > cols) lines[at] += "  ";
+  }
+  return lines.join("\n");
 }
 
 // The first line of a Mermaid diagram, written the way agents write it.

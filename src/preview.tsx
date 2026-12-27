@@ -14,6 +14,7 @@ import {
 import {
   fenceDiagrams,
   isDiagram,
+  keepLines,
   outputLimit,
   tidy,
   type ScreenText,
@@ -117,6 +118,9 @@ export function Preview({
           : tidy(source.text),
     [source],
   );
+  // The lines of a program stay lines in the document. A copy has the text as
+  // it is.
+  const cols = "cols" in source ? source.cols : undefined;
   // A text that is only a diagram needs no Markdown around it.
   const diagram = file
     ? file.kind === "diagram"
@@ -301,7 +305,14 @@ export function Preview({
         ) : text.trim() ? (
           <Files value={files}>
             <Images value={images}>
-              <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+              <Markdown
+                source={
+                  cols
+                    ? keepLines(fenceDiagrams(text), cols)
+                    : fenceDiagrams(text)
+                }
+                onLink={onLink}
+              />
             </Images>
           </Files>
         ) : (

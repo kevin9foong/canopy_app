@@ -4,6 +4,7 @@ import {
   replyAbove,
   replyOnScreen,
   isDiagram,
+  keepLines,
   outputEnd,
   outputLimit,
   screenText,
@@ -356,4 +357,46 @@ test("the last reply is found above what came after it, or not at all", () => {
   expect(
     replyAbove([short, first], drew(first) + after + "\n  step 1 is done"),
   ).toBe(first);
+});
+
+test("a line of a program stays a line, and folded prose stays one", () => {
+  const kept = (text: string, cols = 120) =>
+    keepLines(text, cols)
+      .split("\n")
+      .flatMap((line, at) => (line.endsWith("  ") ? [at] : []));
+  expect(
+    kept(
+      "PASS tests/export.test.ts\n  reads in pages (12 ms)\n  writes each page (9 ms)\nPASS tests/mail.test.ts",
+    ),
+  ).toEqual([0, 1, 2]);
+  // Columns, also when each line is about as long as the others.
+  expect(
+    kept(
+      "-rw-r--r--  1 ann  staff   1204 Dec 28 09:12 the-plan-of-the-export.md\n-rw-r--r--  1 ann  staff  88012 Dec 28 09:14 the-pages-of-the-export.csv",
+    ),
+  ).toEqual([0]);
+  // Prose that was folded at 72 columns, at the edge of the terminal, and as
+  // an item of a list.
+  const prose =
+    "The export reads a form in pages and writes each page as it arrives. It\nkeeps 500 rows in memory, so a form with many responses needs no more of\nit than a small one. A page that fails is read three times.";
+  expect(kept(prose)).toEqual([]);
+  expect(kept("- " + prose.replaceAll("\n", "\n  "))).toEqual([]);
+  expect(
+    kept("It reads a form in pages and\nwrites each of them.", 38),
+  ).toEqual([]);
+  // One line of it that ended early.
+  expect(kept(prose + "\nSee:\n" + prose)).toEqual([3]);
+  // Two lines longer than the terminal, which has them on several rows.
+  const long = "word ".repeat(40).trim();
+  expect(kept(`${long}\n${long}`)).toEqual([0]);
+  // Code, headings, items and drawings keep their lines without this.
+  for (const text of [
+    "```sh\nnpm ci\nnpm test\n```",
+    "    npm ci\n    npm test",
+    "# One\ntwo",
+    "- one\n- two",
+    "| a | b |\n| - | - |\n| 1 | 2 |",
+    "│ a │\n│ b │",
+  ])
+    expect(kept(text), text).toEqual([]);
 });

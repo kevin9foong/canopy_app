@@ -420,6 +420,7 @@ export function App({
               top < y ? indent : Math.min(x, indent),
             ),
             origin: "Selection",
+            cols: term.cols,
           };
         }
         // The shell marked what the last command printed: that is the
@@ -446,7 +447,12 @@ export function App({
             tail.text = tail.text.trimEnd().slice(0, -1);
           const { text, cut } = outputEnd(screenText(printed));
           if (text.trim())
-            return { text, origin: "Last command", cut: cut || last.cut };
+            return {
+              text,
+              origin: "Last command",
+              cut: cut || last.cut,
+              cols: term.cols,
+            };
         }
         // A full-screen program draws its own screen, and its cursor is no
         // prompt.
@@ -457,6 +463,7 @@ export function App({
             buffer.type === "normal" && cursor >= 0 ? cursor : undefined,
           ),
           origin: "Screen",
+          cols: term.cols,
         };
       };
     // Only the focused pane mounts Quit. Read its current ref so focus

@@ -1,51 +1,30 @@
 import { expect, test } from "vitest";
 import {
-  enlargedFrom,
   fitScale,
+  margin,
+  ownSize,
   placeAt,
   scrollFor,
   zoomRange,
   zoomScale,
 } from "./picture-viewer";
 
-const image = (
-  attribute: number | undefined,
-  natural: [number, number],
-  shown: [number, number],
-) =>
-  enlargedFrom(
-    {
-      src: "blob:x",
-      getAttribute: () => (attribute ? String(attribute) : null),
-      closest: () => null,
-      naturalWidth: natural[0],
-      naturalHeight: natural[1],
-      width: shown[0],
-      height: shown[1],
-    },
-    "x",
-  );
-
-test("a picture takes its stated width, else its own, else the shown one", () => {
-  expect(image(600, [300, 150], [100, 50])).toMatchObject({
-    width: 600,
-    height: 300,
-  });
-  expect(image(undefined, [300, 150], [100, 50])).toMatchObject({
-    width: 300,
-    height: 150,
-  });
-  expect(image(undefined, [0, 0], [800, 200])).toMatchObject({
+test("a picture takes its stated width, else its own", () => {
+  const natural = { naturalWidth: 300, naturalHeight: 150 };
+  expect(ownSize(natural, 600)).toEqual({ width: 600, height: 300 });
+  expect(ownSize(natural)).toEqual({ width: 300, height: 150 });
+  // An engine can give no size for a vector image that states none.
+  expect(ownSize({ naturalWidth: 0, naturalHeight: 0 }, 800)).toEqual({
     width: 800,
-    height: 200,
+    height: 400,
   });
 });
 
-test("fit fills the stage on one axis, up to four times", () => {
-  const stage = { width: 1000, height: 500 };
+test("fit fills the stage on one axis but for a margin, up to twice", () => {
+  const stage = { width: 1000 + 2 * margin, height: 500 + 2 * margin };
   expect(fitScale(stage, { width: 4000, height: 1000 })).toBe(0.25);
   expect(fitScale(stage, { width: 100, height: 1000 })).toBe(0.5);
-  expect(fitScale(stage, { width: 10, height: 10 })).toBe(4);
+  expect(fitScale(stage, { width: 10, height: 10 })).toBe(2);
 });
 
 test("a fixed zoom stays between the least and the most", () => {

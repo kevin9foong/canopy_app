@@ -1,9 +1,9 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { isLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
-import { Enlarge } from "./picture-viewer";
+import { Enlarge, type Picture } from "./picture-viewer";
 
-type Drawn =
+export type Drawn =
   | { state: "loading" }
   | { state: "failed"; message: string }
   | {
@@ -19,15 +19,18 @@ type Drawn =
 
 let count = 0;
 
-// A Mermaid diagram. The library loads on first use. The drawing is shown as
-// an image, so nothing inside it can run or reach into the page.
-//
-// A bare diagram had no code fence, so where it ends was a guess. A shell
-// prompt often follows it directly. When such a diagram fails at a line, the
-// lines before it are drawn and the others are shown as text.
-export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
+/**
+ * Draws a Mermaid diagram. The library loads on first use. The drawing is
+ * shown as an image, so nothing inside it can run or reach into the page.
+ *
+ * A bare diagram had no code fence, so where it ends was a guess. A shell
+ * prompt often follows it directly. When such a diagram fails at a line, the
+ * lines before it are drawn and the others are shown as text.
+ */
+export function useDiagram(source: string | undefined, bare?: boolean): Drawn {
   const [drawn, setDrawn] = useState<Drawn>({ state: "loading" });
   useEffect(() => {
+    if (source === undefined) return;
     let url = "";
     let stale = false;
     const draw = async () => {
@@ -74,63 +77,114 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
     );
     return () => {
       stale = true;
+      setDrawn({ state: "loading" });
       if (url) URL.revokeObjectURL(url);
     };
   }, [source, bare]);
+  return drawn;
+}
+
+/** The picture of a diagram that is drawn. */
+export const diagramPicture = ({
+  url,
+  svg,
+  width,
+  kind,
+  source,
+}: Drawn & { state: "drawn" }): Picture => ({
+  url,
+  name: `${kind} diagram`,
+  width,
+  diagram: { source, svg },
+});
+
+/** A diagram in a document. */
+export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
+  return <DiagramBlock source={source} drawn={useDiagram(source, bare)} />;
+}
+
+export function DiagramBlock({
+  source,
+  drawn,
+}: {
+  source: string;
+  drawn: Drawn;
+}) {
   const enlarge = useContext(Enlarge);
-  const picture = useRef<HTMLImageElement>(null);
-  const open =
-    enlarge &&
-    drawn.state === "drawn" &&
-    (() => enlarge(picture.current!, `${drawn.kind} diagram`));
-  const figure = (
-    <figure className="md-code md-diagram">
-      <figcaption>
-        <span>
-          {drawn.state === "drawn" ? `mermaid · ${drawn.kind}` : "mermaid"}
-        </span>
-        <span>
-          {open && (
-            <button type="button" className="copy-button" onClick={open}>
-              Enlarge
-            </button>
-          )}
-          <CopyButton
-            label="Copy source"
-            text={drawn.state === "drawn" ? drawn.source : source}
-          />
-          {drawn.state === "drawn" && (
-            <CopyButton label="Copy SVG" text={drawn.svg} />
-          )}
-        </span>
-      </figcaption>
-      {drawn.state === "drawn" ? (
-        <img
-          ref={picture}
-          className={open ? "enlargeable" : undefined}
-          onClick={open || undefined}
-          src={drawn.url}
-          width={drawn.width}
-          alt={`${drawn.kind} diagram`}
-          draggable={false}
+  if (drawn.state !== "drawn")
+    return (
+      <>
+        {drawn.state === "failed" && (
+          <p role="alert" className="md-problem">
+            Could not draw this diagram. {drawn.message}
+          </p>
+        )}
+        <CodeFrame
+          text={source}
+          label="Copy source"
+          busy={drawn.state === "loading"}
         />
-      ) : (
-        <>
-          {drawn.state === "failed" && (
-            <p role="alert">Could not draw this diagram. {drawn.message}</p>
-          )}
-          <pre tabIndex={0} aria-busy={drawn.state === "loading"}>
-            <code>{source}</code>
-          </pre>
-        </>
-      )}
-    </figure>
-  );
-  if (drawn.state !== "drawn" || !drawn.rest.trim()) return figure;
+      </>
+    );
+  const picture = diagramPicture(drawn);
+  const open = enlarge && (() => enlarge(picture));
   return (
     <>
-      {figure}
-      <pre className="md-plain">{drawn.rest}</pre>
+      <figure className="md-diagram" aria-label={picture.name}>
+        <span className="block-tools">
+          <CopyButton label="Copy source" text={drawn.source} drawn />
+          {open && (
+            <button
+              type="button"
+              className="block-tool"
+              aria-label="Enlarge"
+              title="Enlarge"
+              onClick={open}
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16">
+                <path d="M9.5 3h3.5v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4" />
+              </svg>
+            </button>
+          )}
+        </span>
+        <img
+          className={open && "enlargeable"}
+          onClick={open}
+          src={drawn.url}
+          width={drawn.width}
+          alt={picture.name}
+          draggable={false}
+        />
+      </figure>
+      {drawn.rest.trim() && <pre className="md-plain">{drawn.rest}</pre>}
     </>
+  );
+}
+
+/** Text as it was written, with a button that copies it. */
+export function CodeFrame({
+  text,
+  label = "Copy",
+  wrapped,
+  busy,
+}: {
+  text: string;
+  label?: string;
+  wrapped?: boolean;
+  busy?: boolean;
+}) {
+  return (
+    <div className="md-code">
+      <pre
+        tabIndex={0}
+        className={wrapped ? "md-wrapped" : undefined}
+        aria-busy={busy}
+      >
+        <code>{text}</code>
+      </pre>
+      <span className="block-tools">
+        <CopyButton label={label} text={text} drawn />
+      </span>
+    </div>
   );
 }

@@ -1,14 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { CopyButton, CopyMenu } from "./copy-button";
-import { fenced, notionMarkdown, slackHtml } from "./copy-for";
-import { Diagram } from "./diagram";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { appCopies, PictureCopy } from "./copy-actions";
+import { CopyMenu } from "./copy-button";
+import { fenced } from "./copy-for";
+import { DiagramBlock, diagramPicture, useDiagram } from "./diagram";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
   Files,
@@ -26,10 +20,11 @@ import {
 } from "./preview-text";
 import { imageLoader } from "./image-loader";
 import {
-  Enlarge,
-  enlargedFrom,
-  PictureViewer,
-  type Enlarged,
+  Pictures,
+  PictureStage,
+  usePictureView,
+  ZoomControl,
+  type Picture,
 } from "./picture-viewer";
 import "./preview.css";
 
@@ -44,45 +39,6 @@ export type PreviewSource = {
     }
 );
 
-/**
- * An image as a PNG, which every app accepts from the clipboard. A PNG file
- * goes as it is. The app may not fetch, so the bytes come from the file and
- * not from its address. A vector image with no size of its own takes the size
- * that it shows at.
- */
-async function pngOf(
-  data: ArrayBuffer,
-  shown: HTMLImageElement,
-): Promise<Blob> {
-  const type = "image/png";
-  if (isPng(data)) return new Blob([data], { type });
-  const image = new Image();
-  image.src = shown.src;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  const own = image.naturalWidth >= shown.width;
-  canvas.width = own ? image.naturalWidth : shown.width;
-  canvas.height = own ? image.naturalHeight : shown.height;
-  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject()), type),
-  );
-}
-
-const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const isPng = (data: ArrayBuffer) =>
-  data.byteLength >= signature.length &&
-  signature.every((byte, at) => new Uint8Array(data)[at] === byte);
-
-/** The message box of Slack takes the HTML, and a plain text field the rest. */
-const copyForSlack = (markdown: string) =>
-  navigator.clipboard.write([
-    new ClipboardItem({
-      "text/html": new Blob([slackHtml(markdown)], { type: "text/html" }),
-      "text/plain": new Blob([markdown], { type: "text/plain" }),
-    }),
-  ]);
-
 /** The text of a file. Windows PowerShell 5.1 writes UTF-16 with a mark. */
 export function fileText(data: ArrayBuffer): string {
   const [first, second] = new Uint8Array(data);
@@ -95,8 +51,16 @@ export function fileText(data: ArrayBuffer): string {
   return new TextDecoder(encoding).decode(data);
 }
 
+/** The width of a vector image that states none, which would show small. */
+const statedWidth = (path: string, data: ArrayBuffer) =>
+  imageType(path) === "image/svg+xml" &&
+  !/<svg\b[^>]*\swidth\s*=/.test(fileText(data))
+    ? 800
+    : undefined;
+
 // Terminal text shown as a document: headings, lists, tables and code blocks
-// with a Copy button each.
+// with a Copy button each. An image or a diagram on its own needs no document
+// around it: it has the whole window, to be zoomed and moved around.
 export function Preview({
   source,
   readFile,
@@ -129,7 +93,8 @@ export function Preview({
   // A text that is only a diagram needs no Markdown around it.
   const diagram = file ? file.kind === "diagram" : isDiagram(text);
   // The copies are for apps that do not know a bare diagram.
-  const markdown = () => (diagram ? fenced(text, "mermaid") : text);
+  const markdown = diagram ? fenced(text, "mermaid") : text;
+  const drawn = useDiagram(diagram ? text : undefined, !file);
   // The image as a blob address: it can run no script and load nothing.
   const image = useMemo(
     () =>
@@ -141,9 +106,30 @@ export function Preview({
     [file],
   );
   useEffect(() => () => void (image && URL.revokeObjectURL(image)), [image]);
-  const picture = useRef<HTMLImageElement>(null);
   // The address of an image that is damaged, or is no image.
   const [broken, setBroken] = useState<string>();
+  const damaged = !!image && image === broken;
+  const picture = useMemo<Picture | undefined>(
+    () =>
+      image
+        ? {
+            url: image,
+            name: fileName(file!.path),
+            width: statedWidth(file!.path, file!.data),
+            data: file!.data,
+          }
+        : drawn.state === "drawn"
+          ? diagramPicture(drawn)
+          : undefined,
+    [image, file, drawn],
+  );
+  const view = usePictureView(picture);
+  // A diagram with text after it, or one that cannot be drawn, is a document.
+  const alone = image
+    ? !damaged
+    : diagram &&
+      (drawn.state === "loading" ||
+        (drawn.state === "drawn" && !drawn.rest.trim()));
   // The images that the document names, each read one time.
   const reader = useRef(readFile);
   reader.current = readFile;
@@ -151,20 +137,6 @@ export function Preview({
     const load = imageLoader(file?.path, (path) => reader.current!(path));
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
-  // The picture that fills the window. It belongs to the source that was
-  // shown then, so another source closes it.
-  const [enlarged, setEnlarged] = useState<{
-    source: PreviewSource;
-    picture: Enlarged;
-  }>();
-  const enlarge = useCallback(
-    (image: HTMLImageElement, name: string) => {
-      // An image that is still loading has no size to show it at.
-      if (image.complete)
-        setEnlarged({ source, picture: enlargedFrom(image, name) });
-    },
-    [source],
-  );
   // The name of a linked file that could not be read.
   const [lost, setLost] = useState("");
   // Another file in the same dialog starts at its top. The link that
@@ -172,9 +144,9 @@ export function Preview({
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     if (!dialog.current?.contains(document.activeElement))
-      body.current?.focus();
+      (view.stage.current ?? body.current)?.focus();
     setLost("");
-  }, [source]);
+  }, [source, alone]);
   // A link to another document or image opens it here.
   const opener = useRef(openFile);
   opener.current = openFile;
@@ -193,20 +165,22 @@ export function Preview({
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    body.current?.focus();
+    (view.stage.current ?? body.current)?.focus();
     return () => element.close();
   }, []);
 
   return (
-    <Enlarge value={enlarge}>
+    <Pictures of={source}>
       <dialog
         ref={dialog}
         className="preview"
+        data-picture={alone ? "" : undefined}
         aria-labelledby="preview-title"
         onCancel={(event) => {
           event.preventDefault();
           onClose();
         }}
+        onKeyDown={alone ? view.onKeyDown : undefined}
       >
         <header className="dialog-header">
           <h2 id="preview-title" className="dialog-title">
@@ -218,43 +192,17 @@ export function Preview({
             </small>
           </h2>
           <div>
-            {image ? (
-              <>
-                <button
-                  type="button"
-                  className="copy-button"
-                  disabled={image === broken}
-                  onClick={() =>
-                    enlarge(picture.current!, fileName(file!.path))
-                  }
-                >
-                  Enlarge
-                </button>
-                <CopyButton
-                  label="Copy image"
-                  text={image === broken ? "" : image}
-                  copy={() =>
-                    navigator.clipboard.write([
-                      new ClipboardItem({
-                        "image/png": pngOf(file!.data, picture.current!),
-                      }),
-                    ])
-                  }
-                />
-              </>
+            {alone && <ZoomControl view={view} />}
+            {alone && picture ? (
+              <PictureCopy picture={picture} size={view.size} />
             ) : (
-              <CopyMenu
-                label={diagram ? "Copy source" : "Copy Markdown"}
-                text={text}
-                apps={[
-                  { name: "Slack", copy: () => copyForSlack(markdown()) },
-                  {
-                    name: "Notion",
-                    copy: () =>
-                      navigator.clipboard.writeText(notionMarkdown(markdown())),
-                  },
-                ]}
-              />
+              !image && (
+                <CopyMenu
+                  label={diagram ? "Copy source" : "Copy Markdown"}
+                  text={text}
+                  ways={appCopies(markdown)}
+                />
+              )
             )}
             <button
               type="button"
@@ -271,61 +219,49 @@ export function Preview({
             Could not open {lost}
           </p>
         )}
-        <div
-          ref={body}
-          className="preview-body"
-          role="region"
-          aria-label="Preview content"
-          tabIndex={0}
-        >
-          {"cut" in source && source.cut && (
-            <p className="preview-empty">
-              The start of this output is cut. Preview shows at most its last{" "}
-              {outputLimit.toLocaleString("en")} lines.
-            </p>
-          )}
-          {image && image === broken ? (
-            <p role="alert">
-              Could not show {fileName(file!.path)}. The file is damaged or is
-              not an image.
-            </p>
-          ) : image ? (
-            <img
-              ref={picture}
-              className="preview-image enlargeable"
-              src={image}
-              alt={fileName(file!.path)}
-              onError={() => setBroken(image)}
-              onClick={(event) =>
-                enlarge(event.currentTarget, fileName(file!.path))
-              }
-            />
-          ) : diagram ? (
-            <Diagram source={text} bare={!file} />
-          ) : text ? (
-            <Files value={files}>
-              <Images value={images}>
-                <Markdown source={fenceDiagrams(text)} onLink={onLink} />
-              </Images>
-            </Files>
-          ) : (
-            <p className="preview-empty">
-              {file
-                ? "This file is empty."
-                : "Nothing to preview. Select text in the terminal first."}
-            </p>
-          )}
-        </div>
+        {alone ? (
+          <PictureStage
+            view={view}
+            label="Preview content"
+            onError={() => setBroken(image)}
+          />
+        ) : (
+          <div
+            ref={body}
+            className="preview-body"
+            role="region"
+            aria-label="Preview content"
+            tabIndex={0}
+          >
+            {"cut" in source && source.cut && (
+              <p className="preview-empty">
+                The start of this output is cut. Preview shows at most its last{" "}
+                {outputLimit.toLocaleString("en")} lines.
+              </p>
+            )}
+            {damaged ? (
+              <p role="alert">
+                Could not show {fileName(file!.path)}. The file is damaged or is
+                not an image.
+              </p>
+            ) : diagram ? (
+              <DiagramBlock source={text} drawn={drawn} />
+            ) : text ? (
+              <Files value={files}>
+                <Images value={images}>
+                  <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+                </Images>
+              </Files>
+            ) : (
+              <p className="preview-empty">
+                {file
+                  ? "This file is empty."
+                  : "Nothing to preview. Select text in the terminal first."}
+              </p>
+            )}
+          </div>
+        )}
       </dialog>
-      {/* Beside the dialog, not in it: React passes the cancel of an inner
-          dialog up, and Esc would close both. It comes after, so that
-          Command+W finds it on top. */}
-      {enlarged?.source === source && (
-        <PictureViewer
-          picture={enlarged.picture}
-          onClose={() => setEnlarged(undefined)}
-        />
-      )}
-    </Enlarge>
+    </Pictures>
   );
 }

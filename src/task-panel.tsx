@@ -3,6 +3,7 @@ import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
 import { before, clock, phaseWord, span, type Step } from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
+import { Pictures } from "./picture-viewer";
 
 export const agentName = (provider: string) =>
   ({ claude: "Claude Code", codex: "Codex" })[provider] ?? "Command";
@@ -45,7 +46,9 @@ function Result({
       )}
       {answer && (
         <div className="panel-answer preview-body">
-          <Markdown source={answer} onLink={open} />
+          <Pictures of={answer}>
+            <Markdown source={answer} onLink={open} />
+          </Pictures>
         </div>
       )}
       {plain.map((part, i) => (

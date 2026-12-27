@@ -60,22 +60,31 @@ export async function diagrams(page, origin) {
 
   // The bare diagram and the fenced one are both drawn.
   await figures.locator("img").nth(1).waitFor();
-  assert.equal(await figures.count(), 3);
+  assert.equal(await figures.count(), 2);
   assert.deepEqual(await drawn(figures.nth(0)), [true, "blob:"]);
   assert.deepEqual(await drawn(figures.nth(1)), [true, "blob:"]);
   assert.deepEqual(
-    await figures.locator("figcaption > span:first-child").allTextContents(),
-    ["mermaid · sequence", "mermaid · flowchart", "mermaid"],
+    await figures.evaluateAll((all) => all.map((figure) => figure.ariaLabel)),
+    ["sequence diagram", "flowchart diagram"],
   );
   assert.equal(await page.locator("script:not([src])").count(), 0);
   assert.equal(await page.evaluate(() => window.pwned), undefined);
 
-  await figures.nth(1).getByRole("button", { name: "Copy SVG" }).click();
-  await figures.nth(1).getByRole("button", { name: "Copied" }).waitFor();
+  // The enlarged diagram has the other ways to copy it.
+  const copySvg = async (from) => {
+    await from.getByRole("button", { name: "More ways to copy" }).click();
+    await from.getByRole("menuitem", { name: "Copy SVG" }).click();
+    await from.getByRole("button", { name: "Copied SVG" }).waitFor();
+  };
+  const viewer = page.getByRole("dialog", { name: "flowchart diagram" });
+  await figures.nth(1).getByRole("button", { name: "Enlarge" }).click();
+  await copySvg(viewer);
   assert.match(
     await clipboard(),
     /^<svg [^>]*class="mermaid mermaid-flowchart"/,
   );
+  await page.keyboard.press("Escape");
+  await viewer.waitFor({ state: "detached" });
   await figures.nth(0).getByRole("button", { name: "Copy source" }).click();
   await figures.nth(0).getByRole("button", { name: "Copied" }).waitFor();
   assert.equal(
@@ -87,50 +96,48 @@ export async function diagrams(page, origin) {
   await dialog.getByText("demo$ cat flow.md", { exact: true }).waitFor();
 
   // A diagram with a mistake keeps its source and says what is wrong.
-  const broken = figures.nth(2);
   assert.match(
-    await broken.getByRole("alert").textContent(),
+    await dialog.getByRole("alert").textContent(),
     /^Could not draw this diagram\. Error at line 2/,
   );
-  assert.equal(await broken.locator("img").count(), 0);
   assert.equal(
-    await broken.locator("code").textContent(),
+    await dialog.locator(".md-code code").textContent(),
     "flowchart LR\n    A -->",
-  );
-  assert.equal(
-    await broken.getByRole("button", { name: "Copy SVG" }).count(),
-    0,
   );
   await dialog.getByText("pie is not a diagram here").waitFor();
 
-  // A selection that is one diagram shows only the diagram.
+  // A selection that is one diagram shows only the diagram, with the whole
+  // window for it.
   await show(["  graph TD", "    A[Plan] --> B[Ship]"]);
-  await figures.locator("img").waitFor();
-  assert.equal(await figures.count(), 1);
-  assert.deepEqual(await drawn(figures), [true, "blob:"]);
-  await dialog
-    .locator("header")
-    .getByRole("button", { name: "Copy source" })
-    .click();
+  const stage = dialog.getByRole("region", { name: "Preview content" });
+  await stage.locator("img").waitFor();
+  assert.deepEqual(await drawn(stage), [true, "blob:"]);
+  assert.equal(await figures.count(), 0);
+  assert.equal(await dialog.getByRole("heading").count(), 1);
+  await dialog.getByRole("button", { name: "Copy source" }).click();
   assert.equal(await clipboard(), "graph TD\n  A[Plan] --> B[Ship]");
 
-  // A small diagram shows at its own size, and a wide one fits the dialog.
-  await figures.getByRole("button", { name: "Copy SVG" }).click();
-  await figures.getByRole("button", { name: "Copied" }).waitFor();
+  // A small diagram shows at twice its size, and a wide one fits the dialog.
+  await copySvg(dialog);
   const own = Number(/viewBox="\S+ \S+ (\S+)/.exec(await clipboard())[1]);
-  const picture = figures.locator("img");
-  assert.equal(await picture.evaluate((img) => img.width), Math.round(own));
+  const picture = stage.locator("img");
+  const twice = await picture.evaluate((img) => img.width);
+  assert.ok(Math.abs(twice - 2 * own) <= 1, `${twice} for twice ${own}`);
   await show([
     "flowchart LR",
     "  A[Collect the input] --> B[Check each record] --> C[Store the result]",
     "  C --> D[Write the report] --> E[Send the message] --> F[Close the job]",
   ]);
   await picture.waitFor();
+  await page.waitForFunction(
+    () => document.querySelector(".picture-stage img").style.width,
+  );
   const inside = await picture.boundingBox();
-  const frame = await figures.boundingBox();
-  assert.ok(inside.x >= frame.x, `${inside.x} left of ${frame.x}`);
-  assert.ok(inside.x + inside.width <= frame.x + frame.width);
-  assert.ok(inside.width > frame.width - 4, `${inside.width} wide`);
+  const frame = await stage.boundingBox();
+  // The room beside it is the gutter of the header.
+  const gutter = inside.x - frame.x;
+  assert.ok(gutter >= 16 && gutter < 18, `${gutter} beside the diagram`);
+  assert.ok(inside.width > frame.width - 36, `${inside.width} wide`);
 
   // Text after the diagram is laid out as a document.
   await show([

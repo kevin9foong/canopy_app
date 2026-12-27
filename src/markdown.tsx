@@ -6,8 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { lexer, type Token, type Tokens } from "marked";
-import { CopyButton } from "./copy-button";
-import { Diagram } from "./diagram";
+import { CodeFrame, Diagram } from "./diagram";
 import { fileBeside, fileName } from "./file-links";
 import { Enlarge } from "./picture-viewer";
 
@@ -28,7 +27,7 @@ export function Markdown({
     const { matter, tokens } = parse(source);
     return (
       <>
-        {matter && <CodeBlock lang="yaml" text={matter} wrapped />}
+        {matter && <CodeFrame text={matter} wrapped />}
         {blocks(tokens, onLink)}
       </>
     );
@@ -133,11 +132,11 @@ function Picture({
         type="button"
         className="md-enlarge"
         aria-label={`Enlarge ${alt}`}
-        onClick={(event) =>
-          enlarge(
-            event.currentTarget.querySelector("img")!,
-            alt || fileName(fileBeside(undefined, href) ?? href),
-          )
+        onClick={() =>
+          enlarge({
+            url,
+            name: alt || fileName(fileBeside(undefined, href) ?? href),
+          })
         }
       >
         {image}
@@ -375,27 +374,10 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
   });
 }
 
-function CodeBlock({
-  lang,
-  text,
-  wrapped,
-}: {
-  lang: string;
-  text: string;
-  wrapped?: boolean;
-}) {
-  const name = lang.split(/\s/)[0];
-  if (/^(mermaid|mmd)$/i.test(name))
-    return <Diagram source={text} bare={/\sbare$/.test(lang)} />;
-  return (
-    <figure className="md-code">
-      <figcaption>
-        <span>{name || "text"}</span>
-        <CopyButton label="Copy" text={text} />
-      </figcaption>
-      <pre tabIndex={0} className={wrapped ? "md-wrapped" : undefined}>
-        <code>{text}</code>
-      </pre>
-    </figure>
+function CodeBlock({ lang, text }: { lang: string; text: string }) {
+  return /^(mermaid|mmd)$/i.test(lang.split(/\s/)[0]) ? (
+    <Diagram source={text} bare={/\sbare$/.test(lang)} />
+  ) : (
+    <CodeFrame text={text} />
   );
 }

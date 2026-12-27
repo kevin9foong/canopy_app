@@ -13,69 +13,53 @@
   vertical-align: middle;
   cursor: zoom-in;
 }
-.picture-viewer {
-  box-sizing: border-box;
+/* A picture has the window. Its size never moves the controls above it. */
+.preview[data-picture] {
   width: 96vw;
   height: 94vh;
   max-width: none;
   max-height: none;
-  padding: 0;
-  background: #1c1f25;
-  border: 1px solid var(--box-line);
-  color: #dfe4ec;
-  overflow: hidden;
-  user-select: none;
 }
-:root[data-palette="light"] .picture-viewer {
-  background: #ffffff;
-  border-color: #c3ceda;
-  color: var(--ink);
-}
-.picture-viewer[open] {
+/* One control in three parts. It is about the picture, so it stands apart
+   from the buttons that take the picture away or close it. */
+.zoom-control {
   display: flex;
-  flex-direction: column;
-}
-.picture-viewer header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--box);
-}
-/* A long name ends in dots. */
-.picture-viewer header h2 {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  margin: 0;
-}
-.picture-viewer header > div {
-  display: flex;
-  flex-shrink: 0;
-  gap: 8px;
-}
-/* The zoom buttons have the line of Close, which dialog.css styles. */
-.picture-viewer header button:not(.dialog-close) {
-  min-width: 32px;
-  padding: 5px 10px;
+  margin-right: 8px;
   border: 1px solid var(--control);
   border-radius: var(--r-control);
+}
+.zoom-control button {
+  display: grid;
+  place-content: center;
+  min-width: 28px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: calc(var(--r-control) - 1px);
   background: transparent;
   color: inherit;
   font: inherit;
-  line-height: 16px;
 }
-.picture-viewer header button:not(.dialog-close):hover:enabled {
+.zoom-control button:hover:enabled {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.picture-viewer header button:disabled {
+.zoom-control button:disabled {
   opacity: 0.5;
 }
-/* The other buttons keep their places as the number changes. */
-.picture-viewer header .picture-scale {
-  width: 6em;
+/* The parts keep their places as the number changes. */
+.zoom-control .zoom-scale {
+  width: 4em;
   font-variant-numeric: tabular-nums;
+}
+.zoom-control svg,
+.block-tool svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .picture-stage {
   display: flex;
@@ -83,9 +67,10 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  user-select: none;
 }
-/* As in Preview: the stage is all of the dialog below its header. */
-.picture-stage:focus-visible {
+/* The stage is all of the dialog below its header. */
+.preview .picture-stage:focus-visible {
   outline: none;
 }
 .picture-stage[data-overflows] {
@@ -99,4 +84,20 @@
 .picture-stage img {
   flex-shrink: 0;
   margin: auto;
+}
+/* A pattern behind transparent images, so that light and dark art shows. */
+.picture-checked {
+  background: repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 50% /
+    16px 16px;
+}
+@media (max-width: 560px) {
+  .preview[data-picture] .dialog-close kbd {
+    display: none;
+  }
+  .zoom-control {
+    margin-right: 0;
+  }
+  .zoom-control .zoom-scale {
+    width: 3.4em;
+  }
 }

@@ -164,18 +164,18 @@ export async function files(page, origin, capture) {
 
     // A Mermaid file shows as a drawing, with its source to copy.
     await click("flow.mmd", modifier);
-    const drawing = dialog.locator(".md-diagram img");
+    const drawing = dialog.locator(".picture-stage img");
     await drawing.waitFor();
     assert.match(await drawing.getAttribute("src"), /^blob:/);
     await dialog.getByRole("button", { name: "Copy source" }).first().waitFor();
     await close();
 
-    // An image shows at its own size and copies as a PNG.
+    // An image copies as a PNG.
     await click("out/chart.png", modifier);
-    const image = dialog.locator("img.preview-image");
+    const image = dialog.locator(".picture-stage img");
     await image.waitFor();
     await page.waitForFunction(
-      () => document.querySelector("img.preview-image").naturalWidth === 1,
+      () => document.querySelector(".picture-stage img").naturalWidth === 1,
     );
     assert.match(await image.getAttribute("src"), /^blob:/);
     assert.equal(await image.getAttribute("alt"), "chart.png");
@@ -187,7 +187,7 @@ export async function files(page, origin, capture) {
     // A vector image is drawn to a PNG for the clipboard.
     await click("report/trend.svg", modifier);
     await page.waitForFunction(
-      () => document.querySelector("img.preview-image")?.naturalWidth === 320,
+      () => document.querySelector(".picture-stage img")?.naturalWidth === 320,
     );
     await page.evaluate(() => (window.copied = undefined));
     await dialog.getByRole("button", { name: "Copy image" }).click();
@@ -330,8 +330,9 @@ export async function files(page, origin, capture) {
       .filter({ hasText: "Could not show bad.png" })
       .waitFor();
     assert.equal(await dialog.locator("img").count(), 0);
-    assert.ok(
-      await dialog.getByRole("button", { name: "Copy image" }).isDisabled(),
+    assert.equal(
+      await dialog.getByRole("button", { name: "Copy image" }).count(),
+      0,
     );
     await close();
     await click("bad.md", modifier);
@@ -340,20 +341,17 @@ export async function files(page, origin, capture) {
     assert.equal(await dialog.locator("img").count(), 0);
     await close();
 
-    // A vector image with no size of its own copies as large as it shows.
+    // A vector image with no size of its own is not small, in the dialog or
+    // as a copy.
     await click("box.svg", modifier);
     await image.waitFor();
-    const { width, height } = await image.evaluate((img) =>
-      img.decode().then(() => ({ width: img.width, height: img.height })),
+    await page.waitForFunction(
+      () => document.querySelector(".picture-stage img").width > 600,
     );
-    assert.ok(width > 600, `shown ${width} pixels wide`);
     await page.evaluate(() => (window.copied = undefined));
     await dialog.getByRole("button", { name: "Copy image" }).click();
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(
-      await page.evaluate(() => window.copied),
-      `image/png ${width}x${height}`,
-    );
+    assert.equal(await page.evaluate(() => window.copied), "image/png 800x200");
     await close();
 
     // A document shows the images that it names. A path that is not whole

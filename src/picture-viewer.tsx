@@ -1,77 +1,70 @@
 import {
   createContext,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { PictureCopy } from "./copy-actions";
 import "./picture-viewer.css";
 
-/** A picture that fills the window. */
-export type Enlarged = {
+/** A picture that a person can zoom and move around. */
+export type Picture = {
+  /** A blob address: it can run no script and load nothing. */
   url: string;
   name: string;
-  /** The picture's own size in CSS pixels, which shows as 100%. */
-  width: number;
-  height: number;
-  /** A diagram has no pattern behind it. */
-  diagram: boolean;
+  /** The width at 100%, for a picture that does not state its own. */
+  width?: number;
+  /** The text of a diagram. Other pictures are images. */
+  diagram?: { source: string; svg: string };
+  /** The bytes of an image, if they are at hand. */
+  data?: ArrayBuffer;
 };
 
-/**
- * Shows a picture of Preview over the whole window. It is undefined where
- * there is no viewer, and pictures are then not to be enlarged.
- */
-export const Enlarge = createContext<
-  ((image: HTMLImageElement, name: string) => void) | undefined
->(undefined);
+export type Size = { width: number; height: number };
 
-export function enlargedFrom(
-  image: Pick<
-    HTMLImageElement,
-    | "src"
-    | "getAttribute"
-    | "closest"
-    | "naturalWidth"
-    | "naturalHeight"
-    | "width"
-    | "height"
-  >,
-  name: string,
-): Enlarged {
-  const { naturalWidth, naturalHeight } = image;
-  // A vector image can have no size of its own. A diagram states its width.
-  const width =
-    Number(image.getAttribute("width")) || naturalWidth || image.width;
+/**
+ * Shows a picture over the whole window. It is undefined where there is no
+ * viewer, and pictures are then not to be enlarged.
+ */
+export const Enlarge = createContext<((picture: Picture) => void) | undefined>(
+  undefined,
+);
+
+/** The size of a loaded picture at 100%. */
+export function ownSize(
+  {
+    naturalWidth,
+    naturalHeight,
+  }: { naturalWidth: number; naturalHeight: number },
+  stated?: number,
+): Size {
+  const width = stated || naturalWidth || 300;
   const ratio =
-    naturalWidth > 0 && naturalHeight > 0
-      ? naturalHeight / naturalWidth
-      : image.height / image.width;
-  return {
-    url: image.src,
-    name,
-    width,
-    height: width * ratio,
-    diagram: !!image.closest(".md-diagram"),
-  };
+    naturalWidth > 0 && naturalHeight > 0 ? naturalHeight / naturalWidth : 0.5;
+  return { width, height: width * ratio };
 }
 
 /** "fit" follows the window as it changes size. A number is a fixed scale. */
 export type Zoom = "fit" | number;
 
-type Size = { width: number; height: number };
-
 export const zoomStep = 1.25;
 const most = 8;
-const mostFit = 4;
+const mostFit = 2;
+/** The room that fit leaves on each side of the picture. */
+export const margin = 16;
 
 export const fitScale = (stage: Size, picture: Size) =>
   Math.min(
-    stage.width / picture.width,
-    stage.height / picture.height,
+    Math.max(0, stage.width - 2 * margin) / picture.width,
+    Math.max(0, stage.height - 2 * margin) / picture.height,
     mostFit,
-  ) || 1;
+  );
 
 export const zoomRange = (fit: number) => ({
   min: Math.min(fit, 0.25),
@@ -107,105 +100,189 @@ export const scrollFor = (
 /** A point of the stage, from its left and top. */
 type Point = { x: number; y: number };
 
-export function PictureViewer({
-  picture,
-  onClose,
-}: {
-  picture: Enlarged;
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export type PictureView = {
+  picture: Picture | undefined;
+  /** The size at 100%, once the picture and its dialog can be measured. */
+  size: Size | undefined;
+  stage: RefObject<HTMLDivElement | null>;
+  /** The part of the dialog that the picture has. */
+  room: Size;
+  setRoom: (room: Size) => void;
+  setSize: (size: Size) => void;
+  scale: number;
+  fit: number;
+  /** The place of the picture that must not move as its size changes. */
+  held: RefObject<{ place: Point; point: Point } | undefined>;
+  zoomTo: (next: Zoom, at?: Point) => void;
+  /** Between fit and 100%. From any other zoom, back to fit. */
+  toggle: (at?: Point) => void;
+  onKeyDown: (event: KeyboardEvent) => void;
+};
+
+/** The zoom of one picture. ZoomControl and PictureStage show it. */
+export function usePictureView(picture: Picture | undefined): PictureView {
+  const url = picture?.url;
   const stage = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState<Zoom>("fit");
-  const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
-  const [dragging, setDragging] = useState(false);
-  const fit = fitScale(room, picture);
-  const scale = zoomScale(zoom, fit);
-  const { min, max } = zoomRange(fit);
-  // Whole pixels, so that a picture that fits has no scroll bar.
-  const shown = {
-    width: Math.floor(picture.width * scale + 0.01),
-    height: Math.floor(picture.height * scale + 0.01),
-  };
-  const overflows = shown.width > room.width || shown.height > room.height;
-
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    const view = stage.current!;
-    element.showModal();
-    view.focus();
-    // The outer box, which scroll bars do not make smaller.
-    const measure = () => {
-      const { width, height } = view.getBoundingClientRect();
-      setRoom({ width, height });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(view);
-    return () => {
-      observer.disconnect();
-      element.close();
-    };
-  }, []);
-
-  // The place of the picture that must not move as its size changes.
   const held = useRef<{ place: Point; point: Point }>(undefined);
-  useLayoutEffect(() => {
-    if (!held.current) return;
-    const { place, point } = held.current;
-    held.current = undefined;
-    const view = stage.current!;
-    view.scrollLeft = scrollFor(
-      place.x,
-      point.x,
-      view.clientWidth,
-      picture.width,
-      scale,
-    );
-    view.scrollTop = scrollFor(
-      place.y,
-      point.y,
-      view.clientHeight,
-      picture.height,
-      scale,
-    );
-  }, [scale, picture]);
+  const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
+  // Both belong to one picture. Another picture starts at fit.
+  const [loaded, setLoaded] = useState<{ url?: string; size: Size }>();
+  const [chosen, setChosen] = useState<{ url?: string; zoom: Zoom }>();
+  // A picture can load before its dialog has a size. It has no fit until then.
+  const size = loaded?.url === url && room.width > 0 ? loaded?.size : undefined;
+  const zoom = chosen?.url === url ? (chosen?.zoom ?? "fit") : "fit";
+  const fit = size ? fitScale(room, size) : 1;
+  const scale = zoomScale(zoom, fit);
 
   /** Changes the zoom about a point of the stage, or about its middle. */
   const zoomTo = (next: Zoom, at?: Point) => {
-    const view = stage.current!;
+    const view = stage.current;
+    if (!view || !size) return;
     if (zoomScale(next, fit) !== scale) {
-      const point = at ?? {
-        x: view.clientWidth / 2,
-        y: view.clientHeight / 2,
-      };
+      const { clientWidth, clientHeight, scrollLeft, scrollTop } = view;
+      const point = at ?? { x: clientWidth / 2, y: clientHeight / 2 };
       held.current = {
         point,
         place: {
-          x: placeAt(
-            point.x,
-            view.scrollLeft,
-            view.clientWidth,
-            picture.width,
-            scale,
-          ),
-          y: placeAt(
-            point.y,
-            view.scrollTop,
-            view.clientHeight,
-            picture.height,
-            scale,
-          ),
+          x: placeAt(point.x, scrollLeft, clientWidth, size.width, scale),
+          y: placeAt(point.y, scrollTop, clientHeight, size.height, scale),
         },
       };
     }
     // At once: the next wheel event must start from this size.
-    flushSync(() => setZoom(next === "fit" ? next : zoomScale(next, fit)));
+    flushSync(() =>
+      setChosen({ url, zoom: next === "fit" ? next : zoomScale(next, fit) }),
+    );
     // A button that is now disabled would take the keyboard with it.
     if (document.activeElement?.matches(":disabled")) view.focus();
   };
-  const zoomIn = (at?: Point) => zoomTo(scale * zoomStep, at);
-  const zoomOut = (at?: Point) => zoomTo(scale / zoomStep, at);
+
+  return {
+    picture,
+    size,
+    stage,
+    room,
+    setRoom,
+    setSize: (size) => setLoaded({ url, size }),
+    scale,
+    fit,
+    held,
+    zoomTo,
+    toggle: (at) => zoomTo(zoom === "fit" ? 1 : "fit", at),
+    onKeyDown: (event) => {
+      if (event.altKey) return;
+      const command = event.ctrlKey || event.metaKey;
+      const act = {
+        "+": () => zoomTo(scale * zoomStep),
+        "=": () => zoomTo(scale * zoomStep),
+        "-": () => zoomTo(scale / zoomStep),
+        "0": () => zoomTo("fit"),
+        "1": command ? undefined : () => zoomTo(1),
+      }[event.key];
+      if (!act) return;
+      event.preventDefault();
+      act();
+    },
+  };
+}
+
+/** One control: a step out, the zoom, and a step in. */
+export function ZoomControl({ view }: { view: PictureView }) {
+  const { scale, fit, size, zoomTo, toggle } = view;
+  const { min, max } = zoomRange(fit);
+  const next = scale === fit ? "Actual size" : "Fit to window";
+  return (
+    <div className="zoom-control" role="group" aria-label="Zoom">
+      <button
+        type="button"
+        aria-label="Zoom out"
+        title="Zoom out (−)"
+        disabled={!size || scale <= min}
+        onClick={() => zoomTo(scale / zoomStep)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M3.5 8h9" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="zoom-scale"
+        aria-description={next}
+        title={`${next} (${scale === fit ? 1 : 0})`}
+        disabled={!size}
+        onClick={() => toggle()}
+      >
+        <span aria-live="polite">{size && Math.round(scale * 100) + "%"}</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Zoom in"
+        title="Zoom in (+)"
+        disabled={!size || scale >= max}
+        onClick={() => zoomTo(scale * zoomStep)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M3.5 8h9M8 3.5v9" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/** The picture itself, in all the room that the dialog has. */
+export function PictureStage({
+  view,
+  label,
+  onError,
+}: {
+  view: PictureView;
+  label: string;
+  onError?: () => void;
+}) {
+  const { picture, size, stage, room, setRoom, setSize, scale, held } = view;
+  const [dragging, setDragging] = useState(false);
+  // Whole pixels, so that a picture that fits has no scroll bar.
+  const shown = size && {
+    width: Math.floor(size.width * scale + 0.01),
+    height: Math.floor(size.height * scale + 0.01),
+  };
+  const overflows =
+    !!shown && (shown.width > room.width || shown.height > room.height);
+
+  useLayoutEffect(() => {
+    const element = stage.current!;
+    // The outer box, which scroll bars do not make smaller.
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect();
+      setRoom({ width, height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!held.current || !size) return;
+    const { place, point } = held.current;
+    held.current = undefined;
+    const element = stage.current!;
+    const { clientWidth, clientHeight } = element;
+    element.scrollLeft = scrollFor(
+      place.x,
+      point.x,
+      clientWidth,
+      size.width,
+      scale,
+    );
+    element.scrollTop = scrollFor(
+      place.y,
+      point.y,
+      clientHeight,
+      size.height,
+      scale,
+    );
+  }, [scale, size]);
 
   const pointOf = (event: { clientX: number; clientY: number }): Point => {
     const box = stage.current!.getBoundingClientRect();
@@ -213,16 +290,16 @@ export function PictureViewer({
   };
 
   // The listeners below are added one time and read the latest of these.
-  const latest = useRef({ scale, zoomTo, pointOf });
-  latest.current = { scale, zoomTo, pointOf };
+  const latest = useRef(view);
+  latest.current = view;
   useEffect(() => {
-    const view = stage.current!;
+    const element = stage.current!;
     // A pinch is a wheel with Ctrl in Chrome and WebView2. React's own
     // wheel listener is passive and cannot stop the page from zooming.
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      const { scale, zoomTo, pointOf } = latest.current;
+      const { scale, zoomTo } = latest.current;
       // A notch of a mouse wheel is far larger than a step of a pinch.
       const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
       const delta = Math.max(-25, Math.min(25, event.deltaY * lines));
@@ -238,17 +315,17 @@ export function PictureViewer({
         clientX: number;
         clientY: number;
       };
-      const { scale, zoomTo, pointOf } = latest.current;
+      const { scale, zoomTo } = latest.current;
       if (event.type === "gesturestart") began = scale;
       else if (event.type === "gesturechange")
         zoomTo(began * pinch.scale, pointOf(pinch));
     };
     const gestures = ["gesturestart", "gesturechange", "gestureend"];
-    view.addEventListener("wheel", wheel, { passive: false });
-    for (const type of gestures) view.addEventListener(type, gesture);
+    element.addEventListener("wheel", wheel, { passive: false });
+    for (const type of gestures) element.addEventListener(type, gesture);
     return () => {
-      view.removeEventListener("wheel", wheel);
-      for (const type of gestures) view.removeEventListener(type, gesture);
+      element.removeEventListener("wheel", wheel);
+      for (const type of gestures) element.removeEventListener(type, gesture);
     };
   }, []);
 
@@ -258,34 +335,102 @@ export function PictureViewer({
   );
   // A double click that opened the viewer has its second click here.
   const clicked = useRef(false);
-  const drop = () => {
-    drag.current = undefined;
-    setDragging(false);
-  };
 
+  return (
+    <div
+      ref={stage}
+      className="picture-stage"
+      role="region"
+      aria-label={label}
+      aria-busy={!size}
+      tabIndex={0}
+      data-overflows={overflows || undefined}
+      data-dragging={dragging || undefined}
+      onClick={(event) => {
+        if (event.detail === 1) clicked.current = true;
+      }}
+      onDoubleClick={(event) => {
+        if (clicked.current) view.toggle(pointOf(event));
+      }}
+      onPointerDown={(event) => {
+        // A finger scrolls by itself.
+        if (event.button !== 0 || event.pointerType === "touch") return;
+        const element = event.currentTarget;
+        const { x, y } = pointOf(event);
+        // A press on a scroll bar is for the scroll bar.
+        if (x >= element.clientWidth || y >= element.clientHeight) return;
+        if (!overflows) return;
+        event.preventDefault();
+        element.focus();
+        element.setPointerCapture(event.pointerId);
+        drag.current = {
+          x: event.clientX,
+          y: event.clientY,
+          left: element.scrollLeft,
+          top: element.scrollTop,
+        };
+        setDragging(true);
+      }}
+      onPointerMove={(event) => {
+        const from = drag.current;
+        if (!from) return;
+        event.currentTarget.scrollLeft = from.left + from.x - event.clientX;
+        event.currentTarget.scrollTop = from.top + from.y - event.clientY;
+      }}
+      onLostPointerCapture={() => {
+        drag.current = undefined;
+        setDragging(false);
+      }}
+    >
+      {picture && (
+        <img
+          key={picture.url}
+          src={picture.url}
+          alt={picture.name}
+          className={picture.diagram ? undefined : "picture-checked"}
+          style={shown ?? { visibility: "hidden" }}
+          draggable={false}
+          onLoad={(event) =>
+            setSize(ownSize(event.currentTarget, picture.width))
+          }
+          onError={onError}
+        />
+      )}
+    </div>
+  );
+}
+
+function PictureViewer({
+  picture,
+  onClose,
+}: {
+  picture: Picture;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const view = usePictureView(picture);
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    view.stage.current!.focus();
+    return () => element.close();
+  }, []);
   return (
     <dialog
       ref={dialog}
-      className="picture-viewer"
+      className="preview picture-viewer"
+      data-picture=""
       aria-labelledby="picture-viewer-title"
       // Command+W sends the same event. See the keys in workspace.tsx.
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }}
       onKeyDown={(event) => {
-        if (event.altKey) return;
-        const command = event.ctrlKey || event.metaKey;
-        const act = {
-          "+": () => zoomIn(),
-          "=": () => zoomIn(),
-          "-": () => zoomOut(),
-          "0": () => zoomTo("fit"),
-          "1": command ? undefined : () => zoomTo(1),
-        }[event.key];
-        if (!act) return;
-        event.preventDefault();
-        act();
+        // The task board has keys of its own.
+        event.stopPropagation();
+        view.onKeyDown(event);
       }}
     >
       <header className="dialog-header">
@@ -293,40 +438,8 @@ export function PictureViewer({
           {picture.name}
         </h2>
         <div>
-          <button
-            type="button"
-            aria-label="Zoom out"
-            aria-keyshortcuts="-"
-            disabled={scale <= min}
-            onClick={() => zoomOut()}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            className="picture-scale"
-            aria-label="Actual size"
-            aria-keyshortcuts="1"
-            onClick={() => zoomTo(1)}
-          >
-            <span aria-live="polite">{Math.round(scale * 100)}%</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            aria-keyshortcuts="+"
-            disabled={scale >= max}
-            onClick={() => zoomIn()}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            aria-keyshortcuts="0"
-            onClick={() => zoomTo("fit")}
-          >
-            Fit
-          </button>
+          <ZoomControl view={view} />
+          <PictureCopy picture={picture} size={view.size} />
           <button
             type="button"
             className="dialog-close"
@@ -337,56 +450,40 @@ export function PictureViewer({
           </button>
         </div>
       </header>
-      <div
-        ref={stage}
-        className="picture-stage"
-        role="region"
-        aria-label="Picture"
-        tabIndex={0}
-        data-overflows={overflows || undefined}
-        data-dragging={dragging || undefined}
-        onClick={(event) => {
-          if (event.detail === 1) clicked.current = true;
-        }}
-        onDoubleClick={(event) => {
-          if (clicked.current)
-            zoomTo(zoom === "fit" ? 1 : "fit", pointOf(event));
-        }}
-        onPointerDown={(event) => {
-          // A finger scrolls by itself.
-          if (event.button !== 0 || event.pointerType === "touch") return;
-          const view = event.currentTarget;
-          const { x, y } = pointOf(event);
-          // A press on a scroll bar is for the scroll bar.
-          if (x >= view.clientWidth || y >= view.clientHeight) return;
-          if (!overflows) return;
-          event.preventDefault();
-          view.focus();
-          view.setPointerCapture(event.pointerId);
-          drag.current = {
-            x: event.clientX,
-            y: event.clientY,
-            left: view.scrollLeft,
-            top: view.scrollTop,
-          };
-          setDragging(true);
-        }}
-        onPointerMove={(event) => {
-          const from = drag.current;
-          if (!from) return;
-          event.currentTarget.scrollLeft = from.left + from.x - event.clientX;
-          event.currentTarget.scrollTop = from.top + from.y - event.clientY;
-        }}
-        onLostPointerCapture={drop}
-      >
-        <img
-          src={picture.url}
-          alt={picture.name}
-          className={picture.diagram ? undefined : "picture-checked"}
-          style={shown}
-          draggable={false}
-        />
-      </div>
+      <PictureStage view={view} label="Picture" />
     </dialog>
+  );
+}
+
+/**
+ * Lets a person enlarge the pictures inside. A picture belongs to what was
+ * shown when it opened, so another `of` closes it.
+ */
+export function Pictures({
+  of,
+  children,
+}: {
+  of: unknown;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState<{ of: unknown; picture: Picture }>();
+  const enlarge = useCallback(
+    (picture: Picture) => setOpen({ of, picture }),
+    [of],
+  );
+  return (
+    <Enlarge value={enlarge}>
+      {children}
+      {/* At the end of the page, so that Command+W finds it on top. */}
+      {open?.of === of &&
+        open &&
+        createPortal(
+          <PictureViewer
+            picture={open.picture}
+            onClose={() => setOpen(undefined)}
+          />,
+          document.body,
+        )}
+    </Enlarge>
   );
 }

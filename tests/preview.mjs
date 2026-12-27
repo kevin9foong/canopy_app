@@ -54,7 +54,12 @@ export async function preview(page, origin) {
   const copyFor = async (app) => {
     await page.evaluate(() => (window.copied = undefined));
     const top = (await body.boundingBox()).y;
-    await dialog.getByRole("button", { name: "Copy for another app" }).click();
+    // A diagram on its own has more than the apps in this menu.
+    await dialog
+      .getByRole("button", {
+        name: /^(Copy for another app|More ways to copy)$/,
+      })
+      .click();
     await dialog.getByRole("menuitem", { name: "Copy for " + app }).click();
     await dialog.getByRole("button", { name: "Copied for " + app }).waitFor();
     // The answer moves nothing under the header.
@@ -185,7 +190,6 @@ export async function preview(page, origin) {
 
     // A code block copies its own text, with its inner indent.
     const code = body.locator(".md-code");
-    assert.equal(await code.locator("figcaption > span").textContent(), "sh");
     await code.getByRole("button", { name: "Copy" }).click();
     await code.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(
@@ -717,13 +721,13 @@ export async function preview(page, origin) {
   await page.setViewportSize(size);
   // The menu works from the keyboard. Escape closes the menu and leaves the
   // document open, and a second press on the arrow closes the menu too.
-  const arrow = dialog.getByRole("button", { name: "Copy for another app" });
+  const arrow = dialog.getByRole("button", { name: "More ways to copy" });
   const menu = dialog.getByRole("menu");
   await arrow.press("Enter");
   await page.keyboard.press("ArrowDown");
   assert.equal(
     await page.evaluate(() => document.activeElement.textContent),
-    "Copy for Notion",
+    "Copy for Slack",
   );
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "detached" });

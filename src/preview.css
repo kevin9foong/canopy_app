@@ -26,7 +26,7 @@
 }
 /* Labels and buttons are no part of the text that a person selects. */
 .preview header,
-.md-code figcaption {
+.block-tools {
   user-select: none;
 }
 .preview header {
@@ -179,7 +179,7 @@
   color: var(--muted);
 }
 .preview-body :is(p, ul, ol, blockquote, hr),
-.preview-body :is(.md-table, .md-code, .md-plain) {
+.preview-body :is(.md-table, .md-code, .md-diagram, .md-plain) {
   margin: 0.7em 0;
 }
 .preview-body :is(ul, ol) {
@@ -260,27 +260,54 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Code has a quiet fill. Its buttons have a column of their own, so that they
+   cover no text. */
 .md-code {
-  border: 1px solid var(--line);
-  border-radius: var(--r-pop);
-  overflow: hidden;
-}
-.md-code figcaption {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 3px 4px 3px 12px;
+  align-items: flex-start;
   background: var(--raised);
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 0.85em;
-}
-.md-code figcaption button {
-  border-color: transparent;
-  padding: 2px 8px;
+  border-radius: var(--r-pop);
 }
 .md-code pre {
-  padding: 10px 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0 10px 14px;
+  border-radius: inherit;
+}
+.block-tools {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.md-code .block-tools {
+  padding: 5px;
+}
+.block-tool {
+  display: grid;
+  place-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85em;
+}
+.block-tool:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: inherit;
+}
+.block-tool:disabled {
+  opacity: 0.5;
+}
+.copy-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 /* Words stay whole, so a table wider than the document scrolls. */
 .md-table {
@@ -299,21 +326,18 @@
 .md-table th {
   background: var(--raised);
 }
-.md-code figcaption > span:last-child {
-  display: flex;
-  gap: 2px;
+/* A drawing stands in the document with no frame around it. */
+.md-diagram .block-tools {
+  justify-content: flex-end;
 }
 .md-diagram img {
   display: block;
-  /* The drawing has its own width, and the padding is outside it. */
-  max-width: calc(100% - 28px);
+  max-width: 100%;
   height: auto;
   margin: 0 auto;
-  padding: 14px;
 }
-.md-diagram [role="alert"] {
-  margin: 0;
-  padding: 8px 12px 0;
+.preview-body .md-problem {
+  margin-bottom: 0;
   color: var(--danger);
 }
 .preview-lost {
@@ -328,17 +352,4 @@
   height: auto;
   border-radius: 4px;
   vertical-align: middle;
-}
-.preview-image {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 8px auto;
-  border-radius: 4px;
-}
-/* A pattern behind transparent images, so that light and dark art shows. */
-.preview-image,
-.picture-checked {
-  background: repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% /
-    16px 16px;
 }

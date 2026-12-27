@@ -17,22 +17,23 @@ export async function enlarge(page, origin, capture) {
   const viewer = page.locator("dialog.picture-viewer");
   const stage = viewer.getByRole("region", { name: "Picture" });
   const picture = stage.locator("img");
-  const actual = viewer.getByRole("button", { name: "Actual size" });
+  const zoom = page.locator(".zoom-scale").last();
   const button = (name) => viewer.getByRole("button", { name, exact: true });
   const size = page.viewportSize();
-  const percent = async () => Number((await actual.innerText()).slice(0, -1));
+  const percent = async () => Number((await zoom.innerText()).slice(0, -1));
   const box = () => picture.boundingBox();
   const scroll = () =>
     stage.evaluate((node) => [node.scrollLeft, node.scrollTop]);
   const room = () => stage.boundingBox();
-  // The picture touches two sides of the stage and passes neither.
-  const fills = async () => {
-    const [inner, outer] = [await box(), await room()];
-    assert.ok(inner.width <= outer.width && inner.height <= outer.height);
-    assert.ok(
-      outer.width - inner.width < 2 || outer.height - inner.height < 2,
-      `${inner.width}x${inner.height} in ${outer.width}x${outer.height}`,
-    );
+  // The picture has a margin of 16 on two sides, and at least that on all.
+  const fills = async (stage = room, picture = box) => {
+    const [inner, outer] = [await picture(), await stage()];
+    const [across, down] = [
+      outer.width - inner.width,
+      outer.height - inner.height,
+    ];
+    assert.ok(across >= 32 && down >= 32, `${across} and ${down} left`);
+    assert.ok(across < 34 || down < 34, `${across} and ${down} left`);
   };
   const near = (found, wanted, slack, what) =>
     assert.ok(
@@ -46,7 +47,10 @@ export async function enlarge(page, origin, capture) {
     assert.equal(await preview.count(), 1);
     assert.ok(
       await page.evaluate(
-        () => !!document.activeElement.closest("dialog.preview"),
+        () =>
+          !!document.activeElement.closest(
+            "dialog.preview:not(.picture-viewer)",
+          ),
       ),
       "the keyboard is in Preview",
     );
@@ -83,45 +87,71 @@ export async function enlarge(page, origin, capture) {
     await preview.waitFor();
   };
 
-  // A diagram opens from its button and from the drawing.
+  // Preview of one diagram is the viewer: there is no second dialog to open.
   await show(wide);
-  const drawing = preview.locator(".md-diagram img");
-  await drawing.waitFor();
-  await preview.getByRole("button", { name: "Enlarge" }).click();
-  await viewer.waitFor();
-  assert.equal(await viewer.locator("h2").innerText(), "flowchart diagram");
-  assert.ok(await stage.evaluate((node) => node === document.activeElement));
-  await fills();
-  assert.ok((await box()).width > (await drawing.boundingBox()).width * 1.2);
+  const alone = preview.getByRole("region", { name: "Preview content" });
+  const ready = () =>
+    page.waitForFunction(
+      () =>
+        [...document.querySelectorAll(".picture-stage img")].at(-1)?.style
+          .width,
+    );
+  await alone.locator("img").waitFor();
+  await ready();
+  const fitted = () =>
+    fills(
+      () => alone.boundingBox(),
+      () => alone.locator("img").boundingBox(),
+    );
+  await fitted();
+  assert.equal(
+    await preview.getByRole("button", { name: "Enlarge" }).count(),
+    0,
+  );
+  assert.ok(await alone.evaluate((node) => node === document.activeElement));
   if (capture) {
-    // Both dialogs fade in. The capture is of the end of that.
+    // The dialog fades in. The capture is of the end of that.
     await page.evaluate(() =>
       Promise.all(document.getAnimations().map(({ finished }) => finished)),
     );
     await capture("enlarge");
   }
+  // Fit follows the window.
+  const before = await percent();
+  const says = (test) =>
+    page.waitForFunction(
+      ([before, smaller]) => {
+        const now = parseInt(document.querySelector(".zoom-scale").textContent);
+        return smaller ? now < before : now === before;
+      },
+      [before, test === "smaller"],
+    );
+  await page.setViewportSize({ ...size, width: size.width - 300 });
+  await says("smaller");
+  await fitted();
+  await page.setViewportSize(size);
+  await says("the same");
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // A diagram in a document opens from its button and from the drawing.
+  await show(["# Plan", "", "```mermaid", ...wide, "```", "", "The end"]);
+  const drawing = preview.locator(".md-diagram img");
+  await drawing.waitFor();
+  await preview.getByRole("button", { name: "Enlarge" }).click();
+  await viewer.waitFor();
+  await ready();
+  assert.equal(await viewer.locator("h2").innerText(), "flowchart diagram");
+  assert.ok(await stage.evaluate((node) => node === document.activeElement));
+  await fills();
+  assert.ok((await box()).width > (await drawing.boundingBox()).width * 1.2);
   await shut();
   // A double click on the drawing opens it, and it still fits.
   await drawing.dblclick();
   await viewer.waitFor();
+  await ready();
   await fills();
-
-  // Fit follows the window.
-  const before = await percent();
-  await page.setViewportSize({ ...size, width: size.width - 300 });
-  await page.waitForFunction(
-    (before) =>
-      parseInt(document.querySelector(".picture-scale").textContent) < before,
-    before,
-  );
-  await fills();
-  await page.setViewportSize(size);
-  await page.waitForFunction(
-    (before) =>
-      parseInt(document.querySelector(".picture-scale").textContent) === before,
-    before,
-  );
-
   // Command+W closes the viewer alone, as Esc does.
   await page.keyboard.press("Meta+w");
   await viewer.waitFor({ state: "detached" });
@@ -160,13 +190,10 @@ export async function enlarge(page, origin, capture) {
   await terminal.waitFor({ state: "attached" });
 
   await show(["![Big chart](art/big.svg)"]);
-  // An image opens after it has loaded, which gives it a size.
-  await chart
-    .locator("img")
-    .evaluate((img) => img.decode().then(() => img.complete));
   await chart.focus();
   await page.keyboard.press("Enter");
   await viewer.waitFor();
+  await ready();
   assert.equal(await viewer.locator("h2").innerText(), "Big chart");
   await fills();
   await shut();
@@ -175,16 +202,19 @@ export async function enlarge(page, origin, capture) {
   // Buttons and keys zoom in steps, to 100% and back to fit.
   await chart.click();
   await viewer.waitFor();
+  await ready();
   const fit = await percent();
   near(fit, ((await box()).width / 1200) * 100, 1, "percentage of fit");
   await button("Zoom in").click();
   near(await percent(), fit * 1.25, 1, "a step in");
   await button("Zoom out").click();
   near(await percent(), fit, 1, "a step out");
-  await actual.click();
+  // The percentage goes between fit and 100%.
+  await page.keyboard.press("0");
+  await zoom.click();
   assert.equal(await percent(), 100);
   assert.equal((await box()).width, 1200);
-  await button("Fit").click();
+  await zoom.click();
   assert.equal(await percent(), fit);
   for (const [key, wanted] of [
     ["+", fit * 1.25],
@@ -217,7 +247,8 @@ export async function enlarge(page, origin, capture) {
   near(inner.x, outer.x, 1, "left");
   near(inner.y, outer.y, 1, "top");
 
-  // Ctrl and the wheel keep the point under the pointer still.
+  // Ctrl and the wheel keep the point under the pointer still. An engine can
+  // join turns that come fast, so how far they zoom is not exact.
   await stage.evaluate((node) => node.scrollTo(600, 300));
   const at = { x: outer.x + 200, y: outer.y + 150 };
   const under = async () => {
@@ -227,13 +258,13 @@ export async function enlarge(page, origin, capture) {
   await page.mouse.move(at.x, at.y);
   const [left, top, width] = await under();
   await page.keyboard.down("Control");
-  for (const delta of [-20, -20, -20, 10]) await page.mouse.wheel(0, delta);
+  for (let turn = 0; turn < 3; turn++) await page.mouse.wheel(0, -20);
   await page.keyboard.up("Control");
   await page.waitForFunction(
     (width) =>
       document.querySelector(".picture-stage img").getBoundingClientRect()
         .width >
-      width * 1.4,
+      width * 1.2,
     width,
   );
   const [leftAfter, topAfter, grown] = await under();
@@ -339,32 +370,46 @@ export async function enlarge(page, origin, capture) {
     await preview.waitFor();
   };
   await follow("Photo");
-  const image = preview.locator("img.preview-image");
-  await image.waitFor();
-  assert.equal(
-    await image.evaluate((node) => getComputedStyle(node).cursor),
-    "zoom-in",
-  );
-  for (const open of [
-    () => preview.getByRole("button", { name: "Enlarge" }).click(),
-    () => image.click(),
-  ]) {
-    await open();
-    await viewer.waitFor();
-    assert.equal(await viewer.locator("h2").innerText(), "photo.svg");
-    await fills();
-    await shut();
-  }
+  await alone.locator("img").waitFor();
+  await ready();
+  await fitted();
+  assert.equal(await preview.locator("h2 small").innerText(), "photo.svg");
+  await zoom.click();
+  assert.equal(await percent(), 100);
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });
   await page.mouse.move(40, 300);
   await follow("Broken");
   await preview.getByRole("alert").waitFor();
-  assert.ok(
-    await preview.getByRole("button", { name: "Enlarge" }).isDisabled(),
-  );
+  assert.equal(await zoom.count(), 0);
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "detached" });
+
+  // The answer of a task is a document too. Esc closes the picture, and not
+  // the panel or the page of tasks under it.
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(origin + "/index.html?platform=mac#overnight");
+  await page.reload();
+  await terminal.waitFor({ state: "attached" });
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  await tasks.getByRole("button", { name: "Run 5 tasks" }).click();
+  await tasks.locator('[data-task="1"][data-phase="running"]').waitFor();
+  await page.evaluate(
+    (text) => window.agents.finish(1, "done", text),
+    ["## Schema", "", "```mermaid", ...wide, "```"].join("\n"),
+  );
+  await tasks.locator('[data-task="1"][data-phase="done"]').waitFor();
+  await tasks.locator('[data-task="1"] .step-card').click();
+  const panel = tasks.getByRole("complementary");
+  await panel.getByRole("button", { name: "Enlarge" }).click();
+  await viewer.waitFor();
+  await ready();
+  await fills();
+  await page.keyboard.press("Escape");
+  await viewer.waitFor({ state: "detached" });
+  assert.equal(await panel.count(), 1);
+  await page.setViewportSize(size);
   console.log("Browser passed enlarging, zooming and moving pictures");
 }

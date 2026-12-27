@@ -21,6 +21,26 @@ function useCopy() {
   return { said, run };
 }
 
+/** The drawing of a button that shows no words. */
+const drawings = {
+  copy: "M5.5 5.5h7v7h-7zM10.5 5.5v-2h-7v7h2",
+  tick: "m3.5 8.5 3 3 6-7",
+};
+
+// A small button in the corner of a block. A copy that failed says so in
+// words, because the drawing alone would not.
+function Drawing({ label, said }: { label: string; said?: Said }) {
+  if (said && !said.done) return said.text;
+  return (
+    <>
+      <svg aria-hidden="true" viewBox="0 0 16 16">
+        <path d={said ? drawings.tick : drawings.copy} />
+      </svg>
+      <span className="copy-words">{said?.text ?? label}</span>
+    </>
+  );
+}
+
 // The button keeps the width of its label, so that a shorter answer moves
 // nothing beside it.
 function Label({ label, said }: { label: string; said?: Said }) {
@@ -41,9 +61,12 @@ export function CopyButton({
   label,
   text,
   copy = () => navigator.clipboard.writeText(text),
+  drawn,
 }: {
   label: string;
   text: string;
+  /** Shows a drawing in place of the label. */
+  drawn?: boolean;
   /** How to copy. The default copies the text. */
   copy?: () => Promise<void>;
 }) {
@@ -51,26 +74,40 @@ export function CopyButton({
   return (
     <button
       type="button"
-      className="copy-button"
+      className={drawn ? "block-tool" : "copy-button"}
+      title={drawn ? label : undefined}
       disabled={!text}
       aria-live="polite"
       onClick={() => run(copy)}
     >
-      <Label label={label} said={said} />
+      {drawn ? (
+        <Drawing label={label} said={said} />
+      ) : (
+        <Label label={label} said={said} />
+      )}
     </button>
   );
 }
+
+/** Another way to copy the same thing, and what the button says after it. */
+export type CopyWay = {
+  label: string;
+  done: string;
+  copy: () => Promise<void>;
+};
 
 /** A copy button with a menu of the other ways to copy the same text. */
 export function CopyMenu({
   label,
   text,
-  apps,
+  ways,
+  more: title = "Copy for another app",
 }: {
   label: string;
   text: string;
-  /** Each app that takes the text in a form of its own. */
-  apps: { name: string; copy: () => Promise<void> }[];
+  ways: CopyWay[];
+  /** The name of the menu. */
+  more?: string;
 }) {
   const { said, run } = useCopy();
   const more = useRef<HTMLButtonElement>(null);
@@ -95,8 +132,8 @@ export function CopyMenu({
         type="button"
         className="copy-button"
         disabled={!text}
-        aria-label="Copy for another app"
-        title="Copy for another app"
+        aria-label={title}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={!!menu}
         onClick={(event) => {
@@ -110,23 +147,18 @@ export function CopyMenu({
         </svg>
       </button>
       {menu && (
-        <Menu
-          label="Copy for another app"
-          position={menu}
-          owner={more}
-          close={close}
-        >
-          {apps.map(({ name, copy }) => (
+        <Menu label={title} position={menu} owner={more} close={close}>
+          {ways.map(({ label, done, copy }) => (
             <button
-              key={name}
+              key={label}
               type="button"
               role="menuitem"
               onClick={() => {
                 close(true);
-                run(copy, "Copied for " + name);
+                run(copy, done);
               }}
             >
-              Copy for {name}
+              {label}
             </button>
           ))}
         </Menu>

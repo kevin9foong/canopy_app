@@ -395,6 +395,30 @@ export async function sidebar(page, origin) {
     used,
   );
 
+  // A tab can go while a row is held, and the rows below it move up. The row
+  // goes where the line is then.
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 5,
+  );
+  const last = (await inScratch()).at(-1);
+  await hold(two, one, 0.8);
+  assert.deepEqual(await slot(), [[one, "after"]]);
+  await desk("end", Number(three.split(" ")[1]));
+  await nav
+    .locator(".terminal-row", { hasText: last })
+    .and(page.locator('[data-slot="after"]'))
+    .waitFor();
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('[data-project=""] .tab-label')].at(-1)
+        .textContent === name,
+    two,
+  );
+  assert.deepEqual(await inScratch(), [one, last, two]);
+  assert.equal(await page.getByRole("alert").count(), 0);
+
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);
   console.log(

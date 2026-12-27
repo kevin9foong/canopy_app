@@ -112,6 +112,11 @@ export function useTabDrag(
     });
     return () => cancelAnimationFrame(frame);
   }, [held]);
+  // Another tab can come or go while this one is held, and the rows move.
+  const order = rows.join();
+  useEffect(() => {
+    if (held && start.current) aim(held.x, held.y);
+  }, [order]);
   // The tab can go while it is held: its shell can exit.
   const gone = !!held && !rows.includes(held.id);
   useEffect(() => {

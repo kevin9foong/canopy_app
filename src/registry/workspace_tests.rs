@@ -495,6 +495,7 @@ fn closing_a_tab_shows_the_tab_beside_it_in_the_strip() -> Result<()> {
     let registry = Registry::open(launch(&root.0))?;
     project(&registry, "Demo", &root.with("demo")?)?;
     let demo = open_project(&registry, 1)?;
+    select(&registry, 1, 1)?;
     let (second, third) = (tab(&registry, 1)?, tab(&registry, 1)?);
     assert_eq!(strip(&registry, 1)?, [1, second, third, demo]);
     select(&registry, 1, 1)?;
@@ -613,6 +614,43 @@ fn a_new_tab_opens_beside_a_shell_in_a_folder_no_shell_can_enter() -> Result<()>
 }
 
 #[test]
+fn a_new_tab_of_a_project_starts_where_the_pane_is() -> Result<()> {
+    let root = Folder::new("new-in-project")?;
+    let home = root.with("web")?;
+    let deep = root.with("web/src")?;
+    let registry = Registry::open(launch(&root.0))?;
+    project(&registry, "Web", &home)?;
+    let pane = open_project(&registry, 1)?;
+    enter(&registry, 1, pane, &deep)?;
+    let beside = tab(&registry, 1)?;
+    assert_eq!(cwd(&registry, beside), Some(deep));
+    // As for a split, a shell of a project starts inside the project.
+    enter(&registry, 1, beside, &root.0)?;
+    let inside = tab(&registry, 1)?;
+    assert_eq!(cwd(&registry, inside), Some(home));
+    assert_eq!(strip(&registry, 1)?, [1, pane, beside, inside]);
+    assert_eq!(registry.projects(1)?.bindings.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn a_new_tab_opens_when_the_folder_of_its_project_is_gone() -> Result<()> {
+    let root = Folder::new("new-gone")?;
+    let home = root.with("web")?;
+    let registry = Registry::open(launch(&root.0))?;
+    project(&registry, "Web", &home)?;
+    let pane = open_project(&registry, 1)?;
+    std::fs::remove_dir(&home)?;
+    let opened = tab(&registry, 1)?;
+    assert_eq!(cwd(&registry, opened), Some(root.0.clone()));
+    let bindings = registry.projects(1)?.bindings;
+    assert_eq!(bindings.iter().map(|b| b.id).collect::<Vec<_>>(), [pane]);
+    // A folder that the person chose by name still says that it is gone.
+    assert!(open_project(&registry, 1).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_project_pane_keeps_its_folder_over_a_launch_without_the_project() -> Result<()> {
     let root = Folder::new("drive")?;
     let drive = root.with("drive")?;
@@ -704,6 +742,7 @@ fn a_closed_project_tab_comes_back_to_its_place_and_project() -> Result<()> {
     let registry = Registry::open(launch(&root.0))?;
     project(&registry, "Demo", &root.0.join("demo"))?;
     let first = open_project(&registry, 1)?;
+    select(&registry, 1, 1)?;
     tab(&registry, 1)?;
     let second = open_project(&registry, 1)?;
     enter(&registry, 1, first, &deep)?;
@@ -866,6 +905,7 @@ fn the_whole_workspace_comes_back_after_a_quit() -> Result<()> {
     let registry = Registry::open(launch(&root.0))?;
     project(&registry, "Demo", &a)?;
     let demo = open_project(&registry, 1)?;
+    select(&registry, 1, 1)?;
     let top = tab(&registry, 1)?;
     let below = split(&registry, 1, top, "y")?;
     let right = split(&registry, 1, below, "x")?;

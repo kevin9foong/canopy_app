@@ -1374,9 +1374,10 @@ impl Registry {
                     .as_deref()
                     .and_then(Option::as_ref)
                     .context("runtime shutting down")?;
-                let repository = target
-                    .and_then(|id| state.repositories.get(&id).copied())
-                    .or(requested);
+                // A split and a new tab are in the project of the pane that
+                // they come from.
+                let source = target.unwrap_or(local.active);
+                let repository = requested.or_else(|| state.repositories.get(&source).copied());
                 let project = repository
                     .map(|(id, folder)| {
                         state
@@ -1388,12 +1389,9 @@ impl Registry {
                             .context("unknown project")
                     })
                     .transpose()?;
-                // A split starts where its neighbour is, and a new scratch
-                // terminal starts where the active pane is.
-                let neighbour = target
-                    .or(requested.is_none().then_some(local.active))
-                    .and_then(|id| state.sessions.get(&id).cloned());
-                let beside = state.sessions.get(&target.unwrap_or(local.active)).cloned();
+                let beside = state.sessions.get(&source).cloned();
+                // They also start in the folder that its shell is in.
+                let neighbour = beside.clone().filter(|_| requested.is_none());
                 drop(state);
                 // Read the session only after releasing the registry lock.
                 let inherited = neighbour.and_then(|entry| entry.session.as_ref()?.cwd());
@@ -1402,8 +1400,20 @@ impl Registry {
                     .map_or(crate::session::START, |size| {
                         first_size(size, target.and(axis.as_deref()))
                     });
-                let home = project.map(|(p, folder)| p.cwd(folder)).transpose()?;
-                let session = start_shell(settings, home.as_deref(), inherited, size)?;
+                let in_project = project.map(|(project, folder)| {
+                    let home = project.cwd(folder)?;
+                    start_shell(settings, Some(&home), inherited.clone(), size)
+                });
+                let (repository, session) = match in_project {
+                    Some(Ok(session)) => (repository, session),
+                    // A split, or a folder that the person chose, has to be
+                    // in the project. A new tab opens all the same when the
+                    // folder is gone.
+                    Some(Err(error)) if target.is_some() || requested.is_some() => {
+                        return Err(error)
+                    }
+                    _ => (None, start_shell(settings, None, inherited, size)?),
+                };
                 // The target can be gone by now. The insert checks it again.
                 state = self.state.lock().unwrap();
                 state.insert(

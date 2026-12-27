@@ -132,6 +132,29 @@ pub fn validate(
 }
 
 impl ProjectV1 {
+    /// The place of a folder for a terminal: the one that is asked for, else
+    /// the closest one around `cwd`, else the first.
+    pub fn place(&self, wanted: Option<u32>, cwd: Option<&Path>) -> Result<u32> {
+        ensure!(
+            !self.folders.is_empty(),
+            "“{}” has no folders. Add one to the project first",
+            self.name
+        );
+        if let Some(folder) = wanted {
+            ensure!(
+                (folder as usize) < self.folders.len(),
+                "Unknown project folder"
+            );
+            return Ok(folder);
+        }
+        let around = |folder: &String| cwd.is_some_and(|cwd| cwd.starts_with(folder));
+        let closest = (0u32..)
+            .zip(&self.folders)
+            .filter(|(_, folder)| around(folder))
+            .max_by_key(|(_, folder)| folder.len());
+        Ok(closest.map_or(0, |(index, _)| index))
+    }
+
     pub fn cwd(&self, folder: u32) -> Result<PathBuf> {
         let path = self
             .folders

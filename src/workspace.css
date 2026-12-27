@@ -351,6 +351,40 @@
 .workspace nav .open-folder {
   color: #c2cad6;
 }
+/* A tab that is dragged to a project: its row steps back, its name follows the
+   pointer, and the place where it would go has a line around it. */
+.workspace nav {
+  user-select: none;
+}
+.workspace nav[data-dragging],
+.workspace nav[data-dragging] button {
+  cursor: grabbing;
+}
+.terminal-row[data-held] {
+  opacity: 0.5;
+}
+.project-section[data-drop],
+.workspace nav .open-folder[data-drop] {
+  border-radius: var(--r-control);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.dragged-tab {
+  position: fixed;
+  z-index: 12;
+  top: 0;
+  left: 0;
+  max-width: 200px;
+  padding: 6px 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-control);
+  box-shadow: 0 6px 18px #0006;
+  pointer-events: none;
+}
 /* A terminal and the button that closes it, in the place where a folder has
    its plus. The place is kept, so no name moves when the button shows. */
 .terminal-row {

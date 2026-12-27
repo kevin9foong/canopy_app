@@ -309,6 +309,35 @@ async function exercise(root) {
       await terminal(id).click();
       await probe(id);
     }
+    // A tab that is dragged to a project, and then out of it, keeps its shell.
+    const dragTo = async (target) => {
+      const from = await terminal(1).boundingBox();
+      const to = await target.boundingBox();
+      await page.mouse.move(from.x + 20, from.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 20, to.y + 8, { steps: 8 });
+      await page.mouse.up();
+    };
+    const folderOf = () =>
+      page.evaluate(async () => {
+        const { bindings } =
+          await window.__TAURI_INTERNALS__.invoke("project_list");
+        return bindings.find(({ id }) => id === 1)?.folder ?? null;
+      });
+    for (const [target, folder] of [
+      [button("Open Highway"), 1],
+      [page.getByRole("heading", { name: "Scratch" }), null],
+      [page.getByRole("heading", { name: "Public services" }), 0],
+    ]) {
+      await dragTo(target);
+      await until(
+        "tab in its place",
+        async () => (await folderOf()) === folder,
+      );
+      await terminal(1).click();
+      await probe(1);
+    }
+    await capture("dragged");
     await button("Quit").click();
     await until(
       "Quit cleanup",
@@ -324,6 +353,7 @@ async function exercise(root) {
       disappearedRejected: true,
       fileRejected: true,
       activeOnReopen: 3,
+      dragged: true,
       shutdown: true,
     };
   } finally {

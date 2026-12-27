@@ -238,3 +238,76 @@ fn a_closed_tab_of_a_deleted_project_reopens_in_its_folder_and_no_project() -> R
     );
     close_all(&registry)
 }
+
+#[test]
+fn a_tab_goes_to_a_project_and_back_with_its_shells() -> Result<()> {
+    let folders = Folders::new("assign")?;
+    let registry = Registry::open(folders.launch())?;
+    let atlas = add(&registry, "Atlas", folders.paths(&["a", "b"]))?;
+    let split = registry
+        .apply(
+            1,
+            ActionV1::Create {
+                target: Some(1),
+                axis: Some("x".into()),
+            },
+        )?
+        .active;
+
+    // Both panes of the tab go, to the folder that was named.
+    registry.assign(1, split, Some((atlas, Some(1))))?;
+    assert_eq!(bound(&registry, 1), [(1, atlas, 1), (split, atlas, 1)]);
+    running(&registry, 1, &[1, split])?;
+
+    // A split of it starts in the project from then on.
+    let action = ActionV1::Create {
+        target: Some(1),
+        axis: Some("y".into()),
+    };
+    let next = registry.apply(1, action)?.active;
+    assert!(bound(&registry, 1).contains(&(next, atlas, 1)));
+
+    registry.assign(1, 1, None)?;
+    assert_eq!(bound(&registry, 1), []);
+    running(&registry, 1, &[1, split, next])?;
+    close_all(&registry)
+}
+
+#[test]
+fn a_tab_with_no_folder_named_gets_the_folder_its_shell_is_in() -> Result<()> {
+    let folders = Folders::new("assign-near")?;
+    let registry = Registry::open(folders.launch())?;
+    let all = add(&registry, "All", folders.paths(&["a", "b"]))?;
+    let some = add(&registry, "Some", folders.paths(&["c", "b"]))?;
+    let other = add(&registry, "Other", folders.paths(&["c"]))?;
+    let in_b = open(&registry, all, 1)?;
+
+    registry.assign(1, in_b, Some((some, None)))?;
+    assert_eq!(bound(&registry, 1), [(in_b, some, 1)]);
+    // Its shell is in no folder of this one.
+    registry.assign(1, in_b, Some((other, None)))?;
+    assert_eq!(bound(&registry, 1), [(in_b, other, 0)]);
+    close_all(&registry)
+}
+
+#[test]
+fn a_tab_stays_where_it_is_when_the_place_does_not_exist() -> Result<()> {
+    let folders = Folders::new("assign-refused")?;
+    let registry = Registry::open(folders.launch())?;
+    let atlas = add(&registry, "Atlas", folders.paths(&["a"]))?;
+    let bare = add(&registry, "Bare", vec![])?;
+    let pane = open(&registry, atlas, 0)?;
+    let before = bound(&registry, 1);
+
+    for (id, to) in [
+        (pane, Some((bare, None))),
+        (pane, Some((atlas, Some(1)))),
+        (pane, Some((99, None))),
+        (99, Some((atlas, None))),
+        (99, None),
+    ] {
+        assert!(registry.assign(1, id, to).is_err(), "{id} to {to:?}");
+        assert_eq!(bound(&registry, 1), before);
+    }
+    close_all(&registry)
+}

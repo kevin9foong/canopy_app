@@ -62,6 +62,8 @@ Expand the sidebar and choose New project. Supply a name and one absolute workin
 
 The pencil beside a project edits its name and folders, or deletes it. Neither ends a shell or changes a file. A terminal keeps its project while the project lists its folder, also at another place in the list. Otherwise it moves to Scratch, in every window, and so does the terminal of a closed tab when it is reopened. A folder that is in the project already is not checked again, so a project with a missing folder can be renamed. The project keeps its place in the sidebar.
 
+Drag the row of a tab in the sidebar to a project, to one of its folders or to Scratch. The `assign_tab` command changes the project of every pane of the tab, because the panes of one tab share a project and a folder. It ends no shell and changes no directory. A project with no folders refuses a tab, because workspace.json names a folder for each pane in a project.
+
 The runtime never uses a project ID twice in one run. workspace.json numbers projects 1 to n, as earlier versions require.
 
 The folder picker uses `rfd` without its `common-controls-v6` feature. Windows test binaries have no manifest for that feature and would not start.

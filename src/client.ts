@@ -68,6 +68,13 @@ export interface SessionManager {
   ): Promise<WindowStateV1>;
   /** Takes a project off the list. Its terminals keep running. */
   deleteProject?(id: number): Promise<WindowStateV1>;
+  /** Puts the tab of a pane in a project, or in none with null. With no
+   * folder named, the runtime takes the one that the shell is in. */
+  assignTab?(
+    id: number,
+    project: number | null,
+    folder: number | null,
+  ): Promise<WindowStateV1>;
   /** Opens the folder picker of the system. Resolves to the chosen folders,
    * or to none when the person cancels. */
   chooseFolders?(): Promise<string[]>;
@@ -120,6 +127,8 @@ export const sessions: SessionManager = {
   editProject: (id, name, folders) =>
     invoke("edit_project", { id, name, folders }),
   deleteProject: (id) => invoke("delete_project", { id }),
+  assignTab: (id, project, folder) =>
+    invoke("assign_tab", { id, project, folder }),
   chooseFolders: () => invoke("choose_folders"),
   ready: (id) => invoke("pane_ready", { id }),
   list: () => invoke("window_state"),

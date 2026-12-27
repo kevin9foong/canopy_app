@@ -478,6 +478,7 @@ export async function preview(page, origin) {
   const prose =
     "This paragraph is long enough to fold, and its lines are as long as the lines of a document that has no table, because a longer line is hard to read.";
   const narrow = page.viewportSize();
+  const fitted = await page.locator(".xterm-rows > div").count();
   await page.setViewportSize({ width: 1120, height: 720 });
   await print(ran([prose, "", ...wide]), "seq.rs");
   await page.keyboard.press("Control+Shift+R");
@@ -655,6 +656,11 @@ export async function preview(page, origin) {
   assert.ok((await height("row-29")) < 40, "a short cell folds");
   await close();
   await page.setViewportSize(narrow);
+  // A new size takes away a selection, so the terminal must have it first.
+  await page.waitForFunction(
+    (count) => document.querySelectorAll(".xterm-rows > div").length === count,
+    fitted,
+  );
 
   // Drags from the first visible character of one text to the end of
   // another, and opens the selection.

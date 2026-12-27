@@ -98,7 +98,14 @@ pub fn directory(raw: &str) -> Result<String> {
     Ok(resolved.to_owned())
 }
 
-pub fn validate(id: u32, name: String, folders: Vec<String>) -> Result<ProjectV1> {
+/// A folder in `known` is in the project already. It is taken as it is, so
+/// that a project whose folder is gone can still change.
+pub fn validate(
+    id: u32,
+    name: String,
+    folders: Vec<String>,
+    known: &[String],
+) -> Result<ProjectV1> {
     ensure!(
         !name.contains(char::is_control) && !name.trim().is_empty() && name.chars().count() <= 256,
         "Enter a project name of 1 to 256 characters"
@@ -110,7 +117,11 @@ pub fn validate(id: u32, name: String, folders: Vec<String>) -> Result<ProjectV1
         folders: Vec::with_capacity(folders.len()),
     };
     for raw in folders {
-        let folder = directory(&raw)?;
+        let folder = if known.contains(&raw) {
+            raw
+        } else {
+            directory(&raw)?
+        };
         ensure!(
             !project.folders.contains(&folder),
             "Duplicate folder: {folder}"
@@ -147,7 +158,7 @@ mod tests {
             paths.push(path.display().to_string());
         }
         let name = "λ".repeat(256);
-        let project = validate(42, name.clone(), paths.clone())?;
+        let project = validate(42, name.clone(), paths.clone(), &[])?;
         assert_eq!(project.name, name);
         for (index, path) in paths.iter().enumerate() {
             assert_eq!(
@@ -157,25 +168,25 @@ mod tests {
         }
         assert!(project.cwd(3).is_err());
         paths.push(root.join("Highway/../Form SG").display().to_string());
-        assert!(validate(1, name.clone(), paths).is_err());
+        assert!(validate(1, name.clone(), paths, &[]).is_err());
         let first = project.cwd(0)?;
         fs::remove_dir(&first)?;
         assert!(project.cwd(0).is_err());
-        assert!(validate(1, name.clone(), project.folders.clone()).is_err());
+        assert!(validate(1, name.clone(), project.folders.clone(), &[]).is_err());
         fs::write(&first, [])?;
-        assert!(validate(1, name, project.folders).is_err());
+        assert!(validate(1, name, project.folders, &[]).is_err());
         fs::remove_dir_all(root)?;
         Ok(())
     }
 
     #[test]
     fn reject_invalid_project_input() {
-        assert!(validate(1, "Empty".into(), vec![]).is_ok());
+        assert!(validate(1, "Empty".into(), vec![], &[]).is_ok());
         for name in ["", "  ", "A\nB", &"x".repeat(257)] {
-            assert!(validate(1, name.into(), vec![]).is_err());
+            assert!(validate(1, name.into(), vec![], &[]).is_err());
         }
         for path in ["", ".", "../test", "a\0b", "a\tb"] {
-            assert!(validate(1, "Test".into(), vec![path.into()]).is_err());
+            assert!(validate(1, "Test".into(), vec![path.into()], &[]).is_err());
         }
         #[cfg(windows)]
         for path in [

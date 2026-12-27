@@ -270,6 +270,44 @@ impl State {
         self.windows.get(&id).context("unknown window")
     }
 
+    fn project_index(&self, id: u32) -> Result<usize> {
+        let index = self.projects.iter().position(|p| p.id == id);
+        index.context("unknown project")
+    }
+
+    /// Refuses a name that another project has, in any case of letters.
+    fn check_name(&self, project: &ProjectV1) -> Result<()> {
+        let key = project.name.to_lowercase();
+        ensure!(
+            !self
+                .projects
+                .iter()
+                .any(|p| p.id != project.id && p.name.to_lowercase() == key),
+            "project name already exists"
+        );
+        Ok(())
+    }
+
+    /// Takes the panes of a project, open and closed, from the old list of
+    /// its folders to the new one. A pane follows its folder, and leaves the
+    /// project when the new list does not have it.
+    fn rebind(&mut self, project: u32, old: &[String], new: &[String]) {
+        let follow = |(of, folder): Repository| {
+            if of != project {
+                return Some((of, folder));
+            }
+            let path = &old[folder as usize];
+            let folder = new.iter().position(|other| other == path)?;
+            Some((project, folder as u32))
+        };
+        self.repositories
+            .retain(|_, repository| follow(*repository).map(|to| *repository = to).is_some());
+        let tabs = self.closed.values_mut().flatten();
+        for pane in tabs.flat_map(|tab| &mut tab.panes) {
+            pane.repository = pane.repository.and_then(follow);
+        }
+    }
+
     fn insert(
         &mut self,
         window: u32,
@@ -1165,15 +1203,11 @@ impl Registry {
             ProjectActionV1::Add { name, folders } => {
                 // Resolve paths off the registry lock. Assign an ID only after
                 // validating the complete request and rechecking uniqueness.
-                let mut project = projects::validate(1, name, folders)?;
+                let mut project = projects::validate(0, name, folders, &[])?;
                 let mut state = self.state.lock().unwrap();
                 state.window(window)?;
                 ensure!(state.projects.len() < 64, "project limit reached");
-                let key = project.name.to_lowercase();
-                ensure!(
-                    !state.projects.iter().any(|p| p.name.to_lowercase() == key),
-                    "project name already exists"
-                );
+                state.check_name(&project)?;
                 state.last_project = state
                     .last_project
                     .checked_add(1)
@@ -1192,6 +1226,52 @@ impl Registry {
                 Some((project, folder)),
             ),
         }
+    }
+
+    /// Changes the name and folders of a project, which keeps its place in
+    /// the list. No shell ends: see `rebind` for the panes.
+    pub fn edit_project(
+        &self,
+        window: u32,
+        id: u32,
+        name: String,
+        folders: Vec<String>,
+    ) -> Result<WindowStateV1> {
+        let known = {
+            let state = self.state.lock().unwrap();
+            state.window(window)?;
+            state.projects[state.project_index(id)?].folders.clone()
+        };
+        // Resolve paths off both locks: a folder on a network can be slow, and
+        // new tabs wait for the turn.
+        let project = projects::validate(id, name, folders, &known)?;
+        // A shell start holds this turn from the time it reads a project
+        // until its pane is in, so no pane arrives with an old folder index.
+        let _turn = self.turn(START_WAIT)?;
+        let mut state = self.state.lock().unwrap();
+        state.window(window)?;
+        state.check_name(&project)?;
+        let index = state.project_index(id)?;
+        // Another window can have changed the folders since they were read.
+        let old = std::mem::take(&mut state.projects[index].folders);
+        state.rebind(id, &old, &project.folders);
+        state.projects[index] = project;
+        drop(state);
+        self.list(window)
+    }
+
+    /// Takes a project off the list. Its terminals keep running in no
+    /// project, and its folders stay on the disk.
+    pub fn delete_project(&self, window: u32, id: u32) -> Result<WindowStateV1> {
+        // As for an edit: no shell of the project may be on its way.
+        let _turn = self.turn(START_WAIT)?;
+        let mut state = self.state.lock().unwrap();
+        state.window(window)?;
+        let index = state.project_index(id)?;
+        let project = state.projects.remove(index);
+        state.rebind(id, &project.folders, &[]);
+        drop(state);
+        self.list(window)
     }
 
     fn apply_scoped(
@@ -1327,6 +1407,9 @@ impl Registry {
 
 #[cfg(all(test, target_os = "macos"))]
 mod workspace_tests;
+
+#[cfg(test)]
+mod project_tests;
 
 // One window with a tab for each pane, and no shell that runs.
 #[cfg(test)]

@@ -173,6 +173,39 @@ async fn project_action(
 }
 
 #[tauri::command]
+async fn edit_project(
+    window: tauri::WebviewWindow,
+    id: u32,
+    name: String,
+    folders: Vec<String>,
+) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = window
+            .state::<Registry>()
+            .edit_project(owner, id, name, folders);
+        window.state::<Recovery>().changed();
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_project(window: tauri::WebviewWindow, id: u32) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = window.state::<Registry>().delete_project(owner, id);
+        window.state::<Recovery>().changed();
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn quit_unsaved(window: tauri::WebviewWindow) -> Result<(), String> {
     authorize(&window)?;
     if !window.state::<Recovery>().failed() {
@@ -798,6 +831,8 @@ fn run() -> anyhow::Result<()> {
             window_attention,
             preview_file,
             project_action,
+            edit_project,
+            delete_project,
             board_action,
             queue_action,
             managed::managed_action,

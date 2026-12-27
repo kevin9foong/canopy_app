@@ -226,6 +226,11 @@ pub fn read(
                 "stale" => "Inputs changed · review result",
                 _ => s,
             };
+            #[cfg(target_os = "macos")]
+            let doing = crate::agents::doing(*id).filter(|_| s == "running");
+            #[cfg(not(target_os = "macos"))]
+            let doing: Option<String> = None;
+            let message = doing.as_deref().unwrap_or(message);
             (s, format!("Run #{} · Attempt #{id} · {message}", item.run))
         } else {
             if let std::collections::btree_map::Entry::Vacant(slot) = plans.entry(item.run) {

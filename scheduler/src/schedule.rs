@@ -212,19 +212,34 @@ impl Store {
         paths: &BTreeMap<Key, String>,
     ) -> Result<Option<Id>> {
         self.write(|db| {
-if crate::limits::reached(db,run,now)?.is_some(){return Ok(None);}
-        let mut query=db.prepare("SELECT w.resource FROM writers w LEFT JOIN results r ON r.attempt=w.attempt WHERE r.attempt IS NULL")?;
-        let occupied=query.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let state=snapshot(db,run,now)?;
-        ensure!(state.selection.ordered.iter().all(|k|paths.get(k).is_some_and(|p|!p.is_empty())),"Missing workspace identity");
-        let plan=graph::plan_available(&state,now,|key|{
-        let path=std::path::Path::new(&paths[&key]);
-        !occupied.iter().any(|other|path.starts_with(other)||std::path::Path::new(other).starts_with(path))
-        })?;
-        let Some(attempt)=plan.ready.first()else{return Ok(None)};
-        let id=store::insert_attempt(db,attempt)?;
-        db.execute("INSERT INTO writers VALUES(?,?)",rusqlite::params![id,&paths[&attempt.key]])?;
-        Ok(Some(id))
+            if crate::limits::reached(db, run, now)?.is_some() {
+                return Ok(None);
+            }
+            let state = snapshot(db, run, now)?;
+            ensure!(
+                state
+                    .selection
+                    .ordered
+                    .iter()
+                    .all(|k| paths.get(k).is_some_and(|p| !p.is_empty())),
+                "Missing workspace identity"
+            );
+            let mut busy = BTreeSet::new();
+            for key in &state.selection.ordered {
+                if store::occupied(db, &paths[key], state.tasks[&key.task].provider != "shell")? {
+                    busy.insert(*key);
+                }
+            }
+            let plan = graph::plan_available(&state, now, |key| !busy.contains(&key))?;
+            let Some(attempt) = plan.ready.first() else {
+                return Ok(None);
+            };
+            let id = store::insert_attempt(db, attempt)?;
+            db.execute(
+                "INSERT INTO writers VALUES(?,?)",
+                rusqlite::params![id, &paths[&attempt.key]],
+            )?;
+            Ok(Some(id))
         })
     }
     /// Select and persist one intent under the same write transaction. No I/O to providers.

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1 } from "./board-api";
+import { currentPlatform } from "./commands";
 import "./queue.css";
 
 import type { LimitsV1, ReuseV1 } from "./queue-api";
@@ -23,7 +24,16 @@ function isGoal(text: string) {
   return text.startsWith("/goal ") && !!text.slice(6).trim();
 }
 
-export function unsupported(d: DraftV1, port?: number | null) {
+export function unsupported(
+  d: DraftV1,
+  port?: number | null,
+  platform = currentPlatform(),
+) {
+  if (platform === "mac" && d.provider !== "shell") {
+    if (d.mode !== "new" || d.checks.length || d.workspace !== null)
+      return "An agent starts a fresh session here. Remove the session, success checks and workspace source.";
+    return;
+  }
   if (port && d.provider === "codex") {
     if (
       d.mode !== "new" ||

@@ -337,15 +337,11 @@ impl Store {
         self.write(|db|{
             let active=db.prepare("SELECT 1 FROM dispatch WHERE attempt=? AND state='reserved'")?.exists([id])?;
             if !active { return Ok(false); }
-            let mut query=db.prepare("SELECT w.attempt,w.resource FROM writers w LEFT JOIN results r ON r.attempt=w.attempt WHERE r.attempt IS NULL")?;
-            let mut rows=query.query([])?;
-            while let Some(row)=rows.next()? {
-                let other:String=row.get(1)?;
-                if row.get::<_,Id>(0)?==id {return Ok(resource==other);}
-                let a=std::path::Path::new(resource);
-                let b=std::path::Path::new(&other);
-                if a.starts_with(b) || b.starts_with(a) {return Ok(false);}
+            if let Some(held)=db.query_row("SELECT resource FROM writers WHERE attempt=?",[id],|r|r.get::<_,String>(0)).optional()? {
+                return Ok(resource==held);
             }
+            let agent=db.query_row("SELECT json_extract(v.body,'$.provider')!='shell' FROM attempts a JOIN revisions v ON v.task=a.task AND v.revision=a.revision WHERE a.id=?",[id],|r|r.get(0))?;
+            if occupied(db,resource,agent)? {return Ok(false);}
             db.execute("INSERT INTO writers VALUES(?,?)",params![id,resource])?;
             Ok(true)
         })
@@ -365,6 +361,27 @@ impl Store {
         let tx = self.db.unchecked_transaction()?;
         stale(&tx, id)
     }
+}
+
+/// A shell command has its folder to itself, so a test never runs on half an
+/// edit. Agents that the person put side by side share one, as they do in two
+/// terminals.
+pub(crate) fn occupied(db: &Connection, resource: &str, agent: bool) -> Result<bool> {
+    let mut query = db.prepare_cached(
+        "SELECT w.resource,json_extract(v.body,'$.provider')!='shell' FROM writers w
+         JOIN attempts a ON a.id=w.attempt JOIN revisions v ON v.task=a.task AND v.revision=a.revision
+         LEFT JOIN results r ON r.attempt=w.attempt WHERE r.attempt IS NULL",
+    )?;
+    let path = Path::new(resource);
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let other: String = row.get(0)?;
+        let other = Path::new(&other);
+        if !(agent && row.get(1)?) && (path.starts_with(other) || other.starts_with(path)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Reconstruct lineage from immutable snapshots. A later verified result or

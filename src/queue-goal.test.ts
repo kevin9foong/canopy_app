@@ -19,8 +19,8 @@ const task: DraftV1 = {
 };
 
 test("a new local goal requires a configured provider and an objective", () => {
-  expect(unsupported(task)).toBeTruthy();
-  expect(unsupported(task, 4321)).toBeUndefined();
+  expect(unsupported(task, null, "other")).toBeTruthy();
+  expect(unsupported(task, 4321, "other")).toBeUndefined();
   for (const instruction of [
     "/goal",
     "/goal  ",
@@ -29,10 +29,14 @@ test("a new local goal requires a configured provider and an objective", () => {
     "/goal\nx",
     "/review",
   ]) {
-    expect(unsupported({ ...task, instruction }, 4321)).toBeTruthy();
+    expect(unsupported({ ...task, instruction }, 4321, "other")).toBeTruthy();
   }
   expect(
-    unsupported({ ...task, instruction: "What does /goal mean?" }, 4321),
+    unsupported(
+      { ...task, instruction: "What does /goal mean?" },
+      4321,
+      "other",
+    ),
   ).toBeUndefined();
 });
 
@@ -46,6 +50,22 @@ test("goals preserve managed dispatch restrictions", () => {
     { workspace: 2 },
     { retries: 1 },
   ]) {
-    expect(unsupported({ ...task, ...change }, 4321)).toBeTruthy();
+    expect(unsupported({ ...task, ...change }, 4321, "other")).toBeTruthy();
+  }
+});
+
+test("macOS runs a new Codex or Claude Code task without a local provider", () => {
+  for (const provider of ["codex", "claude"]) {
+    const agent = { ...task, provider, instruction: "Fix the test\nthen stop" };
+    expect(unsupported(agent, null, "mac")).toBeUndefined();
+    for (const change of [
+      { mode: "resume" },
+      { checks: ["contract"] },
+      { workspace: 2 },
+    ])
+      expect(unsupported({ ...agent, ...change }, null, "mac")).toBeTruthy();
+    expect(
+      unsupported({ ...agent, provider: "shell", mode: "resume" }, null, "mac"),
+    ).toBeTruthy();
   }
 });

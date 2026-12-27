@@ -25,7 +25,7 @@ pub struct ShellReport {
 }
 
 // Continue reading after the cap so the child never blocks on a full pipe.
-fn capture(
+pub(crate) fn capture(
     mut pipe: impl Read + Send + 'static,
 ) -> io::Result<mpsc::Receiver<io::Result<Vec<u8>>>> {
     let (tx, rx) = mpsc::channel();
@@ -264,7 +264,7 @@ mod platform {
 }
 
 #[cfg(unix)]
-mod platform {
+pub(crate) mod platform {
     use super::*;
     use std::os::unix::process::CommandExt;
     pub struct Owned {

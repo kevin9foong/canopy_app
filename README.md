@@ -85,7 +85,7 @@ The [user guide](GUIDE.md#use-canopy-on-macos) lists the rest.
 ## Before you start
 
 - **Your work stays on your computer.** Canopy has no account and no telemetry. It goes online only to get its own updates from GitHub.
-- **Agents run in terminal panes, not on the task board.** The board runs shell commands. A card for an agent is a draft, except in an [optional Codex mode on Windows](GUIDE.md#optional-local-codex-prompts-and-goals).
+- **Tasks can run agents on macOS.** A Claude Code or Codex task runs the tool that you installed, [in the task's folder](GUIDE.md#run-claude-code-and-codex-tasks-on-macos). On Windows a task for an agent is a draft, except in an [optional Codex mode](GUIDE.md#optional-local-codex-prompts-and-goals).
 - **Board tasks don't read your shell profile.** Use full paths for tools such as Node.js. Tasks run with your account's permissions, so check each command before you start it.
 - **Claude Code limits show on macOS only.** Select the meter in the footer, then **Show Claude usage**. Codex limits need no setup.
 

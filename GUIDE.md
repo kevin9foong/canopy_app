@@ -150,6 +150,16 @@ Choose a prerequisite to see where a task gets an input, workspace or session. C
 
 The queue accepts one cmd line per task and literal `stdout contains:` checks. By default Codex and Claude Code cards are drafts only. Separately installed CLIs still work manually in an interactive terminal. The optional Windows mode below supports new read-only Codex prompts and goals. Claude Code and authenticated services remain unavailable on the board. Terminal compatibility is partial, including Unicode rendering, IME and full-screen programs. See [terminal compatibility](PARITY.md) for gaps. This guide covers Windows only.
 
+## Run Claude Code and Codex tasks on macOS
+
+A task for **Claude Code** or **Codex** runs the command line tool that you installed, with your account and your settings, in the task's working directory. Install the tool and sign in once in a terminal first. Canopy finds it with the PATH of your login shell.
+
+- Each task starts a fresh session and gets only its own instruction, plus the named inputs that you bind to it.
+- Claude Code can edit files in the folder. It can run a command only when your Claude Code settings allow that command. Codex runs in its `workspace-write` sandbox.
+- When an agent could not take an action, the task shows **interrupted**, and **Details** names what was not allowed. Allow it in your settings, then run the task again.
+- **Details** shows the agent's answer and its session. Continue a session in a terminal with `claude --resume <session>` or `codex resume <session>`.
+- Agents that are ready at the same time work in the same folder together. A shell command waits until it has the folder to itself.
+
 ## Optional local Codex prompts and goals
 
 Use this only with a trusted Codex 0.179.0 executable and a trusted local Responses-compatible model server. The server must serve POST /v1/responses on 127.0.0.1 and accept the configured gpt-5 model name without credentials. It can see prompts, workspace context and transferred outputs. Choose a non-sensitive working folder. Codex uses a temporary home, a read-only sandbox and on-request approval. It may read files or run commands allowed by that policy. Canopy does not verify what the local server does with data.

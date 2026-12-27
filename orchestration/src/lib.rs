@@ -4,7 +4,11 @@ mod transfer;
 mod worktree;
 pub use transfer::{preview, validate_inline, validate_template, Transfer};
 pub use worktree::identity as workspace_identity;
+#[cfg(unix)]
+mod agent;
 mod shell;
+#[cfg(unix)]
+pub use agent::{Agent, AgentReport};
 use anyhow::{ensure, Context, Result};
 use canopy_scheduler::{Dispatch, Id, RunState, Store, Target};
 pub use managed::{Command, Mode};
@@ -350,11 +354,81 @@ impl Dispatcher {
         }))
     }
 }
+
+#[cfg(unix)]
+impl Dispatcher {
+    /// Run one agent in a fresh session. The person's own command line tool
+    /// does the work, so no conversation is bound before it starts.
+    pub fn run_agent(
+        &self,
+        store: &mut Store,
+        id: Id,
+        now: i64,
+        cancel: &AtomicBool,
+        agent: &Agent,
+        doing: impl FnMut(String),
+    ) -> Result<Option<AgentExecution>> {
+        if store.dispatch(id)? != Dispatch::Reserved {
+            return Ok(None);
+        }
+        let attempt = store.attempt(id)?;
+        let task = store.task(attempt.key)?;
+        let session = attempt.session.context("Missing agent session")?;
+        ensure!(
+            matches!(task.provider.as_str(), "codex" | "claude") && task.target == Target::New,
+            "Only agents with a fresh session are supported"
+        );
+        if cancel.load(std::sync::atomic::Ordering::Acquire) || !workspace_ready(store, id, &task)?
+        {
+            return Ok(None);
+        }
+        let transfer = preview(store, id);
+        let Some(_permit) = self.permit(store, id, &session, now)? else {
+            return Ok(None);
+        };
+        self.before_effect(store, id, now)?;
+        let remote = uuid::Uuid::new_v4().to_string();
+        let report = match transfer {
+            Ok(transfer) => agent::run(
+                &task.provider,
+                agent,
+                Path::new(&task.cwd),
+                &transfer.instruction,
+                &remote,
+                task.timeout_ms,
+                cancel,
+                doing,
+            )?,
+            // Nothing ran. The result says which input could not be passed on.
+            Err(error) => {
+                AgentReport::refused(&remote, format!("Could not pass on an answer: {error}"))
+            }
+        };
+        let turn = report
+            .turn
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let receipt = format!(
+            "{}:{}:{}:{turn}",
+            task.provider,
+            report.session.len(),
+            report.session
+        );
+        store.acknowledge(id, &receipt, self.timestamp(now))?;
+        Ok(Some(AgentExecution {
+            id,
+            receipt,
+            report,
+        }))
+    }
+}
 mod proof;
 #[cfg(test)]
 mod proof_tests;
 mod shell_result;
 mod validation;
+#[cfg(unix)]
+pub use validation::{complete_agent, AgentExecution};
 pub use validation::{complete_managed, complete_shell, Check, Completion, Execution, Stream};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

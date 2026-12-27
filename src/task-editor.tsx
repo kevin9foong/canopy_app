@@ -438,7 +438,9 @@ export function TaskEditor({
             {backupStatus ||
               (localCodex
                 ? "Local Codex · New prompt or /goal objective"
-                : "Draft only · Live agents unavailable")}
+                : currentPlatform() === "mac"
+                  ? "Codex and Claude Code run in the working directory"
+                  : "Draft only · Live agents unavailable")}
           </span>
           <button disabled={busy} type="button" onClick={discard}>
             Cancel

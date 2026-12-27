@@ -1,16 +1,18 @@
 //! Finds the person's own Claude Code and Codex, with the PATH that they
 //! have in a terminal. An app opened from Finder has almost none.
+use anyhow::{Context, Result};
 use canopy_orchestration::Agent;
 use canopy_scheduler::Id;
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     env,
     ffi::OsString,
-    io::Read,
+    io::{BufRead, BufReader, Read, Write},
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{mpsc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -138,6 +140,73 @@ pub fn find(provider: &str) -> anyhow::Result<Agent> {
         )
     })?;
     Ok(Agent { exe, path })
+}
+
+/// Sends lines to an agent and waits for its answer.
+pub fn ask(
+    provider: &str,
+    agent: &Agent,
+    cwd: &Path,
+    args: &[&str],
+    input: &[Value],
+) -> Result<Value> {
+    let mut child = Command::new(&agent.exe)
+        .args(args)
+        .current_dir(cwd)
+        .env("PATH", &agent.path)
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    let mut stdin = child.stdin.take().context("missing stdin")?;
+    let stdout = child.stdout.take().context("missing stdout")?;
+    let (send, answer) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(|line| line.ok()) {
+            let Ok(event) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if event["type"] == "control_response" || event["id"] == 1 {
+                let _ = send.send(event);
+                return;
+            }
+        }
+    });
+    for line in input {
+        let _ = writeln!(stdin, "{line}");
+    }
+    let answer = answer.recv_timeout(Duration::from_secs(15));
+    // SAFETY: the group was made for this child, which is not reaped yet.
+    unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+    let _ = child.wait();
+    answer.with_context(|| format!("{} did not answer", name(provider)))
+}
+
+/// Asks Claude Code about itself. No model runs. A question must not start
+/// the hooks or the MCP servers of the person.
+pub fn ask_claude(agent: &Agent, cwd: &Path, request: Value) -> Result<Value> {
+    let mut answer = ask(
+        "claude",
+        agent,
+        cwd,
+        &[
+            "-p",
+            "--verbose",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
+        ],
+        &[json!({"type": "control_request", "request_id": "1", "request": request})],
+    )?;
+    Ok(answer["response"]["response"].take())
 }
 
 #[cfg(test)]

@@ -47,7 +47,12 @@ export function createDesk(shell: () => Fixture) {
     agents: {
       agent: string;
       age: number;
-      limits: { minutes: number; used: number; resetsIn?: number }[];
+      limits: {
+        model?: string;
+        minutes: number;
+        used: number;
+        resetsIn?: number;
+      }[];
     }[];
   };
   let report: Report = { claude: "missing", agents: [] };
@@ -62,7 +67,8 @@ export function createDesk(shell: () => Fixture) {
       agents: report.agents.map(({ agent, age, limits }) => ({
         agent,
         updated: now - age,
-        limits: limits.map(({ minutes, used, resetsIn }) => ({
+        limits: limits.map(({ model, minutes, used, resetsIn }) => ({
+          ...(model && { model }),
           minutes,
           used,
           ...(resetsIn !== undefined && { resetsAt: now + resetsIn }),

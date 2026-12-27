@@ -108,10 +108,15 @@
 }
 .usage-row {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 10px;
   padding: 4px 0;
+}
+.usage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-row strong {
   font-weight: 600;

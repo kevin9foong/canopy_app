@@ -188,18 +188,31 @@ export function UsageMeter({
                 </h2>
                 {agent.limits.map((limit) => {
                   const free = left(limit, now);
-                  const name = windowName(limit.minutes);
+                  const window = windowName(limit.minutes);
+                  const name = [
+                    agentNames[agent.agent] ?? agent.agent,
+                    limit.model,
+                    window.toLowerCase(),
+                  ];
                   return (
                     <div
                       className="usage-row"
                       data-level={level(free)}
-                      key={limit.minutes}
+                      key={`${limit.model} ${limit.minutes}`}
                     >
-                      <span>{name}</span>
+                      <span
+                        className="usage-name"
+                        title={
+                          limit.model &&
+                          `${limit.model} ${window.toLowerCase()} limit`
+                        }
+                      >
+                        {limit.model ?? window}
+                      </span>
                       <span
                         className="usage-track"
                         role="meter"
-                        aria-label={`${agentNames[agent.agent] ?? agent.agent} ${name.toLowerCase()} limit left`}
+                        aria-label={`${name.filter(Boolean).join(" ")} limit left`}
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-valuenow={free}
@@ -268,7 +281,7 @@ function Chip({ agent, now }: { agent: AgentUsageV1; now: number }) {
       <span className="usage-bars" aria-hidden="true">
         {agent.limits.map((limit) => (
           <i
-            key={limit.minutes}
+            key={`${limit.model} ${limit.minutes}`}
             data-level={level(left(limit, now))}
             style={{ "--left": left(limit, now) + "%" } as React.CSSProperties}
           />

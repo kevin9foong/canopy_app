@@ -140,6 +140,35 @@ export async function usage(page, origin, capture) {
   await page.locator('[data-pane="1"]').click();
   await panel.waitFor({ state: "detached" });
 
+  // Claude Code names a model with a limit of its own. The limit has a bar
+  // and a row, and the number stays that of the limits for all models.
+  const model = {
+    model: "Fable",
+    minutes: 10080,
+    used: 97,
+    resetsIn: 3 * 86400 + 20,
+  };
+  await report({
+    claude: "connected",
+    agents: [{ ...claude, limits: [...claude.limits, model] }],
+  });
+  await named("Claude 8% left (5-hour), Fable 3% left (weekly)");
+  assert.equal(await meter.innerText(), "8%");
+  assert.equal(await meter.locator(".usage-bars i").count(), 3);
+  await meter.click();
+  assert.deepEqual(await panel.locator(".usage-row").allInnerTexts(), [
+    "5-hour\n8% left\nresets in 2h 14m",
+    "Weekly\n59% left\nresets in 3d",
+    "Fable\n3% left\nresets in 3d",
+  ]);
+  assert.equal(
+    await gauge("Claude Fable weekly limit left").getAttribute("aria-valuenow"),
+    "3",
+  );
+  if (capture) await capture("usage-model");
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached" });
+
   // A window that has started again since the last report is whole.
   await report({
     claude: "connected",

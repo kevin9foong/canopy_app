@@ -5,6 +5,8 @@ mod board;
 mod catalog;
 #[cfg(target_os = "macos")]
 mod claude_images;
+#[cfg(target_os = "macos")]
+mod claude_limits;
 #[cfg(windows)]
 mod codex_process;
 #[cfg(windows)]
@@ -469,9 +471,11 @@ async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, Stri
     authorize(&window)?;
     let profile = window.state::<PathBuf>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        usage::Sources::from_env(&profile)
-            .map(|sources| sources.read())
-            .ok_or_else(|| "no home folder".to_owned())
+        let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
+        let usage = sources.read();
+        #[cfg(target_os = "macos")]
+        let usage = claude_limits::with_models(usage, &profile);
+        Ok(usage)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -913,11 +917,7 @@ fn report_error(message: &str) {
 fn run() -> anyhow::Result<()> {
     // The app of `node dev.mjs dev` runs beside the installed one, so it keeps
     // its own state. tools/dev.mjs has the same name.
-    let folder = if tauri::is_dev() {
-        "Canopy Dev"
-    } else {
-        "Canopy"
-    };
+    let folder = usage::PROFILES[usize::from(tauri::is_dev())];
     #[cfg(windows)]
     let profile = PathBuf::from(
         std::env::var_os("LOCALAPPDATA")

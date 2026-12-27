@@ -1,6 +1,11 @@
 // Generated from src/usage.rs
 export type LimitV1 = { 
 /**
+ * The model that the limit is for, by the name that the agent gives it.
+ * A limit without one is for all models.
+ */
+model?: string, 
+/**
  * Length of the window in minutes.
  */
 minutes: number, 

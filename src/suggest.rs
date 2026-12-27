@@ -5,20 +5,19 @@ use crate::{
     board::{SuggestionV1, SuggestionsV1},
     files::{folder_problem, typed_folder},
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Result};
 use canopy_orchestration::Agent;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     env, fs,
-    io::{BufRead, BufReader, Read, Write},
-    os::unix::process::CommandExt,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicU32, Ordering},
-        mpsc, Mutex,
+        Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -121,73 +120,26 @@ fn skills(provider: &str, cwd: &Path) -> Result<Skills> {
     Ok(skills)
 }
 
-/// Asks the agent for its list. No model runs. A look at the list must not
-/// start the hooks or the MCP servers of the person.
+/// Asks the agent for its list. No model runs.
 fn ask(provider: &str, agent: &Agent, cwd: &Path) -> Result<Vec<(String, String)>> {
-    let mut cmd = Command::new(&agent.exe);
-    let (args, input): (&[&str], _) = if provider == "claude" {
-        (
-            &[
-                "-p",
-                "--verbose",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--no-session-persistence",
-                "--strict-mcp-config",
-                "--settings",
-                r#"{"disableAllHooks":true}"#,
-            ],
-            vec![json!({"type": "control_request", "request_id": "1",
-                "request": {"subtype": "initialize"}})],
-        )
+    let answer = if provider == "claude" {
+        agents::ask_claude(agent, cwd, json!({"subtype": "initialize"}))?
     } else {
-        (
+        agents::ask(
+            provider,
+            agent,
+            cwd,
             &["app-server"],
-            vec![
+            &[
                 json!({"id": 0, "method": "initialize", "params": {"clientInfo":
                     {"name": "canopy", "version": env!("CARGO_PKG_VERSION")}}}),
                 json!({"method": "initialized"}),
                 json!({"id": 1, "method": "skills/list", "params": {"cwds": [cwd]}}),
             ],
-        )
+        )?
     };
-    let mut child = cmd
-        .args(args)
-        .current_dir(cwd)
-        .env("PATH", &agent.path)
-        .env_remove("CLAUDECODE")
-        .env_remove("CLAUDE_CODE_ENTRYPOINT")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
-    let mut stdin = child.stdin.take().context("missing stdin")?;
-    let stdout = child.stdout.take().context("missing stdout")?;
-    let (send, answer) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(|line| line.ok()) {
-            let Ok(event) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            if event["type"] == "control_response" || event["id"] == 1 {
-                let _ = send.send(event);
-                return;
-            }
-        }
-    });
-    for line in input {
-        let _ = writeln!(stdin, "{line}");
-    }
-    let answer = answer.recv_timeout(PATIENCE);
-    // SAFETY: the group was made for this child, which is not reaped yet.
-    unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
-    let _ = child.wait();
-    let answer = answer.with_context(|| format!("{} did not answer", agents::name(provider)))?;
     let list: Vec<&Value> = if provider == "claude" {
-        let list = answer["response"]["response"]["commands"].as_array();
+        let list = answer["commands"].as_array();
         list.into_iter().flatten().collect()
     } else {
         let folders = answer["result"]["data"].as_array();

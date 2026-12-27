@@ -323,6 +323,7 @@
   color: var(--muted);
 }
 
+.task-board:focus-visible,
 .board-body:focus-visible {
   outline: none;
 }

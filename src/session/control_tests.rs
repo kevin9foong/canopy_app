@@ -287,3 +287,58 @@ fn reset_discards_the_previous_history_boundary() {
         assert!(restored.screen().contents().starts_with("repeated\n"));
     }
 }
+
+#[test]
+fn a_repeated_character_is_in_the_snapshot() {
+    for (stream, expected) in [
+        // Claude Code draws the lines around its prompt like this.
+        (
+            "\x1b[38;2;136;136;136m─\x1b[29b─\r\n>",
+            "─".repeat(31) + "\n>",
+        ),
+        // They also cover text that was there before.
+        (
+            "─ tc is failing failures:\r─\x1b[29b─\r\n>",
+            "─".repeat(31) + "\n>",
+        ),
+        ("a\x1b[bZ", "aaZ".into()),
+        ("a\x1b[0bZ", "aaZ".into()),
+        ("a\u{9b}3bZ", "aaaaZ".into()),
+        ("界\x1b[2bZ", "界界界Z".into()),
+        ("e\u{301}\x1b[2bZ", "e\u{301}e\u{301}e\u{301}Z".into()),
+        ("\x1b[44m \x1b[3b\x1b[mZ", "    Z".into()),
+        // A repeat wraps like other text, past 255 characters too.
+        ("a\x1b[299bZ", "a".repeat(300) + "Z"),
+        // xterm repeats only a character that comes right before.
+        ("a\x1b[m\x1b[3bZ", "aZ".into()),
+        ("a\x1b[2b\x1b[3bZ", "aaaZ".into()),
+        ("a\x1b[>0q\x1b[3bZ", "aZ".into()),
+        ("a\r\n\x1b[3bZ", "a\nZ".into()),
+        ("a\x1b[?3bZ", "aZ".into()),
+    ] {
+        let data = stream.as_bytes();
+        for split in 0..=data.len() {
+            let mut grid = Grid::new(12, 32);
+            let before = grid.seq;
+            grid.push(&data[..split]);
+            grid.push(&data[split..]);
+            assert_eq!(
+                grid.parser.screen().contents(),
+                expected,
+                "{stream:?} split {split}"
+            );
+            let ReplyV1::Frame {
+                reset: false,
+                bytes,
+                ..
+            } = grid.read(Some(before))
+            else {
+                panic!("lost live delta at {split}")
+            };
+            assert_eq!(bytes, data);
+            let mut restored = vt100::Parser::new(12, 32, 0);
+            restored.process(&grid.snapshot());
+            assert_same_grid(grid.parser.screen(), restored.screen());
+        }
+    }
+}

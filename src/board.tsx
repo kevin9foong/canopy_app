@@ -293,6 +293,8 @@ export function Board({
     if (!visibleBoard) return;
     const from = document.activeElement;
     node.showModal();
+    // The dialog gives the keyboard to its first button, which then looks chosen.
+    node.focus();
     node.querySelector(".board-body")!.scrollTop = position.current;
     return () => {
       position.current = node.querySelector(".board-body")?.scrollTop ?? 0;

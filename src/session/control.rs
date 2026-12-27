@@ -5,6 +5,8 @@ use super::status::Status;
 pub(super) struct Control {
     state: State,
     pending_c2: bool,
+    // The last byte belongs to a printed character, so CSI b can repeat it.
+    printed: bool,
     // The current OSC payload, up to OSC_LIMIT bytes, and whether its
     // terminator has started with ESC.
     osc: Vec<u8>,
@@ -117,15 +119,19 @@ enum State {
     #[default]
     Ground,
     Escape,
-    Csi(u8),
+    Csi(u16),
     Osc,
     UntilSt,
+}
+
+fn printable(byte: u8) -> bool {
+    byte >= 0x20 && byte != 0x7f
 }
 
 impl Control {
     // xterm decodes UTF-8 before recognizing C1 controls. Normalize just
     // CSI and string delimiters for the grid, never the live stream or sequence.
-    pub(super) fn feed(&mut self, mut data: &[u8], mut emit: impl FnMut(&[u8], Option<(u8, u8)>)) {
+    pub(super) fn feed(&mut self, mut data: &[u8], mut emit: impl FnMut(&[u8], Option<(u8, u16)>)) {
         if !self.pending_c2 && !data.contains(&0xc2) {
             self.scan(data, emit);
             return;
@@ -163,15 +169,17 @@ impl Control {
     // Only forward the delimiters to the grid. Passing the payload to vte
     // can allocate an entire title or mistake a UTF-8 continuation byte
     // for ST in a DCS. Active views still receive the original byte stream.
-    fn scan(&mut self, data: &[u8], mut emit: impl FnMut(&[u8], Option<(u8, u8)>)) {
+    fn scan(&mut self, data: &[u8], mut emit: impl FnMut(&[u8], Option<(u8, u16)>)) {
         use State::*;
         if matches!(self.state, Ground) && !data.contains(&0x1b) {
             self.rang |= data.contains(&7);
+            self.printed = data.last().map_or(self.printed, |&b| printable(b));
             emit(data, None);
             return;
         }
         let mut start = 0;
         for (i, &b) in data.iter().enumerate() {
+            let ground = matches!(self.state, Ground);
             match (&self.state, b) {
                 (Osc | UntilSt, 0x1b | 0x18 | 0x1a) | (Osc, 7) => {
                     start = i;
@@ -215,9 +223,9 @@ impl Control {
                     start = i + 1;
                     self.state = Ground;
                 }
-                (Csi(_), b'?' | b';' | b':') => self.state = Csi(u8::MAX),
+                (Csi(_), 0x20..=0x2f | 0x3a..=0x3f) => self.state = Csi(u16::MAX),
                 (Csi(n), b'0'..=b'9') => {
-                    self.state = Csi(n.saturating_mul(10).saturating_add(b - b'0'))
+                    self.state = Csi(n.saturating_mul(10).saturating_add((b - b'0').into()))
                 }
                 (Csi(n), b'J' | b'K' | b'h' | b'l' | b'S') => {
                     // Mode switches and history clears can reset vt100's
@@ -230,9 +238,20 @@ impl Control {
                     start = i + 1;
                     self.state = Ground;
                 }
+                (Csi(n), b'b') => {
+                    emit(&data[start..i], None);
+                    let repeat = self.printed && *n != u16::MAX;
+                    emit(&data[i..=i], repeat.then_some((b, *n)));
+                    start = i + 1;
+                    self.state = Ground;
+                }
                 (Csi(_), _) => self.state = Ground,
                 (Escape, 0x18 | 0x1a | 0x20..=0x7e) => self.state = Ground,
                 _ => {}
+            }
+            // Any finished sequence ends the chance to repeat, as in xterm.
+            if matches!(self.state, Ground) {
+                self.printed = ground && printable(b);
             }
         }
         if !matches!(self.state, Osc | UntilSt) && start < data.len() {

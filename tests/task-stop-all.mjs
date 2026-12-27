@@ -12,6 +12,9 @@ export async function taskStopAll(page, origin, capture) {
     inside.getByRole("button", { name, exact: true });
   const phase = (id, name) =>
     tasks.locator(`[data-task="${id}"][data-phase="${name}"]`).waitFor();
+  const open = (id) => tasks.locator(`[data-task="${id}"] .step-card`).click();
+  const focused = (name) =>
+    button(name).evaluate((node) => node === document.activeElement);
   const finish = (...end) =>
     page.evaluate((end) => window.agents.finish(...end), end);
   /** The filled buttons, by the colour that a person sees. */
@@ -66,7 +69,8 @@ export async function taskStopAll(page, origin, capture) {
   await button("Run 5 tasks").waitFor();
   assert.equal(await button("Stop all").count(), 0);
 
-  // With the keyboard it is the same.
+  // With the keyboard it is the same. Escape takes back the first press, and
+  // nothing else.
   await button("Close task").click();
   await button("Run 5 tasks").click();
   await phase(5, "running");
@@ -74,6 +78,23 @@ export async function taskStopAll(page, origin, capture) {
   await page.keyboard.press("Enter");
   await sure.waitFor();
   await page.keyboard.press("Tab");
+  await button("Stop all").waitFor();
+  await phase(5, "running");
+  await open(5);
+  await button("Stop all").click();
+  await sure.waitFor();
+  await page.keyboard.press("Escape");
+  await button("Stop all").waitFor();
+  await panel("Run the linter").waitFor();
+  assert(await focused("Stop all"));
+  await page.keyboard.press("Escape");
+  await panel("Run the linter").waitFor({ state: "detached" });
+  // A page that a person opens again asks again, also after a quick look.
+  await button("Stop all").click();
+  await sure.waitFor();
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+Shift+b");
   await button("Stop all").waitFor();
   await phase(5, "running");
 

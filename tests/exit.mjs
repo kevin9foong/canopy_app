@@ -247,6 +247,7 @@ export async function exit(page, origin) {
   assert.equal(await question.count(), 0);
   // Nor does a window with no tab, where Quit is beside New tab.
   for (const left of [1, 0]) {
+    await page.locator('[role="status"][data-state="Session ended"]').waitFor();
     await press("Control+Shift+w");
     await groups(left);
   }

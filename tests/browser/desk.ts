@@ -165,7 +165,7 @@ export function createDesk(shell: () => Fixture) {
   };
   // Takes a pane out of the window by the rules of registry.rs. The strip
   // shows the tabs in the order of `groups` only with no project, and no
-  // scenario closes a pane with one.
+  // scenario closes the tab in view while it is in one.
   const leave = (id: number) => {
     const at = index(id);
     const near = beside(groups[at], id);
@@ -433,6 +433,17 @@ export function createDesk(shell: () => Fixture) {
         projects = projects.filter((p) => p.id !== id);
         return state();
       },
+      async assignTab(id, to, folder) {
+        await pass("assign");
+        const panes = leaves(groups[index(id)]);
+        // A project with no folder gets the one that the shell is in.
+        if (to !== null && !project(to).folders.length)
+          project(to).folders.push("/code/here");
+        for (const pane of panes)
+          if (to === null) bindings.delete(pane);
+          else bindings.set(pane, { project: to, folder: folder ?? 0 });
+        return state();
+      },
       async chooseFolders() {
         await pass("choose");
         if (picked instanceof Error) throw picked.message;
@@ -448,6 +459,7 @@ export function createDesk(shell: () => Fixture) {
       projects.find((p) => p.name === from)!.name = to;
     },
     projects: () => structuredClone(projects),
+    bindings: () => [...bindings].map(([id, binding]) => ({ id, ...binding })),
     /** The folder picker answers these folders, or fails with a message. */
     picks(answer: string[] | string) {
       picked = typeof answer === "string" ? Error(answer) : answer;

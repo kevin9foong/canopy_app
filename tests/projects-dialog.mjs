@@ -25,8 +25,18 @@ export async function projectsDialog(page, origin) {
       [name, args],
     );
   const dialog = page.getByRole("dialog");
-  const named = dialog.getByLabel("Project name");
-  const folders = dialog.getByRole("textbox", { name: "Repository folders" });
+  const named = dialog.getByLabel("Name", { exact: true });
+  const field = dialog.getByRole("textbox", { name: "Folders" });
+  // The folders that the dialog lists, by their full path.
+  const listed = () =>
+    dialog
+      .getByRole("listitem")
+      .evaluateAll((rows) => rows.map((row) => row.title));
+  const remove = (path) => button("Remove " + path).click();
+  const type = async (path) => {
+    await field.fill(path);
+    await press("Enter");
+  };
   const button = (name) => dialog.getByRole("button", { name, exact: true });
   const edit = (name) =>
     sidebar.getByRole("button", { name: "Edit project " + name, exact: true });
@@ -47,18 +57,15 @@ export async function projectsDialog(page, origin) {
   // A new project takes folders from the picker and typed lines.
   await sidebar.getByRole("button", { name: "New project…" }).click();
   await dialog.getByRole("heading", { name: "New project" }).waitFor();
-  await dialog
-    .getByText("Choose folders, or enter one full path per line.")
-    .waitFor();
   assert.equal(await button("Delete project…").count(), 0);
   await named.fill("Atlas");
   await desk("picks", ["/code/atlas-web"]);
   await button("Choose folders…").click();
   await fieldFocused();
-  assert.equal(await folders.inputValue(), "/code/atlas-web");
-  await press("End");
-  await page.keyboard.type("\n/code/atlas-api");
-  await button("Create project").click();
+  assert.deepEqual(await listed(), ["/code/atlas-web"]);
+  // A path that is still in the field goes in with the project.
+  await page.keyboard.type(" /code/atlas-api ");
+  await button("Create").click();
   await closed();
   await focused(1);
   await desk("addProject", "Borealis", []);
@@ -74,29 +81,30 @@ export async function projectsDialog(page, origin) {
   await edit("Atlas").click();
   await dialog.getByRole("heading", { name: "Edit project" }).waitFor();
   assert.equal(await named.inputValue(), "Atlas");
-  assert.equal(await folders.inputValue(), "/code/atlas-web\n/code/atlas-api");
-  await folders.fill("/code/atlas-web\n/code/atlas-api\n/code/typed");
+  assert.deepEqual(await listed(), ["/code/atlas-web", "/code/atlas-api"]);
+  await type("/code/typed");
+  assert.equal(await field.inputValue(), "");
   await desk("renameProject", "Borealis", "Bravo");
   await heading("Bravo").waitFor();
-  const typed = "/code/atlas-web\n/code/atlas-api\n/code/typed";
-  assert.equal(await folders.inputValue(), typed);
+  const typed = ["/code/atlas-web", "/code/atlas-api", "/code/typed"];
+  assert.deepEqual(await listed(), typed);
   assert.equal(await named.inputValue(), "Atlas");
 
   // The picker adds what is not listed, and nothing when the person cancels.
   await desk("picks", ["/code/atlas-web", "/code/atlas-docs"]);
   await button("Choose folders…").click();
   await fieldFocused();
-  const chosen = typed + "\n/code/atlas-docs";
-  assert.equal(await folders.inputValue(), chosen);
+  const chosen = [...typed, "/code/atlas-docs"];
+  assert.deepEqual(await listed(), chosen);
   await desk("picks", []);
   await button("Choose folders…").click();
   await fieldFocused();
-  assert.equal(await folders.inputValue(), chosen);
+  assert.deepEqual(await listed(), chosen);
   assert.equal(await dialog.getByRole("alert").count(), 0);
   await desk("picks", "The folder picker did not open");
   await button("Choose folders…").click();
   await alert("The folder picker did not open").waitFor();
-  assert.equal(await folders.inputValue(), chosen);
+  assert.deepEqual(await listed(), chosen);
 
   // The dialog waits while the picker is open.
   await desk("picks", []);
@@ -107,7 +115,8 @@ export async function projectsDialog(page, origin) {
     "Choose folders…",
     "Delete project…",
     "Cancel",
-    "Save project",
+    "Save",
+    "Remove /code/typed",
   ])
     assert.equal(await button(name).isDisabled(), true, name);
   await press("Escape");
@@ -118,20 +127,73 @@ export async function projectsDialog(page, origin) {
 
   // A save that fails keeps the dialog and what is in it.
   await named.fill("bravo");
-  await button("Save project").click();
+  await button("Save").click();
   await alert("project name already exists").waitFor();
   assert.equal(await named.inputValue(), "bravo");
-  assert.equal(await folders.inputValue(), chosen);
+  assert.deepEqual(await listed(), chosen);
 
   // A saved project keeps its place, and the terminal its folder.
   await named.fill("Cedar");
-  await folders.fill("/code/atlas-docs\n/code/atlas-web");
-  await button("Save project").click();
+  // A folder that is removed and added again is the same folder.
+  for (const path of chosen) await remove(path);
+  await fieldFocused();
+  assert.deepEqual(await listed(), []);
+  // Several lines that are pasted are several folders, each one time.
+  await field.evaluate((node) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      "text/plain",
+      "/code/atlas-docs\r\n\n/code/atlas-web\n/code/atlas-docs\n",
+    );
+    node.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  assert.deepEqual(await listed(), ["/code/atlas-docs", "/code/atlas-web"]);
+  await button("Save").click();
   await closed();
   await focused(2);
   await heading("Cedar").waitFor();
   assert.deepEqual(await headings(), ["Scratch", "Cedar", "Bravo"]);
   assert.deepEqual(await under("Cedar"), ["Terminal 2"]);
+
+  // A long list scrolls to the folder that was added, inside the dialog.
+  await edit("Cedar").click();
+  for (let i = 0; i < 8; i++) await type("/code/service-" + i);
+  assert.ok(
+    await dialog
+      .getByRole("listitem")
+      .last()
+      .evaluate((row) => {
+        const box = row.getBoundingClientRect();
+        const list = row.parentElement;
+        const seen = list.getBoundingClientRect();
+        return (
+          list.scrollHeight > list.clientHeight &&
+          box.bottom <= seen.bottom + 1 &&
+          box.top >= seen.top
+        );
+      }),
+  );
+  // Only the answer has the look of the answer.
+  for (const palette of ["dark", "light"]) {
+    await page.evaluate((palette) => {
+      if (palette === "light")
+        document.documentElement.dataset.palette = palette;
+    }, palette);
+    const fills = await dialog.getByRole("button").evaluateAll((nodes) => {
+      const fill = (node) => getComputedStyle(node).backgroundColor;
+      return nodes.filter((node) => fill(node) === fill(nodes.at(-1))).length;
+    });
+    assert.equal(fills, 1, palette);
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.palette);
+  await button("Cancel").click();
+  await closed();
 
   // Delete asks first, and Escape keeps the project.
   await edit("Cedar").click();

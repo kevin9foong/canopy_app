@@ -347,6 +347,8 @@ async function scenario(browser, files) {
   await settings(page, origin, capture);
   const { files: previewFiles } = await import("./files.mjs");
   await previewFiles(page, origin, capture);
+  const { sidebar } = await import("./sidebar.mjs");
+  await sidebar(page, origin);
   const { exit } = await import("./exit.mjs");
   await exit(page, origin);
   const { drop } = await import("./drop.mjs");

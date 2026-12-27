@@ -792,16 +792,24 @@ fn report_error(message: &str) {
 }
 
 fn run() -> anyhow::Result<()> {
+    // The app of `node dev.mjs dev` runs beside the installed one, so it keeps
+    // its own state. tools/dev.mjs has the same name.
+    let folder = if tauri::is_dev() {
+        "Canopy Dev"
+    } else {
+        "Canopy"
+    };
     #[cfg(windows)]
     let profile = PathBuf::from(
         std::env::var_os("LOCALAPPDATA")
             .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA unavailable"))?,
     )
-    .join("Canopy");
+    .join(folder);
     #[cfg(target_os = "macos")]
     let profile = std::env::home_dir()
         .ok_or_else(|| anyhow::anyhow!("Home unavailable"))?
-        .join("Library/Application Support/Canopy");
+        .join("Library/Application Support")
+        .join(folder);
     #[cfg(debug_assertions)]
     let profile = std::env::var_os("CANOPY_TEST")
         .map(PathBuf::from)
@@ -813,6 +821,7 @@ fn run() -> anyhow::Result<()> {
         .write(true)
         .open(profile.join("owner"))?;
     let wake = profile.join("open");
+    let quit = profile.join("quit");
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {
@@ -894,6 +903,12 @@ fn run() -> anyhow::Result<()> {
                 if fs::remove_file(&wake).is_ok() {
                     if let Err(e) = show(&handle) {
                         eprintln!("reopen failed: {e}")
+                    }
+                }
+                if tauri::is_dev() && fs::remove_file(&quit).is_ok() {
+                    match save_workspace(&handle) {
+                        Ok(()) => handle.exit(0),
+                        Err(e) => eprintln!("{e}. Quit from the window to continue."),
                     }
                 }
             });

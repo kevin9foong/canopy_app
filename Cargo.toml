@@ -3,13 +3,19 @@ name = "canopy"
 version = "2.0.0"
 edition = "2021"
 
+[features]
+default = ["custom-protocol"]
+# Loads the page from the built files. `node dev.mjs dev` turns it off, and the
+# page then comes from the Vite server at devUrl.
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = "2"
 
 [dependencies]
 canopy-orchestration = {path="orchestration"}
 canopy-scheduler = {path="scheduler"}
-tauri = { version = "2", features = ["custom-protocol"] }
+tauri = "2"
 tauri-plugin-updater = "2"
 portable-pty = "0.9"
 vt100 = "0.16"

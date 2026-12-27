@@ -5,6 +5,8 @@ export function look() {
     "button, a[href], input, select, textarea, summary, [role=button], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab], [role=option], [role=switch], [role=checkbox], [role=radio], [role=separator][tabindex]";
   // A program chooses the text and the colours inside a terminal.
   const theirs = (el) => !!el.closest(".xterm");
+  // One line of a result on a card. The card opens the whole of it.
+  const excerpt = (el) => !!el.closest(".step-line");
   const seen = (el) => {
     const box = el.getBoundingClientRect();
     return (
@@ -130,6 +132,7 @@ export function look() {
       if (ratio < (large ? 3 : 4.5))
         misses.contrast.push(`${where(el)} ${ratio.toFixed(2)}:1`);
     }
+    if (excerpt(el)) continue;
     // Cut text is fine when a person can still read all of it: a tooltip has
     // it, or the box scrolls.
     for (let box = el; box && box !== document.body; box = box.parentElement) {
@@ -141,7 +144,7 @@ export function look() {
       if (/auto|scroll/.test(overflowX + overflowY)) break;
       if (!wide && !tall) continue;
       if (!el.closest("[title]")?.title && !box.querySelector("[title]"))
-        misses.cut.push(where(el));
+        misses.cut.push(where(box));
       break;
     }
   }
@@ -169,7 +172,12 @@ export function look() {
     ].some(([x, y]) => belongs(document.elementFromPoint(x, y), el));
     const x = (part.left + part.right) / 2;
     const y = (part.top + part.bottom) / 2;
-    if (!belongs(document.elementFromPoint(x, y), el)) {
+    const top = document.elementFromPoint(x, y);
+    // A menu, a dialog or a small box that a person opened lies over the page.
+    if (top?.closest("[role=menu], [role=dialog], dialog form, dialog aside")) {
+      if (!belongs(top, el)) continue;
+    }
+    if (!belongs(top, el)) {
       // A panel over the whole control hides it, and nobody aims at it.
       if (inside) misses.covered.push(where(el));
       continue;
@@ -177,6 +185,8 @@ export function look() {
     // WCAG 2.5.8: 24 by 24 pixels, or a circle of 24 pixels around it that
     // meets no other control. A link in a sentence is free.
     if (box.width >= 23.5 && box.height >= 23.5) continue;
+    // A line between two areas is thin on every platform, and has keys.
+    if (el.matches("[role=separator]")) continue;
     if (el.matches("a") && getComputedStyle(el).display === "inline") continue;
     const reach = [
       [x - 11.5, y],

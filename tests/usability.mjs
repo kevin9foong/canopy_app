@@ -61,6 +61,8 @@ async function serve() {
 async function open(browser, origin, { size = sizes[0], theme = "dark" } = {}) {
   const context = await browser.newContext({
     viewport: size,
+    // A focus mark that fades in would look as if it were missing.
+    reducedMotion: "reduce",
     permissions: ["clipboard-read", "clipboard-write"],
   });
   const page = await context.newPage();
@@ -85,39 +87,50 @@ const note = (flow, metric, where, misses) =>
   results.push(...misses.map((miss) => ({ flow, metric, where, miss })));
 const measured = {};
 const tasks = [];
+
+async function inspect(flow, { name, show, size, theme }) {
+  const at = `${name} ${size.width}x${size.height} ${theme}`;
+  const view = await open(browser, site.origin, { size, theme });
+  const { page } = view;
+  try {
+    await show(page, site.origin);
+    await page.waitForTimeout(250);
+    for (const [kind, misses] of Object.entries(await page.evaluate(look)))
+      note(flow, kind, at, misses);
+    measured[flow].states++;
+    if (theme === "dark" && size !== sizes[2]) {
+      const picture = `usability-${flow}-${name}-${size.width}.png`;
+      await page.screenshot({
+        path: join(evidence, picture.replaceAll(" ", "-")),
+      });
+      const { visited, unmarked, hidden } = await tabThrough(page);
+      measured[flow].stops += visited.length;
+      note(flow, "focus mark", at, unmarked);
+      note(flow, "focus hidden", at, hidden);
+    }
+  } catch (error) {
+    note(flow, "broken", at, [error.message.split("\n")[0]]);
+  }
+  note(flow, "broken", at, view.errors);
+  await view.close();
+}
+
 try {
   await mkdir(evidence, { recursive: true });
   for (const [flow, { states, keyTasks }] of Object.entries(flows)) {
     if (option("flow") && option("flow") !== flow) continue;
     measured[flow] = { states: 0, stops: 0, slowest: 0 };
-    for (const [name, show] of Object.entries(states))
-      for (const size of sizes)
-        for (const theme of themes) {
-          const at = `${name} ${size.width}x${size.height} ${theme}`;
-          const view = await open(browser, site.origin, { size, theme });
-          try {
-            await show(view.page, site.origin);
-            await view.page.waitForTimeout(250);
-            const seen = await view.page.evaluate(look);
-            for (const [kind, misses] of Object.entries(seen))
-              note(flow, kind, at, misses);
-            measured[flow].states++;
-            if (size !== sizes[2]) {
-              if (theme === "dark" && size === sizes[0])
-                await view.page.screenshot({
-                  path: join(evidence, `usability-${flow}-${name}.png`),
-                });
-              const { visited, unmarked, hidden } = await tabThrough(view.page);
-              measured[flow].stops += visited.length;
-              note(flow, "focus mark", at, unmarked);
-              note(flow, "focus hidden", at, hidden);
-            }
-          } catch (error) {
-            note(flow, "broken", at, [error.message.split("\n")[0]]);
-          }
-          note(flow, "broken", at, view.errors);
-          await view.close();
-        }
+    const views = Object.entries(states).flatMap(([name, show]) =>
+      sizes.flatMap((size) =>
+        themes.map((theme) => ({ name, show, size, theme })),
+      ),
+    );
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (let next = views.shift(); next; next = views.shift())
+          await inspect(flow, next);
+      }),
+    );
     for (const { name, budget, start, run } of keyTasks) {
       const view = await open(browser, site.origin);
       const user = person(view.page);

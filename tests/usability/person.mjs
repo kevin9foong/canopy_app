@@ -56,6 +56,11 @@ export function person(page) {
  * without the keyboard, and those that have it while something covers them. */
 export async function tabThrough(page, limit = 80) {
   await page.evaluate(() => {
+    // A program in a terminal gets the Tab key, so start at the first control.
+    if (document.activeElement.closest(".xterm"))
+      [...document.querySelectorAll("button")]
+        .find((el) => el.checkVisibility())
+        ?.focus();
     const marks = (el) =>
       ["", "::before", "::after"]
         .map((part) => {
@@ -78,6 +83,8 @@ export async function tabThrough(page, limit = 80) {
     let last;
     const stops = new Set();
     window.usability.stop = () => {
+      // Tab can move inside one control, such as a field for a time.
+      if (last && document.activeElement === last.el) return {};
       const left = last && {
         name: last.name,
         marked: around(last.el) !== last.looks,
@@ -107,8 +114,7 @@ export async function tabThrough(page, limit = 80) {
   const hidden = [];
   for (let i = 0; i < limit; i++) {
     await page.keyboard.press("Tab");
-    // A focus mark can fade in.
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(30);
     const stop = await page.evaluate(() => window.usability.stop());
     if (stop.left && !stop.left.marked) unmarked.push(stop.left.name);
     if (stop.end) break;

@@ -1,0 +1,141 @@
+import { busy, button, desk, first, focused, pane, sidebar } from "./desk.mjs";
+
+// A person opens shells for a few repos, splits them, names them and comes
+// back to them.
+const dialog = (page) => page.getByRole("dialog");
+
+export const states = {
+  "first run": first,
+  busy,
+  async split(page, origin) {
+    await first(page, origin);
+    await page.keyboard.press("Meta+d");
+    await focused(page, 2);
+    await page.keyboard.press("Meta+Shift+D");
+    await focused(page, 3);
+  },
+  async "pane menu"(page, origin) {
+    await busy(page, origin);
+    await button(page, "Pane actions").click();
+    await page.getByRole("menu").first().waitFor();
+  },
+  async "tab menu"(page, origin) {
+    await busy(page, origin);
+    await sidebar(page)
+      .getByRole("button", { name: /npm test/ })
+      .first()
+      .click({ button: "right" });
+    await page.getByRole("menu").first().waitFor();
+  },
+  async settings(page, origin) {
+    await first(page, origin);
+    await page.keyboard.press("Meta+Comma");
+    await dialog(page).waitFor();
+  },
+  async shortcuts(page, origin) {
+    await first(page, origin);
+    await page.keyboard.press("Meta+Slash");
+    await dialog(page).waitFor();
+  },
+  async "new project"(page, origin) {
+    await busy(page, origin);
+    await button(page, "New project…").click();
+    await dialog(page).waitFor();
+  },
+  async "no tab"(page, origin) {
+    await first(page, origin);
+    await desk(page, "idle", 1);
+    await page.keyboard.press("Meta+w");
+    await pane(page, 1).waitFor({ state: "detached" });
+  },
+};
+
+export const keyTasks = [
+  {
+    name: "Split a terminal",
+    budget: 1,
+    start: first,
+    async run(user, page) {
+      await user.press("Meta+d");
+      await focused(page, 2);
+    },
+  },
+  {
+    name: "Make a project with a folder, with the keyboard",
+    budget: 5,
+    start: first,
+    async run(user, page) {
+      const at = (words) =>
+        page.evaluate(
+          (words) => document.activeElement.innerText?.includes(words),
+          words,
+        );
+      await user.press("Meta+Shift+S");
+      await page.waitForTimeout(100);
+      for (let i = 0; i < 30 && !(await at("New project")); i++)
+        await user.press("ArrowDown");
+      await user.press("Enter");
+      await dialog(page).waitFor();
+      await user.type("Atlas");
+      const folders = dialog(page).getByRole("combobox", { name: "Folders" });
+      for (let i = 0; i < 9; i++) {
+        if (await folders.evaluate((el) => el === document.activeElement))
+          break;
+        await user.press("Tab");
+      }
+      await user.type("/code/atlas");
+      await user.press("Enter");
+      if (await dialog(page).count()) await user.press("Meta+Enter");
+      await page.waitForTimeout(200);
+      if (await dialog(page).count()) await user.press("Enter");
+      await sidebar(page).getByRole("heading", { name: "Atlas" }).waitFor();
+      if (await dialog(page).count()) await user.press("Escape");
+    },
+  },
+  {
+    name: "Go to a tab by its name, with the keyboard",
+    budget: 3,
+    start: busy,
+    async run(user, page) {
+      await user.press("Meta+Shift+S");
+      await page.waitForTimeout(100);
+      const at = () =>
+        page.evaluate(() =>
+          /codex/.test(
+            document.activeElement.getAttribute("aria-label") +
+              document.activeElement.innerText,
+          ),
+        );
+      await user.type("cod");
+      await page.waitForTimeout(100);
+      for (let i = 0; i < 20 && !(await at()); i++) await user.press("ArrowUp");
+      await user.press("Enter");
+      await focused(page, 2);
+    },
+  },
+  {
+    name: "Close a tab and open it again",
+    budget: 2,
+    start: busy,
+    async run(user, page) {
+      await desk(page, "idle", 6);
+      await user.press("Meta+w");
+      await pane(page, 6).waitFor({ state: "detached" });
+      await user.press("Meta+Shift+T");
+      await focused(page, 7);
+    },
+  },
+  {
+    name: "Change the theme",
+    budget: 3,
+    start: first,
+    async run(user, page) {
+      await user.press("Meta+Comma");
+      await user.click(
+        dialog(page).getByText("Light", { exact: true }).first(),
+      );
+      await user.press("Escape");
+      await focused(page, 1);
+    },
+  },
+];

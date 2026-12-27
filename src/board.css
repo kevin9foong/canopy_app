@@ -678,9 +678,161 @@
   resize: vertical;
   line-height: 1.5;
 }
+.prompt-field {
+  position: relative;
+}
+.prompt-field [role="status"] {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.prompt-field [role="listbox"] {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 264px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  list-style: none;
+}
+.prompt-field [role="option"] {
+  display: flex;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+}
+.prompt-field [role="option"][aria-selected="true"] {
+  background: var(--hover);
+}
+.prompt-field [role="option"] :is(span, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-field [role="option"] span {
+  flex: none;
+  max-width: 100%;
+}
+.prompt-field [role="option"] small {
+  color: var(--muted);
+  font-size: inherit;
+}
 .side ::placeholder {
   color: var(--muted);
   opacity: 1;
+}
+.task-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.side-body section .task-images {
+  margin-top: 8px;
+}
+.task-images li {
+  position: relative;
+  display: grid;
+  min-width: 56px;
+  height: 56px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page);
+}
+.task-images img {
+  height: 100%;
+  max-width: 120px;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.task-images small {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bar);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.task-images [role="alert"] {
+  align-self: center;
+  padding: 0 8px;
+}
+.task-board .task-images button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bar);
+}
+.task-images svg {
+  width: 10px;
+  height: 10px;
+}
+.task-images path,
+.folder-list path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.task-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
+}
+.side form .task-folder label {
+  grid-column: 1 / -1;
+}
+.task-folder > div {
+  position: relative;
+}
+.side .task-folder input {
+  height: 100%;
+}
+.task-folder > div:has(.folder-list) input {
+  padding-right: 32px;
+}
+/* The list looks like the arrow of the field, and opens as a menu. */
+.folder-list {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 28px;
+  color: var(--muted);
+}
+.folder-list svg {
+  position: absolute;
+  inset: 0;
+  width: 14px;
+  height: 14px;
+  margin: auto;
+  pointer-events: none;
+}
+.task-board .folder-list select {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  color: transparent;
+  cursor: pointer;
+}
+.folder-list option {
+  color: var(--ink);
+  background: var(--page);
 }
 .agents {
   display: flex;

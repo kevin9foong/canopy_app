@@ -109,6 +109,10 @@ Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offli
 
 `tasks.sqlite` keeps every attempt. An older Canopy refuses to open the file after this version has used it.
 
+`src/suggest.rs` completes the prompt of a task on macOS. It asks Claude Code (`initialize`, with hooks and MCP servers off) and Codex (`skills/list` of `codex app-server`) for their skills, which starts no model. For a command, it starts the person's zsh with `src/shell/complete`, which puts the text in the line editor, writes the matches to a file and exits before the line can run.
+
+`src/task_images.rs` keeps the images of tasks as files in `task-images` in the profile, and a task holds their paths and numbers. The marker `[Image #2]` in the instruction is the place of image number 2. The instruction of a command has the path in that place. At the first use after a start, it deletes the images that no task and no unsaved task names. `orchestration/src/prompt.rs` sends Claude Code a `stream-json` message with each image after its marker, and then the whole prompt, because Claude Code reads `/skill` and `@file` only in the last text. Codex gets them as `--image` arguments and names them `[Image #1]`, `[Image #2]` in that order, so its markers get those numbers. Canopy sends the images itself, because Claude Code does not read files outside the folder of the task without permission. The managed Codex on Windows takes no images.
+
 `node dev.mjs scenario browser` drives the page with simulated agents from `tests/browser/overnight.ts`. On Windows, `node dev.mjs scenario tasks` drives the real app: a chain, a failure and a retry, a closed window, stop, and a crash. `cargo test --locked --bin canopy installed_agents -- --ignored` runs your own Claude Code and Codex, and uses your account.
 
 ## Release checks

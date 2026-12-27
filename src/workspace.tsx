@@ -243,6 +243,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       });
   }, [native, catalog, layouts]);
   const bindings = new Map(projects.bindings.map((b) => [b.id, b]));
+  // The project and the folder of the pane in use.
+  const at = bindings.get(active!);
+  const here = projects.projects.find((p) => p.id === at?.project);
   // The tabs of no project come first, and then those of each project, folder
   // by folder. The strip and the keys take the same order, and so does
   // `beside` in registry.rs.
@@ -1619,7 +1622,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }
           busy={switching}
           error={error}
-          choose={manager.chooseFolders}
+          choose={
+            manager.chooseFolders && (() => manager.chooseFolders!(false))
+          }
           close={() => showProjectDialog()}
           save={(name, folders) =>
             void apply(
@@ -1736,12 +1741,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             managed={manager.managed}
             visibleBoard={!board.hidden}
             queue={manager.queue}
+            taskImages={manager.taskImages}
+            chooseFolders={manager.chooseFolders}
+            suggest={manager.suggest}
             projects={projects.projects}
-            current={
-              projects.projects.find(
-                (p) => p.id === bindings.get(active!)?.project,
-              )?.name ?? ""
-            }
+            current={here?.name ?? ""}
+            folder={at && here?.folders[at.folder]}
             inTerminal={native ? inTerminal : undefined}
             openLink={(url) => void manager.open?.(url)}
             initialText={board.initialText}

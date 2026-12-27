@@ -61,8 +61,19 @@ async function exercise(root, scale) {
     tasks().getByRole("complementary", { name, exact: true });
   const status = (id, state) =>
     tasks().locator(`[data-task="${id}"][data-status="${state}"]`).waitFor();
-  const open = (id) =>
-    tasks().locator(`[data-task="${id}"] .step-card`).click();
+  // In a narrow window the panel covers the tasks until a person closes it.
+  async function list() {
+    const close = button("Close task");
+    if (await close.isVisible()) await close.click();
+  }
+  async function open(id) {
+    await list();
+    await tasks().locator(`[data-task="${id}"] .step-card`).click();
+  }
+  async function after(name) {
+    await list();
+    await button("Add a task after " + name).click();
+  }
   const file = (name) => join(profile.cwd, name);
   const lines = () =>
     fs.existsSync(file("log.txt"))
@@ -148,9 +159,9 @@ async function exercise(root, scale) {
     // Build a chain: each next task starts from the one before it.
     await button("Create the first task").click();
     await write("Prepare", "echo prepare>>log.txt");
-    await button("Add a task after Prepare").click();
+    await after("Prepare");
     await write("Check", "if exist fixed (echo check>>log.txt) else exit 1");
-    await button("Add a task after Check").click();
+    await after("Check");
     await write("Publish", "echo publish>>log.txt");
     assert.deepEqual(lines(), []);
 
@@ -164,6 +175,7 @@ async function exercise(root, scale) {
       .locator('[data-task="3"]')
       .getByText("Waits for “Check”")
       .waitFor();
+    await list();
     await capture("needs-you");
     fs.writeFileSync(file("fixed"), "");
     await button("1 needs you").click();
@@ -171,6 +183,7 @@ async function exercise(root, scale) {
     await status(3, "done");
     assert.deepEqual(lines(), ["prepare", "check", "publish"]);
     await until("sleep request released", () => marker("released"));
+    await list();
     await capture("done");
 
     // The work goes on without a window. A task added after one that runs
@@ -184,7 +197,7 @@ async function exercise(root, scale) {
     await until("sleep request", () => marker("awake"));
     const pid = Number(await until("process", () => lines()[3]));
     assert(alive(pid));
-    await button("Add a task after Wait").click();
+    await after("Wait");
     await write("Last", "echo last>>log.txt", "Add and run");
     await status(5, "queued");
     execFileSync(

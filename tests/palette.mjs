@@ -289,6 +289,9 @@ async function exercise(root, scale) {
     else await board().getByText("No tasks in Canopy yet").waitFor();
   }
   async function closeBoard() {
+    // The panel of the last task that was open closes before the page.
+    const panel = button("Close task");
+    if (await panel.isVisible()) await panel.click();
     await key("Escape");
     await hidden(board());
   }

@@ -119,6 +119,24 @@
 .workspace nav .new-output.bell {
   color: #efcb82;
 }
+/* A program that waits for an answer: its bell, and the name of its tab. */
+.workspace footer button.new-output.bell {
+  min-width: 0;
+  gap: 6px;
+  color: #efcb82;
+}
+.workspace footer .bell .tab-bell {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.workspace footer .bell span {
+  max-width: 24ch;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 @media (forced-colors: active) {
   .workspace nav button[aria-current] {
     border-inline-start: 3px solid Highlight;

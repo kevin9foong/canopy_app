@@ -113,8 +113,18 @@ export async function lost(page, origin) {
     .locator(".xterm-rows > div")
     .filter({ hasText: "All 214 tests pass." });
   await last.waitFor();
-  const bottom = await last.boundingBox();
-  assert.ok(bottom.y + bottom.height <= (await over.boundingBox()).y);
+  // The empty rows that lift the text can come a moment after the message.
+  await page.waitForFunction(() => {
+    const pane = document.querySelector('[data-pane="2"]');
+    const text = [...pane.querySelectorAll(".xterm-rows > div")].find((row) =>
+      row.textContent.includes("All 214 tests pass."),
+    );
+    const message = pane.querySelector(".terminal-stopped");
+    return (
+      text?.getBoundingClientRect().bottom <=
+      message.getBoundingClientRect().top
+    );
+  });
   // Its text can still be searched.
   await focused(2);
   await press("Control+Shift+f");

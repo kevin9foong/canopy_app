@@ -15,7 +15,14 @@ import {
 } from "./pane-menu";
 import { UsageMeter, useUsage } from "./usage-meter";
 import { UpdateNotice, useUpdate } from "./update-banner";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
@@ -69,6 +76,11 @@ const refreshError = "Could not refresh projects. Retrying…";
 // the person reads or types.
 type ProjectDialogState =
   { kind: "new" } | { kind: "edit" | "delete"; project: ProjectV1 };
+
+// A key moved the keyboard, so its place shows. Without this, a browser hides
+// the mark on a row that the person clicked before. TypeScript does not know
+// the option yet.
+const marked = { preventScroll: false, focusVisible: true } as FocusOptions;
 
 // The place of a pane in the layout. The pane's own element comes and goes
 // with its place, and the terminal inside it stays whole.
@@ -206,6 +218,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   });
 
   const selected = useRef<HTMLButtonElement>(null);
+  // The row in view stays in sight when the sidebar gets shorter.
+  const watchRows = useCallback((nav: HTMLElement | null) => {
+    if (!nav) return;
+    let height = nav.clientHeight;
+    const sized = new ResizeObserver(() => {
+      if (height === nav.clientHeight) return;
+      height = nav.clientHeight;
+      selected.current?.scrollIntoView({ block: "nearest" });
+    });
+    sized.observe(nav);
+    return () => sized.disconnect();
+  }, []);
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [layouts, setLayouts] = useState<Record<number, Tree>>({});
   // The pane of a tab that hides the other panes of its tab.
@@ -1173,7 +1197,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       .querySelector<HTMLElement>(
                         ".workspace nav :is(.open-folder, .new-project)",
                       )
-                      ?.focus();
+                      ?.focus(marked);
                   }
                 : undefined;
     const panes = group.ids;
@@ -1229,7 +1253,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             .querySelector<HTMLElement>(
               '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
             )
-            ?.focus();
+            ?.focus(marked);
         };
       case "group.previous":
         return () => showGroup(cycle(groups, group, -1).id);
@@ -1518,6 +1542,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const sidebar = (
     <>
       <nav
+        ref={watchRows}
         style={{ width: terminals.width }}
         aria-label="Terminals"
         aria-keyshortcuts="Control+PageUp Control+PageDown"

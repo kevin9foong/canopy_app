@@ -177,7 +177,17 @@ export function TabStrip({
     };
     mark();
     strip.addEventListener("scroll", mark, { passive: true });
-    const sized = new ResizeObserver(mark);
+    let width = strip.clientWidth;
+    const sized = new ResizeObserver(() => {
+      // The tab in view stays in sight when the window gets smaller.
+      if (width !== strip.clientWidth)
+        current.current?.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+        });
+      width = strip.clientWidth;
+      mark();
+    });
     sized.observe(strip);
     return () => {
       strip.removeEventListener("scroll", mark);

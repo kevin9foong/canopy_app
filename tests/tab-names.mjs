@@ -170,6 +170,51 @@ export async function tabNames(page, origin) {
   assert.equal(await item(), "Move to “Atlas”");
   await press("Enter");
   await focused(7);
+  // The key for the list shows where the keyboard is, also after a click on
+  // the same row.
+  await nav.locator('[data-tab="3"]').click();
+  await focused(3);
+  await press("Meta+Shift+s");
+  const row = nav.locator('[data-tab="3"]');
+  await row.and(page.locator(":focus")).waitFor();
+  assert.notEqual(
+    await row.evaluate((node) => getComputedStyle(node).outlineStyle),
+    "none",
+  );
+  await press("Escape");
+  await focused(3);
+
+  // The tab in view stays in sight when the window gets smaller, in the
+  // sidebar and in the strip.
+  const within = (list, item) =>
+    page.waitForFunction(
+      ([list, item]) => {
+        const [out, one] = [list, item].map((query) =>
+          document.querySelector(query).getBoundingClientRect(),
+        );
+        return (
+          one.left >= out.left - 1 &&
+          one.right <= out.right + 1 &&
+          one.top >= out.top - 1 &&
+          one.bottom <= out.bottom + 1
+        );
+      },
+      [list, item],
+    );
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  for (let id = 8; id <= 15; id++) {
+    await press("Meta+t");
+    await focused(id);
+  }
+  await within(".workspace nav", 'nav [aria-current="true"]');
+  await page.setViewportSize({ width: 700, height: 420 });
+  await within(".workspace nav", 'nav [aria-current="true"]');
+  await press("Meta+b");
+  await nav.waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await within("[role=tablist]", ".tab[data-current]");
+  await page.setViewportSize({ width: 700, height: 420 });
+  await within("[role=tablist]", ".tab[data-current]");
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);
   console.log(

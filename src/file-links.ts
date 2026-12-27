@@ -153,3 +153,11 @@ export function fileBeside(
   if (drive || /^~?\//.test(path) || !document) return path;
   return document.slice(0, document.search(/[^\\/]*$/)) + path;
 }
+
+/** The file of this computer that a link in terminal text names, if Preview
+ * shows that kind of file. */
+export function linkedFile(uri: string): string | undefined {
+  const path = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(uri)?.[1];
+  // "/C:/a.png" is the path of a file on a Windows drive.
+  return path && fileBeside(undefined, path.replace(/^\/(?=[a-z]:\/)/i, ""));
+}

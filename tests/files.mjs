@@ -639,6 +639,136 @@ export async function files(page, origin, capture) {
     await focused();
     await red(true);
 
+    // Claude Code puts a picture in its text: it sends the file under a
+    // number, in parts, and writes cells whose colour is that number.
+    const painted = (left, top, right, bottom) =>
+      page.waitForFunction(
+        (box) => {
+          const layer = document.querySelector("canvas.placeholder-layer");
+          const screen = document.querySelector(".xterm-screen");
+          const row = document.querySelector(".xterm-rows > div");
+          if (!layer?.width) return !box[2];
+          const high = row.getBoundingClientRect().height;
+          // The width of one character, from a full row of the terminal.
+          const wide = screen.clientWidth / window.columns;
+          const dense = layer.width / screen.clientWidth;
+          const { data } = layer
+            .getContext("2d")
+            .getImageData(0, 0, layer.width, layer.height);
+          const seen = [Infinity, Infinity, 0, 0];
+          for (let at = 0; at < data.length; at += 4)
+            if (data[at] > 200 && data[at + 1] < 50 && data[at + 3] === 255) {
+              const x = (at / 4) % layer.width;
+              const y = Math.floor(at / 4 / layer.width);
+              seen[0] = Math.min(seen[0], x);
+              seen[1] = Math.min(seen[1], y);
+              seen[2] = Math.max(seen[2], x + 1);
+              seen[3] = Math.max(seen[3], y + 1);
+            }
+          if (!box[2]) return !seen[2];
+          return box.every(
+            (edge, n) =>
+              Math.abs(seen[n] - edge * (n % 2 ? high : wide) * dense) <= 2,
+          );
+        },
+        [left, top, right, bottom],
+      );
+    await say("\x1bc");
+    await page.evaluate(() => {
+      window.columns = window.canopyFixture
+        .inspect()
+        .requests.findLast((r) => r.kind === "resize").cols;
+    });
+    // Two rows of cells. A cell has a mark for its row and its column.
+    const mark = [..."\u0305\u030d\u030e\u0310\u0312\u033d"];
+    const cells = (columns) =>
+      [0, 1]
+        .map(
+          (row) =>
+            "|\x1b[38;2;1;2;3m" +
+            mark
+              .slice(0, columns)
+              .map((column) => "\u{10EEEE}" + mark[row] + column)
+              .join("") +
+            "\x1b[39m|",
+        )
+        .join("\r\n");
+    const number = 0x010203;
+    const sent = (placed) =>
+      `\x1b_Ga=T,U=1,q=2,f=100,i=${number},${placed},m=1;${png.slice(0, 40)}\x1b\\` +
+      `\x1b_Gm=0,q=2;${png.slice(40)}\x1b\\`;
+    // The picture is square, so it is as wide as its two rows are high.
+    const square = await page.evaluate(() => {
+      const row = document.querySelector(".xterm-rows > div");
+      const wide =
+        document.querySelector(".xterm-screen").clientWidth / window.columns;
+      return (2 * row.getBoundingClientRect().height) / wide;
+    });
+    const from = 1 + (6 - square) / 2;
+    assert(square < 6);
+    await say(sent("c=6,r=2") + cells(6) + "\r\nbelow");
+    await painted(from, 0, from + square, 2);
+    // The text after the picture stays in its column, as in a row of text.
+    const edge = (text) =>
+      page.evaluate((text) => {
+        const row = [...document.querySelectorAll(".xterm-rows > div")].find(
+          (row) => row.textContent.replace(/[^|x]/gu, "") === text,
+        );
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node; (node = walker.nextNode());) {
+          const at = node.data.lastIndexOf("|");
+          if (at < 0) continue;
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+        }
+        return range.getBoundingClientRect().left;
+      }, text);
+    await say("\r\n|xxxxxx|");
+    await page.locator(".xterm-rows").filter({ hasText: "|xxxxxx|" }).waitFor();
+    assert(Math.abs((await edge("||")) - (await edge("|xxxxxx|"))) < 1);
+    // The picture goes where its text goes.
+    await say("\x1b[H\x1b[3L");
+    await painted(from, 3, from + square, 5);
+    // The program takes the picture away, and shows another in its place.
+    await say(`\x1b_Ga=d,d=I,i=${number},q=2\x1b\\`);
+    await painted(0, 0, 0, 0);
+    await say(sent("c=6,r=2"));
+    await painted(from, 3, from + square, 5);
+    // A visit to another tab keeps it.
+    await page.keyboard.press("Meta+2");
+    await page.locator('[data-pane="2"][data-focused=true]').waitFor();
+    await page.keyboard.press("Meta+1");
+    await focused();
+    await painted(from, 3, from + square, 5);
+    // A file that is no picture shows nothing, and the next one shows.
+    await say(`\x1b_Ga=T,U=1,f=100,i=${number},c=6,r=2;bm90IGEgcG5n\x1b\\`);
+    await painted(0, 0, 0, 0);
+    await say(sent("c=6,r=2"));
+    await painted(from, 3, from + square, 5);
+    await say("\x1b[2J\x1b[H");
+    await painted(0, 0, 0, 0);
+
+    // The text of a link to an image opens the image in Preview.
+    await say(
+      "\x1b]8;;file:///pictures/2.png\x1b\\[Image #2]\x1b]8;;\x1b\\ " +
+        "\x1b]8;;file:///bin/run.sh\x1b\\[Script]\x1b]8;;\x1b\\\r\n",
+    );
+    await page.evaluate(
+      (png) => window.canopyDesk.file("/pictures/2.png", png, true),
+      png,
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "[Script]" }).waitFor();
+    const reads = (await read()).length;
+    await click("[Script]", modifier);
+    // The space in a link is drawn as another character, so look past it.
+    await click("#2]");
+    assert.equal((await read()).length, reads);
+    await click("#2]", modifier);
+    await dialog.waitFor();
+    assert.equal((await read()).at(-1), "1 /pictures/2.png");
+    await close();
+
     // On a display with two device pixels for each point, the picture
     // layer has the device pixels and shows at the size of the screen. A
     // picture is as large on the screen as on a display with one.

@@ -70,7 +70,7 @@ export function overnight(client: Client): SessionManager {
         task: id,
         id: attempts.length + 1,
         run: attempts.length + 1,
-        revision: 1,
+        revision: cards.find((c) => c.id === id)!.revision,
         provider,
         cwd,
         session: "session-" + id,

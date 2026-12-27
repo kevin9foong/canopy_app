@@ -106,6 +106,12 @@ export function TaskPanel({
   const after = before(draft)
     .map((source) => all.get(source)?.card.draft.title)
     .filter(Boolean);
+  // Someone who comes back reads the prompt as the one that the agent has.
+  const missed =
+    (phase === "running" || activity?.status === "waiting") &&
+    latest &&
+    latest.id === activity?.attempt &&
+    latest.revision < card.revision;
   const session =
     latest &&
     latest.provider !== "shell" &&
@@ -150,6 +156,12 @@ export function TaskPanel({
         )}
         <section>
           <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
+          {missed && (
+            <p className="panel-quiet">
+              This run started before the last change. When it ends, run the
+              task again.
+            </p>
+          )}
           <pre className="panel-prompt" dir="auto">
             {draft.instruction}
           </pre>

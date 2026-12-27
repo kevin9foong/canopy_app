@@ -634,6 +634,9 @@
   color: var(--muted);
   line-height: 1.5;
 }
+.panel-quiet + pre {
+  margin-top: 8px;
+}
 .side dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

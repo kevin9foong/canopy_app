@@ -78,7 +78,16 @@ export async function overnight(page, capture) {
   await form.getByText("The tasks after it wait for that.").waitFor();
   assert.equal(await button("Save and run", form).count(), 0);
   await capture("tasks-edit-running");
-  await button("Cancel", form).click();
+  // The panel says the same beside the new prompt, also to a person who comes
+  // back later. The agent beside it has its prompt as it is.
+  await form.locator("textarea").fill("Build the client in TypeScript.");
+  await button("Save task", form).click();
+  const before = "This run started before the last change.";
+  await panel("Build the client").getByText(before).waitFor();
+  await capture("tasks-old-prompt");
+  await open(3);
+  await panel("Build the page").getByText("Started").waitFor();
+  assert.equal(await panel("Build the page").getByText(before).count(), 0);
 
   // A task added after one that runs joins the run.
   await step(5).hover();

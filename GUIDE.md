@@ -173,7 +173,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 - **Edit** changes the prompt first. **Save and run** then starts it over with the new prompt.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
-You can also edit a task that runs. That run does not get the change, so run the task again when it ends. The tasks after it wait for that.
+You can also edit a task that runs. That run does not get the change, and its panel says so. Run the task again when it ends. The tasks after it wait for that.
 
 **Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
 

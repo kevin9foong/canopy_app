@@ -166,19 +166,18 @@ try {
 
 console.table(tasks);
 console.table(measured);
-const kinds = {};
-for (const { flow, metric, miss } of results)
-  ((kinds[flow] ??= {})[metric] ??= new Set()).add(miss);
-for (const [flow, metrics] of Object.entries(kinds))
-  for (const [metric, misses] of Object.entries(metrics)) {
-    console.log(`\n${flow}: ${metric} (${misses.size})`);
-    for (const miss of misses) {
-      const { where } = results.find(
-        (r) => r.flow === flow && r.metric === metric && r.miss === miss,
-      );
-      console.log(`  ${miss}  [${where}]`);
-    }
-  }
+// One control can miss in many states. It counts once, and each task counts.
+const each = ["actions", "response", "focus lost", "broken"];
+const kinds = new Map();
+for (const { flow, metric, miss, where } of results) {
+  const kind = `${flow}: ${metric}`;
+  if (!kinds.has(kind)) kinds.set(kind, new Map());
+  const key = each.includes(metric) ? miss + where : miss;
+  if (!kinds.get(kind).has(key))
+    kinds.get(kind).set(key, `  ${miss}  [${where}]`);
+}
+for (const [kind, misses] of kinds)
+  console.log([`\n${kind} (${misses.size})`, ...misses.values()].join("\n"));
 await writeFile(
   join(evidence, "usability.json"),
   JSON.stringify({ tasks, measured, results }, null, 2) + "\n",

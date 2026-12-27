@@ -719,7 +719,7 @@ export function Board({
             {elsewhere || "No project"} needs you
           </button>
         )}
-        {lost && <span role="alert">Live updates stopped</span>}
+        {lost && <span role="alert">Live updates stopped, trying again…</span>}
         <span className="board-space" />
         {busy.length > 0 && (
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>

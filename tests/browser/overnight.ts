@@ -13,6 +13,8 @@ export type Agents = {
   save?: Promise<void>;
   /** Refuse to give the tasks, as while another program holds the database. */
   locked?: boolean;
+  /** Refuse to say what the tasks do now. */
+  blind?: boolean;
   /** What the folder picker answers next. */
   picks: string[];
   /** The instruction and images of a saved task. */
@@ -240,6 +242,7 @@ export function overnight(client: Client): SessionManager {
       start();
     },
     async progress(action) {
+      if (agents.blind) throw Error("database is locked");
       if (action.kind === "details")
         return {
           activity: [],

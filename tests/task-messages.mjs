@@ -104,11 +104,17 @@ export async function taskMessages(page, origin, capture) {
   await tasks.waitFor({ state: "hidden" });
   await page.evaluate(() => (window.agents.locked = true));
   await page.getByRole("button", { name: /^Tasks/ }).click();
-  await inView("Could not load the tasks.");
+  await inView("Could not load the tasks. Another program uses the task data.");
   await page.evaluate(() => (window.agents.locked = false));
   await button("Try again").click();
   await tasks.getByRole("alert").waitFor({ state: "detached" });
   await card(8).waitFor();
+
+  // The page goes on trying when it cannot read what the tasks do.
+  await page.evaluate(() => (window.agents.blind = true));
+  await inView("Live updates stopped, trying again…");
+  await page.evaluate(() => (window.agents.blind = false));
+  await tasks.getByRole("alert").waitFor({ state: "detached" });
 
   // A form says above its buttons why it did not save, and keeps the text. The
   // one for an agent is the longest.
@@ -128,7 +134,9 @@ export async function taskMessages(page, origin, capture) {
     await form.locator("textarea").pressSequentially("Not lost");
     await tasks.getByRole("alert").waitFor({ state: "detached" });
     await button("Save task", form).click();
-    await inView("Could not save the task. Try again.");
+    await inView(
+      "Could not save the task. Another program uses the task data.",
+    );
     await capture("task-not-saved-" + size.width);
     await page.evaluate(() => (window.agents.locked = false));
     assert.equal(await form.locator("textarea").inputValue(), "Not lost");

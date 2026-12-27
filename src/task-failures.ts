@@ -5,6 +5,8 @@ const read = (reason: unknown) => {
   const text = (reason instanceof Error ? reason.message : String(reason))
     .replace(/ \(os error \d+\)$/, "")
     .trim();
+  if (text.includes("database is locked"))
+    return "Another program uses the task data. Try again in a moment.";
   return /[.!?]$/.test(text) ? text : text + ".";
 };
 

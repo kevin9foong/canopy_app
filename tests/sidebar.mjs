@@ -21,6 +21,8 @@ export async function sidebar(page, origin) {
   const opacity = (locator) =>
     locator.evaluate((node) => Number(getComputedStyle(node).opacity));
 
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
   await page.goto(origin + "/index.html?platform=mac&projects#tabs");
   await page.reload();
   await page.evaluate((key) => localStorage.removeItem(key), key);
@@ -64,6 +66,64 @@ export async function sidebar(page, origin) {
   assert.equal(await row(3).getAttribute("aria-current"), "true");
   await focused(3);
 
+  // With no tab left, the projects are still there to start from, also for a
+  // person who uses the tab strip.
+  await press("Meta+b");
+  await nav.waitFor({ state: "detached" });
+  const choice = await page.evaluate((key) => localStorage.getItem(key), key);
+  for (const id of [1, 3]) await desk("end", id);
+  await page.getByText("No tabs in this window").waitFor();
+  const create = page.getByRole("button", { name: "New tab ⌘T" });
+  assert.ok(await create.evaluate((n) => n === document.activeElement));
+  await nav.getByRole("heading", { name: "Atlas" }).waitFor();
+  assert.equal(await nav.getByRole("heading", { name: "Scratch" }).count(), 0);
+  const [side, line] = [
+    await nav.boundingBox(),
+    await page.getByText("No tabs in this window").boundingBox(),
+  ];
+  const middle = (side.x + side.width + 1120) / 2;
+  assert.ok(Math.abs(line.x + line.width / 2 - middle) < 1);
+
+  // The key for the sidebar works, and leaves the choice for tabs alone.
+  await press("Meta+b");
+  await nav.waitFor({ state: "detached" });
+  await press("Meta+b");
+  await nav.waitFor();
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), key),
+    choice,
+  );
+
+  // A project dialog has the keys while it is open.
+  const dialog = page.getByRole("dialog");
+  await nav.getByRole("button", { name: "New project…" }).click();
+  await dialog.getByLabel("Project name").fill("Borealis");
+  await press("Meta+t");
+  assert.equal((await desk("state")).groups.length, 0);
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await nav.getByRole("button", { name: "Edit project Borealis" }).click();
+  await dialog.getByRole("button", { name: "Delete project…" }).click();
+  await dialog.getByRole("button", { name: "Delete project" }).click();
+  await dialog.waitFor({ state: "detached" });
+  assert.deepEqual(await nav.getByRole("heading").allTextContents(), ["Atlas"]);
+
+  // A folder opens a terminal of its project.
+  await nav.getByRole("button", { name: "Open atlas-web" }).click();
+  await focused(4);
+  await press("Meta+b");
+  await row(4).waitFor();
+  assert.ok(
+    await nav
+      .locator(".project-section")
+      .filter({ has: page.getByRole("heading", { name: "Atlas" }) })
+      .getByRole("button", { name: "Terminal 4", exact: true })
+      .isVisible(),
+  );
+
   await page.evaluate((key) => localStorage.removeItem(key), key);
-  console.log("Browser passed closing a tab from the sidebar");
+  await page.setViewportSize(size);
+  console.log(
+    "Browser passed closing a tab from the sidebar, and the sidebar with no tab",
+  );
 }

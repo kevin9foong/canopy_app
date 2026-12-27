@@ -84,7 +84,7 @@
 }
 .workspace nav button {
   width: 100%;
-  min-height: 34px;
+  min-height: 30px;
   margin-bottom: 2px;
 }
 .workspace footer > button:not(.quit):hover {
@@ -322,9 +322,10 @@
 .empty-window kbd {
   margin-left: 6px;
 }
+/* People make a project now and then, so its button is quiet and last. */
 .workspace nav .new-project {
-  margin-top: 10px;
-  color: var(--accent);
+  margin: 8px 0;
+  color: var(--tab-text);
 }
 .project-section {
   margin: 8px 0;
@@ -358,8 +359,20 @@
 .workspace nav .edit-project:hover {
   color: inherit;
 }
+/* A folder and the tabs in it. The names are in one column, and the tabs stand
+   out from the folders that hold them. */
+.project-folder + .project-folder {
+  margin-top: 6px;
+}
 .workspace nav .open-folder {
-  color: #c2cad6;
+  color: var(--tab-text);
+}
+.workspace nav :is(.open-folder, .new-project):hover {
+  color: var(--tab-text-current);
+}
+.workspace nav .tab-label {
+  flex: 1;
+  text-align: left;
 }
 /* A tab that is dragged to a project: its row steps back, its name follows the
    pointer, and the place where it would go has a line around it. */
@@ -374,7 +387,7 @@
   opacity: 0.5;
 }
 .project-section[data-drop],
-.workspace nav .open-folder[data-drop] {
+.project-folder[data-drop] {
   border-radius: var(--r-control);
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -395,18 +408,14 @@
   box-shadow: 0 6px 18px #0006;
   pointer-events: none;
 }
-/* A bell or a dot takes the place of the icon of a terminal. */
+/* The bell or the dot of a tab. Its place is under the icon of the folder, and
+   is kept, so no name moves when a sign shows. */
 .tab-sign {
   flex: none;
   display: grid;
   place-items: center;
   width: 16px;
   height: 16px;
-}
-/* A program can change its title at any time. The name keeps to one line, so
-   no row below it moves. */
-.terminal-row .tab-label {
-  display: block;
 }
 /* A terminal and the button that closes it, in the place where a folder has
    its plus. The place is kept, so no name moves when the button shows. */
@@ -435,19 +444,6 @@
 }
 .workspace nav .close-terminal:hover {
   opacity: 1;
-}
-.folder-name {
-  min-width: 0;
-  flex: 1;
-  text-align: left;
-  overflow-wrap: anywhere;
-  padding: 6px 0;
-}
-.folder-name small {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-  opacity: 0.85;
 }
 .project-dialog {
   width: min(420px, 95vw);

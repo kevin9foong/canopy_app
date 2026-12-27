@@ -14,8 +14,9 @@ export type Tab = {
   bell: boolean;
   ended: boolean;
   panes: number;
-  // Only tabs in the same section can swap places.
-  section: number | undefined;
+  // Only tabs in the same section can swap places: one folder of a project,
+  // or no project.
+  section: string | undefined;
 };
 
 /** The sign of a tab whose program rang the bell. */

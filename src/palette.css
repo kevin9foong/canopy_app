@@ -18,8 +18,7 @@
     --edge: #c3ceda;
   }
   body,
-  main,
-  .workspace nav .open-folder {
+  main {
     color: var(--ink);
   }
   .workspace nav,

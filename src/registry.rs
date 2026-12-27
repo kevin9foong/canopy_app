@@ -351,13 +351,11 @@ impl State {
 
     /// The tab beside this one in the strip: the one after it, or the one
     /// before it at the end. The strip shows the tabs of no project first,
-    /// and then those of each project. This is `sections` in workspace.tsx.
+    /// and then those of each project, folder by folder. This is `sections`
+    /// in workspace.tsx.
     fn beside<'a>(&self, tabs: &'a [Tree], index: usize) -> Option<&'a Tree> {
         let mut strip: Vec<usize> = (0..tabs.len()).collect();
-        strip.sort_by_key(|&tab| {
-            let repository = self.repositories.get(&tabs[tab].leftmost());
-            repository.map(|&(project, _)| project)
-        });
+        strip.sort_by_key(|&tab| self.repositories.get(&tabs[tab].leftmost()));
         let place = strip.iter().position(|&tab| tab == index)?;
         let next = strip.get(place + 1).or(strip.get(place.wrapping_sub(1)))?;
         tabs.get(*next)
@@ -771,8 +769,9 @@ impl Registry {
             .iter()
             .position(|g| g.contains(id))
             .context("unknown pane")?;
-        let project = |pane: u32| state.repositories.get(&pane).map(|&(p, _)| p);
-        let sibling = |&i: &usize| project(groups[i].leftmost()) == project(id);
+        // The tabs of one folder are together, so a tab moves among those.
+        let place = |pane: u32| state.repositories.get(&pane);
+        let sibling = |&i: &usize| place(groups[i].leftmost()) == place(id);
         let other = if step < 0 {
             (0..index).rfind(sibling)
         } else {
@@ -1685,8 +1684,11 @@ fn restore_preserves_ended_panes_and_window_ownership() -> Result<()> {
 }
 
 #[test]
-fn reorder_swaps_whole_groups_within_sidebar_section() -> Result<()> {
+fn reorder_swaps_whole_groups_within_one_folder() -> Result<()> {
     let registry = restored_workspace();
+    // Tab 4 is in the other folder of the project of tab 12.
+    assert!(registry.reorder(1, 12, -1).is_err());
+    registry.assign(1, 4, Some((1, Some(0))))?;
     let mut expected = registry.list(1)?.groups;
     for (id, step) in [(4, -1), (12, 1), (2, -1), (8, 1), (4, 0), (4, 2)] {
         assert!(registry.reorder(1, id, step).is_err());
@@ -1706,7 +1708,7 @@ fn reorder_swaps_whole_groups_within_sidebar_section() -> Result<()> {
             .iter()
             .map(|b| (b.id, b.project, b.folder))
             .collect::<Vec<_>>(),
-        [(4, 1, 1), (6, 1, 0), (8, 1, 0), (12, 1, 0)]
+        [(4, 1, 0), (6, 1, 0), (8, 1, 0), (12, 1, 0)]
     );
     Ok(())
 }

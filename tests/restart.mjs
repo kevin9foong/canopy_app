@@ -352,7 +352,7 @@ public class CheckWindow {
       .getByRole("alert")
       .filter({ hasText: "folder is missing" })
       .waitFor();
-    await button("Open missing-repository").click();
+    await button("New tab in missing-repository").click();
     await page
       .getByRole("alert")
       .filter({ hasText: "missing-repository" })

@@ -178,8 +178,8 @@ fn open_project(registry: &Registry, project: u32) -> Result<u32> {
 }
 
 /// The first pane of each tab in the order that the strip shows: the
-/// tabs of no project first, then those of each project. This is
-/// `sections` in workspace.tsx.
+/// tabs of no project first, then those of each project, folder by folder.
+/// This is `sections` in workspace.tsx.
 fn strip(registry: &Registry, window: u32) -> Result<Vec<u32>> {
     let state = registry.list(window)?;
     let projects = registry.projects(window)?;
@@ -188,10 +188,10 @@ fn strip(registry: &Registry, window: u32) -> Result<Vec<u32>> {
             .bindings
             .iter()
             .find(|b| b.id == tab.leftmost())
-            .map_or(0, |b| b.project)
+            .map(|b| (b.project, b.folder))
     };
     let mut tabs: Vec<_> = state.groups.iter().map(|g| (of(g), g.leftmost())).collect();
-    tabs.sort_by_key(|(project, _)| *project);
+    tabs.sort_by_key(|(place, _)| *place);
     Ok(tabs.into_iter().map(|(_, id)| id).collect())
 }
 
@@ -504,6 +504,31 @@ fn closing_a_tab_shows_the_tab_beside_it_in_the_strip() -> Result<()> {
         state.active, second,
         "the tab after the closed one is {second}, and the project tab {demo} is last"
     );
+    Ok(())
+}
+
+#[test]
+fn the_tabs_of_one_folder_are_together_in_the_strip() -> Result<()> {
+    let root = Folder::new("folders")?;
+    let registry = Registry::open(launch(&root.0))?;
+    let folders = ["web", "api"].map(|name| root.with(name).unwrap());
+    registry.project(
+        1,
+        ProjectActionV1::Add {
+            name: "Demo".into(),
+            folders: folders.map(|path| path.to_str().unwrap().into()).into(),
+        },
+    )?;
+    let open = |folder| -> Result<u32> {
+        let action = ProjectActionV1::Open { project: 1, folder };
+        Ok(registry.project(1, action)?.active)
+    };
+    let (web, api, second) = (open(0)?, open(1)?, open(0)?);
+    assert_eq!(strip(&registry, 1)?, [1, web, second, api]);
+    // The tab after the closed one is in its folder, though another opened
+    // between them.
+    select(&registry, 1, web)?;
+    assert_eq!(close_tab(&registry, 1, web)?.active, second);
     Ok(())
 }
 

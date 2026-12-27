@@ -52,7 +52,10 @@ export async function rename(page, origin) {
   await tab("review").waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "review"]);
   // The title of the program moves to the tooltip.
-  assert.equal(await tab("review").getAttribute("title"), "vim notes.md");
+  assert.equal(
+    await tab("review").getAttribute("title"),
+    "review\nvim notes.md",
+  );
   await focused(2);
 
   // The name stays when the program reports another title.
@@ -60,7 +63,7 @@ export async function rename(page, origin) {
   await page.waitForFunction(
     () =>
       document.querySelector('[role="tab"][aria-selected="true"]')?.title ===
-      "make test",
+      "review\nmake test",
   );
   assert.deepEqual(await names(), ["Terminal 1", "review"]);
 
@@ -211,7 +214,7 @@ export async function rename(page, origin) {
   await press("Meta+b");
   const sidebar = page.getByRole("navigation");
   await sidebar.waitFor();
-  const sideRows = sidebar.getByRole("button", { name: /^Terminal \d+$/ });
+  const sideRows = sidebar.locator("[data-tab]");
   assert.equal(await sideRows.count(), 2);
   await sideRows.first().click({ button: "right" });
   await item("Tab actions").click();

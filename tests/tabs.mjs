@@ -38,10 +38,10 @@ export async function tabs(page, origin) {
   });
   await tab("app").waitFor();
   assert.deepEqual(await names(), ["app", "vim notes.md"]);
-  assert.equal(await tab("app").getAttribute("title"), "~/code/app");
+  assert.equal(await tab("app").getAttribute("title"), "app\n~/code/app");
   assert.equal(
     await tab("vim notes.md").getAttribute("title"),
-    "/home/me/notes",
+    "vim notes.md\n/home/me/notes",
   );
 
   await tab("app").click();

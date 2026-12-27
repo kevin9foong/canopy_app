@@ -22,6 +22,7 @@ import {
 import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
+import { folderLabel } from "./project-ui";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
@@ -281,6 +282,17 @@ export function Board({
     () => (cards ?? []).filter((c) => c.draft.project === project),
     [cards, project],
   );
+  // Tasks that all use one folder do not need to say so.
+  const places = useMemo(() => {
+    const path = (card: CardV1) => card.draft.cwd.replace(/(.)[\\/]+$/, "$1");
+    const paths = [...new Set(mine.map(path))].filter(Boolean);
+    const labels = paths.map((_, index) => folderLabel(paths, index));
+    return new Map(
+      paths.length > 1
+        ? mine.map((card) => [card.id, labels[paths.indexOf(path(card))]])
+        : [],
+    );
+  }, [mine]);
   const all = useMemo(
     () => steps(cards ?? [], activity, seen ?? new Set(), now),
     [cards, activity, now, seen],
@@ -615,6 +627,7 @@ export function Board({
       key={flow.places[0].id}
       flow={flow}
       all={all}
+      folders={places}
       selected={edit ? undefined : selected}
       select={select}
       add={add}

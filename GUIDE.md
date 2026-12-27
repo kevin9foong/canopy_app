@@ -162,6 +162,8 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 
 A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
 
+Rest the pointer on a card to read its whole name. When the tasks of a project use more than one folder, each card names its folder.
+
 You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When every task of a chain is done, the chain moves to **Done** at the end of the page. The heading counts the new results in it. Each result says **New** until you open it. Choose **new results** at the top to open them one after the other.
 
 To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This also removes results that you have not opened, and cannot be undone. All other tasks stay.

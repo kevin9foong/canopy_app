@@ -148,6 +148,31 @@ export async function overnight(page, capture) {
     .waitFor();
   await button("Stop all").click();
 
+  // The line to a later task goes behind the card that it passes.
+  await step(7).hover();
+  await button("Add a task after Fix what the linter found").click();
+  await prompt.or(command).fill("Report it");
+  await editor.getByLabel("Run the linter").check();
+  await button("Save task", editor).click();
+  await panel("Report it").waitFor();
+  await page.mouse.move(0, 0);
+  const passed = () =>
+    step(7).locator(".step-card").screenshot({ animations: "disabled" });
+  const crossed = await passed();
+  const lines = (visibility) =>
+    tasks
+      .locator(".flow-lines")
+      .evaluateAll(
+        (nodes, visibility) =>
+          nodes.forEach((node) => (node.style.visibility = visibility)),
+        visibility,
+      );
+  await lines("hidden");
+  assert(crossed.equals(await passed()), "No line runs through a card");
+  await lines("");
+  await button("Remove", panel("Report it")).click();
+  await button("Remove for good", panel("Report it")).click();
+
   // Editing keeps the task, and removing takes it out.
   await open(5);
   await button("Edit", panel("Run the linter")).click();
@@ -156,6 +181,16 @@ export async function overnight(page, capture) {
   await button("Remove", panel("Lint")).click();
   await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
+
+  // A card has no room for a long name, so the pointer shows it whole. Tasks
+  // that all use one folder do not say so.
+  const told = (id) => step(id).locator(".step-card").getAttribute("title");
+  assert.equal(
+    await told(4),
+    "Review both\nStopped",
+    "The tooltip has the name and the state",
+  );
+  assert.equal(await tasks.getByText("canopy", { exact: true }).count(), 0);
 
   // Tasks that wait for nothing are one below the other, however wide the
   // window is. The task that followed the linter is now alone, as this one is.
@@ -168,6 +203,15 @@ export async function overnight(page, capture) {
   const [first, second] = await Promise.all([7, 8].map(place));
   assert.equal(first.x, second.x);
   assert(first.y < second.y);
+  // The new task uses the folder of the terminal, and now each task names its
+  // own.
+  await step(8).getByText("site", { exact: true }).waitFor();
+  await step(7).getByText("canopy", { exact: true }).waitFor();
+  assert.equal(
+    await told(8),
+    "Update the changelog\nNot started\n/work/site",
+    "The tooltip has the whole path",
+  );
   await capture("tasks-alone");
 
   // In a narrow window the chart is a list that says what follows what.

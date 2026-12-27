@@ -74,33 +74,43 @@ export function AgentMark({ provider }: { provider: string }) {
 
 function StepCard({
   step,
+  folder,
   selected,
   select,
   add,
 }: {
   step: Step;
+  folder?: string;
   selected: boolean;
   select: (id: number) => void;
   add: (after: number) => void;
 }) {
   const { card, phase, line, fresh, stopped } = step;
-  const { title, provider } = card.draft;
+  const { title, provider, cwd } = card.draft;
   return (
     <>
       <button
         className="step-card"
         aria-label={`${title}, ${stateWord(step).toLowerCase()}`}
-        aria-description={line}
+        aria-description={folder ? `${line}. In ${folder}` : line}
+        title={[title, line, folder && cwd].filter(Boolean).join("\n")}
         aria-pressed={selected}
         onClick={() => select(card.id)}
       >
         <PhaseIcon phase={phase} fresh={fresh} stopped={stopped} />
         <strong dir="auto">{title}</strong>
         <AgentMark provider={provider} />
-        <span className="step-line" dir="auto">
-          {fresh && <b>New</b>}
-          {fresh && line !== phaseWord.done && " · "}
-          {!(fresh && line === phaseWord.done) && line}
+        <span className="step-foot">
+          <span className="step-line" dir="auto">
+            {fresh && <b>New</b>}
+            {fresh && line !== phaseWord.done && " · "}
+            {!(fresh && line === phaseWord.done) && line}
+          </span>
+          {folder && (
+            <span className="step-folder" dir="auto">
+              {folder}
+            </span>
+          )}
         </span>
       </button>
       <button
@@ -120,12 +130,15 @@ function StepCard({
 export const FlowChart = memo(function FlowChart({
   flow,
   all,
+  folders,
   selected,
   select,
   add,
 }: {
   flow: Flow;
   all: Map<number, Step>;
+  /** The short name of the folder of each task, when they use several. */
+  folders: Map<number, string>;
   selected?: number;
   select: (id: number) => void;
   add: (after: number) => void;
@@ -199,6 +212,7 @@ export const FlowChart = memo(function FlowChart({
               )}
               <StepCard
                 step={step}
+                folder={folders.get(id)}
                 selected={selected === id}
                 select={select}
                 add={add}

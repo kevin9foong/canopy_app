@@ -447,15 +447,22 @@
   font-weight: 600;
   color: var(--ink);
 }
-.step-card :is(strong, .step-line) {
+.step-card :is(strong, .step-line, .step-folder) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.step-line {
+.step-foot {
   grid-column: 2 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 12px;
   color: var(--muted);
+}
+.step-folder {
+  flex: none;
+  max-width: 45%;
 }
 .step[data-phase="running"] .step-card {
   border-color: color-mix(in srgb, var(--accent), transparent 35%);
@@ -471,7 +478,7 @@
 }
 .step[data-phase="idle"] .step-card {
   border-style: dashed;
-  background: transparent;
+  background: var(--page);
 }
 .step[data-phase="idle"] .step-card:hover {
   background: var(--hover);

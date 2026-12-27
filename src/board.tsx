@@ -525,7 +525,8 @@ export function Board({
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
-  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
+  function actionsFor(step: Step): ReactNode {
+    const { card, phase, activity: item } = step;
     const { id, draft } = card;
     const attemptId = item?.attempt;
     const again = (label: string) => (
@@ -556,27 +557,23 @@ export function Board({
       );
     return (
       <>
-        {phase === "needs" && (
-          <>
-            {again("Run again")}
-            {attemptId && (
-              <button
-                title="Go on with the next tasks"
-                onClick={() =>
-                  void act(async () => {
-                    // The person has checked how it ended.
-                    if (item?.status === "review")
-                      await control?.({ kind: "confirm", attempt: attemptId });
-                    await control?.({ kind: "accept", task: id });
-                  })
-                }
-              >
-                Mark as done
-              </button>
-            )}
-          </>
-        )}
+        {phase === "needs" && again("Run again")}
         {phase === "idle" && again("Run")}
+        {attemptId && (phase === "needs" || step.stopped) && (
+          <button
+            title="Go on with the next tasks"
+            onClick={() =>
+              void act(async () => {
+                // The person has checked how it ended.
+                if (item?.status === "review")
+                  await control?.({ kind: "confirm", attempt: attemptId });
+                await control?.({ kind: "accept", task: id });
+              })
+            }
+          >
+            Mark as done
+          </button>
+        )}
         {phase === "running" && (
           <button onClick={() => void stop([id])}>Stop</button>
         )}

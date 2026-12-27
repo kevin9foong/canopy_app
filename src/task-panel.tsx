@@ -1,4 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
 import {
   before,
@@ -138,6 +144,12 @@ export function TaskPanel({
       live = false;
     };
   }, [request, id, activity?.attempt, activity?.status, tries]);
+  // The button that tried again goes away, and the keyboard with it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (tries && !lost && document.activeElement === document.body)
+      heading.current!.focus();
+  }, [tries, lost]);
   const history = loaded?.id === id ? loaded.history : [];
   const last: AttemptV1 | undefined = history[0];
   const why = activity?.summary ?? "";
@@ -163,7 +175,9 @@ export function TaskPanel({
       ? "Canopy cannot know how it ended. Check the folder. Then mark the task as done, or run it again."
       : said.startsWith("Not allowed")
         ? `Allow it in the settings of ${agentName(draft.provider)}, then run it again.`
-        : "";
+        : phase === "running" && resume && draft.provider !== "shell"
+          ? "After a stop, you can continue in a terminal."
+          : "";
   const after = before(draft)
     .map((source) => all.get(source)?.card.draft.title)
     .filter(Boolean);
@@ -176,7 +190,9 @@ export function TaskPanel({
   return (
     <aside className="side" aria-label={draft.title}>
       <header className="side-head">
-        <h2 dir="auto">{draft.title}</h2>
+        <h2 ref={heading} dir="auto" tabIndex={-1}>
+          {draft.title}
+        </h2>
         <button className="side-close" aria-label="Close task" onClick={close}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8M12 4l-8 8" />

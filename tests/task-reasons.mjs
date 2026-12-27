@@ -123,8 +123,15 @@ export async function taskReasons(page, origin, capture) {
   const failed = panel("Research the schema").getByRole("alert");
   await failed.getByText("Could not load the result.").waitFor();
   await page.evaluate(() => (window.agents.unreadable = false));
-  await button("Try again", failed).click();
+  await button("Try again", failed).focus();
+  await page.keyboard.press("Enter");
   await failed.waitFor({ state: "detached" });
+  // The button is gone, and the keyboard is still in the panel.
+  assert(
+    await panel("Research the schema").evaluate((node) =>
+      node.contains(document.activeElement),
+    ),
+  );
   await panel("Research the schema").getByText("Earlier results (4)").waitFor();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+b");
@@ -161,5 +168,23 @@ export async function taskReasons(page, origin, capture) {
   await page.waitForFunction(() =>
     window.canopyDesk.typed(2).includes("claude --resume 'session-1'"),
   );
+
+  // To correct an agent that runs, a person stops it and goes on in a terminal.
+  // The good work then goes back into the chain.
+  await page.keyboard.press("Meta+Shift+b");
+  await button("Run again", schema).click();
+  await phase(1, "running");
+  await schema.getByText("After a stop, you can continue").waitFor();
+  await capture("task-running-agent");
+  await button("Stop", schema).click();
+  await phase(1, "idle");
+  assert.equal(await schema.getByText("After a stop, you can").count(), 0);
+  await capture("task-stopped-agent");
+  await button("Continue in terminal", schema).click();
+  await tasks.waitFor({ state: "hidden" });
+  await page.keyboard.press("Meta+Shift+b");
+  await button("Mark as done", schema).click();
+  await phase(1, "done");
+  for (const id of [2, 3]) await phase(id, "running");
   console.log("Browser passed why a task needs a person, in plain words");
 }

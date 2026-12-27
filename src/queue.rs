@@ -978,6 +978,37 @@ fn a_person_can_accept_a_result_and_the_chain_goes_on() -> Result<()> {
     Ok(())
 }
 
+// The person stops an agent, and finishes its work in a terminal.
+#[cfg(unix)]
+#[test]
+fn a_person_can_accept_a_task_that_they_stopped() -> Result<()> {
+    let page = Page::new("stop-accept")?;
+    let first = page.add("touch started; sleep 60", &[])?;
+    let next = page.add("echo next", &[first])?;
+    let last = page.add("echo last", &[next])?;
+    page.run(&[first, next, last], None)?;
+    for _ in 0..200 {
+        if page.dir.join("started").exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(page.runner.accept(&page.path, first).is_err());
+    let ids = vec![first as u32];
+    page.runner
+        .request(page.path.clone(), QueueActionV1::Stop { ids })?;
+    assert_eq!(
+        page.settle()?,
+        states(&[(1, "cancelled"), (2, "queued"), (3, "queued")])
+    );
+    page.runner.accept(&page.path, first)?;
+    assert_eq!(
+        page.settle()?,
+        states(&[(1, "done"), (2, "done"), (3, "done")])
+    );
+    Ok(())
+}
+
 #[test]
 fn a_start_time_holds_a_task_until_it_is_stopped_or_due() -> Result<()> {
     let page = Page::new("later")?;

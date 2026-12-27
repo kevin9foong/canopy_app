@@ -904,6 +904,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       }
       const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
       for (const id of rest) await shut(id);
+      if (whole.length < 2) return;
+      // A close can fail, so this counts the tabs that went.
+      const now = await manager.list().catch(() => undefined);
+      if (!now) return;
+      const left = now.sessions.map((s) => s.id);
+      const gone = whole.filter((g) => !g.ids.some((id) => left.includes(id)));
+      const key = shortcutLabel("group.reopen", currentPlatform(), keys);
+      if (gone.length > 1)
+        setSaid(
+          `Closed ${gone.length} tabs` +
+            (key && manager.reopen ? `. ${key} reopens one at a time.` : ""),
+        );
     });
   // The panes of a question can go while it is open: their shells can
   // exit. The question is then about the panes that are left.
@@ -1106,7 +1118,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const live = ids.some(
       (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
     );
-    if (live) close(ids, targets.length + " tabs");
+    const place = (g: (typeof groups)[number]) => bindings.get(g.id)?.project;
+    const wide = targets.some((g) => place(g) !== place(groups[index]));
+    if (live)
+      close(
+        ids,
+        targets.length + " tabs" + (wide ? ", also in other projects" : ""),
+      );
     else void closeAll(ids);
   };
   const moveGroup = async (id: number, steps: number) => {

@@ -251,4 +251,28 @@ export async function messages(page, origin) {
   await page.evaluate(() => document.activeElement.blur());
   await press("Escape");
   await focused(3);
+
+  // Close other tabs takes the tabs of every project. The question says so,
+  // and the footer says how many went and how one comes back.
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
+  const tabs = strip.getByRole("tab");
+  const others = async () => {
+    await strip.getByRole("tab", { selected: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Close other tabs" }).click();
+  };
+  const before = await tabs.count();
+  await others();
+  const question = page.getByRole("dialog", {
+    name: `Close ${before - 1} tabs, also in other projects?`,
+  });
+  await question.getByRole("button", { name: "End sessions" }).click();
+  await says(`Closed ${before - 1} tabs. ⇧⌘T reopens one at a time.`);
+  assert.equal(await tabs.count(), 1);
+  for (let count = 2; count <= before; count++) {
+    await press("Meta+Shift+t");
+    await page.waitForFunction(
+      (count) => window.canopyDesk.state().groups.length === count,
+      count,
+    );
+  }
 }

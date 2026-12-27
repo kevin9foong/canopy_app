@@ -24,6 +24,7 @@ import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
+import { SureButton } from "./sure-button";
 import { TaskPanel } from "./task-panel";
 import { currentPlatform } from "./commands";
 import "./board.css";
@@ -153,6 +154,12 @@ function RunLater({ start }: { start: (at: number) => void }) {
   const [time, setTime] = useState("22:00");
   const at = time ? nextTime(time, Date.now()) : 0;
   const today = new Date(at).getDate() === new Date().getDate();
+  const button = useRef<HTMLButtonElement>(null);
+  // The field that goes away has the keyboard.
+  function shut() {
+    setOpen(false);
+    button.current!.focus();
+  }
   return (
     <div
       className="run-later"
@@ -160,15 +167,16 @@ function RunLater({ start }: { start: (at: number) => void }) {
         if (event.key !== "Escape" || !open) return;
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
+        shut();
       }}
     >
       <button
+        ref={button}
         className="icon"
         aria-label="Run later"
         title="Run later"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => (open ? shut() : setOpen(true))}
       >
         <PhaseIcon phase="next" />
       </button>
@@ -176,7 +184,7 @@ function RunLater({ start }: { start: (at: number) => void }) {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            setOpen(false);
+            shut();
             start(at);
           }}
         >
@@ -199,7 +207,6 @@ function RunLater({ start }: { start: (at: number) => void }) {
   );
 }
 
-/** It cannot be undone, so it takes two presses. */
 function RemoveButton({
   count = 1,
   remove,
@@ -207,23 +214,13 @@ function RemoveButton({
   count?: number;
   remove: () => void;
 }) {
-  const [sure, setSure] = useState(false);
   const what = count > 1 ? "Remove all" : "Remove";
   return (
-    <button
-      className={sure ? "danger" : undefined}
-      onBlur={() => setSure(false)}
-      // WebKit does not focus a pressed button, and takes the focus from one
-      // that has it. So a press leaves the focus alone, and a click sets it.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={(event) => {
-        if (sure) return remove();
-        event.currentTarget.focus();
-        setSure(true);
-      }}
-    >
-      {sure ? `${what}${count > 1 ? ` ${count}` : ""} for good` : what}
-    </button>
+    <SureButton
+      label={what}
+      sureLabel={`${what}${count > 1 ? ` ${count}` : ""} for good`}
+      act={remove}
+    />
   );
 }
 

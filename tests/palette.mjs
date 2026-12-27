@@ -333,6 +333,7 @@ async function exercise(root, scale) {
     await form().getByText("Enter a command.", { exact: true }).waitFor();
     await capture(name + "-error");
     await button("Cancel").click();
+    await button("Discard").click();
     await hidden(form());
     await closeBoard();
   }

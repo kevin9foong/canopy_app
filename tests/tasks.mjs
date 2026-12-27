@@ -249,6 +249,7 @@ async function exercise(root, scale) {
       note,
     );
     await button("Cancel").click();
+    await button("Discard").click();
     await capture("after-crash");
     await open(4);
     await panel("Wait").getByRole("button", { name: "Run again" }).click();

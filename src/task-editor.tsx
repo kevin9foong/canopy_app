@@ -17,6 +17,7 @@ import {
   swapWord,
   type TaskImages,
 } from "./task-images";
+import { SureButton } from "./sure-button";
 import { useSuggestions, type Suggest } from "./task-suggest";
 
 const HOUR = 3600;
@@ -228,7 +229,9 @@ export function TaskEditor({
   }
   // Text from the terminal stays out of the backup until the person edits it.
   const edited = useRef(!initialText);
+  const touched = useRef(!!restored);
   function touch(next?: { provider: string; picked: number[] }) {
+    touched.current = true;
     changed(true);
     const draft = read(next);
     checkpoint?.(edited.current ? draft : { ...draft, instruction: "" });
@@ -500,9 +503,13 @@ export function TaskEditor({
           >
             {!card && joins(picked) ? "Add and run" : "Save task"}
           </button>
-          <button type="button" disabled={busy} onClick={cancel}>
-            Cancel
-          </button>
+          <SureButton
+            label="Cancel"
+            sureLabel="Discard"
+            disabled={busy}
+            loses={() => touched.current}
+            act={cancel}
+          />
         </div>
       </form>
     </aside>

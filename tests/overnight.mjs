@@ -138,8 +138,18 @@ export async function overnight(page, capture) {
   await button("Stop all").click();
   await button("Run 3 tasks").waitFor();
 
-  // A start time is the next one that the clock shows.
-  await button("Run later").click();
+  // A start time is the next one that the clock shows. Escape closes only the
+  // box, and its button has the keyboard again.
+  const clock = button("Run later");
+  await clock.click();
+  await tasks.getByLabel("Start at").waitFor();
+  await page.keyboard.press("Escape");
+  await tasks.getByLabel("Start at").waitFor({ state: "detached" });
+  assert(await focused(clock), "The clock button has the keyboard");
+  await page.keyboard.press("n");
+  await button("Cancel", editor).click();
+  await panel("New task").waitFor({ state: "detached" });
+  await clock.click();
   await tasks.getByLabel("Start at").fill("00:00");
   await tasks.getByText("Tomorrow").waitFor();
   await button("Schedule").click();
@@ -193,6 +203,17 @@ export async function overnight(page, capture) {
   await page.keyboard.press("n");
   await panel("New task").waitFor();
   await page.keyboard.press("Escape");
+  await panel("New task").waitFor({ state: "detached" });
+  // Cancel asks before it drops what a person typed. Going on takes it back.
+  await page.keyboard.press("n");
+  await page.keyboard.type("Read the notes");
+  await button("Cancel", editor).click();
+  await button("Discard", editor).waitFor();
+  await capture("tasks-discard");
+  await prompt.or(command).focus();
+  assert.equal(await prompt.or(command).inputValue(), "Read the notes");
+  await button("Cancel", editor).click();
+  await button("Discard", editor).click();
   await panel("New task").waitFor({ state: "detached" });
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });

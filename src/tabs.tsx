@@ -15,6 +15,15 @@ export type Tab = {
   section: number | undefined;
 };
 
+/** The sign of a tab whose program rang the bell. */
+export function TabBell() {
+  return (
+    <svg className="tab-bell" aria-hidden="true" viewBox="0 0 16 16">
+      <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
+    </svg>
+  );
+}
+
 type Drag = {
   id: number;
   index: number;
@@ -298,13 +307,7 @@ export function TabStrip({
                 onLostPointerCapture={drop}
               >
                 {tab.bell ? (
-                  <svg
-                    className="tab-bell"
-                    aria-hidden="true"
-                    viewBox="0 0 16 16"
-                  >
-                    <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
-                  </svg>
+                  <TabBell />
                 ) : (
                   tab.activity && <span className="tab-activity" />
                 )}

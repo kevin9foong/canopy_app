@@ -36,7 +36,7 @@ import {
   type CommandId,
 } from "./commands";
 import { hasPendingInput } from "./input";
-import { TabStrip } from "./tabs";
+import { TabBell, TabStrip } from "./tabs";
 import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
@@ -284,6 +284,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         ),
   );
   const bells = new Set([...hiddenBells, ...rang]);
+  // A bell says more than new output, so a pane that rang counts one time.
+  const printed = pending.filter((id) => !hiddenBells.includes(id));
   const heard = hiddenBells.join();
   useEffect(() => {
     if (heard) attention();
@@ -943,6 +945,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
   const labelOf = (g: { id: number; ids: number[] }) =>
     tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
+  const tabNameOf = (pane: number) => {
+    const tab = groups.find((g) => g.ids.includes(pane));
+    return tab ? labelOf(tab).label : "Terminal " + pane;
+  };
   const renameGroup = (g: { id: number; ids: number[] }) =>
     setRenaming({
       // The tab is the one that still has one of these panes: its first
@@ -1614,8 +1620,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-atomic="true"
       >
         {[
-          bells.size &&
-            "Bell in " + [...bells].map((id) => "pane " + id).join(", "),
+          bells.size && "Bell in " + [...bells].map(tabNameOf).join(", "),
           pending.length &&
             "New output in " + pending.map((id) => "pane " + id).join(", "),
         ]
@@ -1901,14 +1906,29 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           onClick={() => setBoard({})}
                         />
                       )}{" "}
-                      {pending.length > 0 && (
+                      {hiddenBells.length > 0 && (
+                        <button
+                          className="new-output bell"
+                          aria-label={
+                            "Show bell in " + tabNameOf(hiddenBells[0])
+                          }
+                          title={"Bell in " + tabNameOf(hiddenBells[0])}
+                          disabled={switching}
+                          onClick={() => void change(hiddenBells[0])}
+                        >
+                          <TabBell />
+                          <span>{tabNameOf(hiddenBells[0])}</span>
+                          {hiddenBells.length > 1 && `(${hiddenBells.length})`}
+                        </button>
+                      )}
+                      {printed.length > 0 && (
                         <button
                           className="new-output"
-                          aria-label={"Show new output in pane " + pending[0]}
+                          aria-label={"Show new output in pane " + printed[0]}
                           disabled={switching}
-                          onClick={() => void change(pending[0])}
+                          onClick={() => void change(printed[0])}
                         >
-                          New ({pending.length})
+                          New ({printed.length})
                         </button>
                       )}
                       {multiple && zoom && (

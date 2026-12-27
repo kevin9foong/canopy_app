@@ -1678,9 +1678,47 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
     </>
   );
+  const platform = currentPlatform();
+  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
+  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
+  // The footer has these with a tab and with none.
+  const appButtons = (
+    <>
+      <button
+        aria-label="Settings"
+        aria-keyshortcuts={aria("settings.open")}
+        title={`Settings (${hint("settings.open")})`}
+        aria-haspopup="dialog"
+        disabled={switching}
+        onClick={() => setSettings(true)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
+          <circle cx="10.5" cy="4.5" r="1.5" />
+          <circle cx="5.5" cy="11.5" r="1.5" />
+        </svg>
+      </button>
+      <button
+        aria-label="Keyboard shortcuts"
+        aria-keyshortcuts={aria("help.shortcuts")}
+        title={`Keyboard shortcuts (${hint("help.shortcuts")})`}
+        aria-haspopup="dialog"
+        disabled={switching}
+        onClick={() => setHelp(true)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <circle cx="8" cy="8" r="6" />
+          <path
+            d="M6.4 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.3-.9.7-.9 1.3M8 11.3h.01"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+    </>
+  );
   if (native && !active) {
     // macOS shows the key beside the name.
-    const mac = currentPlatform() === "mac";
+    const mac = platform === "mac";
     const message = (
       <div className="empty-window">
         <p>No tabs in this window</p>
@@ -1738,6 +1776,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {projectQuestion}
         {appDialogs}
         <div className="pane-area">{message}</div>
+        <div className="workspace-footer">
+          <footer>{appButtons}</footer>
+        </div>
       </div>
     );
   }
@@ -1753,9 +1794,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!rawGroups.some((g) => g.ids.includes(id))) kept.delete(id);
   // One navigator at a time: the tab strip stands in for the sidebar.
   const strip = !expanded && (overlay || groups.length > 1);
-  const platform = currentPlatform();
-  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
-  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   return (
     <div className="workspace" data-strip={strip || undefined}>
       <div
@@ -2003,36 +2041,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           />
                         </svg>
                       </button>
-                      <button
-                        aria-label="Settings"
-                        aria-keyshortcuts={aria("settings.open")}
-                        title={`Settings (${hint("settings.open")})`}
-                        aria-haspopup="dialog"
-                        disabled={switching}
-                        onClick={() => setSettings(true)}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
-                          <circle cx="10.5" cy="4.5" r="1.5" />
-                          <circle cx="5.5" cy="11.5" r="1.5" />
-                        </svg>
-                      </button>
-                      <button
-                        aria-label="Keyboard shortcuts"
-                        aria-keyshortcuts={aria("help.shortcuts")}
-                        title={`Keyboard shortcuts (${hint("help.shortcuts")})`}
-                        aria-haspopup="dialog"
-                        disabled={switching}
-                        onClick={() => setHelp(true)}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <circle cx="8" cy="8" r="6" />
-                          <path
-                            d="M6.4 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.3-.9.7-.9 1.3M8 11.3h.01"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                      </button>
+                      {appButtons}
                       {manager.board && (
                         <TasksButton
                           progress={manager.progress}

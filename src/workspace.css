@@ -166,6 +166,10 @@
 .workspace footer button:last-child {
   margin-left: auto;
 }
+/* With no tab, Quit is in the middle of the window and not at this end. */
+.workspace[data-empty] footer button {
+  margin-left: 0;
+}
 .workspace,
 .pane-area,
 .workspace-footer {

@@ -76,8 +76,9 @@ export async function shortcuts(page, origin) {
     await focused(1);
   }
 
-  // A window with no tab has no footer. Its keys for Settings and for this
-  // list work, and New tab has the keyboard when they close.
+  // A window with no tab has the keys and the buttons for Settings and for
+  // this list. When they close, New tab has the keyboard, or the button that
+  // the person pressed.
   await page.setViewportSize({ width: 1120, height: 720 });
   await page.goto(origin + "/index.html?platform=mac&projects#tabs");
   await page.reload();
@@ -108,6 +109,18 @@ export async function shortcuts(page, origin) {
       await dialog.waitFor({ state: "detached" });
       await waiting();
     }
+  const footer = page.locator("footer");
+  for (const [name, dialog] of [
+    ["Settings", settings],
+    ["Keyboard shortcuts", help],
+  ]) {
+    const button = footer.getByRole("button", { name });
+    await button.click();
+    await dialog.waitFor();
+    await press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await button.and(page.locator(":focus")).waitFor();
+  }
   // A press on the empty part takes the keyboard from the button.
   await page.mouse.click(1000, 600);
   await press("Meta+Comma");

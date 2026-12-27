@@ -69,7 +69,7 @@ To move a tab into a project, drag its row in the sidebar onto the project, or o
 
 To make the sidebar wider or narrower, drag the line at its edge. The panel of a task on the **Tasks** page has the same line. From the keyboard, press Tab until the line is marked, then use the arrow keys. Canopy keeps each width after a relaunch, and a double-click on the line brings the first width back.
 
-With no tab open, the sidebar still lists your projects. Choose a folder there to start in it, or press the sidebar key to hide the list. The keys for **Settings** and **Keyboard shortcuts** work there too.
+With no tab open, the sidebar still lists your projects. Choose a folder there to start in it, or press the sidebar key to hide the list. **Settings** and **Keyboard shortcuts** are in the footer there too, and their keys work.
 
 To put the tabs of a folder in another order, drag a row up or down in the sidebar. A line shows where the tab goes.
 

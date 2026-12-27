@@ -142,6 +142,17 @@ export async function overnight(page, capture) {
   await button("Run later").click();
   await tasks.getByLabel("Start at").fill("00:00");
   await tasks.getByText("Tomorrow").waitFor();
+  // The box stays in the window, and its button in the box.
+  for (const width of [640, 1440]) {
+    await page.setViewportSize({ width, height: 960 });
+    const schedule = button("Schedule");
+    const [box, end] = await Promise.all([
+      tasks.locator(".run-later form").boundingBox(),
+      schedule.boundingBox(),
+    ]);
+    assert(box.x >= 0 && end.x + end.width < box.x + box.width);
+    assert(await schedule.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  }
   await button("Schedule").click();
   await step(5)
     .getByText(/^Starts at /)

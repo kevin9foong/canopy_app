@@ -12,9 +12,27 @@ export async function taskForm(page, origin, capture) {
     inside.getByRole("button", { name, exact: true });
   await page.getByRole("button", { name: /^Tasks/ }).click();
   await tasks.locator('[data-task="1"]').waitFor();
+
+  // The form of the next task shows what it starts after, also in a low
+  // window. The other tasks are in view under it.
+  const form = panel("New task");
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await tasks.locator('[data-task="5"]').hover();
+  await button("Add a task after Run the linter").click();
+  const after = form.getByRole("group", { name: "Start after" });
+  const before = after.getByRole("checkbox");
+  assert.equal(await before.count(), 5);
+  assert(await before.first().isChecked());
+  await after.getByText("Run the linter").waitFor();
+  const [box, last] = await Promise.all([
+    after.boundingBox(),
+    before.last().boundingBox(),
+  ]);
+  assert(last.y + last.height <= box.y + box.height, "Show each task");
+  await button("Cancel", form).click();
+  await page.setViewportSize({ width: 1120, height: 860 });
   await button("New task").click();
 
-  const form = panel("New task");
   const prompt = form.locator("textarea");
   const folder = form.getByLabel("Folder");
   // A paste of `draw`, a picture of this size, beside these texts. Resolves

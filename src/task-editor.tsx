@@ -180,12 +180,15 @@ export function TaskEditor({
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
   const [kept] = useState(picked);
-  const others = cards.filter(
-    (c) =>
-      c.id !== card?.id &&
-      !late.has(c.id) &&
-      (c.draft.project === project || kept.includes(c.id)),
-  );
+  const others = cards
+    .filter(
+      (c) =>
+        c.id !== card?.id &&
+        !late.has(c.id) &&
+        (c.draft.project === project || kept.includes(c.id)),
+    )
+    // Those that the form opened with come first, and stay there.
+    .sort((a, b) => +kept.includes(b.id) - +kept.includes(a.id));
   const places = [
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
   ].filter(Boolean);
@@ -470,7 +473,9 @@ export function TaskEditor({
                     touch({ provider, picked: next });
                   }}
                 />
-                <span dir="auto">{other.draft.title}</span>
+                <span dir="auto" title={other.draft.title}>
+                  {other.draft.title}
+                </span>
               </label>
             ))}
           </fieldset>

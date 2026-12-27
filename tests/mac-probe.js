@@ -36,6 +36,14 @@
     }
     return response;
   };
+  // When the GPU was last asked to draw. A canvas can be in the page, empty.
+  let gpuDraw = 0;
+  const gl = WebGL2RenderingContext.prototype;
+  const drawElements = gl.drawElementsInstanced;
+  gl.drawElementsInstanced = function (...args) {
+    gpuDraw = performance.now();
+    return drawElements.apply(this, args);
+  };
   const traffic = () => {
     const all = reads;
     reads = [];
@@ -236,7 +244,11 @@
         const start = performance.now();
         tabs()[index].click();
         await until("the tab", () => shown()[0] !== before);
-        return (await painted()) - start;
+        const canvas = () =>
+          document.querySelector(".xterm-screen > canvas:not([class])");
+        let end = await painted();
+        while (canvas() && gpuDraw < start) end = await painted();
+        return end - start;
       };
       const all = [];
       for (let i = 0; i < 20; i++) all.push(await visit(i % 10));

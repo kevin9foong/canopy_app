@@ -50,7 +50,10 @@ import type { Typing } from "./type-ahead";
 type Internals = {
   _core?: {
     coreService?: { onUserInput?(listener: () => void): unknown };
-    _renderService?: { _pausedResizeTask?: { flush?(): void } };
+    _renderService?: {
+      _pausedResizeTask?: { flush?(): void };
+      _handleIntersectionChange?(entry: { isIntersecting: boolean }): void;
+    };
   };
 };
 
@@ -686,8 +689,15 @@ export function App({
       if (!inView.current) return gpu.hide();
       // A pane that comes in view can get the GPU, and its cells change.
       if (gpu.update()) resize();
-      // A canvas that was out of the page can come back empty.
-      if (gpu.active) term.refresh(0, term.rows - 1);
+      // Its canvas is empty, and xterm draws nothing until the page tells it
+      // that the pane is in view. That is a frame late, or more.
+      if (!gpu.active) return;
+      (
+        term as unknown as Internals
+      )._core?._renderService?._handleIntersectionChange?.({
+        isIntersecting: true,
+      });
+      term.refresh(0, term.rows - 1);
     };
     const utf8 = new TerminalUtf8();
     void pump(

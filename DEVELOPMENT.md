@@ -44,7 +44,7 @@ The Mac test uses a fresh profile, Bash with startup files disabled, a working d
 
 `src/webkit.rs` turns off the WebKit preference that holds a page near 60 frames a second. The preference is private, so the code looks for it by name and does nothing when it is absent.
 
-The page reads output through `session_output`, which answers with bytes. `ReplyV1::packed` in `src/session.rs` writes them and `src/output.ts` reads them. A pane can fall 1 MiB behind before it gets a full copy of its screen in place of the output that it missed. Both apply to Windows too.
+The page reads output through `session_output`, which answers with bytes. `ReplyV1::packed` in `src/session.rs` writes them and `src/output.ts` reads them. While a pane reads, it can fall 1 MiB behind before it gets a full copy of its screen in place of the output that it missed. A pane that has not read for a second, such as one in another tab, gets the copy after 64 KiB. All of this applies to Windows too.
 
 Run `node tests/mac-performance.mjs --exe OLD --exe NEW` to compare two builds in their real webview. The head of the file gives the build command. The windows stay behind the others and never take the keyboard. Use `--phases` to choose from idle, busy, flood, scroll, screen and tabs, and `--out` to save the results.
 

@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
     sync::{Arc, Condvar, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use ts_rs::TS;
 #[cfg(windows)]
@@ -117,6 +117,12 @@ const LIMIT: usize = 65536;
 // passes the limit while a snapshot is on its way, and the pane then gets
 // nothing but snapshots.
 const UNREAD: usize = HISTORY_BYTES;
+// A pane that has not read for this long is out of view. It comes back to a
+// snapshot, since the output that it missed can be for another size.
+#[cfg(not(test))]
+const READING: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const READING: Duration = Duration::from_secs(20);
 // A pane gets no more of the output than this in one frame.
 const FRAME: usize = 4 * LIMIT;
 // A picture that the pane has not read stays, with the output after it, up
@@ -455,6 +461,7 @@ struct Grid {
     seq: u32,
     // Where the pane has read to, once a pane has read.
     read: u32,
+    read_at: Instant,
     seen: bool,
     pictures: Pictures,
     // The pane has not read a picture yet. The snapshot that a pane gets
@@ -475,6 +482,7 @@ impl Grid {
             tail: VecDeque::new(),
             seq: 0,
             read: 0,
+            read_at: Instant::now(),
             seen: false,
             pictures: Pictures::default(),
             held: false,
@@ -553,7 +561,8 @@ impl Grid {
         // The picture waits while no more text follows it than a session
         // keeps of text alone.
         self.held &= unread <= PICTURES && self.pictures.since <= UNREAD;
-        let waits = self.held || (self.seen && unread <= UNREAD);
+        let reading = self.seen && self.read_at.elapsed() < READING;
+        let waits = self.held || (reading && unread <= UNREAD);
         let keep = if waits { unread.max(LIMIT) } else { LIMIT };
         self.tail.drain(..self.tail.len().saturating_sub(keep));
         // The room that a picture took goes back.
@@ -592,6 +601,7 @@ impl Grid {
             None => (self.snapshot(), self.seq),
         };
         self.read = seq;
+        self.read_at = Instant::now();
         self.seen = true;
         let all = seq == self.seq;
         // In the middle of a picture, the rest can come faster than the
@@ -1164,7 +1174,7 @@ fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
         cwd: std::env::temp_dir(),
     })?;
     let wait = |what: &str, done: &dyn Fn() -> bool| {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         while !done() {
             assert!(start.elapsed().as_secs() < 10, "{what}");
             thread::sleep(Duration::from_millis(10));
@@ -1207,7 +1217,7 @@ fn a_command_of_a_shell_is_done_at_the_next_prompt() -> Result<()> {
         cwd: std::env::temp_dir(),
     })?;
     let wait = |what: &str, done: &dyn Fn() -> bool| {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         while !done() {
             assert!(start.elapsed().as_secs() < 10, "{what}");
             thread::sleep(Duration::from_millis(10));
@@ -1244,7 +1254,7 @@ fn a_pane_reads_a_whole_inline_image_from_the_windows_console() -> Result<()> {
     })?;
     let has = |read: &[u8], text: &[u8]| read.windows(text.len()).any(|bytes| bytes == text);
     let (mut after, mut read, mut resets) = (None, vec![], 0);
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     let mut typed = false;
     // The shell prints "end-2", and the line as typed has no such text.
     while !has(&read, b"end-2") {
@@ -1293,7 +1303,7 @@ fn a_pane_reads_a_whole_picture_from_a_real_shell() -> Result<()> {
         cwd: std::env::temp_dir(),
     })?;
     let (mut after, mut read, mut resets) = (None, vec![], 0);
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut typed = false;
     // The shell prints "end-2", and the line as typed has no such text.
     while !read.windows(5).any(|bytes| bytes == b"end-2") {
@@ -1363,6 +1373,22 @@ fn ended_grid_is_not_marked_even_if_output_arrives_late() {
     g.push(reports);
     assert!(!g.has_done() && !g.has_bell());
     assert!(matches!(g.read(None), ReplyV1::Ended));
+}
+
+#[test]
+fn a_pane_out_of_view_comes_back_to_a_snapshot() {
+    let mut g = Grid::new(10, 40);
+    g.read(None);
+    let mut reads_after = |waited: Duration| {
+        let ReplyV1::Frame { seq, .. } = g.read(None) else {
+            unreachable!()
+        };
+        g.read_at = g.read_at.checked_sub(waited).unwrap();
+        g.push(&vec![b'x'; LIMIT + 1]);
+        matches!(g.read(Some(seq)), ReplyV1::Frame { reset: true, .. })
+    };
+    assert!(!reads_after(Duration::ZERO));
+    assert!(reads_after(READING));
 }
 
 #[test]

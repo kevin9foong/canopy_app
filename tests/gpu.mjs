@@ -13,6 +13,24 @@ export async function gpu(page, origin) {
   const press = (keys) => page.keyboard.press(keys);
   const picture = (id) =>
     page.locator(`[data-pane="${id}"] .xterm-screen`).screenshot();
+  // The picture of a pane once it no longer changes.
+  const still = async (id, before) => {
+    let last = await picture(id);
+    for (let tries = 0; tries < 50; tries++) {
+      await page.waitForTimeout(100);
+      const next = await picture(id);
+      if (next.equals(last) && !before?.equals(next)) return next;
+      last = next;
+    }
+    assert.fail("Pane " + id + " did not settle");
+  };
+  const same = async (id, expected) => {
+    for (let tries = 0; tries < 50; tries++) {
+      if (expected.equals(await picture(id))) return;
+      await page.waitForTimeout(100);
+    }
+    assert.fail("Pane " + id + " changed");
+  };
   const open = async (query) => {
     await page.goto(origin + "/index.html?" + query + "#tabs");
     await page.evaluate(() => localStorage.clear());
@@ -100,22 +118,24 @@ export async function gpu(page, origin) {
     await press("Meta+t");
     await focused(id);
     await canvas(id).waitFor();
+    const empty = await still(id);
     await page.keyboard.type("tab " + id);
-    await page.waitForTimeout(100);
-    pictures[id] = await picture(id);
+    pictures[id] = await still(id, empty);
   }
   assert.equal(await contexts(), 3);
   // A pane that gave its context away and one that kept it both show their
-  // text again, with no new output.
+  // text again, with no new output. They do not wait until the page tells
+  // xterm that they are in view, which a busy page does late.
   for (const id of [2, 14]) {
+    await page.evaluate(() => window.canopyPage.hold());
     await page
       .getByRole("tab")
       .nth(id - 1)
       .click();
     await focused(id);
     await canvas(id).waitFor();
-    await page.waitForTimeout(100);
-    assert(pictures[id].equals(await picture(id)), "Pane " + id + " changed");
+    await same(id, pictures[id]);
+    await page.evaluate(() => window.canopyPage.letGo());
     await full(id);
   }
   assert.equal(await contexts(), 3);

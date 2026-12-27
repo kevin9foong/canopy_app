@@ -37,8 +37,6 @@ export function contextPool(limit: number, spares: number) {
 }
 
 const pool = contextPool(contextLimit, spareLimit);
-// WebGL is not there at all. No pane asks again.
-let missing = false;
 
 /** The extra device pixels for each cell. The GPU draws a cell in whole
  * device pixels and drops the rest of a wider glyph. Text keeps the width
@@ -67,7 +65,8 @@ export function gpuRenderer(
   let canvas: HTMLCanvasElement | null = null;
   // The size of the canvas while its pane is out of view.
   let full: { width: number; height: number } | undefined;
-  // A system that keeps taking the context away gets no more requests.
+  // A system that gives no context, or keeps taking it away, gets no more
+  // requests.
   let chances = 3;
   // The size of a cell follows the pixels of the display.
   let display: MediaQueryList | undefined;
@@ -96,12 +95,12 @@ export function gpuRenderer(
   }
 
   function attach() {
-    if (missing || !chances || !pool.claim(holder) || addon) return;
+    if (!chances || !pool.claim(holder) || addon) return;
     const next = new WebglAddon();
     try {
       term.loadAddon(next);
     } catch {
-      missing = true;
+      chances--;
       next.dispose();
       pool.free(holder);
       return;
@@ -116,29 +115,31 @@ export function gpuRenderer(
     canvas?.addEventListener("webglcontextlost", lost);
   }
 
+  /** Call when the pane goes out of view. The context stays, so that a visit
+   * back is quick, but not its pictures: they are the size of the pane and
+   * take about 70 MB for a full window on a dense display. */
+  function hide() {
+    if (!canvas || canvas.width === 1) return;
+    full = { width: canvas.width, height: canvas.height };
+    canvas.width = canvas.height = 1;
+  }
+
   return {
     get active() {
       return !!addon;
     },
-    /** Call when the pane goes out of view. The context stays, so that a visit
-     * back is quick, but not its pictures: they are the size of the pane and
-     * take about 70 MB for a full window on a dense display. */
-    hide() {
-      if (!canvas || full) return;
-      full = { width: canvas.width, height: canvas.height };
-      canvas.width = canvas.height = 1;
-    },
+    hide,
     /** Call before a pane is measured: when it comes in view, and after a
      * change of its size, its font or the settings. True when the other
      * renderer draws from now on. */
     update() {
       const before = addon;
-      if (!options.wanted()) detach();
-      else if (options.inView()) {
+      if (!options.wanted()) {
+        detach();
+        chances = 3;
+      } else if (options.inView()) {
         attach();
-        // A new font or display gave the canvas its new size already.
         if (canvas?.width === 1) Object.assign(canvas, full);
-        full = undefined;
       }
       if (addon) {
         const spacing = cellSpacing(options.glyphWidth(), devicePixelRatio);
@@ -147,6 +148,8 @@ export function gpuRenderer(
         display = window.matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
         display.addEventListener("change", options.changed);
       }
+      // A new font gives also a hidden canvas its full size.
+      if (!options.inView()) hide();
       return addon !== before;
     },
     dispose: detach,

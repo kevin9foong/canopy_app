@@ -24,6 +24,7 @@ for (const marker of [
   "CANOPY_FIVE",
   "CANOPY_TEST",
   "CANOPY_ISOLATED",
+  "CANOPY_PROBE",
   "startup-error.txt",
   "DETACHED-",
 ]) {

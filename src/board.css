@@ -197,7 +197,7 @@
   position: relative;
   display: flex;
 }
-.task-board .run-group > .primary {
+.task-board .run-group > button {
   border-radius: var(--r-control) 0 0 var(--r-control);
 }
 .task-board .run-later > .icon {
@@ -205,9 +205,11 @@
   place-content: center;
   height: 100%;
   padding: 0 7px;
-  border-color: var(--accent);
   border-left: 0;
   border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.task-board .primary + .run-later > .icon {
+  border-color: var(--accent);
   color: var(--accent);
 }
 .task-board .run-later .phase {
@@ -576,6 +578,13 @@
   gap: 8px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+/* What an agent does now changes all the time. It has one line, so the
+   buttons under it stay where they are. */
+.panel-state[data-phase="running"] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .panel-state .phase {
   margin-top: 1px;

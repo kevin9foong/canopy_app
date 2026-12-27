@@ -173,7 +173,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 - **Edit** changes the prompt first.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
-**Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
+**Stop** ends one task. **Stop all** ends every task of the project: it first says how many run and how many are up next, and a second press stops them. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
 
 On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it finds the tools that your terminal finds. It does not know the aliases and functions of your shell. On Windows it is one line of `cmd.exe` with a limited environment, so use full paths for tools such as Node.js.
 

@@ -7,6 +7,8 @@ import { createFolders } from "./folders";
 export type Agents = {
   /** End the run of a task as an agent would. */
   finish(id: number, status: string, text: string): void;
+  /** What the agent of a task does now. */
+  doing(id: number, text: string): void;
   /** The tasks that are saved. */
   tasks(): number[];
   /** Hold each save until it is let go. */
@@ -87,7 +89,9 @@ export function overnight(client: Client): SessionManager {
     }
   }
   const images = new Map<string, Blob>();
+  const doing = new Map<number, string>();
   const agents: Agents = {
+    doing: (id, text) => void doing.set(id, text),
     tasks: () => cards.map((card) => card.id),
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
@@ -247,7 +251,7 @@ export function overnight(client: Client): SessionManager {
         const { status, started, finished } = attempt;
         const summary =
           status === "running"
-            ? "Editing client.ts"
+            ? (doing.get(id) ?? "Editing client.ts")
             : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
         return { id, status, summary, attempt: attempt.id, started, finished };
       });

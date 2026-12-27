@@ -125,7 +125,7 @@ export function TaskPanel({
       <div className="side-body">
         <p className="panel-state" data-phase={phase} role="status">
           <PhaseIcon phase={phase} stopped={step.stopped} />
-          <span>
+          <span title={phase === "running" ? line : undefined}>
             <strong>{stateWord(step)}</strong>
             {phase === "next" || phase === "running"
               ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>

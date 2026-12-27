@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+
+// Stop all ends the work of an hour, so it asks once more. The filled button
+// is the next step, and Stop stays in its place while an agent works.
+export async function taskStopAll(page, origin, capture) {
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.goto(origin + "/index.html#overnight");
+  await page.reload();
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  const panel = (name) => tasks.getByRole("complementary", { name });
+  const button = (name, inside = tasks) =>
+    inside.getByRole("button", { name, exact: true });
+  const phase = (id, name) =>
+    tasks.locator(`[data-task="${id}"][data-phase="${name}"]`).waitFor();
+  const finish = (...end) =>
+    page.evaluate((end) => window.agents.finish(...end), end);
+  /** The filled buttons, by the colour that a person sees. */
+  const filled = () =>
+    tasks.getByRole("button").evaluateAll((all) => {
+      const accent = getComputedStyle(document.querySelector(".task-board"))
+        .getPropertyValue("--accent")
+        .trim();
+      const probe = document.createElement("i");
+      probe.style.color = accent;
+      document.querySelector(".task-board").append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return all
+        .filter((node) => getComputedStyle(node).backgroundColor === colour)
+        .map((node) => node.textContent);
+    });
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  await phase(5, "idle");
+  assert.deepEqual(await filled(), ["Run 5 tasks"]);
+  await button("Run 5 tasks").click();
+  await phase(1, "running");
+  await phase(5, "running");
+  assert.deepEqual(await filled(), ["New task"]);
+
+  // One press asks. The number of tasks that stop is in the question.
+  await button("Stop all").click();
+  const sure = button("Stop 2 running, 3 up next");
+  await sure.waitFor();
+  await capture("task-stop-all");
+  await phase(1, "running");
+  // The question goes away when the person does something else.
+  await button("Research the schema, running").click();
+  await button("Stop all").waitFor();
+  await phase(1, "running");
+  // A double-click is one press.
+  await button("Stop all").dblclick();
+  await sure.waitFor();
+  await phase(5, "running");
+  await sure.click();
+  await phase(1, "idle");
+  await button("Run 5 tasks").waitFor();
+  assert.equal(await button("Stop all").count(), 0);
+
+  // With the keyboard it is the same.
+  await button("Close task").click();
+  await button("Run 5 tasks").click();
+  await phase(5, "running");
+  await button("Stop all").focus();
+  await page.keyboard.press("Enter");
+  await sure.waitFor();
+  await page.keyboard.press("Tab");
+  await button("Stop all").waitFor();
+  await phase(5, "running");
+
+  // A stopped task is not the next step while another one needs a person.
+  await finish(1, "failed", "No connection");
+  await button("Run the linter, running").click();
+  await button("Stop", panel("Run the linter")).click();
+  await phase(5, "idle");
+  await button("Close task").click();
+  assert.deepEqual(await filled(), []);
+  await button("1 needs you").click();
+  assert.deepEqual(await filled(), ["Run again"]);
+  await button("Run again").click();
+  await phase(1, "running");
+
+  // What the agent does now has one line. The whole text is in the tooltip.
+  const stop = button("Stop", panel("Research the schema"));
+  const place = () => stop.boundingBox();
+  const before = await place();
+  const long =
+    "Reading every migration in the folder of the service to find the one " +
+    "that added the column for the address of the person";
+  await page.evaluate((text) => window.agents.doing(1, text), long);
+  await panel("Research the schema").getByText(long).waitFor();
+  assert.deepEqual(await place(), before, "Stop stays in its place");
+  await panel("Research the schema").getByTitle(long).waitFor();
+  await capture("task-long-progress");
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  console.log("Browser passed Stop all, the filled button and a still Stop");
+}

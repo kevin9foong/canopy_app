@@ -136,6 +136,7 @@ export async function overnight(page, capture) {
   await step(4).getByText("Stopped").waitFor();
   await button("Review both, stopped").waitFor();
   await button("Stop all").click();
+  await button("Stop 1 running, 1 up next").click();
   await button("Run 3 tasks").waitFor();
 
   // A start time is the next one that the clock shows.
@@ -147,6 +148,7 @@ export async function overnight(page, capture) {
     .getByText(/^Starts at /)
     .waitFor();
   await button("Stop all").click();
+  await tasks.getByRole("button", { name: /^Stop \d/ }).click();
 
   // Editing keeps the task, and removing takes it out.
   await open(5);

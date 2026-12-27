@@ -24,6 +24,7 @@ import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
+import { SureButton } from "./sure-button";
 import { TaskPanel } from "./task-panel";
 import { currentPlatform } from "./commands";
 import "./board.css";
@@ -199,7 +200,6 @@ function RunLater({ start }: { start: (at: number) => void }) {
   );
 }
 
-/** It cannot be undone, so it takes two presses. */
 function RemoveButton({
   count = 1,
   remove,
@@ -207,23 +207,13 @@ function RemoveButton({
   count?: number;
   remove: () => void;
 }) {
-  const [sure, setSure] = useState(false);
   const what = count > 1 ? "Remove all" : "Remove";
   return (
-    <button
-      className={sure ? "danger" : undefined}
-      onBlur={() => setSure(false)}
-      // WebKit does not focus a pressed button, and takes the focus from one
-      // that has it. So a press leaves the focus alone, and a click sets it.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={(event) => {
-        if (sure) return remove();
-        event.currentTarget.focus();
-        setSure(true);
-      }}
-    >
-      {sure ? `${what}${count > 1 ? ` ${count}` : ""} for good` : what}
-    </button>
+    <SureButton
+      label={what}
+      sureLabel={`${what}${count > 1 ? ` ${count}` : ""} for good`}
+      act={remove}
+    />
   );
 }
 
@@ -312,7 +302,13 @@ export function Board({
     (s) => s.phase === "needs" && s.card.draft.project !== project,
   )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
+  const needs = list.some((s) => s.phase === "needs");
+  const running = list.filter((s) => s.phase === "running").length;
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
+  const next = busy.length - running;
+  // One button is filled, and it is the next step. A task that you stopped, or
+  // did not start yet, is not that while another one needs you or runs.
+  const calm = !needs && !busy.length;
   const step = selected === undefined ? undefined : all.get(selected);
 
   const refresh = useCallback(async () => {
@@ -699,14 +695,21 @@ export function Board({
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space" />
         {busy.length > 0 && (
-          <button onClick={() => void stop(busy.map((s) => s.card.id))}>
-            Stop all
-          </button>
+          <SureButton
+            label="Stop all"
+            sureLabel={
+              "Stop " +
+              [running && `${running} running`, next && `${next} up next`]
+                .filter(Boolean)
+                .join(", ")
+            }
+            act={() => void stop(busy.map((s) => s.card.id))}
+          />
         )}
         {idle.length > 0 && queue && (
           <div className="run-group">
             <button
-              className="primary"
+              className={calm ? "primary" : undefined}
               onClick={() => void run(idle.map((s) => s.card.id))}
             >
               {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
@@ -722,7 +725,7 @@ export function Board({
           </div>
         )}
         <button
-          className={idle.length ? undefined : "primary"}
+          className={needs || idle.length ? undefined : "primary"}
           aria-keyshortcuts="N"
           title="New task (N)"
           disabled={!cards}

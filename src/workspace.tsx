@@ -309,6 +309,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // A bell says more than new output, so a pane that rang counts one time.
   const printed = pending.filter((id) => !hiddenBells.includes(id));
   const heard = hiddenBells.join();
+  const ringing = groups.filter((g) =>
+    g.ids.some((id) => hiddenBells.includes(id)),
+  );
+  // A screen reader hears a bell one time, with the name that the tab had
+  // then. A program can change its title each second.
+  const told = useRef({ bells: "", names: "" });
   useEffect(() => {
     if (heard) attention();
     // Only a change of the panes with a bell asks again.
@@ -475,10 +481,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
 
   // A pane that goes without a word takes its divider with it, and the
   // divider can have the keyboard. The terminal takes it then. The Find
-  // field of another pane keeps it.
+  // field of another pane keeps it. A tab in the list can go in the same way.
   useLayoutEffect(() => {
     if (calm && document.activeElement === document.body) focus();
-  }, [group?.ids.length]);
+  }, [group?.ids.length, groups.map((g) => g.id).join()]);
   useLayoutEffect(() => {
     if (group && active)
       recent.current = [
@@ -969,6 +975,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const tab = groups.find((g) => g.ids.includes(pane));
     return tab ? labelOf(tab).label : "Terminal " + pane;
   };
+  if (told.current.bells !== [...bells].join())
+    told.current = {
+      bells: [...bells].join(),
+      names: [...new Set([...bells].map(tabNameOf))].join(", "),
+    };
   const renameGroup = (g: { id: number; ids: number[] }) =>
     setRenaming({
       // The tab is the one that still has one of these panes: its first
@@ -1113,7 +1124,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ? () => void openWindow()
             : id === "sidebar.toggle" && manager.project
               ? () => setEmptySidebar((shown) => !shown)
-              : undefined;
+              : id === "tabs.focus" && manager.project
+                ? () => {
+                    flushSync(() => setEmptySidebar(true));
+                    document
+                      .querySelector<HTMLElement>(
+                        ".workspace nav :is(.open-folder, .new-project)",
+                      )
+                      ?.focus();
+                  }
+                : undefined;
     const panes = group.ids;
     const several = !zoom && panes.length > 1;
     const cycle = <T,>(items: T[], current: T, step: number) =>
@@ -1160,8 +1180,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return toggleSidebar;
       case "tabs.focus":
         return () => {
-          // A window with one tab can show no list. The sidebar is one.
-          if (!expanded && !strip) flushSync(toggleSidebar);
+          // A window with one tab can show no list. The sidebar is one. The
+          // person did not choose it, so the choice for later stays.
+          if (!expanded && !strip) flushSync(() => setExpanded(true));
           document
             .querySelector<HTMLElement>(
               '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
@@ -1452,7 +1473,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           event,
           "[data-tab], .open-folder, .new-project",
           ["ArrowUp", "ArrowDown"],
-          focus,
+          active
+            ? focus
+            : () =>
+                document
+                  .querySelector<HTMLElement>(".empty-window button")
+                  ?.focus(),
         )
       }
     >
@@ -1670,7 +1696,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-atomic="true"
       >
         {[
-          bells.size && "Bell in " + [...bells].map(tabNameOf).join(", "),
+          bells.size && "Bell in " + told.current.names,
           pending.length &&
             "New output in " + pending.map((id) => "pane " + id).join(", "),
         ]
@@ -1950,7 +1976,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         >
                           <TabBell />
                           <span>{tabNameOf(hiddenBells[0])}</span>
-                          {hiddenBells.length > 1 && `(${hiddenBells.length})`}
+                          {ringing.length > 1 && `(${ringing.length})`}
                         </button>
                       )}
                       {printed.length > 0 && (

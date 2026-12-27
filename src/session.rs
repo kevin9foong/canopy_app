@@ -751,6 +751,7 @@ pub struct Session {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     grid: Arc<Mutex<Grid>>,
+    started: std::path::PathBuf,
 }
 
 impl Session {
@@ -840,6 +841,7 @@ impl Session {
             crate::notify("ended");
         });
         Ok(Self {
+            started: launch.cwd.clone(),
             output_watch,
             #[cfg(windows)]
             job: Mutex::new(Some(job)),
@@ -890,6 +892,11 @@ impl Session {
             return Some(process);
         }
         self.title().1.map(std::path::PathBuf::from).filter(is_dir)
+    }
+
+    /// The folder that the shell started in.
+    pub fn started(&self) -> &std::path::Path {
+        &self.started
     }
 
     /// Output since the last frame read by any view of this live session.

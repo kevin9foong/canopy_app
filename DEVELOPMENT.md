@@ -62,7 +62,7 @@ Expand the sidebar and choose New project. Supply a name, and add working folder
 
 The pencil beside a project edits its name and folders, or deletes it. Neither ends a shell or changes a file. A terminal keeps its project while the project lists its folder, also at another place in the list. Otherwise it moves to Scratch, in every window, and so does the terminal of a closed tab when it is reopened. A folder that is in the project already is not checked again, so a project with a missing folder can be renamed. The project keeps its place in the sidebar.
 
-Drag the row of a tab in the sidebar to a project, to one of its folders or to Scratch. The `assign_tab` command changes the project of every pane of the tab, because the panes of one tab share a project and a folder. It ends no shell and changes no directory. workspace.json names a folder for each pane in a project, so a project with no folders gets the current folder of the shell. When that folder is unknown, as for a Windows shell that does not report it, the tab stays where it is and a message asks for a folder.
+Drag the row of a tab in the sidebar to a project, to one of its folders or to Scratch. The `assign_tab` command changes the project of every pane of the tab, because the panes of one tab share a project and a folder. It ends no shell and changes no directory. workspace.json names a folder for each pane in a project, so a project with no folders gets the current folder of the shell. A Windows shell that does not report its folder counts as in the folder that it started in. When that folder is gone, the tab stays where it is and a message asks for a folder.
 
 The runtime never uses a project ID twice in one run. workspace.json numbers projects 1 to n, as earlier versions require.
 

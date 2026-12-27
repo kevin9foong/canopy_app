@@ -306,10 +306,11 @@ export function Board({
   const running = list.filter((s) => s.phase === "running").length;
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const next = busy.length - running;
-  // One button is filled, and it is the next step. A task that you stopped, or
-  // did not start yet, is not that while another one needs you or runs.
-  const calm = !needs && !busy.length;
   const step = selected === undefined ? undefined : all.get(selected);
+  // One button is filled, and it is the next step. A task that you stopped, or
+  // did not start yet, is not that while another one needs you or runs. A form,
+  // and the panel of a task that can run, have a filled button of their own.
+  const calm = !needs && !busy.length && !edit && step?.phase !== "idle";
 
   const refresh = useCallback(async () => {
     if (!progress) return;
@@ -725,7 +726,9 @@ export function Board({
           </div>
         )}
         <button
-          className={needs || idle.length ? undefined : "primary"}
+          className={
+            needs || idle.length || edit || !mine.length ? undefined : "primary"
+          }
           aria-keyshortcuts="N"
           title="New task (N)"
           disabled={!cards}
@@ -837,7 +840,10 @@ export function Board({
                       ? "A task is one agent with a fresh context and one job. Add the next task after it to make a chain, or two after the same one to run them side by side."
                       : "A task is one command with one job. Add the next task after it to make a chain, or two after the same one."}
                   </p>
-                  <button onClick={() => openEditor({})}>
+                  <button
+                    className={edit ? undefined : "primary"}
+                    onClick={() => openEditor({})}
+                  >
                     Create the first task
                   </button>
                 </div>

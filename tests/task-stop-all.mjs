@@ -32,6 +32,16 @@ export async function taskStopAll(page, origin, capture) {
   await page.getByRole("button", { name: /^Tasks/ }).click();
   await phase(5, "idle");
   assert.deepEqual(await filled(), ["Run 5 tasks"]);
+  // The panel and the form each have the next step, so the header steps back.
+  await button("Run the linter, not started").click();
+  assert.deepEqual(await filled(), ["Run"]);
+  await button("Edit").click();
+  await panel("Edit task").waitFor();
+  const [save, ...others] = await filled();
+  assert.match(save, /^Save task/);
+  assert.deepEqual(others, []);
+  await button("Cancel").click();
+  await button("Close task").click();
   await button("Run 5 tasks").click();
   await phase(1, "running");
   await phase(5, "running");
@@ -91,7 +101,16 @@ export async function taskStopAll(page, origin, capture) {
   assert.deepEqual(await place(), before, "Stop stays in its place");
   await panel("Research the schema").getByTitle(long).waitFor();
   await capture("task-long-progress");
+
+  // A project with no task has its next step in the middle of the page.
+  await tasks.getByLabel("Project").selectOption("FormSG");
+  await button("Draft the form, not started").click();
+  await button("Remove").click();
+  await button("Remove for good").click();
+  await tasks.getByText("No tasks in FormSG yet").waitFor();
+  assert.deepEqual(await filled(), ["Create the first task"]);
+  await capture("task-first");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
-  console.log("Browser passed Stop all, the filled button and a still Stop");
+  console.log("Browser passed Stop all, one filled button and a still Stop");
 }

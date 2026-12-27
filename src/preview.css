@@ -314,12 +314,23 @@
   color: var(--muted);
   font-size: 0.85em;
 }
-/* Words stay whole, so a table wider than the dialog scrolls. */
+/* Words stay whole, so a table wider than the dialog scrolls. Its box is lower
+   than the dialog, so that its names and its scroll bar are in view together.
+   Any other table scrolls with the document. */
 .md-table {
   --before: 0px;
   --after: 0px;
-  overflow: auto;
+  isolation: isolate;
   overflow-wrap: normal;
+}
+.md-table[data-wide] {
+  max-height: calc(88vh - 110px);
+  overflow: auto;
+  scroll-padding: var(--head) 0 0 var(--first);
+}
+/* It scrolls, so to fold its cells saves nothing. */
+.md-table[data-wide] table {
+  width: max-content;
 }
 .md-table[data-before] {
   --before: 48px;
@@ -330,13 +341,19 @@
 .md-table:is([data-before], [data-after]):not(:focus-visible) {
   mask-image: linear-gradient(
     to right,
-    transparent,
-    #000 var(--before) calc(100% - var(--after)),
-    transparent
+    #000 var(--first),
+    transparent var(--first),
+    #000 calc(var(--first) + var(--before)),
+    #000 calc(100% - var(--bar) - var(--after)),
+    transparent calc(100% - var(--bar)),
+    #000 calc(100% - var(--bar))
   );
 }
+/* A cell that stays in view takes its lines with it only when they are its
+   own. */
 .md-table table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 [data-fills] > .md-table table {
   min-width: 100%;
@@ -344,12 +361,35 @@
 .md-table :is(th, td) {
   max-width: 22em;
   padding: 5px 12px;
-  border: 1px solid var(--line);
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
   text-align: left;
   vertical-align: top;
 }
+.md-table :is(th, td):first-child {
+  border-left-width: 1px;
+}
 .md-table th {
+  position: sticky;
+  z-index: 2;
+  /* The padding of the document is above it. */
+  top: -6px;
+  border-top-width: 1px;
   background: var(--raised);
+}
+.md-table[data-wide] th {
+  top: 0;
+}
+.md-table[data-kept] :is(th, td):first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+}
+.md-table[data-kept] td:first-child {
+  background: var(--surface);
+}
+.md-table[data-kept] th:first-child {
+  z-index: 3;
 }
 .md-code figcaption > span:last-child {
   display: flex;

@@ -535,13 +535,14 @@ export async function preview(page, origin) {
       .locator("th")
       .first()
       .evaluate((cell) => {
-        const { top, height } = cell.getBoundingClientRect();
-        const { left, right } = cell
+        // The first column stays in view, and the others go under it.
+        const { top, height, right: left } = cell.getBoundingClientRect();
+        const { left: edge, right } = cell
           .closest(".md-table")
           .getBoundingClientRect();
-        return { left, right, y: top + height - 6 };
+        return { edge, left, right, y: top + height - 6 };
       });
-    // The fill of the header row, just inside each side of the table.
+    // The fill of the header row, after the first column and at the right.
     const colour = async (x) => {
       const shot = await page.screenshot({
         clip: { x, y: box.y, width: 1, height: 1 },
@@ -553,7 +554,7 @@ export async function preview(page, origin) {
         return [...canvas.getImageData(0, 0, 1, 1).data];
       }, shot.toString("base64"));
     };
-    const outside = await colour(box.left - 4);
+    const outside = await colour(box.edge - 4);
     const gone = async (x) =>
       (await colour(x)).every((part, at) => Math.abs(part - outside[at]) < 3);
     return { left: await gone(box.left + 3), right: await gone(box.right - 3) };
@@ -581,6 +582,77 @@ export async function preview(page, origin) {
   await table.waitFor();
   assert.ok((await table.boundingBox()).width < 200);
   assert.deepEqual(await faded(), { left: false, right: false });
+  await close();
+
+  // A person far down a table still reads the names of its columns, and far
+  // to the right the names of its rows.
+  const rows = (cells) =>
+    Array.from({ length: 30 }, (_, at) => `| row-${at} | ${cells(at)} |`);
+  const shows = async (lines, end) => {
+    await print(ran([...lines, "", end]), end);
+    await page.keyboard.press("Control+Shift+R");
+    await table.waitFor();
+    // Two frames, for the table to take its size.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+  };
+  const seen = (text) =>
+    table.getByText(text, { exact: true }).evaluate((cell) => {
+      const { left, right, top, bottom } = cell.getBoundingClientRect();
+      return [
+        [left + 4, top + 4],
+        [right - 4, bottom - 4],
+      ].every(([x, y]) => document.elementFromPoint(x, y) === cell);
+    });
+  // One that fits goes with the document and has no scroll of its own.
+  await shows(
+    ["| Name | Work |", "| --- | --- |", ...rows((at) => `Reads page ${at}`)],
+    "After the pages.",
+  );
+  const page29 = table.getByText("Reads page 29", { exact: true });
+  await page29.scrollIntoViewIfNeeded();
+  assert.ok(await seen("Work"), "the names of the columns are out of view");
+  assert.deepEqual(
+    await table.evaluate((table) => [table.scrollTop, table.tabIndex]),
+    [0, -1],
+  );
+  assert.ok(await body.evaluate((body) => body.scrollTop > 100));
+  await close();
+  // A wide one scrolls both ways in its own box. Its short cells do not fold.
+  const names =
+    "Region,Median,Slowest,Requests,Errors,Memory,Runbook,Person,Last".split(
+      ",",
+    );
+  await shows(
+    [
+      `| Name | ${names.join(" | ")} |`,
+      `| ---${" | ---".repeat(names.length)} |`,
+      ...rows(
+        (at) =>
+          `ap-southeast-1 | ${at} ms | 210 ms | ${1200 + at} | 0.02% | 104 MB of 2 GB | docs/run-${at}.md | person-${at} | after ${at} days`,
+      ),
+    ],
+    "After the regions.",
+  );
+  await table.hover();
+  await page.mouse.wheel(4000, 0);
+  await page.waitForFunction(() => {
+    const { scrollLeft, clientWidth, scrollWidth } =
+      document.querySelector(".md-table");
+    return scrollLeft && scrollLeft + clientWidth >= scrollWidth - 1;
+  });
+  await table.evaluate((table) => (table.scrollTop = table.scrollHeight));
+  for (const text of ["row-29", "Last", "after 29 days"])
+    assert.ok(await seen(text), text + " is out of view");
+  const height = (text) =>
+    table
+      .getByText(text, { exact: true })
+      .evaluate((cell) => cell.offsetHeight);
+  assert.ok((await height("row-29")) < 40, "a short cell folds");
   await close();
   await page.setViewportSize(narrow);
 

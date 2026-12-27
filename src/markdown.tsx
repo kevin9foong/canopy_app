@@ -351,8 +351,9 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
   });
 }
 
-/** A table with a button that copies it. One that is wider than the dialog
- * scrolls, and fades at each side where it goes on. */
+/** A table with a button that copies it. The names of its columns stay in view.
+ * One that is wider than the dialog scrolls in a box of its own, which keeps
+ * the first column in view too and fades at each side where it goes on. */
 function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -362,12 +363,40 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
       box.toggleAttribute("data-before", box.scrollLeft > 1);
       box.toggleAttribute("data-after", hidden - box.scrollLeft > 1);
     };
-    const sizes = new ResizeObserver(look);
+    const measure = () => {
+      // Its cells fold when that makes it fit, so it is measured so.
+      const { scrollLeft, scrollTop } = box;
+      box.removeAttribute("data-wide");
+      const wide = box.scrollWidth - box.clientWidth > 1;
+      box.toggleAttribute("data-wide", wide);
+      // The keyboard goes to it only to scroll it.
+      if (wide) box.tabIndex = 0;
+      else box.removeAttribute("tabindex");
+      const [name] = box.getElementsByTagName("th");
+      // A wide first column would leave no room for the others.
+      const kept = wide && name.offsetWidth < box.clientWidth * 0.4;
+      box.toggleAttribute("data-kept", kept);
+      const size = (name: string, pixels: number) =>
+        box.style.setProperty(name, pixels + "px");
+      size("--first", kept ? name.offsetWidth : 0);
+      size("--head", name.offsetHeight);
+      size("--bar", box.offsetWidth - box.clientWidth);
+      box.scrollTo(scrollLeft, scrollTop);
+      look();
+    };
+    measure();
+    // The box changes its own size here, which an observer may not do.
+    let frame = 0;
+    const sizes = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     sizes.observe(box);
     sizes.observe(box.firstElementChild!);
     box.addEventListener("scroll", look, { passive: true });
     return () => {
       sizes.disconnect();
+      cancelAnimationFrame(frame);
       box.removeEventListener("scroll", look);
     };
   }, []);
@@ -408,7 +437,7 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
           ])
         }
       />
-      <div ref={scroller} className="md-table" tabIndex={0}>
+      <div ref={scroller} className="md-table">
         <table>
           <thead>{head}</thead>
           <tbody>{rows}</tbody>

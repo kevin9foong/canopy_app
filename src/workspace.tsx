@@ -1142,6 +1142,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       return manager.reopen && reopenable
         ? () => void apply({ kind: "reopen" })
         : undefined;
+    // Settings and the list of keys are about the whole app, so a window with
+    // no terminal has them too.
+    if (catalog && id === "settings.open") return () => setSettings(true);
+    if (catalog && id === "help.shortcuts") return () => setHelp(true);
     // A window with no terminal can still open one, or another window, and
     // show or hide the projects.
     if (!active || !group)
@@ -1183,12 +1187,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         if (target) showGroup(target.id);
       };
     switch (id) {
-      case "help.shortcuts":
-        return () => setHelp(true);
       case "terminal.preview":
         return () => showScreen(active);
-      case "settings.open":
-        return () => setSettings(true);
       case "board.open":
         return manager.board && (() => setBoard({}));
       case "board.draft":
@@ -1283,8 +1283,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           : undefined;
     }
   };
-  // A window with no terminal shows no menu and no dialog. One that was
-  // open when the last shell ended must not come back with the next tab.
+  // A menu or a dialog that was open when the last shell ended must not come
+  // back with the next tab.
   const empty = !!native && !active;
   useEffect(() => {
     if (!empty) return;
@@ -1299,24 +1299,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // New tab waits for Enter. It takes no focus while the close that emptied
   // the window runs, because it is disabled then.
   const firstTab = useRef<HTMLButtonElement>(null);
+  const alone = empty && !switching && !projectDialog && !help && !settings;
   useEffect(() => {
-    if (empty && !switching && document.activeElement === document.body)
+    if (alone && document.activeElement === document.body)
       firstTab.current?.focus();
-  }, [empty, switching]);
+  }, [alone]);
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (ahead.has(event)) return;
       if (
         quitting ||
         projectDialog ||
+        help ||
+        settings ||
         (!empty &&
-          (menu ||
-            closing ||
-            renaming ||
-            help ||
-            preview ||
-            settings ||
-            (board && !board.hidden)))
+          (menu || closing || renaming || preview || (board && !board.hidden)))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.
@@ -1661,6 +1658,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         />
       )
     );
+  const appDialogs = (
+    <>
+      {help && (
+        <ShortcutHelp
+          keys={keys}
+          onChange={setKeys}
+          onClose={() => setHelp(false)}
+        />
+      )}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+    </>
+  );
   if (native && !active) {
     // macOS shows the key beside the name.
     const mac = currentPlatform() === "mac";
@@ -1708,11 +1717,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <UpdateNotice {...update} done={() => {}} />
       </div>
     );
-    if (!manager.project) return message;
+    if (!manager.project)
+      return (
+        <>
+          {message}
+          {appDialogs}
+        </>
+      );
     return (
       <div className="workspace" data-empty>
         {emptySidebar && sidebar}
         {projectQuestion}
+        {appDialogs}
         <div className="pane-area">{message}</div>
       </div>
     );
@@ -1792,14 +1808,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           onClose={() => setPreview(undefined)}
         />
       )}
-      {help && (
-        <ShortcutHelp
-          keys={keys}
-          onChange={setKeys}
-          onClose={() => setHelp(false)}
-        />
-      )}
-      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+      {appDialogs}
       {overlay && expanded && (
         <header className="window-title">{labelOf(group).label}</header>
       )}

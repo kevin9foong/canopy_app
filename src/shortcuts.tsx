@@ -57,61 +57,63 @@ export function ShortcutHelp({
             Could not save shortcuts. Your previous keys are still active.
           </p>
         )}
-        {Object.entries(rows).map(([group, items]) => (
-          <section key={group}>
-            <h3>{group}</h3>
-            <dl>
-              {items.map((row) => {
-                const id = typeof row === "string" ? row : undefined;
-                const label = id
-                  ? commands[id].label
-                  : (row as Exclude<Row, string>).label;
-                const text = id
-                  ? shortcutLabel(id, platform, keys)
-                  : (row as Exclude<Row, string>)[platform];
-                const action = id && commands[id].custom;
-                if (!text) return null;
-                return (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {action && platform === "other" ? (
-                        <label className="shortcut-binding">
-                          Ctrl+Shift+
-                          <select
-                            aria-label={label + " shortcut"}
-                            value={keys[action]}
-                            onChange={(event) =>
-                              apply({
-                                ...keys,
-                                [action]: event.currentTarget.value,
-                              })
-                            }
-                          >
-                            {letters.map((letter) => (
-                              <option
-                                key={letter}
-                                disabled={
-                                  keys[action] !== letter &&
-                                  Object.values(keys).includes(letter)
-                                }
-                                value={letter}
-                              >
-                                {letter}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : (
-                        <kbd>{text}</kbd>
-                      )}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </section>
-        ))}
+        <div className="shortcut-groups">
+          {Object.entries(rows).map(([group, items]) => (
+            <section key={group}>
+              <h3>{group}</h3>
+              <dl>
+                {items.map((row) => {
+                  const id = typeof row === "string" ? row : undefined;
+                  const label = id
+                    ? commands[id].label
+                    : (row as Exclude<Row, string>).label;
+                  const text = id
+                    ? shortcutLabel(id, platform, keys)
+                    : (row as Exclude<Row, string>)[platform];
+                  const action = id && commands[id].custom;
+                  if (!text) return null;
+                  return (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {action && platform === "other" ? (
+                          <label className="shortcut-binding">
+                            Ctrl+Shift+
+                            <select
+                              aria-label={label + " shortcut"}
+                              value={keys[action]}
+                              onChange={(event) =>
+                                apply({
+                                  ...keys,
+                                  [action]: event.currentTarget.value,
+                                })
+                              }
+                            >
+                              {letters.map((letter) => (
+                                <option
+                                  key={letter}
+                                  disabled={
+                                    keys[action] !== letter &&
+                                    Object.values(keys).includes(letter)
+                                  }
+                                  value={letter}
+                                >
+                                  {letter}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <kbd>{text}</kbd>
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </section>
+          ))}
+        </div>
         {/* The keys of macOS are not chosen here. The button is at the end,
             where Settings has its own. */}
         {platform === "other" && (

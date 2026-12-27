@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+
+// A person sees every shortcut at once, and gets to them and to Settings from
+// a window with no tab too.
+export async function shortcuts(page, origin) {
+  const press = (keys) => page.keyboard.press(keys);
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  // The groups with their rows, and how many of those are in view.
+  const groups = () =>
+    help.getByRole("region", { name: "Shortcut list" }).evaluate((list) => {
+      const box = list.getBoundingClientRect();
+      return {
+        wide: list.scrollWidth > list.clientWidth,
+        groups: [...list.querySelectorAll("section")].map((section) => {
+          const rows = [...section.querySelectorAll("dl > div")].map((row) =>
+            row.getBoundingClientRect(),
+          );
+          return {
+            top: section.getBoundingClientRect().top,
+            columns: new Set(rows.map((row) => row.left)).size,
+            rows: rows.length,
+            hidden: rows.filter((r) => r.top < box.top || r.bottom > box.bottom)
+              .length,
+          };
+        }),
+      };
+    });
+
+  const size = page.viewportSize();
+  for (const [platform, key] of [
+    ["mac", "Meta+Slash"],
+    ["other", "Control+Shift+Slash"],
+  ]) {
+    await page.setViewportSize({ width: 1120, height: 720 });
+    await page.goto(origin + `/index.html?platform=${platform}&projects#tabs`);
+    await page.reload();
+    await focused(1);
+    await press(key);
+    await help.waitFor();
+    // The width of a new window, and the one of the other scenarios.
+    for (const [width, height] of [
+      [900, 800],
+      [1120, 720],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const seen = await groups();
+      const where = `${platform} ${width} ${JSON.stringify(seen)}`;
+      assert.equal(seen.groups.length, 3, where);
+      for (const { hidden, columns, top } of seen.groups) {
+        assert.equal(hidden, 0, where);
+        assert.equal(columns, 1, where);
+        assert.equal(top, seen.groups[0].top, where);
+      }
+    }
+    // A small window has fewer columns. It scrolls down, and never sideways.
+    for (const [width, height] of [
+      [640, 480],
+      [450, 320],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const small = await groups();
+      assert.equal(small.wide, false, `${platform} ${width}`);
+      for (const { columns } of small.groups) assert.equal(columns, 1);
+      await help.locator("dl > div").last().scrollIntoViewIfNeeded();
+      assert.ok(await help.locator("dl > div").last().isVisible());
+    }
+    await press("Escape");
+    await focused(1);
+  }
+
+  // A window with no tab has no footer. Its keys for Settings and for this
+  // list work, and New tab has the keyboard when they close.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.goto(origin + "/index.html?platform=mac&projects#tabs");
+  await page.reload();
+  await focused(1);
+  await page.evaluate(() => window.canopyDesk.idle(1));
+  await press("Meta+w");
+  await page.getByText("No tabs in this window").waitFor();
+  const create = page.getByRole("button", { name: "New tab ⌘T" });
+  const waiting = () =>
+    page.waitForFunction(() =>
+      document.activeElement.textContent.startsWith("New tab"),
+    );
+  await waiting();
+  for (const [key, dialog] of [
+    ["Meta+Comma", settings],
+    ["Meta+Slash", help],
+  ])
+    for (const shut of ["Escape", "Meta+w"]) {
+      await press(key);
+      await dialog.waitFor();
+      // The dialog has the keys. No tab opens behind it.
+      await press("Meta+t");
+      assert.equal(
+        await page.evaluate(() => window.canopyDesk.state().groups.length),
+        0,
+      );
+      await press(shut);
+      await dialog.waitFor({ state: "detached" });
+      await waiting();
+    }
+  // A press on the empty part takes the keyboard from the button.
+  await page.mouse.click(1000, 600);
+  await press("Meta+Comma");
+  await settings.waitFor();
+  await press("Escape");
+  await settings.waitFor({ state: "detached" });
+  await waiting();
+  assert.ok(await create.isVisible());
+  await press("Enter");
+  await focused(2);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await page.setViewportSize(size);
+  console.log("Browser passed all shortcuts in view, and in an empty window");
+}

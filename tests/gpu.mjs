@@ -55,8 +55,10 @@ export async function gpu(page, origin) {
         all.push(context);
       return context;
     };
-    window.liveContexts = () =>
-      all.filter((context) => !context.isContextLost()).length;
+    const live = () => all.filter((context) => !context.isContextLost());
+    window.liveContexts = () => live().length;
+    window.fullCanvases = () =>
+      live().filter((context) => context.canvas.width > 1).length;
   });
   const contexts = () => page.evaluate(() => window.liveContexts());
 
@@ -138,6 +140,23 @@ export async function gpu(page, origin) {
     await full(id);
   }
   assert.equal(await contexts(), 12);
+
+  // Only the pane in view has pictures of its full size, also after a new
+  // font size.
+  const oneFull = () =>
+    page.waitForFunction(() => window.fullCanvases() === 1, null, {
+      timeout: 5000,
+    });
+  await oneFull();
+  await page.evaluate(() => {
+    const key = "canopy.settings.v1";
+    const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ ...settings, fontSize: 16 }));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  });
+  await page.waitForTimeout(500);
+  await oneFull();
+  await full(14);
 
   // The setting changes the panes that are open.
   await press("Meta+,");

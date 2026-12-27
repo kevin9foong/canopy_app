@@ -62,6 +62,8 @@ export function gpuRenderer(
     glyphWidth(): number;
     /** The size of a cell changed, because the other renderer draws now. */
     changed(): void;
+    /** Ends a resize that xterm put off for a pane out of view. */
+    settle(): void;
   },
 ) {
   let addon: WebglAddon | undefined;
@@ -86,7 +88,7 @@ export function gpuRenderer(
     pool.free(holder);
     if (!addon) return;
     canvas?.removeEventListener("webglcontextlost", lost);
-    display?.removeEventListener("change", options.changed);
+    display?.removeEventListener("change", onDisplay);
     const context = canvas?.getContext("webgl2");
     addon.dispose();
     addon = undefined;
@@ -123,7 +125,10 @@ export function gpuRenderer(
    * full window on a dense display, and its copy of the glyphs drawn so far,
    * about 60 MB after a program with many colours. */
   function hide() {
-    if (!canvas || canvas.width === 1) return;
+    if (!canvas) return;
+    // It would give the canvas its full size again.
+    options.settle();
+    if (canvas.width === 1) return;
     full = { width: canvas.width, height: canvas.height };
     canvas.width = canvas.height = 1;
     const gl = canvas.getContext("webgl2");
@@ -137,34 +142,44 @@ export function gpuRenderer(
     }
   }
 
+  function onDisplay() {
+    options.changed();
+    // xterm gives also a hidden canvas its new size.
+    requestAnimationFrame(() => {
+      if (!options.inView()) update();
+    });
+  }
+
+  /** Call before a pane is measured: when it comes in view, and after a
+   * change of its size, its font or the settings. True when the other
+   * renderer draws from now on. */
+  function update() {
+    const before = addon;
+    if (!options.wanted()) {
+      detach();
+      chances = 3;
+    } else if (options.inView()) {
+      attach();
+      if (canvas?.width === 1) Object.assign(canvas, full);
+    }
+    if (addon) {
+      const spacing = cellSpacing(options.glyphWidth(), devicePixelRatio);
+      term.options.letterSpacing = spacing;
+      display?.removeEventListener("change", onDisplay);
+      display = window.matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+      display.addEventListener("change", onDisplay);
+    }
+    // A new font gives also a hidden canvas its full size.
+    if (!options.inView()) hide();
+    return addon !== before;
+  }
+
   return {
     get active() {
       return !!addon;
     },
     hide,
-    /** Call before a pane is measured: when it comes in view, and after a
-     * change of its size, its font or the settings. True when the other
-     * renderer draws from now on. */
-    update() {
-      const before = addon;
-      if (!options.wanted()) {
-        detach();
-        chances = 3;
-      } else if (options.inView()) {
-        attach();
-        if (canvas?.width === 1) Object.assign(canvas, full);
-      }
-      if (addon) {
-        const spacing = cellSpacing(options.glyphWidth(), devicePixelRatio);
-        term.options.letterSpacing = spacing;
-        display?.removeEventListener("change", options.changed);
-        display = window.matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
-        display.addEventListener("change", options.changed);
-      }
-      // A new font gives also a hidden canvas its full size.
-      if (!options.inView()) hide();
-      return addon !== before;
-    },
+    update,
     dispose: detach,
   };
 }

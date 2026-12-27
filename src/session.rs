@@ -117,8 +117,9 @@ const LIMIT: usize = 65536;
 // passes the limit while a snapshot is on its way, and the pane then gets
 // nothing but snapshots.
 const UNREAD: usize = HISTORY_BYTES;
-// A pane that has not read for this long is out of view. It comes back to a
-// snapshot, since the output that it missed can be for another size.
+// A pane that has not read for this long is out of view, or had nothing to
+// read. One that comes back in view gets a snapshot, since the output that it
+// missed can be for another size.
 #[cfg(not(test))]
 const READING: Duration = Duration::from_secs(1);
 #[cfg(test)]

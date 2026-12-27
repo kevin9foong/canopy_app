@@ -482,11 +482,13 @@ export function App({
     // Until then its scroll area has the old height, and the next scroll
     // leaves the pane above its newest output for good. tests/panes.mjs has
     // the case, for when xterm renames what this reaches for.
-    const grid = (cols: number, rows: number) => {
-      term.resize(cols, rows);
+    const settle = () =>
       (
         term as unknown as Internals
       )._core?._renderService?._pausedResizeTask?.flush?.();
+    const grid = (cols: number, rows: number) => {
+      term.resize(cols, rows);
+      settle();
     };
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
@@ -500,6 +502,7 @@ export function App({
       inView: () => inView.current,
       glyphWidth: () => glyph()?.width ?? 0,
       changed: () => resize(),
+      settle,
     });
     const resize = () => {
       // A pane that is not in view has no size. Its grid stays as it is.

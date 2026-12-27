@@ -4,7 +4,7 @@ import { phaseWord, stateWord, type Flow, type Phase, type Step } from "./flow";
 
 // The page places each task itself, so there is nothing to arrange. Four
 // tasks fit side by side in a window of 1120 pixels.
-const WIDTH = 220;
+const WIDTH = 224;
 const HEIGHT = 68;
 const ACROSS = 48;
 const DOWN = 18;
@@ -146,7 +146,7 @@ export const FlowChart = memo(function FlowChart({
         className="flow"
         style={{
           // Room for the button after the last task.
-          width: left(flow.columns - 1) + WIDTH + 44,
+          width: left(flow.columns - 1) + WIDTH + 40,
           height: top(flow.rows - 1) + HEIGHT,
         }}
       >

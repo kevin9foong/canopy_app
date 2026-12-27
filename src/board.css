@@ -869,7 +869,16 @@
   padding: 4px 2px;
   cursor: pointer;
 }
-.after label span {
+/* The first task names its chain, and the others are under it. */
+.after-chain > :not(:first-child) {
+  margin-left: 23px;
+}
+.after-chain p {
+  margin: 0;
+  padding: 4px 2px;
+  color: var(--muted);
+}
+.after :is(p, label span) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { before, followers } from "./flow";
+import { before, flows, followers } from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
@@ -180,15 +180,37 @@ export function TaskEditor({
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
   const [kept] = useState(picked);
-  const others = cards
-    .filter(
-      (c) =>
-        c.id !== card?.id &&
-        !late.has(c.id) &&
-        (c.draft.project === project || kept.includes(c.id)),
-    )
-    // Those that the form opened with come first, and stay there.
-    .sort((a, b) => +kept.includes(b.id) - +kept.includes(a.id));
+  // Those that the form opened with come first, and stay there. The others
+  // are chain by chain, because tasks of two chains often have similar names.
+  const opened = cards.filter((c) => c.id !== card?.id && kept.includes(c.id));
+  const chains = flows(mine)
+    .map(({ places }) => places.map((p) => mine.find((c) => c.id === p.id)!))
+    .map((chain) => ({
+      head: chain[0],
+      size: chain.length,
+      tasks: chain.filter(
+        (c) => c.id !== card?.id && !late.has(c.id) && !kept.includes(c.id),
+      ),
+    }))
+    .filter(({ tasks }) => tasks.length > 0);
+  const choice = ({ id, draft }: CardV1) => (
+    <label key={id}>
+      <input
+        type="checkbox"
+        checked={picked.includes(id)}
+        onChange={(event) => {
+          const next = event.target.checked
+            ? [...picked, id]
+            : picked.filter((other) => other !== id);
+          setPicked(next);
+          touch({ provider, picked: next });
+        }}
+      />
+      <span dir="auto" title={draft.title}>
+        {draft.title}
+      </span>
+    </label>
+  );
   const places = [
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
   ].filter(Boolean);
@@ -457,27 +479,30 @@ export function TaskEditor({
             </p>
           )}
         </div>
-        {others.length > 0 && (
+        {opened.length + chains.length > 0 && (
           <fieldset className="after">
             <legend>Start after</legend>
-            {others.map((other) => (
-              <label key={other.id}>
-                <input
-                  type="checkbox"
-                  checked={picked.includes(other.id)}
-                  onChange={(event) => {
-                    const next = event.target.checked
-                      ? [...picked, other.id]
-                      : picked.filter((id) => id !== other.id);
-                    setPicked(next);
-                    touch({ provider, picked: next });
-                  }}
-                />
-                <span dir="auto" title={other.draft.title}>
-                  {other.draft.title}
-                </span>
-              </label>
-            ))}
+            {opened.map(choice)}
+            {chains.map(({ head, size, tasks }) =>
+              size === 1 ? (
+                choice(head)
+              ) : (
+                <div
+                  key={head.id}
+                  className="after-chain"
+                  role="group"
+                  aria-label={`Chain of ${size} tasks`}
+                >
+                  {/* It names the chain, also when nobody can choose it. */}
+                  {tasks[0] !== head && (
+                    <p dir="auto" title={head.draft.title}>
+                      {head.draft.title}
+                    </p>
+                  )}
+                  {tasks.map(choice)}
+                </div>
+              ),
+            )}
           </fieldset>
         )}
         <label>

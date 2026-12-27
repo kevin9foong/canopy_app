@@ -101,9 +101,10 @@
   grid-area: footer;
 }
 /* One row at every width, so that a message never moves the terminal. The
-   bell gets the room that the message leaves. Both have all of their words in
-   a tooltip. */
+   bell gets the room that the message leaves, and has all of its words in a
+   tooltip. */
 .workspace footer {
+  position: relative;
   white-space: nowrap;
   justify-content: start;
   gap: 4px;
@@ -143,7 +144,45 @@
 .workspace footer span {
   margin-left: 8px;
 }
-.workspace footer .message,
+.workspace footer .message {
+  display: flex;
+  min-width: 0;
+}
+/* A message that does not fit in the row, over the end of the terminal. */
+.workspace footer .message[data-whole] {
+  position: absolute;
+  z-index: 6;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 6px 6px 12px;
+  white-space: normal;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  box-shadow: 0 6px 18px #0006;
+}
+.workspace footer .message > button {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--r-control);
+}
+.workspace footer .message > [role] {
+  margin: 0;
+}
+.workspace footer .message > [role],
 .workspace footer .recovery > span {
   min-width: 0;
   overflow: hidden;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // What the footer says when an action fails, or when the window does not show
 // what an action did. It says what to do next, goes away by itself, and never
 // moves the terminal. The keyboard reaches each button of the footer.
-export async function messages(page, origin) {
+export async function messages(page, origin, capture = async () => {}) {
   const press = (keys) => page.keyboard.press(keys);
   const desk = (name, ...args) =>
     page.evaluate(
@@ -15,6 +15,12 @@ export async function messages(page, origin) {
       .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
       .waitFor({ state: "attached" });
   const footer = page.locator("footer");
+  // In WebKit, the app lets Tab reach the buttons, and a test needs Option+Tab
+  // for that.
+  const tab =
+    page.context().browser().browserType().name() === "webkit"
+      ? "Alt+Tab"
+      : "Tab";
   const alert = page.getByRole("alert");
   const says = (text) =>
     footer.getByText(text, { exact: true }).waitFor({ timeout: 3000 });
@@ -48,6 +54,14 @@ export async function messages(page, origin) {
           }
       };
     });
+  // The message stands above the footer, or else on its line.
+  const stands = async () => {
+    const [message, row] = [
+      await alert.boundingBox(),
+      await footer.boundingBox(),
+    ];
+    return message.y + message.height <= row.y;
+  };
   const later = (seconds) =>
     page.evaluate((ms) => window.endWaits(ms), seconds * 1000);
   const open = async (path) => {
@@ -81,6 +95,7 @@ export async function messages(page, origin) {
   assert.equal(await alert.count(), 0);
   await refused("create", () => press("Meta+d"), "invalid split");
   await says("Could not split the pane. Try again.");
+  assert.equal(await stands(), false);
   await refused("select", () => press("Meta+1"), "unknown pane");
   await says("Could not go to that tab. Try again.");
   // It goes away by itself, but not while the pointer rests on it.
@@ -111,8 +126,8 @@ export async function messages(page, origin) {
   await footer.getByText("Moved to Atlas").waitFor({ state: "detached" });
 
   // In a small window with a bell, a done tab and the usage meter, a message
-  // is cut and has all of its words in its tooltip. The terminal keeps its
-  // size.
+  // that does not fit stands above the footer with all of its words. The
+  // terminal keeps its size.
   await desk("title", 1, "Fix the refund webhook that fails twice");
   await desk("bell", 1);
   await desk("done", 2);
@@ -136,16 +151,33 @@ export async function messages(page, origin) {
     await open("docs/missing.md");
     const text = "Could not open missing.md. It is not in /code/app/docs.";
     await says(text);
-    assert.equal(await alert.getAttribute("title"), text);
     assert.equal(await height(), before);
-    // The bell has its least width before the message is cut.
-    const cut = await alert.evaluate(
-      (node) => node.scrollWidth > node.clientWidth,
+    assert.equal(
+      await alert.evaluate((node) => node.scrollWidth > node.clientWidth),
+      false,
     );
-    const bell = await footer
-      .locator("button.bell")
-      .evaluate((node) => node.offsetWidth);
-    assert.ok(!cut || bell === 58, `${width}: ${bell} px of bell`);
+    const above = await stands();
+    if (width === 640) assert.equal(above, true);
+    await capture(`message-${width}`);
+    if (above) {
+      // It stays twice as long, and longer while the keyboard is on it. The
+      // button takes it away, and the keyboard goes back.
+      await later(8);
+      assert.equal(await alert.count(), 1);
+      const dismiss = footer.getByRole("button", { name: "Dismiss message" });
+      await press("Meta+Shift+s");
+      for (let step = 0; step < 20; step++) {
+        await press(tab);
+        if (await dismiss.and(page.locator(":focus")).count()) break;
+      }
+      await later(60);
+      assert.equal(await alert.count(), 1);
+      await press("Enter");
+      await alert.waitFor({ state: "detached" });
+      await focused(3);
+      await open("docs/missing.md");
+      await says(text);
+    }
     // Nothing in the footer is over the edge of the window.
     assert.deepEqual(
       await footer.evaluate(
@@ -238,12 +270,7 @@ export async function messages(page, origin) {
   );
   await press("Meta+Shift+s");
   const reached = [];
-  // One more Tab after the last button goes out of the page. In WebKit, the
-  // app lets Tab reach the buttons, and a test needs Option+Tab for that.
-  const tab =
-    page.context().browser().browserType().name() === "webkit"
-      ? "Alt+Tab"
-      : "Tab";
+  // One more Tab after the last button goes out of the page.
   for (let step = 0; step < 20 && reached.at(-1) !== buttons.at(-1); step++) {
     await press(tab);
     const place = await page.evaluate(() => {

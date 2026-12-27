@@ -2143,6 +2143,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                               ? undefined
                               : () => setError("")
                           }
+                          back={focus}
                         />
                       )}
                       {said && (
@@ -2150,6 +2151,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           role="status"
                           text={said}
                           over={() => setSaid("")}
+                          back={focus}
                         />
                       )}
                       {recovery}

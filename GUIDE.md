@@ -135,7 +135,7 @@ A key with a punctuation mark is the key that prints that mark on your keyboard,
 
 ## See how much agent usage is left
 
-The terminal footer shows what is left of each agent's usage limit, for example **Codex 91%**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. Escape closes that panel, and so does the key that closes a pane. The footer has no meter when no agent has reported a limit on this computer.
+The terminal footer shows what is left of each agent's usage limit, for example **Codex 91% left**. Each bar beside the name is one limit window. The number is the window that will run out first, and it turns amber at 25% and red at 10%. Select the meter to see each window and when it starts again. Escape closes that panel, and so does the key that closes a pane. The footer has no meter when no agent has reported a limit on this computer.
 
 | Agent | Where the numbers come from |
 | --- | --- |

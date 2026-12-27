@@ -1,39 +1,78 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // How long a message stays: long enough to read what failed and what to do.
 const life = { alert: 8000, status: 3000 };
 
-/** A message in the footer, on one line, with all of its words in the
- * tooltip. It goes away by itself, but not while the pointer rests on it. */
+/** A message in the footer. One that does not fit on its line stands above the
+ * footer with all of its words, and stays twice as long. It goes away by
+ * itself, but not while the pointer or the keyboard is on it. */
 export function Message({
   text,
   role = "alert",
   over,
+  back,
 }: {
   text: string;
   /** An alert says what failed, and a status what a person just did. */
   role?: "alert" | "status";
   /** Takes the message away. Without it, the message stays. */
   over?: () => void;
+  /** Gives the keyboard back after the button that takes it away. */
+  back?: () => void;
 }) {
   const [held, setHeld] = useState(false);
+  const words = useRef<HTMLSpanElement>(null);
+  // The message that did not fit. Another one starts in the footer again.
+  const [cut, setCut] = useState<string>();
+  const whole = cut === text;
+  useLayoutEffect(() => {
+    if (whole) return;
+    const node = words.current!;
+    const measure = () => {
+      if (node.scrollWidth > node.clientWidth) setCut(text);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, whole]);
   const end = useRef(over);
   end.current = over;
   const stays = held || !over;
   useEffect(() => {
     if (stays) return;
-    const timer = setTimeout(() => end.current?.(), life[role]);
+    const timer = setTimeout(
+      () => end.current?.(),
+      life[role] * (whole ? 2 : 1),
+    );
     return () => clearTimeout(timer);
-  }, [text, role, stays]);
+  }, [text, role, stays, whole]);
   return (
     <span
       className="message"
-      role={role}
-      title={text}
+      data-whole={whole || undefined}
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
     >
-      {text}
+      <span ref={words} role={role}>
+        {text}
+      </span>
+      {whole && over && (
+        <button
+          aria-label="Dismiss message"
+          title="Dismiss message"
+          onClick={() => {
+            over();
+            back?.();
+          }}
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <path d="m4.5 4.5 7 7m0-7-7 7" />
+          </svg>
+        </button>
+      )}
     </span>
   );
 }

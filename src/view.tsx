@@ -874,7 +874,13 @@ export function App({
       <span role="status" data-state={status}>
         {status}
       </span>
-      {notice && <Message text={notice} over={() => setNotice("")} />}
+      {notice && (
+        <Message
+          text={notice}
+          over={() => setNotice("")}
+          back={() => focusTerminal?.current?.()}
+        />
+      )}
       {meters}
       <button
         ref={quit}

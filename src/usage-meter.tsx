@@ -7,6 +7,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { currentPlatform, matchCommand } from "./commands";
+import { failed } from "./failures";
 import { defaults } from "./keymap";
 import type { AgentUsageV1, UsageV1 } from "./usage";
 import {
@@ -138,7 +139,8 @@ export function UsageMeter({
         setError("");
         set(next);
       },
-      () => setError("Could not change Claude Code's settings"),
+      (reason) =>
+        setError(failed("Could not change Claude Code's settings", reason)),
     );
   const label = summary(usage.agents, now);
   return (
@@ -274,7 +276,7 @@ function Chip({ agent, now }: { agent: AgentUsageV1; now: number }) {
           />
         ))}
       </span>
-      <b>{free}%</b>
+      <b>{free}% left</b>
     </span>
   );
 }

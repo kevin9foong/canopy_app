@@ -24,7 +24,8 @@ export type Level = "ok" | "warn" | "low";
 export const level = (percent: number): Level =>
   percent <= 10 ? "low" : percent <= 25 ? "warn" : "ok";
 
-export function windowName(minutes: number): string {
+export function windowName(minutes?: number): string {
+  if (!minutes) return "Limit";
   if (minutes === 10080) return "Weekly";
   if (minutes === 1440) return "Daily";
   if (minutes % 1440 === 0) return `${minutes / 1440}-day`;
@@ -65,7 +66,10 @@ export function summary(agents: AgentUsageV1[], now: number): string {
         ...agent.limits.filter((limit) => limit.model),
       ].map(
         (limit) =>
-          `${limit.model ?? agentNames[agent.agent] ?? agent.agent} ${left(limit, now)}% left (${windowName(limit.minutes).toLowerCase()})`,
+          `${limit.model ?? agentNames[agent.agent] ?? agent.agent} ${left(limit, now)}% left` +
+          (limit.minutes
+            ? ` (${windowName(limit.minutes).toLowerCase()})`
+            : ""),
       ),
     )
     .join(", ");

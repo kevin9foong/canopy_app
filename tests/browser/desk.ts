@@ -49,7 +49,7 @@ export function createDesk(shell: () => Fixture) {
       age: number;
       limits: {
         model?: string;
-        minutes: number;
+        minutes?: number;
         used: number;
         resetsIn?: number;
       }[];
@@ -69,7 +69,7 @@ export function createDesk(shell: () => Fixture) {
         updated: now - age,
         limits: limits.map(({ model, minutes, used, resetsIn }) => ({
           ...(model && { model }),
-          minutes,
+          ...(minutes && { minutes }),
           used,
           ...(resetsIn !== undefined && { resetsAt: now + resetsIn }),
         })),

@@ -143,13 +143,7 @@ pub fn find(provider: &str) -> anyhow::Result<Agent> {
 }
 
 /// Sends lines to an agent and waits for its answer.
-pub fn ask(
-    provider: &str,
-    agent: &Agent,
-    cwd: &Path,
-    args: &[&str],
-    input: &[Value],
-) -> Result<Value> {
+fn ask(provider: &str, agent: &Agent, cwd: &Path, args: &[&str], input: &[Value]) -> Result<Value> {
     let mut child = Command::new(&agent.exe)
         .args(args)
         .current_dir(cwd)
@@ -207,6 +201,23 @@ pub fn ask_claude(agent: &Agent, cwd: &Path, request: Value) -> Result<Value> {
         &[json!({"type": "control_request", "request_id": "1", "request": request})],
     )?;
     Ok(answer["response"]["response"].take())
+}
+
+/// Asks Codex about itself. No model runs.
+pub fn ask_codex(agent: &Agent, cwd: &Path, method: &str, params: Value) -> Result<Value> {
+    let mut answer = ask(
+        "codex",
+        agent,
+        cwd,
+        &["app-server"],
+        &[
+            json!({"id": 0, "method": "initialize", "params": {"clientInfo":
+                {"name": "canopy", "version": env!("CARGO_PKG_VERSION")}}}),
+            json!({"method": "initialized"}),
+            json!({"id": 1, "method": method, "params": params}),
+        ],
+    )?;
+    Ok(answer["result"].take())
 }
 
 #[cfg(test)]

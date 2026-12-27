@@ -3,7 +3,7 @@
 //!
 //! Canopy holds no account credentials and makes no network request for
 //! this. It reads what the agent tools write on this machine, and
-//! `claude_limits` asks Claude Code for what it does not write:
+//! `model_limits` asks the agents for what they do not write:
 //!
 //! - Codex and Claude Code record every reply in a session log.
 //! - Codex records its rate limits in every session log.
@@ -33,8 +33,11 @@ pub struct LimitV1 {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Length of the window in minutes.
-    pub minutes: u32,
+    /// Length of the window in minutes, when the agent gives one that Canopy
+    /// knows.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
     /// Percentage of the window already used, from 0 to 100.
     pub used: f32,
     /// Unix seconds when the window starts again.
@@ -248,15 +251,20 @@ impl Sources {
                 .find_map(|line| {
                     let report: Value = serde_json::from_str(line).ok()?;
                     let limits = &report["payload"]["rate_limits"];
+                    // A limit with a name is for one model, which this
+                    // session used. It says nothing about the others.
+                    if !limits["limit_name"].is_null() {
+                        return None;
+                    }
                     let limits: Vec<_> = ["primary", "secondary"]
                         .iter()
                         .filter_map(|name| {
                             let window = &limits[name];
                             Some(LimitV1 {
                                 model: None,
-                                minutes: window["window_minutes"].as_u64()?.try_into().ok()?,
+                                minutes: whole(&window["window_minutes"]),
                                 used: percent(&window["used_percent"])?,
-                                resets_at: seconds(&window["resets_at"]),
+                                resets_at: whole(&window["resets_at"]),
                             })
                         })
                         .collect();
@@ -299,9 +307,9 @@ impl Sources {
                 let window = &report["rate_limits"][name];
                 Some(LimitV1 {
                     model: None,
-                    minutes: *minutes,
+                    minutes: Some(*minutes),
                     used: percent(&window["used_percentage"])?,
-                    resets_at: seconds(&window["resets_at"]),
+                    resets_at: whole(&window["resets_at"]),
                 })
             })
             .collect();
@@ -496,7 +504,7 @@ pub fn percent(value: &Value) -> Option<f32> {
     used.is_finite().then(|| used.clamp(0.0, 100.0) as f32)
 }
 
-fn seconds(value: &Value) -> Option<u32> {
+pub fn whole(value: &Value) -> Option<u32> {
     value.as_u64()?.try_into().ok()
 }
 
@@ -642,8 +650,14 @@ mod tests {
             ),
         )
         .unwrap();
-        // A newer session that has not reported limits yet hides nothing.
+        // A newer session with a model that has a limit of its own, and one
+        // that has not reported limits yet, hide nothing.
         fs::create_dir_all(s.codex.join("sessions/2026/12/25")).unwrap();
+        let named = report(77.0).replace(
+            "\"primary\"",
+            "\"limit_id\":\"codex_next\",\"limit_name\":\"GPT-Next\",\"primary\"",
+        );
+        fs::write(s.codex.join("sessions/2026/12/25/rollout-a.jsonl"), named).unwrap();
         fs::write(
             s.codex.join("sessions/2026/12/25/rollout-b.jsonl"),
             "{\"type\":\"session_meta\"}\n",
@@ -659,14 +673,14 @@ mod tests {
             [
                 LimitV1 {
                     model: None,
-                    minutes: 300,
+                    minutes: Some(300),
                     used: 12.5,
                     resets_at: Some(1798427716)
                 },
                 // More than the whole window reads as all of it.
                 LimitV1 {
                     model: None,
-                    minutes: 10080,
+                    minutes: Some(10080),
                     used: 100.0,
                     resets_at: None
                 },
@@ -726,13 +740,13 @@ mod tests {
             [
                 LimitV1 {
                     model: None,
-                    minutes: 300,
+                    minutes: Some(300),
                     used: 23.5,
                     resets_at: Some(1738425600)
                 },
                 LimitV1 {
                     model: None,
-                    minutes: 10080,
+                    minutes: Some(10080),
                     used: 41.2,
                     resets_at: Some(1738857600)
                 },

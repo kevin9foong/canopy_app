@@ -125,24 +125,13 @@ fn ask(provider: &str, agent: &Agent, cwd: &Path) -> Result<Vec<(String, String)
     let answer = if provider == "claude" {
         agents::ask_claude(agent, cwd, json!({"subtype": "initialize"}))?
     } else {
-        agents::ask(
-            provider,
-            agent,
-            cwd,
-            &["app-server"],
-            &[
-                json!({"id": 0, "method": "initialize", "params": {"clientInfo":
-                    {"name": "canopy", "version": env!("CARGO_PKG_VERSION")}}}),
-                json!({"method": "initialized"}),
-                json!({"id": 1, "method": "skills/list", "params": {"cwds": [cwd]}}),
-            ],
-        )?
+        agents::ask_codex(agent, cwd, "skills/list", json!({"cwds": [cwd]}))?
     };
     let list: Vec<&Value> = if provider == "claude" {
         let list = answer["commands"].as_array();
         list.into_iter().flatten().collect()
     } else {
-        let folders = answer["result"]["data"].as_array();
+        let folders = answer["data"].as_array();
         folders
             .into_iter()
             .flatten()

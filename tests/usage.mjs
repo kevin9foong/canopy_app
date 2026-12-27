@@ -140,31 +140,56 @@ export async function usage(page, origin, capture) {
   await page.locator('[data-pane="1"]').click();
   await panel.waitFor({ state: "detached" });
 
-  // Claude Code names a model with a limit of its own. The limit has a bar
-  // and a row, and the number stays that of the limits for all models.
-  const model = {
-    model: "Fable",
-    minutes: 10080,
-    used: 97,
-    resetsIn: 3 * 86400 + 20,
-  };
+  // An agent names a model with limits of its own. They have bars, and rows
+  // under the name, and the number stays that of the limits for all models.
+  const resetsIn = 3 * 86400 + 20;
+  const next = { model: "GPT-Next-Codex-Large", used: 20, resetsIn };
   await report({
     claude: "connected",
-    agents: [{ ...claude, limits: [...claude.limits, model] }],
+    agents: [
+      {
+        ...codex,
+        limits: [
+          ...codex.limits,
+          { ...next, minutes: 300 },
+          { ...next, minutes: 10080 },
+        ],
+      },
+      {
+        ...claude,
+        limits: [
+          ...claude.limits,
+          { model: "Fable", minutes: 10080, used: 97, resetsIn },
+          { model: "Fable", used: 50, resetsIn },
+        ],
+      },
+    ],
   });
-  await named("Claude 8% left (5-hour), Fable 3% left (weekly)");
-  assert.equal(await meter.innerText(), "8%");
-  assert.equal(await meter.locator(".usage-bars i").count(), 3);
+  await named(
+    "Codex 91% left (weekly), GPT-Next-Codex-Large 80% left (5-hour), " +
+      "GPT-Next-Codex-Large 80% left (weekly), Claude 8% left (5-hour), " +
+      "Fable 3% left (weekly), Fable 50% left",
+  );
+  assert.equal(await meter.innerText(), "91%\n8%");
+  assert.equal(await meter.locator(".usage-bars i").count(), 7);
   await meter.click();
-  assert.deepEqual(await panel.locator(".usage-row").allInnerTexts(), [
+  assert.deepEqual(await panel.locator("h3, .usage-row").allInnerTexts(), [
+    "Weekly\n91% left\nresets in 6d 4h",
+    "GPT-Next-Codex-Large",
+    "5-hour\n80% left\nresets in 3d",
+    "Weekly\n80% left\nresets in 3d",
     "5-hour\n8% left\nresets in 2h 14m",
     "Weekly\n59% left\nresets in 3d",
-    "Fable\n3% left\nresets in 3d",
+    "Fable",
+    "Weekly\n3% left\nresets in 3d",
+    "Limit\n50% left\nresets in 3d",
   ]);
-  assert.equal(
-    await gauge("Claude Fable weekly limit left").getAttribute("aria-valuenow"),
-    "3",
-  );
+  for (const [name, free] of [
+    ["Codex GPT-Next-Codex-Large 5-hour limit left", "80"],
+    ["Claude Fable weekly limit left", "3"],
+    ["Claude Fable limit left", "50"],
+  ])
+    assert.equal(await gauge(name).getAttribute("aria-valuenow"), free);
   if (capture) await capture("usage-model");
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });

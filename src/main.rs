@@ -5,8 +5,6 @@ mod board;
 mod catalog;
 #[cfg(target_os = "macos")]
 mod claude_images;
-#[cfg(target_os = "macos")]
-mod claude_limits;
 #[cfg(windows)]
 mod codex_process;
 #[cfg(windows)]
@@ -17,6 +15,8 @@ mod launch;
 mod layout;
 mod links;
 mod managed;
+#[cfg(target_os = "macos")]
+mod model_limits;
 mod picker;
 mod power;
 mod progress;
@@ -474,7 +474,7 @@ async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, Stri
         let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
         let usage = sources.read();
         #[cfg(target_os = "macos")]
-        let usage = claude_limits::with_models(usage, &profile);
+        let usage = model_limits::with_models(usage, &profile);
         Ok(usage)
     })
     .await

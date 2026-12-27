@@ -57,6 +57,11 @@ test("the limit of one model does not speak for the agent", () => {
   expect(summary([agent], now)).toBe(
     "Claude 24% left (5-hour), Fable 3% left (weekly)",
   );
+  // The agent gave a period that Canopy does not know.
+  const { minutes: _, ...unknown } = model;
+  expect(summary([{ ...agent, limits: [weekly, unknown] }], now)).toBe(
+    "Claude 59% left (weekly), Fable 3% left",
+  );
 });
 
 test("levels warn before a window runs out", () => {

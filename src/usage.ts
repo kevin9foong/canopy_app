@@ -6,9 +6,10 @@ export type LimitV1 = {
  */
 model?: string, 
 /**
- * Length of the window in minutes.
+ * Length of the window in minutes, when the agent gives one that Canopy
+ * knows.
  */
-minutes: number, 
+minutes?: number, 
 /**
  * Percentage of the window already used, from 0 to 100.
  */

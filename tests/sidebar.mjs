@@ -63,7 +63,10 @@ export async function sidebar(page, origin) {
   await row(2).locator(".tab-bell").waitFor();
   await row(1).locator(".tab-done").waitFor();
   assert.deepEqual(await row(2).boundingBox(), before);
-  assert.equal(await row(2).getAttribute("title"), label + "\n/code/atlas-web");
+  assert.equal(
+    await row(2).getAttribute("title"),
+    label + "\nNeeds attention\n/code/atlas-web",
+  );
 
   // A tab has the same name, signs, words and hint in the strip.
   const facts = (tabs) =>

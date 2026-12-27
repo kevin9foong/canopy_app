@@ -158,13 +158,15 @@ export async function tabs(page, origin) {
     /2 panes/,
   );
   // A tab with more than one pane says how many in one way, in the strip
-  // and in the sidebar: a quiet badge in the colour of the tab's name.
+  // and in the sidebar: a small split and the number, in the colour of the
+  // tab's name. A box around the number would look like a count of alerts.
   const badge = (root) =>
     root.locator(".tab-panes").evaluate((node) => {
       const look = getComputedStyle(node);
       return {
         text: node.textContent,
-        line: look.borderTopWidth + " " + look.borderRadius,
+        line: look.borderTopWidth,
+        split: node.querySelector("svg").getBoundingClientRect().width,
         size: look.fontSize,
         quiet: look.color === getComputedStyle(node.closest("button")).color,
       };
@@ -172,7 +174,8 @@ export async function tabs(page, origin) {
   const stripBadge = await badge(strip);
   assert.deepEqual(stripBadge, {
     text: "2",
-    line: "1px 4px",
+    line: "0px",
+    split: 13,
     size: "11px",
     quiet: true,
   });
@@ -196,6 +199,12 @@ export async function tabs(page, origin) {
       .getAttribute("aria-description"),
     "2 panes",
   );
+  // The tooltip says in words what the signs mean.
+  const hint = () =>
+    sidebar
+      .getByRole("button", { name: "Terminal 1", exact: true })
+      .getAttribute("title");
+  assert.match(await hint(), /\n2 panes$/);
   await press("Meta+b");
   await strip.waitFor();
 

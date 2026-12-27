@@ -155,17 +155,13 @@
   color: var(--tab-bell);
   fill: currentColor;
 }
-/* How many panes a tab has. The line is quieter than the number. */
 .tab-panes {
   flex: none;
-  min-width: 16px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
-  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
   font-size: 11px;
   line-height: 14px;
-  text-align: center;
 }
 .tab-strip svg {
   width: 14px;
@@ -174,6 +170,15 @@
   stroke-width: 1.5;
   stroke-linecap: round;
   fill: none;
+}
+.tab-strip .tab-panes svg,
+.workspace nav .tab-panes svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  fill: none;
+  opacity: 0.75;
 }
 .tab-strip .tab-close {
   position: absolute;

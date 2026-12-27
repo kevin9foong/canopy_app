@@ -31,11 +31,13 @@ export function TabBell() {
 }
 
 /** What a tab shows to a pointer that rests on it: its whole name, what its
- * shell reports, and the folder of its project. */
-export const tabHint = ({ label, detail, path }: Tab) =>
-  [...new Set([label, detail, path])].filter(Boolean).join("\n");
+ * shell reports, what its signs say, and the folder of its project. */
+export const tabHint = ({ path, ...tab }: Tab) =>
+  [...new Set([tab.label, tab.detail, tabDescription(tab), path])]
+    .filter(Boolean)
+    .join("\n");
 
-/** What the signs of a tab say, for a screen reader. */
+/** What the signs of a tab say, for a screen reader and for its tooltip. */
 export const tabDescription = (tab: Tab) =>
   [
     tab.bell ? "Needs attention" : tab.done && "Done",
@@ -53,11 +55,15 @@ export function TabSign({ bell, done }: Pick<Tab, "bell" | "done">) {
   return done && <span className="tab-done" />;
 }
 
-/** How many panes a tab has, when it has more than one. */
+/** How many panes a tab has, when it has more than one. The picture of a split
+ * says what the number counts. */
 export function TabPanes({ panes }: Pick<Tab, "panes">) {
   return (
     panes > 1 && (
       <span className="tab-panes" aria-hidden="true">
+        <svg viewBox="0 0 16 16">
+          <path d="M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3ZM8 3v10" />
+        </svg>
         {panes}
       </span>
     )

@@ -146,13 +146,17 @@
   color: #a5d6ff;
   background: #303744;
 }
-/* macOS: a live terminal needs no label, and a pane whose session ended
-   says so itself. The footer names the state only while it connects or
-   when it is lost. Assistive technology reads it in every state. */
+/* macOS: a live terminal needs no label, and a pane that stopped says so
+   itself. The footer names the state only while it connects. Assistive
+   technology reads it in every state. */
 :root[data-platform="mac"]
   .workspace
   footer
-  [role="status"]:is([data-state="Live"], [data-state="Session ended"]) {
+  [role="status"]:is(
+    [data-state="Live"],
+    [data-state="Connection lost"],
+    [data-state="Session ended"]
+  ) {
   position: absolute;
   width: 1px;
   height: 1px;

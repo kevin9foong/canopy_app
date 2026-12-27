@@ -78,9 +78,12 @@ export async function lost(page, origin) {
   await page.keyboard.type("b");
   await typed(1, "b");
 
-  // From the keyboard: Tab goes to the button, and Enter reconnects.
+  // From the keyboard: Tab goes to the button, and Enter reconnects. The pane
+  // says what happened, and the footer does not say it again.
   await refuse(() => desk("output", 1, "All tests pass.\r\n"));
   await says(1, lost);
+  const state = page.locator('footer [data-state="Connection lost"]');
+  assert.equal(await state.evaluate((node) => node.offsetWidth), 1);
   await page.keyboard.type("not sent");
   // In WebKit, the app lets Tab reach buttons. A test needs Option+Tab there.
   const webkit = page.context().browser().browserType().name() === "webkit";

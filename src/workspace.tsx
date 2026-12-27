@@ -19,8 +19,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
-import type { ProjectsV1, ProjectActionV1 } from "./projects";
-import { ProjectDialog, folderLabel } from "./project-ui";
+import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
+import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
@@ -50,6 +50,12 @@ import "./dialog.css";
 import "./colours.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
+
+// The dialog about a project that is open. It holds the project as it was
+// when it opened: the list refreshes each second, and must not change what
+// the person reads or types.
+type ProjectDialogState =
+  { kind: "new" } | { kind: "edit" | "delete"; project: ProjectV1 };
 
 // The place of a pane in the layout. The pane's own element comes and goes
 // with its place, and the terminal inside it stays whole.
@@ -144,7 +150,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }>();
   // How many closed tabs of this window can come back.
   const [reopenable, setReopenable] = useState(0);
-  const [creating, setCreating] = useState(false);
+  const [projectDialog, setProjectDialog] = useState<ProjectDialogState>();
+  const showProjectDialog = (next?: ProjectDialogState) => {
+    setError("");
+    setProjectDialog(next);
+  };
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
@@ -415,7 +425,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     !menu &&
     !closing &&
     !renaming &&
-    !creating &&
+    !projectDialog &&
     !help &&
     !preview &&
     !settings &&
@@ -469,7 +479,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     zoom,
     footer,
     renaming,
-    creating,
+    projectDialog,
     help,
     preview,
     settings,
@@ -511,6 +521,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     action:
       | ActionV1
       | ProjectActionV1
+      | { kind: "edit"; id: number; name: string; folders: string[] }
+      | { kind: "delete"; id: number }
       | { kind: "reorder"; id: number; step: number }
       | { kind: "reopen" },
     maximize = false,
@@ -556,8 +568,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ? await manager.reorder!(action.id, action.step)
           : action.kind === "add" || action.kind === "open"
             ? await manager.project!(action)
-            : await manager.apply(action as ActionV1);
-      if (action.kind === "add") setCreating(false);
+            : action.kind === "edit"
+              ? await manager.editProject!(
+                  action.id,
+                  action.name,
+                  action.folders,
+                )
+              : action.kind === "delete"
+                ? await manager.deleteProject!(action.id)
+                : await manager.apply(action as ActionV1);
+      if (["add", "edit", "delete"].includes(action.kind))
+        setProjectDialog(undefined);
       if (action.kind !== "select" && manager.projects) {
         try {
           setProjects(await manager.projects());
@@ -586,7 +607,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void refreshTitles();
     } catch (reason) {
       setError(
-        action.kind === "add" || action.kind === "open"
+        ["add", "open", "edit", "delete"].includes(action.kind)
           ? String(reason)
           : String(reason).includes("window unavailable")
             ? "Pane moved. Reopen Canopy to recover its window."
@@ -823,7 +844,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       menu ||
       closing ||
       renaming ||
-      creating ||
+      projectDialog ||
       help ||
       preview ||
       settings ||
@@ -1116,7 +1137,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setMenu(undefined);
     setClosing(undefined);
     setRenaming(undefined);
-    setCreating(false);
+    setProjectDialog(undefined);
     setHelp(false);
     setSettings(false);
     setPreview(undefined);
@@ -1130,7 +1151,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           (menu ||
             closing ||
             renaming ||
-            creating ||
+            projectDialog ||
             help ||
             preview ||
             settings ||
@@ -1409,10 +1430,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               className="new-project"
               disabled={switching}
               aria-haspopup="dialog"
-              onClick={() => {
-                setError("");
-                setCreating(true);
-              }}
+              onClick={() => showProjectDialog({ kind: "new" })}
             >
               <svg aria-hidden="true" viewBox="0 0 16 16">
                 <path d="M8 2v12M2 8h12" />
@@ -1422,14 +1440,30 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           )}
           {sections.map(({ project, groups }) => (
             <div key={project?.id ?? "scratch"} className="project-section">
-              <h2 title={project?.name}>
-                {project?.name ??
-                  (metadataMissing
-                    ? "Unverified terminals"
-                    : manager.project
-                      ? "Scratch"
-                      : "Terminals")}
-              </h2>
+              <div className="project-heading">
+                <h2 title={project?.name}>
+                  {project?.name ??
+                    (metadataMissing
+                      ? "Unverified terminals"
+                      : manager.project
+                        ? "Scratch"
+                        : "Terminals")}
+                </h2>
+                {project && manager.editProject && (
+                  <button
+                    className="edit-project"
+                    aria-label={"Edit project " + project.name}
+                    title="Edit project"
+                    aria-haspopup="dialog"
+                    disabled={switching}
+                    onClick={() => showProjectDialog({ kind: "edit", project })}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="m11 2.5 2.5 2.5-8 8-3.5 1 1-3.5zM9.5 4 12 6.5" />
+                    </svg>
+                  </button>
+                )}
+              </div>
               {project?.folders.length === 0 && (
                 <p className="empty-project">No folders</p>
               )}
@@ -1552,16 +1586,44 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ))}
         </nav>
       )}
-      {creating && (
-        <ProjectDialog
+      {projectDialog?.kind === "delete" ? (
+        <DeleteProject
+          name={projectDialog.project.name}
           busy={switching}
           error={error}
-          close={() => {
-            setCreating(false);
-            setError("");
-          }}
-          create={(name, folders) => void apply({ kind: "add", name, folders })}
+          close={() => showProjectDialog()}
+          confirm={() =>
+            void apply({ kind: "delete", id: projectDialog.project.id })
+          }
         />
+      ) : (
+        projectDialog && (
+          <ProjectDialog
+            project={
+              projectDialog.kind === "edit" ? projectDialog.project : undefined
+            }
+            busy={switching}
+            error={error}
+            choose={manager.chooseFolders}
+            close={() => showProjectDialog()}
+            save={(name, folders) =>
+              void apply(
+                projectDialog.kind === "edit"
+                  ? {
+                      kind: "edit",
+                      id: projectDialog.project.id,
+                      name,
+                      folders,
+                    }
+                  : { kind: "add", name, folders },
+              )
+            }
+            remove={() =>
+              projectDialog.kind === "edit" &&
+              showProjectDialog({ ...projectDialog, kind: "delete" })
+            }
+          />
+        )
       )}
       <div className="pane-area" data-multiple={multiple && !zoom}>
         {footer && (
@@ -1601,7 +1663,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     !help &&
                     !preview &&
                     !settings &&
-                    !creating &&
+                    !projectDialog &&
                     (!board || !!board.hidden)
                   }
                   footerHost={footer}
@@ -1762,7 +1824,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           </svg>
                         </button>
                       )}
-                      {error && !creating && <span role="alert">{error}</span>}
+                      {error && !projectDialog && (
+                        <span role="alert">{error}</span>
+                      )}
                       {recovery}
                     </>
                   }

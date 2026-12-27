@@ -4,6 +4,7 @@ import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
 import type { AgentReplyV1, UsageV1 } from "../../src/usage";
 import type { DropV1 } from "../../src/drops";
+import type { ProjectV1 } from "../../src/projects";
 
 type Fixture = {
   client: Client;
@@ -132,8 +133,39 @@ export function createDesk(shell: () => Fixture) {
     const panes = leaves(tree);
     return [...used].reverse().find((id) => panes.includes(id)) ?? panes[0];
   };
-  // Takes a pane out of the window by the rules of registry.rs. This desk
-  // has no projects, so the strip shows the tabs in the order of `groups`.
+  // Projects, for a page with ?projects. The other scenarios have none.
+  let projects: ProjectV1[] = [];
+  let lastProject = 0;
+  const bindings = new Map<number, { project: number; folder: number }>();
+  // What the folder picker answers next.
+  let picked: string[] | Error = [];
+  const project = (id: number) => {
+    const found = projects.find((p) => p.id === id);
+    if (!found) throw "unknown project";
+    return found;
+  };
+  // The rules of registry.rs for a name, and for the panes of a project
+  // whose folders change.
+  const checkName = (id: number, name: string) => {
+    const key = name.toLowerCase();
+    if (projects.some((p) => p.id !== id && p.name.toLowerCase() === key))
+      throw "project name already exists";
+  };
+  const addProject = (name: string, folders: string[]) => {
+    checkName(0, name);
+    projects.push({ id: ++lastProject, name, folders: [...folders] });
+  };
+  const rebind = (id: number, old: string[], next: string[]) => {
+    for (const [pane, binding] of bindings) {
+      if (binding.project !== id) continue;
+      const folder = next.indexOf(old[binding.folder]);
+      if (folder < 0) bindings.delete(pane);
+      else bindings.set(pane, { project: id, folder });
+    }
+  };
+  // Takes a pane out of the window by the rules of registry.rs. The strip
+  // shows the tabs in the order of `groups` only with no project, and no
+  // scenario closes a pane with one.
   const leave = (id: number) => {
     const at = index(id);
     const near = beside(groups[at], id);
@@ -365,8 +397,61 @@ export function createDesk(shell: () => Fixture) {
       return state();
     },
   };
+  if (new URLSearchParams(location.search).has("projects")) {
+    Object.assign(manager, {
+      async projects() {
+        return structuredClone({
+          projects,
+          bindings: [...bindings].map(([id, binding]) => ({ id, ...binding })),
+        });
+      },
+      async project(action) {
+        if (action.kind === "add") addProject(action.name, action.folders);
+        else {
+          project(action.project);
+          const id = open();
+          bindings.set(id, {
+            project: action.project,
+            folder: action.folder,
+          });
+          groups.push(id);
+          focus(id);
+        }
+        return state();
+      },
+      async editProject(id, name, folders) {
+        await pass("edit");
+        const found = project(id);
+        checkName(id, name);
+        rebind(id, found.folders, folders);
+        Object.assign(found, { name, folders });
+        return state();
+      },
+      async deleteProject(id) {
+        await pass("delete");
+        rebind(id, project(id).folders, []);
+        projects = projects.filter((p) => p.id !== id);
+        return state();
+      },
+      async chooseFolders() {
+        await pass("choose");
+        if (picked instanceof Error) throw picked.message;
+        return [...picked];
+      },
+    } satisfies Partial<SessionManager>);
+  }
   const controls = {
     state,
+    addProject,
+    /** As another window renames a project. */
+    renameProject(from: string, to: string) {
+      projects.find((p) => p.name === from)!.name = to;
+    },
+    projects: () => structuredClone(projects),
+    /** The folder picker answers these folders, or fails with a message. */
+    picks(answer: string[] | string) {
+      picked = typeof answer === "string" ? Error(answer) : answer;
+    },
     opened: () => [...opened],
     moves: () => [...moves],
     away: () => [...away],

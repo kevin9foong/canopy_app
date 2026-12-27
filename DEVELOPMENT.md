@@ -58,7 +58,13 @@ Use `node dev.mjs scenario moves` after bootstrap on Windows. The full check als
 
 ## Project terminals
 
-Expand the sidebar and choose New project. Supply a name and one absolute working folder per line. Projects can start empty. Windows folders require drive-letter paths. The project model validates directories without requiring Git. Creating a project never starts a shell. Select a folder to open a shell there. A split inherits the same project and launch directory. The footer plus always creates a scratch shell. Move panes to a group with the same project and launch directory or to a separate group or window. The displayed folder identifies the original launch binding. Shell commands can change the current working directory.
+Expand the sidebar and choose New project. Supply a name and one absolute working folder per line, or choose folders in the system folder picker. Projects can start empty. Windows folders require drive-letter paths. The project model validates directories without requiring Git. Creating a project never starts a shell. Select a folder to open a shell there. A split inherits the same project and launch directory. The footer plus always creates a scratch shell. Move panes to a group with the same project and launch directory or to a separate group or window. The displayed folder identifies the original launch binding. Shell commands can change the current working directory.
+
+The pencil beside a project edits its name and folders, or deletes it. Neither ends a shell or changes a file. A terminal keeps its project while the project lists its folder, also at another place in the list. Otherwise it moves to Scratch, in every window, and so does the terminal of a closed tab when it is reopened. A folder that is in the project already is not checked again, so a project with a missing folder can be renamed. The project keeps its place in the sidebar.
+
+The runtime never uses a project ID twice in one run. workspace.json numbers projects 1 to n, as earlier versions require.
+
+The folder picker uses `rfd` without its `common-controls-v6` feature. Windows test binaries have no manifest for that feature and would not start.
 
 Use `node dev.mjs scenario projects` on a bootstrapped Windows host with Git to exercise the scratch session, three isolated local Git directories, negative choices and reattachment. The full suite includes this scenario.
 

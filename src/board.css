@@ -482,8 +482,9 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-/* The way to add the next task. It waits at the end of each chain, and
-   shows on the others under the pointer. */
+/* The ways to add a task. The one after the last task is always in view. In a
+   chain that has the pointer or the keyboard, so is one on each line. A task
+   with another one after it has a branch, below the line. */
 :is(.step-add, .line-add) {
   position: absolute;
   display: grid;
@@ -510,6 +511,9 @@
   position: absolute;
   inset: -10px -6px;
 }
+.step:not([data-last]) .step-add {
+  top: calc(100% - 12px);
+}
 .step[data-last] .step-add {
   margin-left: 14px;
   opacity: 1;
@@ -525,7 +529,7 @@
 }
 .step:is(:hover, :focus-within):not(:has(.line-add:is(:hover, :focus-visible)))
   .step-add,
-.line-add:is(:hover, :focus-visible) {
+.flow:is(:hover, :has(:focus-visible)) .line-add {
   opacity: 1;
 }
 :is(.step-add, .line-add):hover {
@@ -945,7 +949,7 @@
     font-size: 12px;
     color: var(--muted);
   }
-  .step-add,
+  .step:not([data-last]) .step-add,
   .step[data-last] .step-add {
     top: auto;
     bottom: 18px;

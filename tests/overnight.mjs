@@ -267,6 +267,43 @@ export async function overnight(page, capture) {
   await between.waitFor({ state: "detached" });
   const [start, middle, end] = await Promise.all([8, 10, 9].map(place));
   assert(start.x < middle.x && middle.x < end.x, "The new task is between");
+
+  // The pointer on a task shows the + on each line of its chain, and the way
+  // to add a task beside the next one. The two look different and say what they
+  // do, and so does the form.
+  const seen = (node) =>
+    page.waitForFunction(
+      (node) => getComputedStyle(node).opacity === "1",
+      node,
+    );
+  const line = button(`Add a task between “${links}” and “${publish}”`);
+  const beside = button("Add a task after " + links);
+  await page.mouse.move(0, 0);
+  await step(10).hover();
+  for (const add of [line, beside]) await seen(await add.elementHandle());
+  assert.equal(
+    await beside.getAttribute("title"),
+    `Add a task beside “${publish}”`,
+  );
+  const drawn = (add) => add.locator("path").getAttribute("d");
+  assert.notEqual(await drawn(line), await drawn(beside));
+  const [onLine, below] = await Promise.all(
+    [line, beside].map((add) => add.boundingBox()),
+  );
+  assert(below.x + below.width <= onLine.x, "They do not touch");
+  await capture("tasks-beside");
+  await beside.click();
+  await editor
+    .getByText(`Runs at the same time as “${publish}”`, { exact: true })
+    .waitFor();
+  await capture("tasks-beside-form");
+  await button("Cancel", editor).click();
+  await editor.waitFor({ state: "detached" });
+  // The keyboard shows them too.
+  await page.mouse.move(0, 0);
+  await step(8).locator(".step-card").focus();
+  await page.keyboard.press("Tab");
+  await seen(await line.elementHandle());
   await finish(8, "done", "Written.");
   await phase(10, "running");
   await phase(9, "next");

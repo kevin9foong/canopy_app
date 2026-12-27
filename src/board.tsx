@@ -16,6 +16,7 @@ import {
   steps,
   toRun,
   unstarted,
+  before,
   type Flow,
   type Phase,
   type Step,
@@ -516,6 +517,13 @@ export function Board({
   // The task that starts after the new one, until it starts by itself.
   const nextStep = edit?.next === undefined ? undefined : all.get(edit.next);
   const next = unstarted(nextStep) ? nextStep?.card : undefined;
+  // Those that wait for the same task and for no other one.
+  const beside = next
+    ? []
+    : list
+        .filter((s) => unstarted(s) || s.phase === "running")
+        .filter((s) => before(s.card.draft).join() === `${edit?.after}`)
+        .map((s) => s.card.draft.title);
   const joins = (after: number[]) =>
     (next ? [...after, next.id] : after).some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
@@ -889,6 +897,7 @@ export function Board({
             {...edit}
             joins={joins}
             next={next}
+            beside={beside}
             cards={cards}
             project={project}
             folders={folders}

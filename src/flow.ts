@@ -230,6 +230,12 @@ export function toRun(id: number, all: Map<number, Step>): number[] {
 export const unstarted = (step?: Step) =>
   step?.phase === "idle" || step?.phase === "next";
 
+/** The names of tasks in a sentence. Three or more are too long for that. */
+export const named = (titles: string[]) =>
+  titles.length > 2
+    ? `${titles.length} tasks`
+    : titles.map((title) => `“${title}”`).join(" and ");
+
 /** All tasks that wait for this one, near or far. */
 export function followers(id: number, cards: CardV1[]): Set<number> {
   const found = new Set<number>([id]);

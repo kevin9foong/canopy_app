@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { before, followers } from "./flow";
+import { before, followers, named } from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
@@ -100,6 +100,8 @@ export type EditorProps = {
   after?: number;
   /** The task that starts after the new one. */
   next?: CardV1;
+  /** The names of the tasks that follow the same one as the new one. */
+  beside: string[];
   /** The tasks before it already run, so this one joins them when saved. */
   joins: (after: number[]) => boolean;
   cards: CardV1[];
@@ -126,6 +128,7 @@ export function TaskEditor({
   initialText,
   after,
   next,
+  beside,
   joins,
   cards,
   project,
@@ -359,6 +362,11 @@ export function TaskEditor({
         {next && (
           <p className="panel-quiet" dir="auto">
             Before “{next.draft.title}”
+          </p>
+        )}
+        {beside.length > 0 && picked.includes(after!) && (
+          <p className="panel-quiet" dir="auto">
+            Runs at the same time as {named(beside)}
           </p>
         )}
         <div className="prompt-field">

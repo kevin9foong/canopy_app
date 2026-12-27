@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
 import {
+  named,
   phaseWord,
   stateWord,
   unstarted,
@@ -85,13 +86,23 @@ const PlusIcon = () => (
   </svg>
 );
 
+/** One line that becomes two. */
+const BranchIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M2.5 8H5c3 0 2-4 5-4h3M5 8c3 0 2 4 5 4h3" />
+  </svg>
+);
+
 function StepCard({
   step,
+  next,
   selected,
   select,
   add,
 }: {
   step: Step;
+  /** The names of the tasks right after it. */
+  next: string[];
   selected: boolean;
   select: (id: number) => void;
   add: (after: number) => void;
@@ -119,10 +130,14 @@ function StepCard({
       <button
         className="step-add"
         aria-label={"Add a task after " + title}
-        title="Add a task after this one"
+        title={
+          next.length
+            ? `Add a task beside ${named(next)}`
+            : "Add a task after this one"
+        }
         onClick={() => add(card.id)}
       >
-        <PlusIcon />
+        {next.length ? <BranchIcon /> : <PlusIcon />}
       </button>
     </>
   );
@@ -232,6 +247,9 @@ export const FlowChart = memo(function FlowChart({
                 })}
               <StepCard
                 step={step}
+                next={flow.edges
+                  .filter(([from]) => from === id)
+                  .map(([, to]) => all.get(to)!.card.draft.title)}
                 selected={selected === id}
                 select={select}
                 add={add}

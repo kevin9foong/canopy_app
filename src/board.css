@@ -343,7 +343,7 @@
   flex: none;
 }
 .board-body > .flow-scroll + .flow-scroll,
-.finished > .flow-scroll {
+.acknowledged > .flow-scroll {
   margin-top: 20px;
 }
 .singles {
@@ -353,26 +353,26 @@
 .flow-scroll + .singles {
   margin-top: 36px;
 }
-.finished {
+.acknowledged {
   margin-top: 36px;
 }
-.finished-head {
+.acknowledged-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
 }
-.finished-head button:not(.danger) {
+.acknowledged-head button:not(.danger) {
   border-color: transparent;
   color: var(--muted);
 }
-.finished-head button:not(.danger):hover {
+.acknowledged-head button:not(.danger):hover {
   color: var(--ink);
 }
-.finished .singles {
+.acknowledged .singles {
   margin-top: 16px;
 }
-.finished > .flow-scroll + .singles {
+.acknowledged > .flow-scroll + .singles {
   margin-top: 36px;
 }
 .task-board summary {

@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
-import { phaseWord, type Flow, type Phase, type Step } from "./flow";
+import { stateWord, type Flow, type Phase, type Step } from "./flow";
 
 // The page places each task itself, so there is nothing to arrange.
 const WIDTH = 240;
@@ -70,7 +70,7 @@ function StepCard({
     <>
       <button
         className="step-card"
-        aria-label={`${title}, ${fresh ? "done, new" : phaseWord[phase].toLowerCase()}`}
+        aria-label={`${title}, ${fresh ? "done, not acknowledged" : stateWord(step).toLowerCase()}`}
         aria-description={line}
         aria-pressed={selected}
         onClick={() => select(card.id)}

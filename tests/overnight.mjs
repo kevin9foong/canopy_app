@@ -44,7 +44,8 @@ export async function overnight(page, capture) {
   await button("FormSG needs you").click();
   await open(6);
   await button("Mark as done", panel("Draft the form")).click();
-  await phase(6, "done");
+  const settled = tasks.getByRole("region", { name: "Done, acknowledged" });
+  await settled.getByText("Done, acknowledged (1)", { exact: true }).waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
   await step(5).waitFor();
 
@@ -106,10 +107,10 @@ export async function overnight(page, capture) {
   await finish(3, "done", "The page is ready.");
   await footer.getByText("1 needs you").waitFor();
 
-  // What ended while the page was closed is new. What was seen is not.
+  // Only a person acknowledges a result. To leave the page does not.
   await footer.click();
-  await button("Build the page, done, new").waitFor();
-  await button("Research the schema, done").waitFor();
+  await button("Build the page, done, not acknowledged").waitFor();
+  await button("Research the schema, done, not acknowledged").waitFor();
   await step(4).getByText("Waits for “Build the client”").waitFor();
   await button("1 needs you").click();
   const stuck = panel("Build the client");
@@ -117,12 +118,19 @@ export async function overnight(page, capture) {
   await capture("tasks-needs-you");
   await button("Mark as done", stuck).click();
   await phase(4, "running");
+  // To accept the work is to acknowledge it.
+  await button("Build the client, done, acknowledged").waitFor();
 
   // A result reads as a document.
   await open(1);
   const result = panel("Research the schema");
   await result.getByRole("heading", { name: "Schema", exact: true }).waitFor();
   assert.equal(await result.getByRole("listitem").count(), 2);
+  // Nor does a look at the result.
+  await button("Research the schema, done, not acknowledged").waitFor();
+  await button("Acknowledge", result).click();
+  await button("Research the schema, done, acknowledged").waitFor();
+  await result.getByText("Done, acknowledged").waitFor();
 
   // Stop one, then everything that is left.
   await open(4);
@@ -191,30 +199,38 @@ export async function overnight(page, capture) {
   await tasks.waitFor({ state: "hidden" });
   await terminal.waitFor({ state: "attached" });
 
-  // Finished work goes away together. A result that nobody has seen stays.
+  // A chain that is done and acknowledged goes to the end of the page, and
+  // all of these go away together. A result that waits for a person stays.
   await footer.click();
   await button("Run 3 tasks").click();
   for (const id of [4, 7, 8]) await phase(id, "running");
   await finish(4, "done", "Both are ready.");
   await finish(7, "done", "Fixed.");
-  await phase(4, "done");
-  await phase(7, "done");
+  await finish(8, "done", "Updated.");
+  await phase(8, "done");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
-  await finish(8, "done", "Updated.");
   await footer.click();
-  await button("Update the changelog, done, new").waitFor();
-  await tasks.getByText("Finished (5)", { exact: true }).click();
-  await open(7);
-  await capture("tasks-finished");
-  const finished = tasks.getByRole("region", { name: "Finished" });
-  await button("Remove all", finished).click();
+  for (const [id, name] of [
+    [3, "Build the page"],
+    [4, "Review both"],
+    [7, "Fix what the linter found"],
+  ]) {
+    await button(name + ", done, not acknowledged").waitFor();
+    if (id < 7) assert.equal(await settled.count(), 0);
+    await open(id);
+    await button("Acknowledge", panel(name)).click();
+  }
+  await settled.getByText("Done, acknowledged (5)", { exact: true }).click();
+  await step(7).waitFor();
+  await capture("tasks-acknowledged");
+  await button("Remove all", settled).click();
   await capture("tasks-remove-all");
   // Going elsewhere takes the first press back.
   await step(8).locator(".step-card").focus();
-  await button("Remove all", finished).click();
-  await button("Remove all 5 for good", finished).click();
-  await finished.waitFor({ state: "detached" });
+  await button("Remove all", settled).click();
+  await button("Remove all 5 for good", settled).click();
+  await settled.waitFor({ state: "detached" });
   await panel("Fix what the linter found").waitFor({ state: "detached" });
   assert.deepEqual(
     await tasks

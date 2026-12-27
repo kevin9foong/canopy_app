@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
-import { before, clock, phaseWord, span, type Step } from "./flow";
+import { before, clock, phaseWord, span, stateWord, type Step } from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
 
@@ -123,7 +123,7 @@ export function TaskPanel({
         <p className="panel-state" data-phase={phase} role="status">
           <PhaseIcon phase={phase} />
           <span>
-            <strong>{phaseWord[phase]}</strong>
+            <strong>{stateWord(step)}</strong>
             {phase === "next" || phase === "running"
               ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
               : null}

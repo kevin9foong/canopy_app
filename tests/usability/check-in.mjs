@@ -21,8 +21,9 @@ The export times out for forms with more than **50,000** responses.
 1. I did not change the XLSX export.
 2. \`src/export/stream.ts\` reads responses in pages of 500.
 `;
+// The words of Claude Code 2.1 for a busy service, and a long path.
 const failure =
-  'API Error: 529 {"type":"error","error":{"type":"overloaded_error"},"request_id":"req_011CWx9f3JmPq7RtVbN2sKdH"}. The session /Users/person/.claude/projects/-work-canopy/6f0c7c1e-8b7a-4f7e-9a43-0b0f3a1c2d9e.jsonl was kept.';
+  "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. The session /Users/person/.claude/projects/-work-canopy/6f0c7c1e-8b7a-4f7e-9a43-0b0f3a1c2d9e.jsonl was kept.";
 
 /** One task is done, one failed, one was not allowed, one runs, one waits. */
 async function away(page) {

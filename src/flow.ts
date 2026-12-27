@@ -23,7 +23,7 @@ export type Step = {
   stopped: boolean;
 };
 
-const phases: Record<string, Phase> = {
+export const phases: Record<string, Phase> = {
   waiting: "needs",
   failed: "needs",
   interrupted: "needs",

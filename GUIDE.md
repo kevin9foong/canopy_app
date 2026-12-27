@@ -166,6 +166,8 @@ You don't need to watch. The footer shows how many tasks run and how many need y
 
 To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This also removes results that you have not opened, and cannot be undone. All other tasks stay.
 
+When a task starts to need you while Canopy is behind another app, the Dock icon bounces once on macOS, or the taskbar button flashes on Windows.
+
 **When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top to go to it. The panel says what went wrong. Then:
 
 - **Run again** starts it over with a fresh context.

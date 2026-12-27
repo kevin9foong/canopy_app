@@ -15,6 +15,7 @@ import {
 } from "./pane-menu";
 import { UsageMeter, useUsage } from "./usage-meter";
 import { UpdateNotice, useUpdate } from "./update-banner";
+import { useTaskAttention } from "./task-attention";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
@@ -294,6 +295,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       window.removeEventListener("focus", back);
     };
   }, []);
+  useTaskAttention(manager);
   const attention = () => {
     if (away.current) void manager.attention?.().catch(() => undefined);
   };

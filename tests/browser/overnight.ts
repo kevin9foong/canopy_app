@@ -7,6 +7,8 @@ import { createFolders } from "./folders";
 export type Agents = {
   /** End the run of a task as an agent would. */
   finish(id: number, status: string, text: string): void;
+  /** How often Canopy asked for attention behind another app. */
+  asked: number;
   /** The tasks that are saved. */
   tasks(): number[];
   /** Hold each save until it is let go. */
@@ -88,6 +90,7 @@ export function overnight(client: Client): SessionManager {
   }
   const images = new Map<string, Blob>();
   const agents: Agents = {
+    asked: 0,
     tasks: () => cards.map((card) => card.id),
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
@@ -114,6 +117,7 @@ export function overnight(client: Client): SessionManager {
   const catalog = { active: 1, sessions: [{ id: 1, ended: false }] };
   return {
     client: () => client,
+    attention: async () => void agents.asked++,
     list: async () => catalog,
     select: async () => catalog,
     async create() {

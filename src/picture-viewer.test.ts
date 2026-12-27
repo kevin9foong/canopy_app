@@ -39,6 +39,16 @@ test("a pressed picture opens larger than it was", () => {
   expect(openScale(1, 1.2)).toBe(1.5);
 });
 
+test("a diagram that would be too small to read opens at its actual size", () => {
+  expect(openScale(0.27, 0, true)).toBe(1);
+  expect(openScale(0.27, 0.17, true)).toBe(1);
+  expect(openScale(0.5, 1.2, true)).toBe(1.5);
+  // Its words can be read with all of it in view.
+  expect(openScale(0.6, 0, true)).toBe("fit");
+  // An image has no words that must be read.
+  expect(openScale(0.27, 0)).toBe("fit");
+});
+
 test("a fixed zoom stays between the least and the most", () => {
   expect(zoomRange(2)).toEqual({ min: 0.25, max: 8 });
   expect(zoomRange(0.1)).toEqual({ min: 0.1, max: 8 });

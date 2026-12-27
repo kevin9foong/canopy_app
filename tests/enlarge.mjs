@@ -226,6 +226,45 @@ export async function enlarge(page, origin, capture) {
   }
   await page.setViewportSize(size);
 
+  // All of a long chart in the window has words too small to read. It opens at
+  // its actual size, where it starts, on its own and from a document. The
+  // percentage goes to the whole of it.
+  const long = [
+    "flowchart LR",
+    ...Array.from(
+      { length: 18 },
+      (_, at) =>
+        `  N${at}[Step ${at} of the work] --> N${at + 1}[Step ${at + 1}]`,
+    ),
+  ];
+  const starts = async () => {
+    await ready();
+    assert.equal(await percent(), 100);
+    assert.equal(
+      await page
+        .locator(".picture-stage")
+        .last()
+        .evaluate((node) => node.scrollLeft),
+      0,
+    );
+    await zoom.click();
+    assert.ok((await percent()) < 60);
+  };
+  await show(long);
+  await alone.locator("img").waitFor();
+  await starts();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+  await show(["# Chart", "", "```mermaid", ...long, "```", "", "The end"]);
+  await drawing.click();
+  await viewer.waitFor();
+  await starts();
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
   // An image of a document is a button. One in a link opens the link.
   await page.evaluate(
     ([big, small]) => {

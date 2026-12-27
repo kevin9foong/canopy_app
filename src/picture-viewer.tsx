@@ -76,13 +76,19 @@ export const zoomRange = (fit: number) => ({
   max: most,
 });
 
+/** The least scale at which the words of a diagram can be read. */
+const readable = 0.6;
+
 /** The scale that a picture opens at, from its scale where it was pressed. When
  * the window cannot show all of it larger, it opens twice as large, up to its
- * actual size, or else one step larger. */
-export const openScale = (fit: number, pressed: number): Zoom =>
-  fit >= pressed * zoomStep
-    ? "fit"
-    : Math.max(pressed * zoomStep, Math.min(1, pressed * 2));
+ * actual size, or else one step larger. A diagram has words: when all of it
+ * would be too small to read, it opens at its actual size. */
+export const openScale = (fit: number, pressed: number, words = false): Zoom =>
+  words && fit < readable
+    ? Math.max(pressed * zoomStep, 1)
+    : fit >= pressed * zoomStep
+      ? "fit"
+      : Math.max(pressed * zoomStep, Math.min(1, pressed * 2));
 
 export function zoomScale(zoom: Zoom, fit: number): number {
   const { min, max } = zoomRange(fit);
@@ -146,7 +152,9 @@ export function usePictureView(picture: Picture | undefined): PictureView {
   const fit = size ? fitScale(room, size) : 1;
   const pressed = size && picture?.pressed ? picture.pressed / size.width : 0;
   const zoom =
-    chosen && chosen.url === url ? chosen.zoom : openScale(fit, pressed);
+    chosen && chosen.url === url
+      ? chosen.zoom
+      : openScale(fit, pressed, !!picture?.diagram);
   const scale = zoomScale(zoom, fit);
 
   /** Changes the zoom about a point of the stage, or about its middle. */

@@ -126,7 +126,7 @@ export async function diagrams(page, origin) {
   await show([
     "flowchart LR",
     "  A[Collect the input] --> B[Check each record] --> C[Store the result]",
-    "  C --> D[Write the report] --> E[Send the message] --> F[Close the job]",
+    "  C --> D[Write the report] --> E[Send the message]",
   ]);
   await picture.waitFor();
   await page.waitForFunction(

@@ -217,6 +217,8 @@ export async function rename(page, origin) {
   const sideRows = sidebar.locator("[data-tab]");
   assert.equal(await sideRows.count(), 2);
   await sideRows.first().click({ button: "right" });
+  // The list runs down, so the menu names the tabs below this one.
+  await page.getByRole("menuitem", { name: "Close tabs below" }).waitFor();
   await item("Tab actions").click();
   await dialog.waitFor();
   await field.fill("side");

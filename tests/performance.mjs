@@ -12,6 +12,7 @@ import { cpus, totalmem, release } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import { quitCanopy } from "./quit.mjs";
 
 configure();
 assert.equal(process.platform, "win32");
@@ -222,7 +223,7 @@ try {
   const { dense } = await import("./dense.mjs");
   await dense(page);
   report.dense = true;
-  await page.getByRole("button", { name: "Quit", exact: true }).click();
+  await quitCanopy(page);
   await untilExit();
   report.cleanExit = true;
   const status = Object.values(report.meets).every(Boolean)

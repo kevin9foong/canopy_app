@@ -448,8 +448,7 @@ impl Runner {
         crate::progress::read(&db, action, || self.now())
     }
 
-    /// True while tasks run or wait for their time. Only Quit on macOS asks.
-    #[cfg(target_os = "macos")]
+    /// True while tasks run or wait for their time. Quit asks then.
     pub fn active(&self) -> bool {
         self.work.0.lock().unwrap().driving
     }

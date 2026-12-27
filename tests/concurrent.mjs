@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 async function until(label, check) {
   const deadline = Date.now() + 20000;
@@ -111,7 +112,7 @@ async function probe(profile) {
 }
 
 async function quit(profile) {
-  await profile.page.getByRole("button", { name: "Quit" }).click();
+  await quitCanopy(profile.page);
   await until(
     profile.label + " shutdown",
     () => profile.app.exitCode !== null && !alive(profile.shell),

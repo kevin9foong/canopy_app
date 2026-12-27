@@ -866,7 +866,6 @@ impl Registry {
         })
     }
 
-    #[cfg(any(test, target_os = "macos"))]
     pub fn windows(&self) -> Vec<u32> {
         self.state.lock().unwrap().windows.keys().copied().collect()
     }

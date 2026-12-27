@@ -83,6 +83,7 @@ export function App({
   openDiagram,
   ended,
   bell,
+  askQuit,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -116,6 +117,8 @@ export function App({
   ended?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
   bell?: () => void;
+  /** Quit was pressed. Without this, Canopy ends at once. */
+  askQuit?: () => void;
 }) {
   const keymap = useRef(keys);
   keymap.current = keys;
@@ -871,8 +874,12 @@ export function App({
         className="quit"
         aria-keyshortcuts="Control+Shift+Q"
         title="Quit Canopy and end all sessions (Ctrl+Shift+Q to focus, Enter to quit)"
-        onClick={() =>
-          void client({ kind: "quit" }).catch(() => setNotice("Could not quit"))
+        onClick={
+          askQuit ??
+          (() =>
+            void client({ kind: "quit" }).catch(() =>
+              setNotice("Could not quit"),
+            ))
         }
       >
         Quit

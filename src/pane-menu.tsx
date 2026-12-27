@@ -461,7 +461,7 @@ export function RenameTab({
   );
 }
 
-/** The question before Quit in the menu bar ends every shell. */
+/** The question before Quit ends every shell. */
 export function QuitQuestion({
   answer,
   lost,

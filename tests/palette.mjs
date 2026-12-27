@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -88,7 +89,7 @@ async function exercise(root, scale) {
   const hidden = (locator) => locator.waitFor({ state: "hidden" });
 
   async function quit() {
-    await button("Quit").click();
+    await quitCanopy(page);
     await until("Quit cleanup", () => app.exitCode !== null && !alive(shell));
     assert.equal(app.exitCode, 0);
     await browser.close();

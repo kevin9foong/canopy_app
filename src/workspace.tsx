@@ -937,13 +937,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     () => manager.drops?.((drop) => dropped.current?.(drop)),
     [manager],
   );
-  // Quit in the menu bar of macOS asks here before it ends every shell.
+  // Quit asks here before it ends every shell.
   const [quitting, setQuitting] = useState(false);
   useEffect(() => manager.quits?.(() => setQuitting(true)), [manager]);
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
-      .catch(() => setError("Could not quit"));
+      .catch(() => {
+        setError("Could not quit");
+        focus();
+      });
+  // The Quit button, on Windows. As in the menu bar of macOS, it asks before
+  // it ends work, in any window. When the app cannot tell, it asks.
+  const askQuit = () => {
+    const ask = () => {
+      // The terminal has the keyboard again when the person stays.
+      focus();
+      setQuitting(true);
+    };
+    if (!manager.quitAsks) return ask();
+    void manager.quitAsks().then((asks) => (asks ? ask() : quit()), ask);
+  };
   const question = quitting && (
     <QuitQuestion
       answer={(confirmed) => {
@@ -1698,7 +1712,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <button
           className="quit"
           title="Quit Canopy and end all sessions"
-          onClick={quit}
+          onClick={askQuit}
         >
           Quit
         </button>
@@ -1883,6 +1897,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   switching={switching}
                   shown={inView.includes(id)}
                   bell={() => ring(id)}
+                  askQuit={askQuit}
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}

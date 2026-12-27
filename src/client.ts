@@ -62,6 +62,8 @@ export interface SessionManager {
   drops?(dropped: (drop: DropV1) => void): void;
   /** Hear when Quit in the menu bar wants an answer, from now on. */
   quits?(asked: () => void): void;
+  /** True when the Quit button would end a shell that is busy, or a task. */
+  quitAsks?(): Promise<boolean>;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
   /** The path of the image that `[Image #number]` stands for in the Claude
@@ -137,6 +139,7 @@ export const sessions: SessionManager = {
     void invoke("watch_quit", {
       sink: new Channel<boolean>(() => asked()),
     }).catch(() => {}),
+  quitAsks: () => invoke("quit_asks"),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   editProject: (id, name, folders) =>

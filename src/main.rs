@@ -614,20 +614,33 @@ fn watch_quit(window: tauri::WebviewWindow, sink: tauri::ipc::Channel<bool>) -> 
     Ok(())
 }
 
-/// Quit in the menu bar. When no shell runs a program and the queue runs
-/// no task, there is nothing to lose, so Canopy quits. Otherwise the window
-/// in use asks the person, and with no window open, the windows come back
-/// and the first one asks. A window that cannot be read counts as busy.
-#[cfg(target_os = "macos")]
-fn quit_asked(app: &tauri::AppHandle) {
+/// True when Quit would end a shell that is busy or a task, in any window. A
+/// window that cannot be read counts as busy.
+fn quit_ends_work(app: &tauri::AppHandle) -> bool {
     let registry = app.state::<Registry>();
-    let running = app.state::<queue::Runner>().active()
+    app.state::<queue::Runner>().active()
         || registry.windows().into_iter().any(|window| {
             registry.list(window).map_or(true, |state| {
                 let ids: Vec<u32> = state.sessions.iter().map(|session| session.id).collect();
                 registry.busy(window, &ids).unwrap_or(true)
             })
-        });
+        })
+}
+
+/// The Quit button of a window asks the person when this is true.
+#[tauri::command]
+async fn quit_asks(window: tauri::WebviewWindow) -> Result<bool, String> {
+    authorize(&window)?;
+    Ok(quit_ends_work(window.app_handle()))
+}
+
+/// Quit in the menu bar. When no shell runs a program and the queue runs
+/// no task, there is nothing to lose, so Canopy quits. Otherwise the window
+/// in use asks the person, and with no window open, the windows come back
+/// and the first one asks.
+#[cfg(target_os = "macos")]
+fn quit_asked(app: &tauri::AppHandle) {
+    let running = quit_ends_work(app);
     let mut windows: Vec<_> = app.webview_windows().into_values().collect();
     windows.sort_by_key(|window| !window.is_focused().unwrap_or(false));
     let ids = windows
@@ -966,6 +979,7 @@ fn run() -> anyhow::Result<()> {
             wait_output,
             watch_drops,
             watch_quit,
+            quit_asks,
             window_state,
             pane_ready,
             pane_action,

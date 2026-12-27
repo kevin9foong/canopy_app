@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -360,7 +361,7 @@ async function exercise(root) {
     shells.push({ id: 3, token: nonce(), probes: 0 });
     await probe(3);
     assert(alive(shells[0].pid));
-    await page.getByRole("button", { name: "Quit", exact: true }).click();
+    await quitCanopy(page);
     await until(
       "Quit cleanup",
       () => app.exitCode !== null && shells.every((s) => !alive(s.pid)),
@@ -403,7 +404,7 @@ async function exercise(root) {
       );
     }
     assert.deepEqual(recovered.sort(), [1, 3]);
-    await page.getByRole("button", { name: "Quit", exact: true }).click();
+    await quitCanopy(page);
     await until("restored windows exit", () => cold.exitCode !== null);
     assert.equal(cold.exitCode, 0);
     assert.deepEqual(saved().windows, prior.windows);

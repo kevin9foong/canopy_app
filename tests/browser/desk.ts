@@ -216,7 +216,10 @@ export function createDesk(shell: () => Fixture) {
     select: async (id) => manager.apply!({ kind: "select", id }),
     // Quit goes to the app, so it works with no shell left.
     client: (id) => async (request) => {
-      if (request.kind === "quit") quits++;
+      if (request.kind === "quit") {
+        await pass("end");
+        quits++;
+      }
       if (request.kind === "read") await pass("read");
       const shell = shells.get(id);
       return shell ? shell.client(request) : { kind: "ok" };
@@ -243,6 +246,10 @@ export function createDesk(shell: () => Fixture) {
     },
     quits(handler) {
       quitAsked = handler;
+    },
+    async quitAsks() {
+      await pass("quit");
+      return [...shells].some(([id, { ended }]) => !ended && !idle.has(id));
     },
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))

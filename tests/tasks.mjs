@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 // The tasks page of the real app: a chain of commands that a person builds,
 // runs, repairs and stops, and what is left after a crash.
@@ -122,7 +123,7 @@ async function exercise(root, scale) {
   async function quit() {
     await page.keyboard.press("Control+Shift+b");
     await tasks().waitFor({ state: "hidden" });
-    await button("Quit").click();
+    await quitCanopy(page);
     await until("Quit cleanup", () => app.exitCode !== null);
     assert.equal(app.exitCode, 0);
     await shutdown();

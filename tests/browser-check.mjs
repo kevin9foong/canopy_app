@@ -288,7 +288,9 @@ async function scenario(browser, files) {
   await focused(2);
   await page.keyboard.press("Control+Shift+e");
   await focused(3);
-  const divider = page.getByRole("separator").first();
+  const divider = page
+    .getByRole("separator", { name: /^Resize split/ })
+    .first();
   await divider.focus();
   const before = Number(await divider.getAttribute("aria-valuenow"));
   await page.keyboard.press("ArrowRight");

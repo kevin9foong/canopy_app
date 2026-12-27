@@ -436,8 +436,9 @@ export function createDesk(shell: () => Fixture) {
       async assignTab(id, to, folder) {
         await pass("assign");
         const panes = leaves(groups[index(id)]);
+        // A project with no folder gets the one that the shell is in.
         if (to !== null && !project(to).folders.length)
-          throw `“${project(to).name}” has no folders. Add one to the project first`;
+          project(to).folders.push("/code/here");
         for (const pane of panes)
           if (to === null) bindings.delete(pane);
           else bindings.set(pane, { project: to, folder: folder ?? 0 });

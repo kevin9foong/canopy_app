@@ -1281,7 +1281,8 @@ impl Registry {
 
     /// Puts the tab of this pane in a project, or in none. Its shells run on
     /// where they are. With no folder named, the tab gets the folder of the
-    /// project that its shell is in, or else the first one.
+    /// project that its shell is in, or else the first one. A project with no
+    /// folder gets the one that the shell is in.
     pub fn assign(
         &self,
         window: u32,
@@ -1306,19 +1307,21 @@ impl Registry {
             .and_then(|dir| projects::directory(dir.to_str()?).ok())
             .map(PathBuf::from);
         let mut state = self.state.lock().unwrap();
-        let repository = match to {
-            Some((project, folder)) => {
-                let found = &state.projects[state.project_index(project)?];
-                Some((project, found.place(folder, cwd.as_deref())?))
-            }
-            None => None,
-        };
-        // Every pane of a tab has the same project and folder.
+        // Every pane of a tab has the same project and folder. A tab that is
+        // gone by now must not leave its folder in the project.
         let mut panes = vec![];
         state
             .window(window)?
             .tab(id)?
             .visit_ids(&mut |pane| panes.push(pane));
+        let repository = match to {
+            Some((project, folder)) => {
+                let index = state.project_index(project)?;
+                let place = state.projects[index].place(folder, cwd.as_deref())?;
+                Some((project, place))
+            }
+            None => None,
+        };
         for pane in panes {
             match repository {
                 Some(repository) => state.repositories.insert(pane, repository),

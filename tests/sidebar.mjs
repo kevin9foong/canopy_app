@@ -187,7 +187,7 @@ export async function sidebar(page, origin) {
   assert.deepEqual(await within("Borealis"), ["Terminal 5"]);
   assert.equal(await binding(5), 1);
 
-  // A project with no folder says why it takes no tab.
+  // A project with no folder takes the tab, with the folder of its shell.
   // It is below the end of the list here: the list scrolls to it while the
   // tab is held at the edge.
   await page.setViewportSize({ width: 1120, height: 330 });
@@ -204,8 +204,9 @@ export async function sidebar(page, origin) {
   assert.ok((await bare.boundingBox()).y < bottom);
   await page.mouse.up();
   await page.setViewportSize({ width: 1120, height: 720 });
-  await page.getByRole("alert").getByText("has no folders").waitFor();
-  assert.deepEqual(await within("Borealis"), ["Terminal 5"]);
+  await section("Bare").getByLabel("Terminal 5", { exact: true }).waitFor();
+  await section("Bare").getByRole("button", { name: "Open here" }).waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
 
   // Scratch takes it out of its project, and a plain click still selects.
   await drag(5, section("Scratch").getByRole("heading"));

@@ -224,7 +224,7 @@ async function exercise(root, scale) {
     // does not lose what they typed.
     await open(4);
     await panel("Wait")
-      .getByRole("button", { name: "Run", exact: true })
+      .getByRole("button", { name: "Run this task", exact: true })
       .click();
     await status(4, "running");
     const next = Number(await until("second process", () => lines()[4]));

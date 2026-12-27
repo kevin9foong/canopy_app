@@ -365,20 +365,22 @@
   margin-top: 20px;
 }
 /* The turn of a chain is in the margin of the page, so that the cards stay
-   where they are. */
+   where they are. A card that scrolls goes under it. The last pixels are for
+   the outline of the selected task. */
 .chain-turn {
   position: absolute;
   z-index: 1;
-  top: 50%;
+  inset-block: 0;
   left: -24px;
   display: grid;
+  align-content: center;
   justify-items: center;
   width: 24px;
+  background: linear-gradient(90deg, var(--page) 20px, transparent 20px);
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 20px;
-  transform: translateY(-50%);
 }
 .task-board .chain-turn button {
   display: grid;
@@ -958,7 +960,7 @@
     align-items: center;
     width: auto;
     margin: 0 0 4px -4px;
-    transform: none;
+    background: none;
   }
   .chain-turn span {
     min-width: 16px;

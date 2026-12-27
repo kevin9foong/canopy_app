@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { Keymap } from "./keymap";
 import {
   ariaShortcut,
@@ -25,6 +25,8 @@ export interface MenuPosition {
   ids?: number[];
   /** The menu ends at `y`: it opens above the button that asked for it. */
   above?: boolean;
+  /** The menu ends at `x`: its right side is that of its button. */
+  end?: boolean;
 }
 export type TabAction =
   | "new"
@@ -38,14 +40,17 @@ export type TabAction =
 
 /** A menu at a point of the window. The arrow keys move through its items,
  * and Escape, Tab or a press outside it closes it. */
-function Menu({
+export function Menu({
   label,
   position,
+  owner,
   close,
   children,
 }: {
   label: string;
   position: MenuPosition;
+  /** The button of the menu, when a second press on it closes the menu. */
+  owner?: RefObject<HTMLElement | null>;
   close: (focus: boolean) => void;
   children: ReactNode;
 }) {
@@ -61,7 +66,9 @@ function Menu({
     const menu = ref.current!;
     menu.querySelector("button")?.focus();
     const dismiss = (event: PointerEvent) => {
-      if (!menu.contains(event.target as Node)) close(false);
+      const target = event.target as Node;
+      if (!menu.contains(target) && !owner?.current?.contains(target))
+        close(false);
     };
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
@@ -73,7 +80,10 @@ function Menu({
       className="pane-menu"
       ref={ref}
       style={{
-        left: Math.max(4, Math.min(position.x, innerWidth - 216)),
+        left: Math.max(
+          4,
+          Math.min(position.x - (position.end ? 212 : 0), innerWidth - 216),
+        ),
       }}
       // One item is lit: the one under the pointer takes the keys.
       onPointerMove={(event) => {

@@ -63,6 +63,8 @@ type Edit = {
 };
 
 const turnsKey = "canopy.tasks.turns";
+const turnsHint =
+  "Each chain waits for the one before it, so that agents of two chains do not change the same files at once.";
 const seenKey = "canopy.tasks.seen";
 function saveSeen(attempts: Set<number>) {
   localStorage.setItem(seenKey, JSON.stringify([...attempts].slice(-2000)));
@@ -727,9 +729,10 @@ export function Board({
         {idle.length > 0 && queue && (
           <div className="run-group">
             {chains.length > 1 && (
-              <label className="run-turns">
+              <label className="run-turns" title={turnsHint}>
                 <input
                   type="checkbox"
+                  aria-description={turnsHint}
                   checked={turns}
                   onChange={(event) => {
                     setTurns(event.target.checked);

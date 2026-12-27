@@ -262,6 +262,8 @@ export async function overnight(page, capture) {
     await editor.waitFor({ state: "detached" });
   }
   assert.equal(await turns.isChecked(), false);
+  // The choice says what it is good for.
+  await tasks.getByTitle(/agents of two chains do not change/).waitFor();
   await turns.check();
   await capture("tasks-turns-choice");
   await button("Run 7 tasks").click();
@@ -311,6 +313,8 @@ export async function overnight(page, capture) {
   await step(1)
     .getByText(/^Starts at /)
     .waitFor();
+  // Only the first task has the time. The others say what they wait for.
+  await waits(2, "After “Research the schema”");
   await waits(5, "After the chain “Research the schema”");
   await button("Stop all").click();
   await turns.uncheck();

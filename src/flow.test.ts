@@ -109,6 +109,14 @@ test("a task that waits for a turn names the chain before its own", () => {
   expect(all.get(5)!.line).toBe("After “T4”");
 });
 
+test("only the first task of a chain says when the chain starts", () => {
+  const cards = [card(1), card(2, [1])];
+  const later = [did(1, "queued", "9000"), did(2, "queued", "9000")];
+  const all = steps(cards, later, new Set(), 0);
+  expect(all.get(1)!.line).toMatch(/^Starts at /);
+  expect(all.get(2)!.line).toBe("After “T1”");
+});
+
 test("running a task brings the tasks before it that are not done", () => {
   const cards = [card(1), card(2, [1]), card(3, [2]), card(4, [3])];
   const all = steps(cards, [did(1, "done")], new Set(), 0);

@@ -102,9 +102,10 @@ export function steps(
     if (held !== undefined) return `Waits for ${quote(titles.get(held)!)}`;
     const first = item.behind && chain(item.behind);
     if (first) return `After ${first}`;
+    // Only the first task of a chain starts at the time.
+    if (open.length) return `After ${quote(titles.get(open[0])!)}`;
     if (Number(item.started) > now)
       return `Starts at ${clock(Number(item.started))}`;
-    if (open.length) return `After ${quote(titles.get(open[0])!)}`;
     return "Waits for its turn";
   }
   return new Map(

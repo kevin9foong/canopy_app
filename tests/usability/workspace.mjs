@@ -65,30 +65,23 @@ export const keyTasks = [
     budget: 5,
     start: first,
     async run(user, page) {
-      const at = (words) =>
-        page.evaluate(
-          (words) => document.activeElement.innerText?.includes(words),
-          words,
-        );
       await user.press("Meta+Shift+S");
       await page.waitForTimeout(100);
-      for (let i = 0; i < 30 && !(await at("New project")); i++)
-        await user.press("ArrowDown");
+      await user.press("End");
       await user.press("Enter");
       await dialog(page).waitFor();
-      await user.type("Atlas");
       const folders = dialog(page).getByRole("combobox", { name: "Folders" });
-      for (let i = 0; i < 9; i++) {
-        if (await folders.evaluate((el) => el === document.activeElement))
-          break;
+      const inFolders = () =>
+        folders.evaluate((el) => el === document.activeElement);
+      for (let i = 0; i < 9 && !(await inFolders()); i++)
         await user.press("Tab");
-      }
       await user.type("/code/atlas");
-      await user.press("Enter");
-      if (await dialog(page).count()) await user.press("Meta+Enter");
-      await page.waitForTimeout(200);
-      if (await dialog(page).count()) await user.press("Enter");
-      await sidebar(page).getByRole("heading", { name: "Atlas" }).waitFor();
+      // The first Enter adds the folder, and the next one makes the project.
+      for (let i = 0; i < 3 && (await dialog(page).count()); i++) {
+        await user.press("Enter");
+        await page.waitForTimeout(200);
+      }
+      await sidebar(page).getByRole("heading", { name: "atlas" }).waitFor();
       if (await dialog(page).count()) await user.press("Escape");
     },
   },

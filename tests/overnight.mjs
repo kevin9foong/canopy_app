@@ -44,7 +44,8 @@ export async function overnight(page, capture) {
   await button("FormSG needs you").click();
   await open(6);
   await button("Mark as done", panel("Draft the form")).click();
-  await phase(6, "done");
+  const settled = tasks.getByRole("region", { name: "Done", exact: true });
+  await settled.getByText("Done (1)", { exact: true }).waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
   await step(5).waitFor();
 
@@ -106,10 +107,11 @@ export async function overnight(page, capture) {
   await finish(3, "done", "The page is ready.");
   await footer.getByText("1 needs you").waitFor();
 
-  // What ended while the page was closed is new. What was seen is not.
+  // A result is new until a person opens it. To leave the page is not enough.
   await footer.click();
   await button("Build the page, done, new").waitFor();
-  await button("Research the schema, done").waitFor();
+  await button("Research the schema, done, new").waitFor();
+  await step(1).getByText("New", { exact: true }).waitFor();
   await step(4).getByText("Waits for “Build the client”").waitFor();
   await button("1 needs you").click();
   const stuck = panel("Build the client");
@@ -117,17 +119,22 @@ export async function overnight(page, capture) {
   await capture("tasks-needs-you");
   await button("Mark as done", stuck).click();
   await phase(4, "running");
+  await button("Build the client, done").waitFor();
+  await button("2 new results").waitFor();
 
   // A result reads as a document.
   await open(1);
   const result = panel("Research the schema");
   await result.getByRole("heading", { name: "Schema", exact: true }).waitFor();
   assert.equal(await result.getByRole("listitem").count(), 2);
+  await button("Research the schema, done").waitFor();
+  await button("1 new result").waitFor();
 
   // Stop one, then everything that is left.
   await open(4);
   await button("Stop", panel("Review both")).click();
   await step(4).getByText("Stopped").waitFor();
+  await button("Review both, stopped").waitFor();
   await button("Stop all").click();
   await button("Run 3 tasks").waitFor();
 
@@ -190,7 +197,50 @@ export async function overnight(page, capture) {
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   await terminal.waitFor({ state: "attached" });
+
+  // A chain that is done goes to the end of the page, also when its results
+  // are new, and all of these go away together. A task that runs stays.
+  await footer.click();
+  await button("Run 3 tasks").click();
+  for (const id of [4, 7, 8]) await phase(id, "running");
+  await finish(4, "done", "Both are ready.");
+  await finish(7, "done", "Fixed.");
+  await phase(7, "done");
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await footer.click();
+  // The count opens each one in turn, also from the closed section.
+  await settled.getByText("Done (5) · 3 new", { exact: true }).click();
+  await step(7).waitFor({ state: "detached" });
+  for (const [left, name] of [
+    ["3 new results", "Build the page"],
+    ["2 new results", "Review both"],
+    ["1 new result", "Fix what the linter found"],
+  ]) {
+    await button(left).click();
+    await panel(name).waitFor();
+    await button(name + ", done").waitFor();
+  }
+  await settled.getByText("Done (5)", { exact: true }).waitFor();
+  await capture("tasks-done");
+  await button("Remove all", settled).click();
+  await capture("tasks-remove-all");
+  // Going elsewhere takes the first press back.
+  await step(8).locator(".step-card").focus();
+  await button("Remove all", settled).click();
+  await button("Remove all 5 for good", settled).click();
+  await settled.waitFor({ state: "detached" });
+  await panel("Fix what the linter found").waitFor({ state: "detached" });
+  assert.deepEqual(
+    await tasks
+      .locator("[data-task]")
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.task)),
+    ["8"],
+  );
+  assert.deepEqual(await page.evaluate(() => window.agents.tasks()), [6, 8]);
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
   console.log(
-    "Browser passed the tasks page: flow, run, join, stop, schedule, results",
+    "Browser passed the tasks page: flow, run, join, stop, schedule, results, remove",
   );
 }

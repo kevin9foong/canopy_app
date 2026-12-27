@@ -6,6 +6,8 @@ import type { AttemptV1 } from "../../src/progress-api";
 export type Agents = {
   /** End the run of a task as an agent would. */
   finish(id: number, status: string, text: string): void;
+  /** The tasks that are saved. */
+  tasks(): number[];
   /** Hold each save until it is let go. */
   save?: Promise<void>;
   /** What the folder picker answers next. */
@@ -85,6 +87,7 @@ export function overnight(client: Client): SessionManager {
   }
   const images = new Map<string, Blob>();
   const agents: Agents = {
+    tasks: () => cards.map((card) => card.id),
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
@@ -117,7 +120,14 @@ export function overnight(client: Client): SessionManager {
     },
     async board(action) {
       if (action.kind === "remove")
-        cards = cards.filter((c) => c.id !== action.id);
+        cards = cards
+          .filter((c) => c.id !== action.id)
+          .map((card) => {
+            const dependencies = card.draft.dependencies.filter(
+              (id) => id !== action.id,
+            );
+            return { ...card, draft: { ...card.draft, dependencies } };
+          });
       if (action.kind === "save") {
         await agents.save;
         const { id, draft } = action;

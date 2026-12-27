@@ -188,7 +188,15 @@ async function exercise(root, scale) {
         .reduce(
           (text, el) => text.replace(el.value ?? el.innerText, () => ""),
           [
-            document.body.innerText,
+            // The text of the page has the folders in the closed list, which
+            // no one sees.
+            Array.from(
+              document.querySelectorAll(".folder-list select"),
+              (list) => list.innerText,
+            ).reduce(
+              (text, list) => text.replace(list, () => ""),
+              document.body.innerText,
+            ),
             ...Array.from(
               document.querySelectorAll("input, textarea"),
               (el) => el.value,

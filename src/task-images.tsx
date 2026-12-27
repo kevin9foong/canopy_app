@@ -70,7 +70,7 @@ export function lastNumber(text: string, images: ImageV1[]) {
 // As a person types and deletes, so that Undo takes it back. An assignment
 // to the value would empty the undo history of the field.
 export function typeAt(
-  field: HTMLTextAreaElement,
+  field: HTMLTextAreaElement | HTMLInputElement,
   from: number,
   to: number,
   text = "",

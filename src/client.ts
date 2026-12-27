@@ -7,7 +7,7 @@ export const desktop: Client = (request) => invoke("terminal", { request });
 import type { CatalogV1 } from "./catalog";
 
 import type { ActionV1, WindowStateV1 } from "./layout";
-import type { ProjectsV1, ProjectActionV1 } from "./projects";
+import type { FolderV1, ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { AgentReplyV1, UsageV1 } from "./usage";
 import type { TaskImages } from "./task-images";
@@ -45,6 +45,9 @@ export interface SessionManager {
   /** What each agent wrote last in its newest sessions in the folder of a
    * pane, newest first. */
   agentReplies?(id: number): Promise<AgentReplyV1[]>;
+  /** The replies with a Mermaid diagram that agents wrote in the folder of a
+   * pane, newest session first. */
+  diagramReplies?(id: number): Promise<string[]>;
   update?: {
     check(): Promise<UpdateV1 | null>;
     /** Restarts the app, so it resolves only in a fake. */
@@ -83,6 +86,10 @@ export interface SessionManager {
   /** Opens the folder picker of the system, for `one` folder or for more.
    * Resolves to the chosen folders, or to none when the person cancels. */
   chooseFolders?(one: boolean): Promise<string[]>;
+  /** What is wrong with the folder of a task, or "" when it can be used. */
+  checkFolder?(path: string): Promise<string>;
+  /** The folders inside one that the person types, such as `~/code/`. */
+  listFolders?(path: string): Promise<FolderV1[]>;
   taskImages?: TaskImages;
   suggest?: Suggest;
   ready?(id: number): Promise<void>;
@@ -112,6 +119,7 @@ export const sessions: SessionManager = {
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
   agentReplies: (id) => invoke("agent_replies", { id }),
+  diagramReplies: (id) => invoke("diagram_replies", { id }),
   update: {
     check: () => invoke("update_check"),
     install: () => invoke("update_install"),
@@ -137,6 +145,8 @@ export const sessions: SessionManager = {
   assignTab: (id, project, folder) =>
     invoke("assign_tab", { id, project, folder }),
   chooseFolders: (one) => invoke("choose_folders", { one }),
+  checkFolder: (path) => invoke("check_folder", { path }),
+  listFolders: (path) => invoke("list_folders", { path }),
   suggest: (provider, cwd, text) => invoke("suggest", { provider, cwd, text }),
   taskImages: {
     save: async (image) =>

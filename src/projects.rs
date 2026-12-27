@@ -1,3 +1,4 @@
+use crate::files::typed_folder;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,14 @@ pub struct ProjectsV1 {
     pub bindings: Vec<BindingV1>,
 }
 
+/// A folder inside the one that a person types.
+#[derive(Debug, PartialEq, Serialize, TS)]
+pub struct FolderV1 {
+    pub name: String,
+    /// It is offered only after the person typed the start of its name.
+    pub hidden: bool,
+}
+
 #[derive(Debug, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ProjectActionV1 {
@@ -35,10 +44,11 @@ pub enum ProjectActionV1 {
 #[test]
 fn projects_bindings_match() {
     let source = format!(
-        "// Generated from src/projects.rs\nexport {}\nexport {}\nexport {}\nexport {}\n",
+        "// Generated from src/projects.rs\nexport {}\nexport {}\nexport {}\nexport {}\nexport {}\n",
         ProjectV1::decl(),
         BindingV1::decl(),
         ProjectsV1::decl(),
+        FolderV1::decl(),
         ProjectActionV1::decl()
     );
     if std::env::var_os("UPDATE_BINDINGS").is_some() {
@@ -98,6 +108,47 @@ pub fn directory(raw: &str) -> Result<String> {
     Ok(resolved.to_owned())
 }
 
+/// The folders inside a folder that a person types, for its completion. A
+/// link to a folder counts, as it does for `cd`.
+pub fn folders_in(typed: &str) -> Result<Vec<FolderV1>> {
+    let folder = typed_folder(typed, std::env::home_dir().as_deref());
+    ensure!(folder.is_absolute(), "Use an absolute folder path");
+    // A look at a network path sends this computer to a half-typed server.
+    #[cfg(windows)]
+    ensure!(
+        ordinary_path(&folder),
+        "Choose a local or mapped drive folder"
+    );
+    let mut found = vec![];
+    for entry in folder.read_dir()?.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if !kind.is_dir() && !(kind.is_symlink() && entry.path().is_dir()) {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.contains(char::is_control) {
+            continue;
+        }
+        let hidden = name.starts_with('.');
+        #[cfg(windows)]
+        let hidden = {
+            use std::os::windows::fs::MetadataExt;
+            const HIDDEN: u32 = 2;
+            hidden
+                || entry
+                    .metadata()
+                    .is_ok_and(|meta| meta.file_attributes() & HIDDEN != 0)
+        };
+        found.push(FolderV1 { name, hidden });
+    }
+    found.sort_by_cached_key(|folder| folder.name.to_lowercase());
+    Ok(found)
+}
+
 /// A folder in `known` is in the project already. It is taken as it is, so
 /// that a project whose folder is gone can still change.
 pub fn validate(
@@ -120,7 +171,8 @@ pub fn validate(
         let folder = if known.contains(&raw) {
             raw
         } else {
-            directory(&raw)?
+            let typed = typed_folder(&raw, std::env::home_dir().as_deref());
+            directory(typed.to_str().context("Invalid folder encoding")?)?
         };
         ensure!(
             !project.folders.contains(&folder),
@@ -203,6 +255,53 @@ mod tests {
         assert!(validate(1, name.clone(), project.folders.clone(), &[]).is_err());
         fs::write(&first, [])?;
         assert!(validate(1, name, project.folders, &[]).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_typed_folder_lists_the_folders_in_it() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("Canopy typed {}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for name in ["beta", "Alpha one", ".git", "日历"] {
+            fs::create_dir_all(root.join(name))?;
+        }
+        fs::write(root.join("file.txt"), [])?;
+        let list = |typed: String| -> Result<Vec<(String, bool)>> {
+            let found = folders_in(&typed)?;
+            Ok(found.into_iter().map(|f| (f.name, f.hidden)).collect())
+        };
+        let expected = vec![
+            (".git".to_owned(), true),
+            ("Alpha one".into(), false),
+            ("beta".into(), false),
+            ("日历".into(), false),
+        ];
+        let typed = root.display().to_string();
+        assert_eq!(list(typed.clone() + "/")?, expected);
+        #[cfg(windows)]
+        assert_eq!(list(typed.clone() + "\\")?, expected);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("beta"), root.join("zlink"))?;
+            std::os::unix::fs::symlink(root.join("file.txt"), root.join("zfile"))?;
+            let mut linked = expected;
+            linked.insert(3, ("zlink".into(), false));
+            assert_eq!(list(typed.clone())?, linked);
+        }
+        assert!(folders_in("~/").is_ok());
+        for refused in ["", "beta/", "../"] {
+            assert!(folders_in(refused).is_err());
+        }
+        assert!(list(typed + "/missing/").is_err());
+        #[cfg(windows)]
+        for network in [r"\\server\share\", "//server/share/", r"\\?\C:\"] {
+            assert!(folders_in(network).is_err());
+        }
+        // A project takes the same text, and keeps the real path.
+        let home = std::env::home_dir().context("no home")?;
+        let project = validate(1, "Home".into(), vec!["~/".into()], &[])?;
+        assert_eq!(project.folders, [directory(home.to_str().unwrap())?]);
         fs::remove_dir_all(root)?;
         Ok(())
     }

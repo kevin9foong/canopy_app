@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { SuggestionV1, SuggestionsV1 } from "./board-api";
 import { typeAt } from "./task-images";
+import "./suggestions.css";
 
 /** What can come next. The text is the prompt up to the cursor. */
 export type Suggest = (
@@ -16,7 +17,7 @@ export type Suggest = (
   text: string,
 ) => Promise<SuggestionsV1>;
 
-type Open = Omit<SuggestionsV1, "folder"> & { at: number };
+type Open = SuggestionsV1 & { at: number };
 
 /** What starts a list of skills or files, by agent. */
 export const starts: Record<string, { skill: string; hint: string }> = {
@@ -27,10 +28,13 @@ export const starts: Record<string, { skill: string; hint: string }> = {
 
 /** The start that all of the texts have in common. */
 export function commonStart(texts: string[]) {
-  let end = 0;
-  while (texts[0][end] && texts.every((text) => text[end] === texts[0][end]))
-    end++;
-  return texts[0].slice(0, end).trimEnd();
+  let start = "";
+  // By character, because half of an emoji is not text.
+  for (const next of texts[0]) {
+    if (!texts.every((text) => text.startsWith(start + next))) break;
+    start += next;
+  }
+  return start.trimEnd();
 }
 
 /** The list under the prompt. An agent's opens while the person types, as in
@@ -39,8 +43,6 @@ export function useSuggestions(
   field: RefObject<HTMLTextAreaElement | null>,
   provider: string,
   folder: () => string,
-  /** Tells what is wrong with the folder, or "" when it can be used. */
-  refused: (problem: string) => void,
   suggest?: Suggest,
 ) {
   const id = useId();
@@ -87,14 +89,8 @@ export function useSuggestions(
     const text = before();
     if (!shell && !/(^|\s)[/$@]\S*$/.test(text)) return;
     try {
-      const found = await suggest!(provider, folder(), text);
+      const { word, items } = await suggest!(provider, folder(), text);
       if (turn !== asked.current || before() !== text) return;
-      const { word, items } = found;
-      refused(found.folder);
-      if (found.folder) {
-        empty.current = text;
-        return;
-      }
       if (!shell) {
         if (items.length) setOpen({ word, items, at: 0 });
         return;
@@ -166,7 +162,12 @@ export function useSuggestions(
       else close();
     },
     list: open ? (
-      <ul id={id} role="listbox" aria-label="Suggestions">
+      <ul
+        id={id}
+        className="suggestions"
+        role="listbox"
+        aria-label="Suggestions"
+      >
         {open.items.map((item, index) => (
           <li
             key={item.text}

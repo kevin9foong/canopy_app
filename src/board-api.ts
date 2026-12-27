@@ -17,8 +17,4 @@ export type SuggestionsV1 = {
 /**
  * The end of the text that a suggestion replaces.
  */
-word: string, items: Array<SuggestionV1>, 
-/**
- * What is wrong with the folder. Empty when it can be used.
- */
-folder: string, };
+word: string, items: Array<SuggestionV1>, };

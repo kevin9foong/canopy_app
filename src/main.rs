@@ -232,6 +232,30 @@ async fn choose_folders(window: tauri::WebviewWindow, one: bool) -> Result<Vec<S
     picker::folders(window, one).await
 }
 
+/// What is wrong with the folder that a person gave a task, or nothing.
+#[tauri::command]
+async fn check_folder(window: tauri::WebviewWindow, path: String) -> Result<&'static str, String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files::folder_problem(&files::typed_folder(&path, std::env::home_dir().as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The folders inside a folder that the person types.
+#[tauri::command]
+async fn list_folders(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<Vec<projects::FolderV1>, String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || projects::folders_in(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// What can come next in the prompt of a task, up to the cursor.
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -453,13 +477,12 @@ async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, Stri
     .map_err(|e| e.to_string())?
 }
 
-// Preview asks for this when a pane shows the screen of a program. The
-// replies are those of the sessions in the folder of that pane.
-#[tauri::command]
-async fn agent_replies(
+/// Reads the session logs of agents for the folder that a pane is in.
+async fn from_sessions<T: Send + 'static>(
     window: tauri::WebviewWindow,
     id: u32,
-) -> Result<Vec<usage::AgentReplyV1>, String> {
+    read: fn(&usage::Sources, &std::path::Path) -> Vec<T>,
+) -> Result<Vec<T>, String> {
     let owner = authorize(&window)?;
     let folder = window
         .state::<Registry>()
@@ -468,10 +491,26 @@ async fn agent_replies(
     let profile = window.state::<PathBuf>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
-        Ok(folder.map_or_else(Vec::new, |folder| sources.replies(&folder)))
+        Ok(folder.map_or_else(Vec::new, |folder| read(&sources, &folder)))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// Preview asks for this when a pane shows the screen of a program. The
+// replies are those of the sessions in the folder of that pane.
+#[tauri::command]
+async fn agent_replies(
+    window: tauri::WebviewWindow,
+    id: u32,
+) -> Result<Vec<usage::AgentReplyV1>, String> {
+    from_sessions(window, id, usage::Sources::replies).await
+}
+
+// A pane asks for this when its screen shows the text of a diagram.
+#[tauri::command]
+async fn diagram_replies(window: tauri::WebviewWindow, id: u32) -> Result<Vec<String>, String> {
+    from_sessions(window, id, usage::Sources::diagram_replies).await
 }
 
 // The person chose this in the usage popover. It adds or removes one
@@ -936,6 +975,7 @@ fn run() -> anyhow::Result<()> {
             open_link,
             usage_read,
             agent_replies,
+            diagram_replies,
             usage_connect_claude,
             window_drag,
             window_zoom,
@@ -948,6 +988,8 @@ fn run() -> anyhow::Result<()> {
             delete_project,
             assign_tab,
             choose_folders,
+            check_folder,
+            list_folders,
             #[cfg(target_os = "macos")]
             suggest,
             save_task_image,

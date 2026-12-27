@@ -1,0 +1,55 @@
+/* What can come next in a field: under a prompt, or under a folder field on
+   the page of tasks and in a dialog. */
+.suggestions {
+  z-index: 2;
+  box-sizing: border-box;
+  max-height: 264px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page, var(--graphite));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  list-style: none;
+}
+.prompt-field .suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+}
+/* The field gives it a place, so that no panel or dialog cuts it off. */
+.folder-suggestions {
+  position: fixed;
+}
+.project-dialog p.suggestions,
+.side p.suggestions {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--muted);
+}
+.suggestions [role="option"] {
+  display: flex;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+}
+.suggestions [role="option"][aria-selected="true"] {
+  background: var(--hover, #2b313c);
+}
+.suggestions [role="option"] :is(span, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggestions [role="option"] span {
+  flex: none;
+  max-width: 100%;
+}
+.suggestions [role="option"] small {
+  color: var(--muted);
+  font-size: inherit;
+}

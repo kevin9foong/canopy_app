@@ -288,7 +288,9 @@ async function scenario(browser, files) {
   await focused(2);
   await page.keyboard.press("Control+Shift+e");
   await focused(3);
-  const divider = page.getByRole("separator").first();
+  const divider = page
+    .getByRole("separator", { name: /^Resize split/ })
+    .first();
   await divider.focus();
   const before = Number(await divider.getAttribute("aria-valuenow"));
   await page.keyboard.press("ArrowRight");
@@ -325,6 +327,8 @@ async function scenario(browser, files) {
   await rename(page, origin);
   const { projectsDialog } = await import("./projects-dialog.mjs");
   await projectsDialog(page, origin);
+  const { folderComplete } = await import("./folder-complete.mjs");
+  await folderComplete(page, origin, capture);
   const { panes } = await import("./panes.mjs");
   await panes(page, origin);
   const { find } = await import("./find.mjs");
@@ -337,6 +341,8 @@ async function scenario(browser, files) {
   await preview(page, origin);
   const { diagrams } = await import("./diagrams.mjs");
   await diagrams(page, origin);
+  const { inlineDiagrams } = await import("./inline-diagrams.mjs");
+  await inlineDiagrams(page, origin, capture);
   const { usage } = await import("./usage.mjs");
   await usage(page, origin, capture);
   const { update } = await import("./update.mjs");

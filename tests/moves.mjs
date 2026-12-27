@@ -229,7 +229,9 @@ async function exercise(root) {
     await probe(2);
 
     const initial = await splitRatio();
-    const bar = await page.getByRole("separator").boundingBox();
+    const bar = await page
+      .getByRole("separator", { name: /^Resize split/ })
+      .boundingBox();
     const x = bar.x + bar.width / 2,
       y = bar.y + bar.height / 2;
     await page.mouse.move(x, y);

@@ -115,9 +115,22 @@ export async function taskForm(page, origin, capture) {
   const mode = (name) => form.getByText(name, { exact: true }).click();
   await mode("Command");
   await drawn(2);
+  // The small image can be ready before the large one, so the paths can have
+  // either order. Each marker gives its place to the path of its own image.
+  const command = await form
+    .getByLabel("Which command should run?")
+    .inputValue();
+  const paths = command.match(/\/profile\/task\\ images\/\d+/g);
   assert.equal(
-    await form.getByLabel("Which command should run?").inputValue(),
-    kept.replace("[Image #2]", file(2)).replace("[Image #3]", file(3)),
+    command,
+    kept.replace("[Image #2]", paths[0]).replace("[Image #3]", paths[1]),
+  );
+  assert.deepEqual(
+    await page.evaluate(
+      (paths) => Promise.all(paths.map((path) => window.agents.image(path))),
+      paths.map((path) => path.replace("\\ ", " ")),
+    ),
+    ["image/png 2000x500", "image/png 40x40"],
   );
   assert.equal(
     await form

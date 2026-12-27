@@ -44,7 +44,13 @@ export async function overnight(page, capture) {
   await button("FormSG needs you").click();
   await open(6);
   await button("Mark as done", panel("Draft the form")).click();
+  await phase(6, "done");
+  // It keeps its place until the person comes back to this project.
   const settled = tasks.getByRole("region", { name: "Done", exact: true });
+  assert.equal(await settled.count(), 0);
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await step(5).waitFor();
+  await tasks.getByLabel("Project").selectOption("FormSG");
   await settled.getByText("Done (1)", { exact: true }).waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
   await step(5).waitFor();

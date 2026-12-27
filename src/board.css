@@ -98,8 +98,11 @@
 .task-board button:enabled {
   cursor: pointer;
 }
-.task-board button:disabled {
+.task-board button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
+}
+.task-board button[aria-disabled="true"] {
+  cursor: default;
 }
 .task-board button.primary {
   border-color: var(--accent);
@@ -369,6 +372,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
+  /* The same without its button, while a done task runs again. */
+  min-height: 30px;
 }
 .settled-head button:not(.danger) {
   border-color: transparent;

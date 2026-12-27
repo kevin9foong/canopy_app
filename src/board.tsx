@@ -11,12 +11,14 @@ import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
+  arrange,
   flows,
   phaseWord,
   steps,
   toRun,
   type Flow,
   type Phase,
+  type Spot,
   type Step,
 } from "./flow";
 import { FlowChart, PhaseIcon } from "./flow-chart";
@@ -79,13 +81,6 @@ function loadSeen(activity: ActivityV1[]): Set<number> {
   return first;
 }
 
-const ranks: Record<Phase, number> = {
-  needs: 0,
-  running: 1,
-  next: 2,
-  idle: 4,
-  done: 5,
-};
 function Summary({
   all,
   selected,
@@ -136,6 +131,32 @@ function Summary({
       {count("running")}
       {count("next")}
     </div>
+  );
+}
+
+/** How long a button of a task waits after the state of the task changed. */
+const SETTLE = 600;
+
+/** A button of the task in the panel. When the state changes, another button
+ * takes its place, such as Run after Stop. A press that comes just then was for
+ * the old one, so this one `waits` a moment before it takes a press. It keeps
+ * the keyboard meanwhile, which a disabled button does not. */
+function ActionButton({
+  waits,
+  act,
+  ...button
+}: {
+  waits: boolean;
+  act: () => void;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      aria-disabled={waits || undefined}
+      onClick={() => {
+        if (!waits) act();
+      }}
+      {...button}
+    />
   );
 }
 
@@ -265,6 +286,9 @@ export function Board({
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
   const position = useRef(0);
+  /** Counts how often a person came to the page and saw the tasks anew. */
+  const [visit, setVisit] = useState(0);
+  const [stopping, setStopping] = useState<ReadonlySet<number>>(new Set());
 
   // The names of the projects, and of the tasks whose project has gone.
   const names = useMemo(() => {
@@ -282,29 +306,21 @@ export function Board({
     [cards, project],
   );
   const all = useMemo(
-    () => steps(cards ?? [], activity, seen ?? new Set(), now),
-    [cards, activity, now, seen],
+    () => steps(cards ?? [], activity, seen ?? new Set(), now, stopping),
+    [cards, activity, now, seen, stopping],
   );
-  const { open, singles, settled } = useMemo(() => {
-    const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
-    // A done task stays with its chain while the rest of the chain goes on.
-    const over = (flow: Flow) => phases(flow).every((s) => s.phase === "done");
-    const ended = (flow: Flow) =>
-      Math.max(...phases(flow).map((s) => Number(s.activity?.finished)));
-    // What needs a person comes first, then what goes on by itself.
-    const rank = (flow: Flow) =>
-      Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
-    const found = flows(mine);
-    const left = found
-      .filter((flow) => !over(flow))
-      .sort((a, b) => rank(a) - rank(b));
-    return {
-      open: left.filter((flow) => flow.places.length > 1),
-      singles: left.filter((flow) => flow.places.length === 1),
-      settled: found.filter(over).sort((a, b) => ended(b) - ended(a)),
-    };
-  }, [mine, all]);
-  const settledIds = settled.flatMap((flow) => flow.places.map((p) => p.id));
+  // Each visit to a project puts what needs the person at the top.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const spots = useMemo(() => new Map<number, Spot>(), [visit, project]);
+  const { open, singles, settled } = useMemo(
+    () => arrange(flows(mine), all, spots),
+    [mine, all, spots],
+  );
+  // One of these can run again in its place. It is then not done.
+  const settledIds = settled
+    .map((flow) => flow.places.map((p) => p.id))
+    .filter((ids) => ids.every((id) => all.get(id)!.phase === "done"))
+    .flat();
   const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
   const list = mine.map((card) => all.get(card.id)!);
   // The footer counts every project, so the page names the other ones.
@@ -359,10 +375,13 @@ export function Board({
   useLayoutEffect(() => {
     if (!visibleBoard) return;
     let stop = false;
+    let first = true;
     let timer: number;
     async function look() {
       await refresh();
       if (stop) return;
+      if (first) setVisit((old) => old + 1);
+      first = false;
       setNow((old) => (Date.now() - old > 15_000 ? Date.now() : old));
       timer = window.setTimeout(look, 750);
     }
@@ -479,7 +498,7 @@ export function Board({
     flushSync(() => {
       setEdit(undefined);
       setSelected(id);
-      if (settledIds.includes(id)) setShowSettled(true);
+      if (spots.get(id)?.part === "settled") setShowSettled(true);
     });
     dialog
       .current!.querySelector(`[data-task="${id}"]`)
@@ -502,7 +521,21 @@ export function Board({
   }
   const run = (ids: number[], at?: number) =>
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
-  const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  function stop(ids: number[]) {
+    const now = ids.flatMap((id) => {
+      const step = all.get(id);
+      return step?.phase === "running" ? (step.activity!.attempt ?? []) : [];
+    });
+    setStopping((old) => new Set([...old, ...now]));
+    return act(async () => {
+      try {
+        await queue?.({ kind: "stop", ids });
+      } catch (reason) {
+        setStopping((old) => new Set([...old].filter((n) => !now.includes(n))));
+        throw reason;
+      }
+    });
+  }
   const joins = (after: number[]) =>
     after.some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
@@ -525,13 +558,29 @@ export function Board({
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
+  // The buttons of the open task wait after each change of its state.
+  const [settling, setSettling] = useState(false);
+  const was = useRef<{ id?: number; phase?: Phase }>({});
+  useLayoutEffect(() => {
+    const changed = was.current.id === selected && !!was.current.phase;
+    was.current = { id: selected, phase: step?.phase };
+    if (!changed) return;
+    setSettling(true);
+    const timer = window.setTimeout(() => setSettling(false), SETTLE);
+    return () => {
+      window.clearTimeout(timer);
+      setSettling(false);
+    };
+  }, [selected, step?.phase]);
+
   function actionsFor({ card, phase, activity: item }: Step): ReactNode {
     const { id } = card;
     const attemptId = item?.attempt;
     const again = (label: string) => (
-      <button
+      <ActionButton
+        waits={settling}
         className="primary"
-        onClick={() =>
+        act={() =>
           void act(async () => {
             if (item?.status === "review" && attemptId)
               await control?.({ kind: "confirm", attempt: attemptId });
@@ -540,7 +589,7 @@ export function Board({
         }
       >
         {label}
-      </button>
+      </ActionButton>
     );
     if (item?.status === "waiting")
       return (
@@ -559,23 +608,33 @@ export function Board({
           <>
             {again("Run again")}
             {attemptId && item?.status !== "review" && (
-              <button
+              <ActionButton
+                waits={settling}
                 title="Go on with the next tasks"
-                onClick={() =>
+                act={() =>
                   void act(() => control?.({ kind: "accept", task: id }))
                 }
               >
                 Mark as done
-              </button>
+              </ActionButton>
             )}
           </>
         )}
         {phase === "idle" && again("Run")}
-        {phase === "running" && (
-          <button onClick={() => void stop([id])}>Stop</button>
-        )}
+        {phase === "running" &&
+          (stopping.has(attemptId!) ? (
+            <ActionButton waits act={() => {}}>
+              Stopping…
+            </ActionButton>
+          ) : (
+            <ActionButton waits={settling} act={() => void stop([id])}>
+              Stop
+            </ActionButton>
+          ))}
         {phase === "next" && (
-          <button onClick={() => void stop([id])}>Don’t run</button>
+          <ActionButton waits={settling} act={() => void stop([id])}>
+            Don’t run
+          </ActionButton>
         )}
       </>
     );
@@ -805,14 +864,17 @@ export function Board({
                       }
                     >
                       <summary>
-                        Done ({settledIds.length})
+                        Done
+                        {settledIds.length > 0 && ` (${settledIds.length})`}
                         {settledNew > 0 && <b> · {settledNew} new</b>}
                       </summary>
                     </details>
-                    <RemoveButton
-                      count={settledIds.length}
-                      remove={() => removeAll(settledIds)}
-                    />
+                    {settledIds.length > 0 && (
+                      <RemoveButton
+                        count={settledIds.length}
+                        remove={() => removeAll(settledIds)}
+                      />
+                    )}
                   </div>
                   {showSettled && (
                     <>
@@ -889,9 +951,12 @@ export function Board({
                     Edit
                   </button>
                   {step.phase === "done" && (
-                    <button onClick={() => void run([step.card.id])}>
+                    <ActionButton
+                      waits={settling}
+                      act={() => void run([step.card.id])}
+                    >
                       Run again
-                    </button>
+                    </ActionButton>
                   )}
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />

@@ -162,7 +162,7 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 
 A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
 
-You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When every task of a chain is done, the chain moves to **Done** at the end of the page. The heading counts the new results in it. Each result says **New** until you open it. Choose **new results** at the top to open them one after the other.
+You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. Tasks keep their place while the page is open. Each time that you open the page or choose a project, what needs you is at the top, and each chain that is all done is under **Done** at the end. The heading counts the new results in it. Each result says **New** until you open it. Choose **new results** at the top to open them one after the other.
 
 To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This also removes results that you have not opened, and cannot be undone. All other tasks stay.
 
@@ -173,7 +173,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all �
 - **Edit** changes the prompt first.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
-**Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
+**Stop** ends one task, and **Stop all** ends every task of the project. A task says **Stopping…** until it has ended. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
 
 On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it finds the tools that your terminal finds. It does not know the aliases and functions of your shell. On Windows it is one line of `cmd.exe` with a limited environment, so use full paths for tools such as Node.js.
 

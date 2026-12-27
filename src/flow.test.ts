@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  arrange,
+  flows,
+  followers,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+  type Spot,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +128,34 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+test("a flow keeps its place while its state changes, and a new one is last", () => {
+  const cards = [card(1), card(2, [1]), card(3), card(4, [3]), card(5)];
+  const spots = new Map<number, Spot>();
+  const ids = (cards: CardV1[], activity: ActivityV1[], at = spots) => {
+    const all = steps(cards, activity, new Set(), 0);
+    const parts = arrange(flows(cards), all, at);
+    return Object.values(parts).map((part) => part.map((f) => f.places[0].id));
+  };
+  // The first look puts what needs a person at the top, and done at the end.
+  const later = [did(3, "failed"), did(5, "done")];
+  expect(ids(cards, later)).toEqual([[3, 1], [], [5]]);
+  // All of it changes, and nothing moves.
+  const turned = [did(1, "failed"), did(2, "running"), did(3, "done")];
+  const done = [...turned, did(4, "done"), did(5, "running")];
+  expect(ids(cards, done)).toEqual([[3, 1], [], [5]]);
+  // A step after a task stays with it. New work is after the old.
+  const more = [...cards, card(6, [5]), card(7), card(8), card(9, [8])];
+  expect(ids(more, done)).toEqual([[3, 1, 8], [7], [5]]);
+  // The next visit looks anew.
+  expect(ids(more, done, new Map())).toEqual([[1, 5, 8], [7], [3]]);
+});
+
+test("a task that a person stopped says so until it has ended", () => {
+  const running = { ...did(1, "running"), summary: "Editing client.ts" };
+  const all = (stopping: Set<number>) =>
+    steps([card(1)], [running], new Set(), 0, stopping).get(1)!.line;
+  expect(all(new Set())).toBe("Editing client.ts");
+  expect(all(new Set([10]))).toBe("Stopping…");
 });

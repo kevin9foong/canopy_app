@@ -77,6 +77,8 @@ export function steps(
   activity: ActivityV1[],
   seen: ReadonlySet<number>,
   now: number,
+  /** The attempts that a person asked to stop. */
+  stopping: ReadonlySet<number> = new Set(),
 ): Map<number, Step> {
   const latest = new Map(activity.map((item) => [item.id, item]));
   const phase = (id: number) => phases[latest.get(id)?.status ?? ""] ?? "idle";
@@ -101,7 +103,9 @@ export function steps(
         at === "next"
           ? next(card, item!)
           : at === "running"
-            ? item!.summary || "Working"
+            ? stopping.has(item!.attempt!)
+              ? "Stopping…"
+              : item!.summary || "Working"
             : at === "idle"
               ? item?.status === "cancelled"
                 ? "Stopped"
@@ -207,6 +211,66 @@ export function flows(cards: CardV1[]): Flow[] {
     });
   }
   return result;
+}
+
+/** The parts of the page, from the top: chains, single tasks, and what is done. */
+export type Part = "open" | "singles" | "settled";
+/** Where a task is: a lower number is further up in its part. */
+export type Spot = { part: Part; at: number };
+
+const ranks: Record<Phase, number> = {
+  needs: 0,
+  running: 1,
+  next: 2,
+  idle: 4,
+  done: 5,
+};
+const over = (steps: Step[]) => steps.every((s) => s.phase === "done");
+
+/** Puts each flow in its part of the page. What needs a person comes first,
+ * then what goes on by itself. A flow that has a spot keeps it, so that no
+ * task moves under the pointer when its state changes. A new one goes last. */
+export function arrange(
+  found: Flow[],
+  all: Map<number, Step>,
+  spots: Map<number, Spot>,
+): Record<Part, Flow[]> {
+  const known = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
+  const rank = (flow: Flow) =>
+    Math.min(...known(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
+  const ended = (flow: Flow) =>
+    Math.max(...known(flow).map((s) => Number(s.activity?.finished)));
+  // Flows that a new task joins together meet at the upper one.
+  const spotOf = (flow: Flow) =>
+    flow.places
+      .flatMap(({ id }) => spots.get(id) ?? [])
+      .sort((a, b) => a.at - b.at)[0];
+  const place = (flow: Flow, spot: Spot) => {
+    for (const { id } of flow.places) spots.set(id, spot);
+  };
+  let last = Math.max(0, ...[...spots.values()].map((spot) => spot.at));
+  const added = found.filter((flow) => !spotOf(flow));
+  for (const flow of found) if (spotOf(flow)) place(flow, spotOf(flow));
+  for (const flow of added
+    .filter((flow) => !over(known(flow)))
+    .sort((a, b) => rank(a) - rank(b)))
+    place(flow, {
+      part: flow.places.length > 1 ? "open" : "singles",
+      at: ++last,
+    });
+  for (const flow of added
+    .filter((flow) => over(known(flow)))
+    .sort((a, b) => ended(b) - ended(a)))
+    place(flow, { part: "settled", at: ++last });
+  const part = (name: Part) =>
+    found
+      .filter((flow) => spotOf(flow).part === name)
+      .sort((a, b) => spotOf(a).at - spotOf(b).at);
+  return {
+    open: part("open"),
+    singles: part("singles"),
+    settled: part("settled"),
+  };
 }
 
 /** The task and all that must be done before it, without what is done or

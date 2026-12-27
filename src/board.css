@@ -464,6 +464,7 @@
   border-color: var(--needs);
   background: var(--needs-fill);
 }
+.settled summary b,
 .step-line b {
   font-weight: 600;
   color: var(--done);

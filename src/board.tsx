@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
@@ -111,11 +112,11 @@ function Summary({
         {steps.length} {words}
       </button>
     );
-  const count = (phase: Phase, { length }: Step[]) =>
-    length > 0 && (
+  const count = (phase: Phase) =>
+    at(phase).length > 0 && (
       <span>
         <PhaseIcon phase={phase} />
-        {length} {phaseWord[phase].toLowerCase()}
+        {at(phase).length} {phaseWord[phase].toLowerCase()}
       </span>
     );
   return (
@@ -130,12 +131,8 @@ function Summary({
         fresh.length === 1 ? "new result" : "new results",
         "Show the next new result",
       )}
-      {count("running", at("running"))}
-      {count("next", at("next"))}
-      {count(
-        "done",
-        at("done").filter((s) => !s.fresh),
-      )}
+      {count("running")}
+      {count("next")}
     </div>
   );
 }
@@ -258,7 +255,7 @@ export function Board({
   const [localCodex, setLocalCodex] = useState(false);
   const [chosen, setChosen] = useState<string>();
   const [selected, setSelected] = useState<number>();
-  const [showSettled, setShowSettled] = useState(false);
+  const [showSettled, setShowSettled] = useState(true);
   const [edit, setEdit] = useState<Edit>();
   const side = useSide(taskSide);
   const dirty = useRef(false);
@@ -280,20 +277,16 @@ export function Board({
     () => (cards ?? []).filter((c) => c.draft.project === project),
     [cards, project],
   );
-  // The task in the panel is not new. It counts as seen when the panel leaves
-  // it, so its chain does not move away while a person reads.
-  const reading = visibleBoard && !edit ? selected : undefined;
-  const all = useMemo(() => {
-    const read = activity.find((item) => item.id === reading)?.attempt;
-    return steps(cards ?? [], activity, new Set(seen).add(read ?? 0), now);
-  }, [cards, activity, now, seen, reading]);
+  const all = useMemo(
+    () => steps(cards ?? [], activity, seen ?? new Set(), now),
+    [cards, activity, now, seen],
+  );
   const { open, singles, settled } = useMemo(() => {
     const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
-    const over = (flow: Flow) =>
-      phases(flow).every(
-        ({ phase, activity: item }) =>
-          phase === "done" && (!item?.attempt || seen?.has(item.attempt)),
-      );
+    // A done task stays with its chain while the rest of the chain goes on.
+    const over = (flow: Flow) => phases(flow).every((s) => s.phase === "done");
+    const ended = (flow: Flow) =>
+      Math.max(...phases(flow).map((s) => Number(s.activity?.finished)));
     // What needs a person comes first, then what goes on by itself.
     const rank = (flow: Flow) =>
       Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
@@ -304,10 +297,11 @@ export function Board({
     return {
       open: left.filter((flow) => flow.places.length > 1),
       singles: left.filter((flow) => flow.places.length === 1),
-      settled: found.filter(over),
+      settled: found.filter(over).sort((a, b) => ended(b) - ended(a)),
     };
-  }, [mine, all, seen]);
+  }, [mine, all]);
   const settledIds = settled.flatMap((flow) => flow.places.map((p) => p.id));
+  const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
   const list = mine.map((card) => all.get(card.id)!);
   // The footer counts every project, so the page names the other ones.
   const elsewhere = [...all.values()].find(
@@ -333,18 +327,15 @@ export function Board({
     }
   }, [progress]);
 
-  const latest = useRef(all);
-  latest.current = all;
+  // A result is seen when the panel shows it, also when the task ends there.
+  const shown =
+    visibleBoard && !edit && step?.fresh ? step.activity?.attempt : undefined;
   useLayoutEffect(() => {
-    if (reading === undefined) return;
-    return () => {
-      const step = latest.current.get(reading);
-      if (step?.phase !== "done" || !step.activity?.attempt) return;
-      const next = loadSeen([]).add(step.activity.attempt);
-      saveSeen(next);
-      setSeen(next);
-    };
-  }, [reading]);
+    if (!shown) return;
+    const next = loadSeen([]).add(shown);
+    saveSeen(next);
+    setSeen(next);
+  }, [shown]);
 
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -481,8 +472,11 @@ export function Board({
   );
   function show(id: number) {
     if (held()) return;
-    setEdit(undefined);
-    setSelected(id);
+    flushSync(() => {
+      setEdit(undefined);
+      setSelected(id);
+      if (settledIds.includes(id)) setShowSettled(true);
+    });
     dialog
       .current!.querySelector(`[data-task="${id}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -806,7 +800,10 @@ export function Board({
                         setShowSettled(event.currentTarget.open)
                       }
                     >
-                      <summary>Done ({settledIds.length})</summary>
+                      <summary>
+                        Done ({settledIds.length})
+                        {settledNew > 0 && <b> · {settledNew} new</b>}
+                      </summary>
                     </details>
                     <RemoveButton
                       count={settledIds.length}

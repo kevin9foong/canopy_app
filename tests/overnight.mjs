@@ -45,11 +45,6 @@ export async function overnight(page, capture) {
   await open(6);
   await button("Mark as done", panel("Draft the form")).click();
   const settled = tasks.getByRole("region", { name: "Done", exact: true });
-  const close = tasks.getByRole("button", { name: "Close task", exact: true });
-  // It stays where it is while the panel shows it.
-  await phase(6, "done");
-  assert.equal(await settled.count(), 0);
-  await close.click();
   await settled.getByText("Done (1)", { exact: true }).waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
   await step(5).waitFor();
@@ -203,34 +198,31 @@ export async function overnight(page, capture) {
   await tasks.waitFor({ state: "hidden" });
   await terminal.waitFor({ state: "attached" });
 
-  // A chain that is done and seen goes to the end of the page, and all of
-  // these go away together. A new result stays.
+  // A chain that is done goes to the end of the page, also when its results
+  // are new, and all of these go away together. A task that runs stays.
   await footer.click();
   await button("Run 3 tasks").click();
   for (const id of [4, 7, 8]) await phase(id, "running");
   await finish(4, "done", "Both are ready.");
   await finish(7, "done", "Fixed.");
-  await finish(8, "done", "Updated.");
-  await phase(8, "done");
+  await phase(7, "done");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   await footer.click();
-  // The count opens each one in turn.
+  // The count opens each one in turn, also from the closed section.
+  await settled.getByText("Done (5) · 3 new", { exact: true }).click();
+  await step(7).waitFor({ state: "detached" });
   for (const [left, name] of [
-    ["4 new results", "Build the page"],
-    ["3 new results", "Review both"],
-    ["2 new results", "Fix what the linter found"],
+    ["3 new results", "Build the page"],
+    ["2 new results", "Review both"],
+    ["1 new result", "Fix what the linter found"],
   ]) {
-    await button(name + ", done, new").waitFor();
     await button(left).click();
     await panel(name).waitFor();
     await button(name + ", done").waitFor();
   }
-  await close.click();
-  await settled.getByText("Done (5)", { exact: true }).click();
-  await step(7).waitFor();
+  await settled.getByText("Done (5)", { exact: true }).waitFor();
   await capture("tasks-done");
-  await open(7);
   await button("Remove all", settled).click();
   await capture("tasks-remove-all");
   // Going elsewhere takes the first press back.
@@ -239,8 +231,6 @@ export async function overnight(page, capture) {
   await button("Remove all 5 for good", settled).click();
   await settled.waitFor({ state: "detached" });
   await panel("Fix what the linter found").waitFor({ state: "detached" });
-  await button("1 new result").click();
-  await panel("Update the changelog").getByText("Done").first().waitFor();
   assert.deepEqual(
     await tasks
       .locator("[data-task]")

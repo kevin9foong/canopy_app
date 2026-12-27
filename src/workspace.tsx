@@ -39,6 +39,8 @@ import {
 import { hasPendingInput } from "./input";
 import {
   TabBell,
+  fullName,
+  TabName,
   tabDescription,
   tabHint,
   TabPanes,
@@ -47,7 +49,7 @@ import {
   type Tab,
 } from "./tabs";
 import { intoField, typeAhead, type Typing } from "./type-ahead";
-import { tabLabel } from "./tab-title";
+import { tabLabel, tellApart } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { SideEdge, terminalsSide, useSide } from "./side-edge";
 import { listKeys, loadNavigation, saveNavigation } from "./navigation";
@@ -260,7 +262,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     project,
     folders: project.folders.map((path, folder) => ({
       path,
-      label: folderLabel(project.folders, folder),
+      ...folderLabel(project.folders, folder),
       tabs: tabsIn(project.id, folder),
     })),
   }));
@@ -1101,6 +1103,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       section: placeOf(g.id),
     };
   };
+  // The tabs of one list. Two of one name show what differs in their folders.
+  const tabsOf = (list: typeof groups): Tab[] => {
+    const tabs = list.map(tabOf);
+    const places = tellApart(
+      tabs.map(({ label, path }, i) => ({
+        label,
+        folder: reportOf(list[i])?.cwd ?? path,
+      })),
+    );
+    return tabs.map((tab, i) => ({ ...tab, place: places[i] }));
+  };
   // A tab opens at the pane that rang, or else at the one that is done.
   const showTab = (id: number) => {
     // The tab in view stays as it is: a click on it can be the first of a
@@ -1413,10 +1426,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
     </span>
   );
-  const terminalRow = (entry: (typeof groups)[number]) => {
-    const { id } = entry;
-    const tab = tabOf(entry);
-    const { label } = tab;
+  const terminalRow = (tab: Tab) => {
+    const { id } = tab;
+    const label = fullName(tab.label, tab.place);
     return (
       <div
         key={id}
@@ -1478,7 +1490,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           <span className="tab-sign">
             <TabSign {...tab} />
           </span>
-          <span className="tab-label">{label}</span>
+          <TabName name={tab.label} place={tab.place} />
           <TabPanes {...tab} />
         </button>
         {native && (
@@ -1533,7 +1545,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   ? "Scratch"
                   : "Terminals"}
             </h2>
-            {scratch.map(terminalRow)}
+            {tabsOf(scratch).map(terminalRow)}
           </div>
         )}
         {sections.map(({ project, folders }) => (
@@ -1566,7 +1578,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             {folders.length === 0 && (
               <p className="empty-project">No folders</p>
             )}
-            {folders.map(({ path, label, tabs }, folder) => (
+            {folders.map(({ path, name, parent, tabs }, folder) => (
               <div
                 key={folder}
                 className="project-folder"
@@ -1577,8 +1589,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 }
               >
                 <button
-                  title={`New tab in ${label}\n${path}`}
-                  aria-label={"New tab in " + label}
+                  title={`New tab in ${fullName(name, parent)}\n${path}`}
+                  aria-label={"New tab in " + fullName(name, parent)}
                   className="open-folder"
                   disabled={switching}
                   onClick={(event) => {
@@ -1591,12 +1603,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M1.5 3h5l2 2h6v8h-13z" />
                   </svg>
-                  <span className="tab-label">{label}</span>
+                  <TabName name={name} place={parent} />
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M8 3v10M3 8h10" />
                   </svg>
                 </button>
-                {tabs.map(terminalRow)}
+                {tabsOf(tabs).map(terminalRow)}
               </div>
             ))}
           </div>
@@ -1806,7 +1818,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {strip && (
         <TabStrip
           doubleClickCreates={!overlay}
-          tabs={groups.map(tabOf)}
+          tabs={tabsOf(groups)}
           disabled={switching}
           newHint={hint("terminal.new")}
           select={showTab}
@@ -2162,9 +2174,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             native
               ? {
                   current: native.window,
-                  groups: groups
-                    .filter((g) => g !== group && compatible(g.id))
-                    .map((g) => ({ id: g.id, label: labelOf(g).label })),
+                  groups: tabsOf(
+                    groups.filter((g) => g !== group && compatible(g.id)),
+                  ).map(({ id, label, place }) => ({
+                    id,
+                    label: fullName(label, place),
+                  })),
                   windows: native.windows.filter((w) => w !== native.window),
                 }
               : undefined

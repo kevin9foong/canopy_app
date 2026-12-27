@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { tabLabel } from "./tab-title";
+import { tabLabel, tellApart } from "./tab-title";
 
 test("an idle shell title shows its folder name", () => {
   expect(tabLabel({ title: "me@host:~/code/app" }, "Terminal 1")).toEqual({
@@ -54,4 +54,31 @@ test("a name that a person gave comes before every report", () => {
   });
   // No name, or an empty one, leaves the report as it is.
   expect(tabLabel({ cwd: "/srv/app" }, "Terminal 2", "").label).toBe("app");
+});
+
+test("tabs of one name show the part of their folders that differs", () => {
+  const places = (...tabs: [string, string?][]) =>
+    tellApart(tabs.map(([label, folder]) => ({ label, folder })));
+  expect(
+    places(["claude", "/code/atlas"], ["claude", "/code/beacon/"], ["vim"]),
+  ).toEqual(["atlas", "beacon", undefined]);
+  // Two folders of one name: the folder around them differs.
+  expect(
+    places(["claude", "/a/api"], ["claude", "C:\\b\\api"], ["vim", "/b/api"]),
+  ).toEqual(["a", "b", undefined]);
+  // A folder that holds the other one has nothing of its own to show.
+  expect(places(["claude", "/api"], ["claude", "/code/api"])).toEqual([
+    "/api",
+    "code",
+  ]);
+});
+
+test("tabs of one name in one folder, or in none, show their name alone", () => {
+  expect(
+    tellApart([
+      { label: "claude", folder: "/code/atlas" },
+      { label: "claude", folder: "/code/atlas" },
+      { label: "claude" },
+    ]),
+  ).toEqual([undefined, undefined, undefined]);
 });

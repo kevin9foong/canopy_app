@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { Keymap } from "./keymap";
+import { itemFor } from "./navigation";
 import {
   ariaShortcut,
   currentPlatform,
@@ -38,8 +39,9 @@ export type TabAction =
   // The project to move the tab to, or null to take it out of its project.
   | { project: number | null };
 
-/** A menu at a point of the window. The arrow keys move through its items,
- * and Escape, Tab or a press outside it closes it. */
+/** A menu at a point of the window. The arrow keys, Home, End and the letters
+ * of a name move through its items, and Escape, Tab or a press outside it
+ * closes it. */
 export function Menu({
   label,
   position,
@@ -98,18 +100,15 @@ export function Menu({
           event.preventDefault();
           close(true);
         }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          const buttons = [
-            ...ref.current!.querySelectorAll("button:enabled"),
-          ] as HTMLButtonElement[];
-          buttons[
-            (buttons.indexOf(document.activeElement as HTMLButtonElement) +
-              (event.key === "ArrowDown" ? 1 : -1) +
-              buttons.length) %
-              buttons.length
-          ].focus();
-        }
+        const next = itemFor(
+          event,
+          [...ref.current!.querySelectorAll<HTMLElement>("button:enabled")],
+          ["ArrowUp", "ArrowDown"],
+          true,
+        );
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
       }}
     >
       {children}

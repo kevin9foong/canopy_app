@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+
+// A person goes to a tab, a folder or an item of a menu by the letters of its
+// name, and tells tabs and folders of one name apart.
+export async function tabNames(page, origin) {
+  const key = "canopy.navigation.v1";
+  const press = (keys) => page.keyboard.press(keys);
+  const type = (text) => page.keyboard.type(text);
+  const desk = (name, ...args) =>
+    page.evaluate(
+      ([name, args]) => window.canopyDesk[name](...args),
+      [name, args],
+    );
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
+  const nav = page.getByRole("navigation", { name: "Terminals" });
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const at = () => page.evaluate(() => document.activeElement.textContent);
+  // Letters after this time start a new name.
+  const pause = () => page.waitForTimeout(1050);
+  // Text that is cut, with its end out of view.
+  const cut = (locator) =>
+    locator.evaluateAll(
+      (nodes) => nodes.filter((n) => n.scrollWidth > n.clientWidth).length,
+    );
+
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.goto(origin + "/index.html?platform=mac&titlebar&projects#tabs");
+  await page.reload();
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  await page.reload();
+  await focused(1);
+  await desk("addProject", "Atlas", ["/code/atlas"]);
+  await desk("addProject", "Beacon", ["/code/beacon"]);
+  await desk("title", 1, "claude", "/code/atlas");
+  const names = ["npm run dev", "claude", "npm run dev", "triage flaky test"];
+  for (const [i, name] of names.entries()) {
+    await press("Meta+t");
+    await focused(i + 2);
+    await desk("title", i + 2, name, i < 1 ? "/code/atlas" : "/code/beacon");
+  }
+
+  // Tabs of one name show the folder that differs. A tab whose name says
+  // enough shows its name alone.
+  const tab = (name) => strip.getByRole("tab", { name, exact: true });
+  await tab("triage flaky test").waitFor();
+  assert.deepEqual(await strip.getByRole("tab").allInnerTexts(), [
+    "claude\n· atlas",
+    "npm run dev\n· atlas",
+    "claude\n· beacon",
+    "npm run dev\n· beacon",
+    "triage flaky test",
+  ]);
+  assert.equal(await cut(strip.locator(".tab-place")), 0);
+  // Two tabs of one name in one folder have nothing to tell them apart.
+  await press("Meta+t");
+  await focused(6);
+  await desk("title", 6, "triage flaky test", "/code/beacon");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('[role="tab"]')[5].innerText !== "Terminal 6",
+  );
+  assert.deepEqual((await strip.getByRole("tab").allInnerTexts()).slice(4), [
+    "triage flaky test",
+    "triage flaky test",
+  ]);
+  // In a full strip the names stay, and the tab in view stays in sight.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await desk("title", 6, "claude", "/code/preview");
+  await tab("claude · preview").waitFor();
+  assert.ok(await strip.evaluate((n) => n.scrollWidth > n.clientWidth));
+  const seen = strip.locator(".tab[data-current] .tab-place");
+  const [edge, end] = [await strip.boundingBox(), await seen.boundingBox()];
+  assert.ok(end.x + end.width <= edge.x + edge.width);
+  assert.equal(await cut(strip.locator(".tab-place")), 0);
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await desk("title", 6, "psql", "/code/beacon");
+
+  // The key for the list, the letters of a name and Enter open a tab.
+  await tab("psql").waitFor();
+  await press("Meta+Shift+s");
+  await type("triage");
+  assert.equal(await at(), "triage flaky test");
+  await press("Enter");
+  await focused(5);
+  // The folder that tells tabs apart finds one too, and so does a word inside
+  // a name. A space is a letter there, and does not open the tab.
+  await press("Meta+Shift+s");
+  await type("beacon");
+  assert.equal(await at(), "claude· beacon");
+  await pause();
+  await type("run dev");
+  assert.equal(await at(), "npm run dev· beacon");
+  assert.equal(
+    await tab("triage flaky test").getAttribute("aria-selected"),
+    "true",
+  );
+  // One letter that is pressed again goes through the names that start with it.
+  await pause();
+  await press("c");
+  assert.equal(await at(), "claude· atlas");
+  await press("c");
+  assert.equal(await at(), "claude· beacon");
+  // Letters that fit nothing stay where they are, and Space opens then.
+  await pause();
+  await type("xyz");
+  assert.equal(await at(), "claude· beacon");
+  await press("Space");
+  await focused(3);
+
+  // The same letters go through the sidebar, with its folders and its last
+  // button. Its headings tell the projects apart, so a tab in a project shows
+  // its name alone, and two in Scratch show what differs.
+  await press("Meta+b");
+  await nav.waitFor();
+  await nav.getByRole("button", { name: "New tab in beacon" }).click();
+  await focused(7);
+  await desk("title", 7, "claude", "/code/beacon");
+  await nav
+    .locator('.project-folder [data-tab="7"]', { hasText: "claude" })
+    .waitFor();
+  assert.equal(await nav.locator('[data-tab="7"]').innerText(), "claude");
+  assert.equal(
+    await nav.locator('[data-tab="3"]').innerText(),
+    "claude\n· beacon",
+  );
+  await press("Meta+Shift+s");
+  await type("new p");
+  assert.equal(await at(), "New project…");
+  await pause();
+  await type("atlas");
+  assert.equal(await at(), "atlas");
+  await press("Escape");
+  await focused(7);
+
+  // Two folders of one name in a project show the folder around each of them,
+  // and a long name gives way before it.
+  const long = "procurement-platform-service";
+  await desk("addProject", "Worktrees", [
+    `/trees/billing/${long}`,
+    `/trees/search/${long}`,
+  ]);
+  await nav
+    .getByRole("button", { name: `New tab in ${long} · billing` })
+    .waitFor();
+  const places = nav.locator(".open-folder .tab-place");
+  assert.deepEqual(await places.allInnerTexts(), ["· billing", "· search"]);
+  assert.equal(await cut(places), 0);
+  assert.equal(await cut(nav.locator(".open-folder .tab-label")), 2);
+  assert.ok(await nav.evaluate((n) => n.scrollWidth <= n.clientWidth));
+
+  // A menu takes the letters too, and Home and End.
+  const menu = page.getByRole("menu");
+  const item = () => page.evaluate(() => document.activeElement.innerText);
+  await page.getByRole("button", { name: "Pane actions" }).click();
+  await menu.waitFor();
+  await press("End");
+  assert.match(await item(), /^Close pane/);
+  await press("Home");
+  assert.match(await item(), /^Split right/);
+  await type("prev");
+  assert.match(await item(), /^Preview output/);
+  await press("Escape");
+  await focused(7);
+  await nav.locator('[data-tab="7"]').click({ button: "right" });
+  await type("atlas");
+  assert.equal(await item(), "Move to “Atlas”");
+  await press("Enter");
+  await focused(7);
+  await page.evaluate((key) => localStorage.removeItem(key), key);
+  await page.setViewportSize(size);
+  console.log(
+    "Browser passed tabs by their letters, and names that tell apart",
+  );
+}

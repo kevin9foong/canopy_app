@@ -5,6 +5,8 @@ import "./tabs.css";
 export type Tab = {
   id: number;
   label: string;
+  /** What tells it from another tab of the same name. */
+  place?: string;
   /** The folder of the shell, or the title behind a name. */
   detail?: string;
   /** The folder of its project. */
@@ -29,6 +31,21 @@ export function TabBell() {
     </svg>
   );
 }
+
+/** A name in the strip or in the sidebar, and in quiet text the place that
+ * tells it from another of the same name. */
+export function TabName({ name, place }: { name: string; place?: string }) {
+  return (
+    <>
+      <span className="tab-label">{name}</span>
+      {place && <small className="tab-place">· {place}</small>}
+    </>
+  );
+}
+
+/** The same in one text, for a menu and a screen reader. */
+export const fullName = (name: string, place?: string) =>
+  place ? name + " · " + place : name;
 
 /** What a tab shows to a pointer that rests on it: its whole name, what its
  * shell reports, and the folder of its project. */
@@ -138,10 +155,12 @@ export function TabStrip({
   const current = useRef<HTMLDivElement>(null);
   const place = tabs.findIndex((tab) => tab.current);
   const currentId = tabs[place]?.id;
+  // A tab that shows its place is wider, and moves the ones after it.
+  const wide = tabs.filter((tab) => tab.place).length;
   // The tab in view stays in sight, also when the keyboard moves it.
   useLayoutEffect(() => {
     current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [currentId, place, tabs.length]);
+  }, [currentId, place, tabs.length, wide]);
 
   // The strip scrolls when it is full. Its edge fades where tabs are out
   // of view on that side.
@@ -164,7 +183,7 @@ export function TabStrip({
       strip.removeEventListener("scroll", mark);
       sized.disconnect();
     };
-  }, [currentId, place, tabs.length]);
+  }, [currentId, place, tabs.length, wide]);
 
   // The tab that the first click of a double-click chose. That click can
   // bring the tab into view, so the second one can land on the close button
@@ -338,13 +357,13 @@ export function TabStrip({
                 onLostPointerCapture={drop}
               >
                 <TabSign {...tab} />
-                <span className="tab-label">{tab.label}</span>
+                <TabName name={tab.label} place={tab.place} />
                 <TabPanes {...tab} />
               </button>
               {close && (
                 <button
                   className="tab-close"
-                  aria-label={"Close " + tab.label}
+                  aria-label={"Close " + fullName(tab.label, tab.place)}
                   title="Close tab"
                   tabIndex={-1}
                   disabled={disabled}

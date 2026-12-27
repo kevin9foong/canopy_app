@@ -100,6 +100,13 @@
   background: var(--tab-fill);
   color: var(--tab-text-current);
 }
+/* A tab with two names has room for both, also in a full strip. */
+.tab-strip .tab:has(.tab-place) {
+  min-width: 128px;
+}
+.tab-strip .tab[data-current]:has(.tab-place) {
+  min-width: 148px;
+}
 .tab-strip .tab[data-moving] {
   z-index: 1;
   transition: none;
@@ -136,6 +143,21 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* What differs keeps its room, and a long name gives way before it. */
+.tab-place {
+  flex: none;
+  max-width: 60%;
+  /* It is part of the name, so it is closer to it than a sign is. */
+  margin: 0 auto 0 -3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tab-text);
+  font-size: 12px;
+}
+:is(.tab-strip, .workspace nav) .tab-label:has(+ .tab-place) {
+  flex: 0 1 auto;
 }
 [data-ended] .tab-label {
   text-decoration: line-through;

@@ -1,56 +1,99 @@
 <div align="center">
 
+<img src="icons/icon.svg" width="112" alt="">
+
 # Canopy
 
-**A desktop workspace for your terminals, tasks and coding agents.**
+**The terminal for people who run coding agents in more than one repo.**
 
-[Why Canopy](#why-canopy) · [Quickstart](#quickstart) · [User guide](GUIDE.md)
+[![Latest release](https://img.shields.io/github/v/release/kevin9foong/canopy_app?label=release&color=48c3a0)](https://github.com/kevin9foong/canopy_app/releases/latest)
+![Runs on macOS and Windows](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Windows-2b313c)
+
+[**Download**](https://github.com/kevin9foong/canopy_app/releases/latest) · [Install](#install) · [Shortcuts](#shortcuts) · [User guide](GUIDE.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace-dark.png">
+  <img src="docs/images/workspace-light.png" width="100%" alt="A Canopy window. The sidebar groups terminals under the projects Atlas and Beacon. Claude Code, a development server and a test run share the window in three panes. In the sidebar, Codex is marked Bell.">
+</picture>
 
 </div>
 
-Group terminals by project and work in split panes. When you have commands to run later or in order, save them as tasks, pick the ones you want and let Canopy run them while you do something else.
+<br>
 
-## Why Canopy
+Claude Code is in one repo, Codex is in another, and a dev server is running somewhere. Canopy keeps them in one window, grouped by project, and tells you which one is waiting for you.
 
-### 1. Keep every project’s terminals in one place
+## See which agent needs you
 
-Group repositories into projects, open a terminal in any folder and split it into panes. Close the window and your shells keep running. Open Canopy again to reconnect. When you’re finished, **Quit** ends them all.
+When an agent rings the terminal bell, its tab is marked **Bell**. Click it to answer. The footer shows how much of your Codex and Claude Code limits is left.
 
-![Canopy sidebar with the Atlas and Beacon projects beside three panes showing a Git diff, a development server and a test run](docs/images/workspace.png)
+<img src="docs/images/agent-bell.gif" width="100%" alt="Codex is marked Bell in the sidebar while Claude Code is in view. A click on Codex shows its question about a command. After approval, the command runs.">
 
-### 2. Run only the tasks you choose
+## Read replies as documents
 
-Saving a task never runs it. Select tasks from any project, preview the exact commands, then start the queue. Below, **Publish package** stays in Draft while the rest of the queue runs.
+Press <kbd>⇧⌘R</kbd> or <kbd>Ctrl+Shift+R</kbd> to open the agent's last reply with its tables laid out and its Mermaid diagrams drawn.
 
-![Task board with Publish package in Draft, Generate client blocked, Validate schema running and Run lint done](docs/images/task-board.png)
+<img src="docs/images/preview.png" width="100%" alt="Preview shows the last reply of Claude Code as a document with a heading, a flowchart and a table.">
 
-A task waits until the tasks it depends on succeed. The dependency graph shows what is holding it up, and the morning report shows what passed, what is still running and what needs your attention.
+## Close the window and keep your work
 
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/images/dependencies.png" alt="Dependency graph showing Generate client waiting for Validate schema, which is still running" width="100%"></td>
-<td width="50%" valign="top"><img src="docs/images/morning-report.png" alt="Morning report showing one blocked task, one running task and the successful lint output" width="100%"></td>
-</tr>
-</table>
+<img src="docs/images/keep-running.svg" width="100%" alt="Three steps. Close the window. The shells for claude, npm run dev and npm test keep running. Open Canopy again to find the same tabs, panes and shells.">
 
-### 3. Plan agent work beside your shell tasks
+**Quit** is what ends your shells. The next launch brings back your tabs and panes with new shells.
 
-Use the Codex or Claude Code CLI in a terminal pane, next to your code and tests. If Codex is waiting for your approval when you close the window, it’s still waiting when you come back. On the board, plan tasks for either agent, and pass one Codex task’s answer to the next.
+## Queue commands and run only the ones you pick
 
-![Task cards showing a Claude Code draft, a Codex task waiting for another Codex task that is running, and a finished shell task](docs/images/agent-tasks.png)
+Save commands as tasks, choose which to run, and say what each one waits for. A task that you don't pick stays a draft.
 
-| | In a terminal pane | On the task board |
+<img src="docs/images/task-board.png" width="100%" alt="The task board has four columns. Publish package is selected in Draft. Generate client is blocked by Validate schema, which is running. Run lint is done.">
+
+## Make it look like yours
+
+Choose from 11 colour themes, one for light mode and one for dark.
+
+<img src="docs/images/themes.png" width="100%" alt="One Canopy window in five colour themes: Tokyo Night, Dracula, Gruvbox Dark, Catppuccin Latte and Rosé Pine Dawn.">
+
+## Install
+
+Download the file for your computer from the [latest release](https://github.com/kevin9foong/canopy_app/releases/latest). Canopy updates itself after that.
+
+| | Download | The first time you open it |
 | --- | --- | --- |
-| **Codex** | Tested on Windows | On macOS, runs your own Codex in the task's folder. On Windows, runs read-only with a local model server, after [setup](GUIDE.md#optional-local-codex-prompts-and-goals) |
-| **Claude Code** | Not tested yet | On macOS, runs your own Claude Code in the task's folder. On Windows, drafts only |
+| **macOS**, Apple silicon or Intel | `Canopy_…_universal.dmg` | Open **System Settings > Privacy & Security**, then choose **Open Anyway** |
+| **Windows**, x64 | `Canopy_…_x64-setup.exe` | Choose **More info**, then **Run anyway** |
 
-*Screenshots use offline sample data.*
+Your computer shows a warning because the builds don't have a paid signing certificate yet.
 
-## Quickstart
+Then start your first project:
 
-Canopy is a **Windows preview** that you build from source. You need Node.js 24, stable Rust with a compatible linker, PowerShell 7 and WebView2.
+1. Choose **New project…** in the sidebar and add your repo folders.
+2. Select a folder to open a terminal in it.
+3. Run `claude`, `codex` or any other command.
 
-```powershell
+## Shortcuts
+
+| | macOS | Windows |
+| --- | --- | --- |
+| New tab | <kbd>⌘T</kbd> | <kbd>Ctrl+Shift+T</kbd> |
+| Split right | <kbd>⌘D</kbd> | <kbd>Ctrl+Shift+D</kbd> |
+| Split down | <kbd>⇧⌘D</kbd> | <kbd>Ctrl+Shift+E</kbd> |
+| Move between panes | <kbd>⌥⌘Arrow</kbd> | <kbd>Alt+Arrow</kbd> |
+| Preview output | <kbd>⇧⌘R</kbd> | <kbd>Ctrl+Shift+R</kbd> |
+| Task board | <kbd>⇧⌘B</kbd> | <kbd>Ctrl+Shift+B</kbd> |
+
+The [user guide](GUIDE.md#use-canopy-on-macos) lists the rest.
+
+## Before you start
+
+- **Your work stays on your computer.** Canopy has no account and no telemetry. It goes online only to get its own updates from GitHub.
+- **Tasks can run agents on macOS.** A Claude Code or Codex task runs the tool that you installed, [in the task's folder](GUIDE.md#run-claude-code-and-codex-tasks-on-macos). On Windows a task for an agent is a draft, except in an [optional Codex mode](GUIDE.md#optional-local-codex-prompts-and-goals).
+- **Board tasks don't read your shell profile.** Use full paths for tools such as Node.js. Tasks run with your account's permissions, so check each command before you start it.
+- **Claude Code limits show on macOS only.** Select the meter in the footer, then **Show Claude usage**. Codex limits need no setup.
+
+## Build from source
+
+You need Node.js 24 and stable Rust. On macOS, also install the Xcode command line tools. On Windows, also install PowerShell 7, WebView2 and a linker for Rust.
+
+```sh
 git clone https://github.com/kevin9foong/canopy_app.git
 cd canopy_app
 rustup component add rustfmt clippy
@@ -58,29 +101,8 @@ node dev.mjs bootstrap
 node dev.mjs run-isolated
 ```
 
-`bootstrap` checks your tools, installs dependencies and builds the app. `run-isolated` opens Canopy with a temporary profile, which is deleted when you quit. On macOS, each terminal is your own login shell in your home folder, with your prompt and your tools. On Windows, each terminal runs `cmd` with a temporary home folder.
+`run-isolated` opens Canopy with a temporary profile and deletes it when you quit. See the [development guide](DEVELOPMENT.md) for tests and releases.
 
-### Use Canopy as your terminal on macOS
+Found a bug or missing something? [Open an issue](https://github.com/kevin9foong/canopy_app/issues). The [changelog](CHANGELOG.md) lists what is new.
 
-`run-isolated` forgets your tabs, panes and settings when you quit. To keep them, build the app. You need Node.js 24, stable Rust and the Xcode command line tools.
-
-```sh
-node dev.mjs bootstrap
-node tools/package.mjs
-```
-
-`package.mjs` prints the folder of the build. Unzip `Canopy-<version>-macos-<arch>.zip` from that folder and open `Canopy.app`. It starts your login shell, and it brings back your tabs and panes at the next launch. The build is signed for your Mac only.
-
-### Run your first task
-
-1. Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> to open the task board, then choose **New task**.
-2. Enter a title, the full path of an existing folder and `echo CANOPY_OK` as the instruction. Choose **Shell** and **New**.
-3. Under **Success checks**, enter `stdout contains:CANOPY_OK`. Save the draft.
-4. Select the task, then choose **Add to queue** and **Start selected (1)**.
-5. Open **Details** to see the result.
-
-Shell tasks run in `cmd.exe` with your account's permissions and only `System32` on PATH, so use full paths for tools such as Node.js or Git.
-
-Windows is the primary test platform. macOS verification is pending.
-
-[Development and tests](DEVELOPMENT.md) · [macOS handoff](MAC-HANDOFF.md) · [Terminal compatibility](PARITY.md)
+<sub>The pictures show the real interface with sample data.</sub>

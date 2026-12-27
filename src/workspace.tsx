@@ -36,7 +36,15 @@ import {
   type CommandId,
 } from "./commands";
 import { hasPendingInput } from "./input";
-import { TabBell, TabStrip } from "./tabs";
+import {
+  TabBell,
+  tabDescription,
+  tabHint,
+  TabPanes,
+  TabSign,
+  TabStrip,
+  type Tab,
+} from "./tabs";
 import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
@@ -1042,6 +1050,35 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const tab = groups.find((g) => g.id === id);
     void change((tab && lastOf(tab.ids)) ?? id);
   };
+  // The sidebar and the strip show the same tabs in the same words.
+  const tabOf = (g: (typeof groups)[number]): Tab => {
+    const binding = bindings.get(g.id);
+    return {
+      id: g.id,
+      ...labelOf(g),
+      path: projects.projects.find((p) => p.id === binding?.project)?.folders[
+        binding!.folder
+      ],
+      current: g === group,
+      activity: g.ids.some((pane) => pending.includes(pane)),
+      bell: g.ids.some((pane) => bells.has(pane)),
+      ended: !!g.ended,
+      panes: g.ids.length,
+      section: binding?.project,
+    };
+  };
+  // A tab opens at the pane that rang, or else at the one with new output.
+  const showTab = (id: number) => {
+    // The tab in view stays as it is: a click on it can be the first of a
+    // double-click, and its footer shows new output.
+    if (id === group?.id) return focus();
+    const panes = groups.find((g) => g.id === id)?.ids;
+    const waiting =
+      panes?.find((pane) => hiddenBells.includes(pane)) ??
+      panes?.find((pane) => pending.includes(pane));
+    if (waiting) void change(waiting);
+    else showGroup(id);
+  };
   // A document or an image, read through the pane that named it.
   // It shows only if no other file was asked for, and the preview did not
   // change, before the read ends.
@@ -1403,17 +1440,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             );
           })}
           {groups.map((entry) => {
-            const { id, ended, ids } = entry;
-            const { label, detail } = labelOf(entry);
-            const bell = ids.find((pane) => bells.has(pane));
-            const activity =
-              ids.find((pane) => hiddenBells.includes(pane)) ??
-              ids.find((pane) => pending.includes(pane));
+            const { id } = entry;
+            const tab = tabOf(entry);
+            const { label } = tab;
             const folder = bindings.get(id)?.folder;
-            const path =
-              project && folder !== undefined
-                ? project.folders[folder]
-                : undefined;
             return (
               <div
                 key={id}
@@ -1424,31 +1454,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   ref={id === group?.id ? selected : null}
                   {...dragRow(id, label, {
                     project: project?.id,
-                    folder: bindings.get(id)?.folder,
+                    folder,
                   })}
                   aria-current={id === group?.id ? "true" : undefined}
-                  aria-label={`Terminal ${id}`}
+                  data-tab={id}
+                  data-ended={tab.ended || undefined}
                   aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
-                  title={path ?? detail}
-                  aria-description={
-                    [
-                      label !== `Terminal ${id}` && label,
-                      bell ? "Bell" : activity && "New output",
-                      ended && "Session ended",
-                      ids.length > 1 && ids.length + " panes",
-                      path,
-                    ]
-                      .filter(Boolean)
-                      .join(", ") || undefined
-                  }
+                  title={tabHint(tab)}
+                  aria-label={label}
+                  aria-description={tabDescription(tab)}
                   disabled={switching}
-                  onClick={() =>
-                    id === group?.id
-                      ? focus()
-                      : activity
-                        ? void change(activity)
-                        : showGroup(id)
-                  }
+                  onClick={() => showTab(id)}
                   // A row does what a tab does: a middle click closes
                   // it, a double-click asks for its name, and a
                   // right-click or the menu key opens its menu.
@@ -1478,27 +1494,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     tabMenu(id, box.right, box.top);
                   }}
                 >
-                  <svg aria-hidden="true" viewBox="0 0 16 16">
-                    <path d="m2 4 4 4-4 4m6 0h6" />
-                  </svg>
+                  {/* The sign takes the place of the icon, so no name moves. */}
+                  <span className="tab-sign">
+                    {tab.bell || tab.activity ? (
+                      <TabSign {...tab} />
+                    ) : (
+                      <svg aria-hidden="true" viewBox="0 0 16 16">
+                        <path d="m2 4 4 4-4 4m6 0h6" />
+                      </svg>
+                    )}
+                  </span>
                   <div className="folder-name">
-                    {label}
+                    <span className="tab-label">{label}</span>
                     {project && folder !== undefined && (
                       <small>{folderLabel(project.folders, folder)}</small>
                     )}
                   </div>
-                  {bell ? (
-                    <span className="new-output bell">Bell</span>
-                  ) : activity ? (
-                    <span className="new-output">New</span>
-                  ) : (
-                    ended && <span>Ended</span>
-                  )}
-                  {ids.length > 1 && (
-                    <span className="tab-panes" aria-hidden="true">
-                      {ids.length}
-                    </span>
-                  )}
+                  <TabPanes {...tab} />
                 </button>
                 {native && (
                   <button
@@ -1704,29 +1716,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       {strip && (
         <TabStrip
           doubleClickCreates={!overlay}
-          tabs={groups.map((g) => ({
-            id: g.id,
-            ...labelOf(g),
-            current: g === group,
-            activity: g.ids.some((pane) => pending.includes(pane)),
-            bell: g.ids.some((pane) => bells.has(pane)),
-            ended: !!g.ended,
-            panes: g.ids.length,
-            section: bindings.get(g.id)?.project,
-          }))}
+          tabs={groups.map(tabOf)}
           disabled={switching}
           newHint={hint("terminal.new")}
-          select={(id) => {
-            // The tab in view stays as it is: a click on it can be the
-            // first of a double-click, and its footer shows new output.
-            if (id === group?.id) return focus();
-            const panes = groups.find((g) => g.id === id)?.ids;
-            const waiting =
-              panes?.find((pane) => hiddenBells.includes(pane)) ??
-              panes?.find((pane) => pending.includes(pane));
-            if (waiting) void change(waiting);
-            else showGroup(id);
-          }}
+          select={showTab}
           create={() => void change()}
           close={native ? closeGroup : undefined}
           menu={native ? (id, x, y) => tabMenu(id, x, y) : undefined}

@@ -5,8 +5,7 @@ export async function sidebar(page, origin) {
   const key = "canopy.navigation.v1";
   const press = (keys) => page.keyboard.press(keys);
   const nav = page.getByRole("navigation", { name: "Terminals" });
-  const row = (id) =>
-    nav.getByRole("button", { name: "Terminal " + id, exact: true });
+  const row = (id) => nav.locator(`[data-tab="${id}"]`);
   const cross = (label) =>
     nav.getByRole("button", { name: "Close " + label, exact: true });
   const focused = (id) =>
@@ -38,9 +37,11 @@ export async function sidebar(page, origin) {
   // The cross shows on the tab in view and on the row under the pointer.
   // The name does not move when it does.
   await page.mouse.move(700, 400);
+  const tall = (await row(2).boundingBox()).height;
   await desk("title", 2, "a program with a name that takes two lines");
   await nav.getByText("a program with a name").waitFor();
   const label = "a program with a name that takes two lines";
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.equal(await opacity(cross(label)), 0);
   assert.ok((await opacity(cross("Terminal 3"))) > 0);
@@ -50,6 +51,37 @@ export async function sidebar(page, origin) {
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.deepEqual(await row(2).boundingBox(), before);
   assert.ok(await nav.evaluate((n) => n.scrollWidth <= n.clientWidth));
+
+  // A long title keeps the row at the height that it had, and so does a sign.
+  // The tooltip has the whole name.
+  assert.equal(before.height, tall);
+  await desk("bell", 2);
+  await desk("unread", 1);
+  await row(2).locator(".tab-bell").waitFor();
+  await row(1).locator(".tab-activity").waitFor();
+  assert.deepEqual(await row(2).boundingBox(), before);
+  assert.equal(await row(2).getAttribute("title"), label + "\n/code/atlas-web");
+
+  // A tab has the same name, signs, words and hint in the strip.
+  const facts = (tabs) =>
+    tabs.evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        name: node.ariaLabel ?? node.querySelector(".tab-label").textContent,
+        about: node.getAttribute("aria-description"),
+        hint: node.title,
+        bell: node.querySelectorAll(".tab-bell").length,
+        dot: node.querySelectorAll(".tab-activity").length,
+      })),
+    );
+  const listed = await facts(nav.locator("[data-tab]"));
+  await press("Meta+b");
+  assert.deepEqual(await facts(strip.getByRole("tab")), listed);
+  assert.equal(listed[2].about, "Bell, /code/atlas-web");
+  await press("Meta+b");
+  await row(1).click();
+  await row(2).click();
+  await row(3).click();
+  await focused(3);
 
   // It closes its own tab, and the tab in view keeps the keyboard. A shell
   // that runs a program asks first.

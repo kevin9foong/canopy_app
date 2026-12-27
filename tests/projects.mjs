@@ -90,7 +90,7 @@ async function exercise(root) {
   const directories = repos.map(({ name }) =>
     join(profile.cwd, "Local projects", name),
   );
-  const terminal = (id) => button("Terminal " + id);
+  const terminal = (id) => page.locator(`nav [data-tab="${id}"]`);
   const capture = async (name) => {
     assert(
       !(await page.locator("body").innerText())
@@ -166,10 +166,9 @@ async function exercise(root) {
   }
 
   async function order() {
-    const buttons = page.getByRole("button", { name: /^Terminal \d+$/ });
-    return buttons.evaluateAll((items) =>
-      items.map((el) => Number(el.getAttribute("aria-label").split(" ")[1])),
-    );
+    return page
+      .locator("nav [data-tab]")
+      .evaluateAll((rows) => rows.map((row) => Number(row.dataset.tab)));
   }
 
   async function expand() {

@@ -1093,26 +1093,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (waiting) void change(waiting);
     else showGroup(id);
   };
+  // "@docs/plan.md" is the file of that name, or a mention of
+  // "docs/plan.md".
+  const readNamed = (pane: number, path: string) => {
+    const read = async (path: string) => ({
+      path,
+      data: await manager.readFile!(pane, path),
+    });
+    return read(path).catch((reason) =>
+      path.startsWith("@") ? read(path.slice(1)) : Promise.reject(reason),
+    );
+  };
   // A document or an image, read through the pane that named it.
   // It shows only if no other file was asked for, and the preview did not
   // change, before the read ends.
   const showFile = (pane: number, path: string) => {
     const from = previewed.current;
     const turn = ++asked.current;
-    const read = async (path: string) => ({
-      path,
-      data: await manager.readFile!(pane, path),
+    return readNamed(pane, path).then(({ path, data }) => {
+      if (asked.current !== turn || previewed.current !== from) return;
+      setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
     });
-    // "@docs/plan.md" is the file of that name, or a mention of
-    // "docs/plan.md".
-    return read(path)
-      .catch((reason) =>
-        path.startsWith("@") ? read(path.slice(1)) : Promise.reject(reason),
-      )
-      .then(({ path, data }) => {
-        if (asked.current !== turn || previewed.current !== from) return;
-        setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
-      });
   };
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
@@ -1872,6 +1873,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       void showFile(id, path).catch(() =>
                         setError("Could not open " + fileName(path)),
                       ))
+                  }
+                  readFile={
+                    manager.readFile &&
+                    ((path) => readNamed(id, path).then(({ data }) => data))
                   }
                   meters={
                     <UsageMeter

@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IBufferRange } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
@@ -29,7 +29,8 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
-import { pathRanges, webAddress, type Cell } from "./file-links";
+import { fileKind, pathRanges, webAddress, type Cell } from "./file-links";
+import { hoverPicture } from "./hover-picture";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -70,6 +71,7 @@ export function App({
   keys = defaults,
   openLink,
   openFile,
+  readFile,
   ended,
   bell,
 }: {
@@ -94,6 +96,8 @@ export function App({
   openLink?: (url: string) => void;
   /** Show a document or image at a path from the terminal. */
   openFile?: (path: string) => void;
+  /** Read an image at a path from the terminal, to show it at the pointer. */
+  readFile?: (path: string) => Promise<ArrayBuffer>;
   /** The shell of this terminal has exited. */
   ended?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
@@ -105,6 +109,8 @@ export function App({
   follow.current = openLink;
   const show = useRef(openFile);
   show.current = openFile;
+  const reader = useRef(readFile);
+  reader.current = readFile;
   const exited = useRef(ended);
   exited.current = ended;
   const rings = useRef(bell);
@@ -199,6 +205,22 @@ export function App({
         leave: () => hint(false),
       }),
     );
+    // The pointer on a path to an image shows the image.
+    const picture = hoverPicture((path) => reader.current!(path), linkHint);
+    // The place of a link on the screen.
+    const placeOf = ({ start, end }: IBufferRange) => {
+      const box = node.querySelector(".xterm-screen")!.getBoundingClientRect();
+      const row = box.height / term.rows;
+      const top = box.top - term.buffer.active.viewportY * row;
+      return {
+        left:
+          start.y === end.y
+            ? box.left + ((start.x - 1) * box.width) / term.cols
+            : box.left,
+        top: top + (start.y - 1) * row,
+        bottom: top + end.y * row,
+      };
+    };
     // A path to a document or an image opens in Preview the same way.
     term.registerLinkProvider({
       provideLinks(row, done) {
@@ -228,18 +250,23 @@ export function App({
           rows.push(cells);
         }
         const links = pathRanges(rows)
-          .map(({ path, start, end }) => ({
-            text: path,
-            range: {
+          .map(({ path, start, end }) => {
+            const range = {
               start: { x: start.x, y: start.y + first - 1 },
               end: { x: end.x, y: end.y + first - 1 },
-            },
-            activate(event: MouseEvent) {
-              if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
-            },
-            hover: () => hint(true),
-            leave: () => hint(false),
-          }))
+            };
+            const shows = !!reader.current && fileKind(path) === "image";
+            return {
+              text: path,
+              range,
+              activate(event: MouseEvent) {
+                if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
+              },
+              hover: () =>
+                shows ? picture.show(path, placeOf(range)) : hint(true),
+              leave: () => (shows ? picture.leave() : hint(false)),
+            };
+          })
           .filter(({ range }) => range.start.y <= row && row <= range.end.y);
         done(links.length ? links : undefined);
       },
@@ -762,6 +789,7 @@ export function App({
       window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
       applyReader.current = null;
+      picture.dispose();
       term.dispose();
     };
   }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);

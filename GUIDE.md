@@ -116,8 +116,8 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Find next | ⌘G |
 | Find previous | ⇧⌘G |
 | Preview output | ⇧⌘R |
-| Previous marked prompt | ⌘↑ |
-| Next marked prompt | ⌘↓ |
+| Previous prompt | ⌘↑ |
+| Next prompt | ⌘↓ |
 | Copy selection | ⌘C |
 | Paste | ⌘V |
 | Select all | ⌘A |

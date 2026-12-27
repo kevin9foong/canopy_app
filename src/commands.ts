@@ -115,7 +115,7 @@ const specs = {
   // macOS quits from the menu bar or with Command+Q, and shows no Quit
   // button to focus.
   "app.quit": {
-    label: "Focus Quit",
+    label: "Go to Quit",
     group: "Workspace",
     other: ["Ctrl+Shift+Q"],
   },
@@ -204,13 +204,13 @@ const specs = {
     shared: ["Ctrl+Shift+R"],
   },
   "terminal.prompt-previous": {
-    label: "Previous marked prompt",
+    label: "Previous prompt",
     group: "Terminal",
     mac: ["Cmd+ArrowUp"],
     shared: ["Ctrl+Shift+ArrowUp"],
   },
   "terminal.prompt-next": {
-    label: "Next marked prompt",
+    label: "Next prompt",
     group: "Terminal",
     mac: ["Cmd+ArrowDown"],
     shared: ["Ctrl+Shift+ArrowDown"],

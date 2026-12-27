@@ -48,7 +48,7 @@ import {
 import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
-import { loadNavigation, saveNavigation } from "./navigation";
+import { listKeys, loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
@@ -1155,6 +1155,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return native && (() => void openWindow());
       case "sidebar.toggle":
         return toggleSidebar;
+      case "tabs.focus":
+        return () => {
+          // A window with one tab can show no list. The sidebar is one.
+          if (!expanded && !strip) flushSync(toggleSidebar);
+          document
+            .querySelector<HTMLElement>(
+              '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
+            )
+            ?.focus();
+        };
       case "group.previous":
         return () => showGroup(cycle(groups, group, -1).id);
       case "group.next":
@@ -1427,6 +1437,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       aria-label="Terminals"
       aria-keyshortcuts="Control+PageUp Control+PageDown"
       data-dragging={!!held || undefined}
+      onKeyDown={(event) =>
+        listKeys(
+          event,
+          "[data-tab], .open-folder, .new-project",
+          ["ArrowUp", "ArrowDown"],
+          focus,
+        )
+      }
     >
       {/* An empty Scratch says nothing in a window with no tab. */}
       {!empty && (
@@ -1710,6 +1728,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           disabled={switching}
           newHint={hint("terminal.new")}
           select={showTab}
+          leave={focus}
           create={() => void change()}
           close={native ? closeGroup : undefined}
           menu={native ? (id, x, y) => tabMenu(id, x, y) : undefined}

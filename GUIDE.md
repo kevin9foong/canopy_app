@@ -29,6 +29,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Action | Default keys or control |
 | --- | --- |
 | Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
+| Go through the tabs with the keyboard | Ctrl+Shift+S, or ⇧⌘S on macOS, goes to the current tab in the sidebar or in the tab strip. The arrow keys, Home and End move through the list, and Enter opens the tab. In the sidebar they also reach each folder and **New project…**. Press Shift+F10 on a tab for its menu, and Escape to go back to the terminal |
 | See which tab wants you | A tab that is not in view shows a dot when it has new output. It shows a bell when its program rang the terminal bell, as an agent does when it waits for an answer. The footer then names that tab, also when the tab is scrolled out of view. Select the name to go there. A bell while Canopy is behind another app also marks the tab of the pane in view, and bounces the Dock icon once on macOS or flashes the taskbar button on Windows. |
 | Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
 | Group work by folder | Choose **New project…** at the end of the sidebar. The tabs of a project are listed under their folder. Select a folder to open a tab in it. The pencil beside a project edits or deletes it |
@@ -91,6 +92,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Go to tab 1 to 8 | ⌘1 – ⌘8 |
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
+| Go to the list of tabs | ⇧⌘S |
 | Settings | ⌘, |
 | Keyboard shortcuts | ⌘/ |
 | Pane actions | ⌃⇧P |

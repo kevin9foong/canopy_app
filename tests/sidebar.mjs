@@ -286,6 +286,42 @@ export async function sidebar(page, origin) {
   await row(5).click();
   await focused(5);
 
+  // One key goes to the current tab in the sidebar, and the arrow keys go
+  // through the tabs, the folders and New project. No tab opens on the way.
+  const at = () =>
+    page.evaluate(() => {
+      const { dataset, ariaLabel, textContent } = document.activeElement;
+      return dataset.tab ?? ariaLabel ?? textContent;
+    });
+  const go = async (...keys) => {
+    const places = [];
+    for (const key of keys) {
+      await press(key);
+      places.push(await at());
+    }
+    return places;
+  };
+  await row(4).click();
+  await focused(4);
+  assert.deepEqual(await go("Meta+Shift+s", "ArrowDown", "ArrowDown"), [
+    "4",
+    "New tab in api",
+    "New tab in docs",
+  ]);
+  assert.deepEqual(await go("End", "ArrowDown", "ArrowUp"), [
+    "New project…",
+    "New project…",
+    "New tab in here",
+  ]);
+  assert.deepEqual(await go("Home", "ArrowUp"), ["5", "5"]);
+  assert.equal(await row(4).getAttribute("aria-current"), "true");
+  // Escape goes back to the terminal, and Enter opens the tab.
+  await press("Escape");
+  await focused(4);
+  assert.deepEqual(await go("Meta+Shift+s", "Home"), ["4", "5"]);
+  await press("Enter");
+  await focused(5);
+
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);
   console.log(

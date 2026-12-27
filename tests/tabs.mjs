@@ -509,6 +509,31 @@ export async function tabs(page, origin) {
   await item("Close tabs to the right").click();
   await tab("Terminal " + end).waitFor({ state: "detached" });
   assert.equal(await page.getByRole("dialog").count(), 0);
+  // The keys of the strip are those of the sidebar: an arrow moves through the
+  // tabs, Escape goes back to the terminal, and Enter opens a tab.
+  const at = () => page.evaluate(() => document.activeElement.textContent);
+  const labels = await names();
+  await focused(middle);
+  await press("Meta+Shift+s");
+  assert.equal(await at(), "Terminal " + middle);
+  await press("Home");
+  assert.equal(await at(), labels[0]);
+  await press("ArrowRight");
+  assert.equal(await at(), labels[1]);
+  assert.equal(
+    await tab("Terminal " + middle).getAttribute("aria-selected"),
+    "true",
+  );
+  await press("Escape");
+  await focused(middle);
+  await press("Meta+Shift+s");
+  await press("Home");
+  await press("Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[role="tab"]').ariaSelected === "true" &&
+      document.activeElement.matches("textarea"),
+  );
   // The last tab has no tab after it. The menu key opens the menu too.
   await tab("Terminal " + middle).click();
   await focused(middle);
@@ -532,6 +557,11 @@ export async function tabs(page, origin) {
     (await desk()).sessions.map((session) => session.id),
     [middle],
   );
+  // A window with one tab shows no list. The key brings the sidebar.
+  await press("Meta+Shift+s");
+  await sidebar.locator(`[data-tab="${middle}"]:focus`).waitFor();
+  await press("Meta+b");
+  await sidebar.waitFor({ state: "detached" });
 
   // The two menus look the same: an item that closes has the colour of the
   // other items. The question that follows marks the action that ends shells.

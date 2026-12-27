@@ -332,9 +332,11 @@ export async function taskForm(page, origin, capture) {
   );
 
   // Edit goes on at the end of the prompt, and the task has the keyboard again.
+  // The key works also after a click beside the fields.
   await button("Edit", panel(goals.at(-1))).click();
   await page.keyboard.press("Enter");
   await page.keyboard.type("Keep it short");
+  await panel("Edit task").getByRole("heading", { name: "Edit task" }).click();
   await page.keyboard.press("Meta+Enter");
   await panel("Edit task").waitFor({ state: "detached" });
   await lastCard.and(page.locator(":focus")).waitFor();

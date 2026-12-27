@@ -341,7 +341,22 @@ export function TaskEditor({
   const platform = currentPlatform();
   const wait = busy || adding > 0 || picking;
   return (
-    <aside className="side" aria-label={title}>
+    <aside
+      className="side"
+      aria-label={title}
+      // A click beside the fields leaves the keyboard here, and its keys work.
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          if (!event.repeat) void submit(event.shiftKey);
+        }
+      }}
+    >
       <header className="side-head">
         <h2>{title}</h2>
       </header>
@@ -352,16 +367,6 @@ export function TaskEditor({
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
-        }}
-        onKeyDown={(event) => {
-          if (
-            (event.ctrlKey || event.metaKey) &&
-            event.key === "Enter" &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            if (!event.repeat) void submit(event.shiftKey);
-          }
         }}
       >
         <div className="prompt-field">

@@ -529,6 +529,9 @@
 }
 
 /* One panel, to read a task or to write one */
+.side:focus {
+  outline: none;
+}
 .side {
   flex: none;
   display: flex;

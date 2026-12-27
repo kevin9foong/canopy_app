@@ -199,11 +199,7 @@ async function main() {
         "projects",
         "restart",
         "activity",
-        "board",
-        "queue",
-        "run",
-        "night",
-        "recover",
+        "tasks",
         "palette",
       ].includes(scenario)
     ) {

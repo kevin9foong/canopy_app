@@ -233,7 +233,7 @@ async function exercise(root) {
       await pane(1).waitFor({ state: "detached" });
       assert.equal(await page.locator(".xterm").count(), 1);
       await page.keyboard.press("Control+Shift+b");
-      const board = page.getByRole("dialog", { name: "Task board" });
+      const board = page.getByRole("dialog", { name: "Tasks" });
       await board.waitFor();
       await page.keyboard.press("Escape");
       await board.waitFor({ state: "hidden" });

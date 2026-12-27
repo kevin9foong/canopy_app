@@ -60,8 +60,6 @@ export type CardV1 = {
   id: number;
   revision: number;
   draft: DraftV1;
-  state: string;
-  reason: string;
 };
 export type BoardActionV1 =
   | { kind: "list" }
@@ -70,27 +68,13 @@ export type BoardActionV1 =
       id: number | null;
       revision: number | null;
       draft: DraftV1;
-    };
-export type PickV1 = { id: number; revision: number };
+    }
+  | { kind: "remove"; id: number };
 export type QueueActionV1 =
-  | { kind: "list" }
-  | { kind: "replace"; version: number; ordered: Array<PickV1> }
-  | {
-      kind: "start";
-      version: number;
-      ordered: Array<PickV1>;
-      concurrency: number;
-    };
-export type QueueV1 = {
-  version: number;
-  ordered: Array<CardV1>;
-  run: number | null;
-  notice: string;
-};
+  | { kind: "run"; ids: Array<number>; at: string | null }
+  | { kind: "stop"; ids: Array<number> };
 export type ProgressActionV1 =
-  | { kind: "list" }
-  | { kind: "details"; id: number }
-  | { kind: "approve"; attempt: number };
+  { kind: "list" } | { kind: "details"; id: number };
 export type OutputV1 = { name: string; text: string };
 export type AttemptV1 = {
   id: number;
@@ -109,22 +93,15 @@ export type AttemptV1 = {
 };
 export type ActivityV1 = {
   id: number;
-  revision: number;
-  runs: Array<number>;
   status: string;
-  reason: string;
+  summary: string;
   attempt: number | null;
+  started: string;
+  finished: string;
 };
 export type ProgressV1 = {
-  fixture: boolean;
   activity: Array<ActivityV1>;
   history: Array<AttemptV1>;
-  notice: string;
-};
-export type LimitsV1 = {
-  deadline: string | null;
-  maxAttempts: number;
-  awake: boolean;
 };
 export type BackupV1 = {
   token: string;
@@ -133,21 +110,13 @@ export type BackupV1 = {
   draft: DraftV1;
 };
 export type ControlActionV1 =
-  | { kind: "status" }
   | { kind: "list" }
   | { kind: "confirm"; attempt: number }
+  | { kind: "accept"; task: number }
   | { kind: "claim"; token: string }
   | { kind: "backup"; data: BackupV1 }
-  | { kind: "remove"; token: string }
-  | { kind: "pause"; run: number }
-  | { kind: "resume"; run: number }
-  | { kind: "cancel"; run: number }
-  | { kind: "stop"; run: number };
-export type ControlV1 = {
-  run: number | null;
-  state: string;
-  backups: Array<BackupV1>;
-};
+  | { kind: "remove"; token: string };
+export type ControlV1 = { backups: Array<BackupV1> };
 
 export type ManagedActionV1 =
   { kind: "status" } | { kind: "decline"; attempt: number };

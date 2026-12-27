@@ -1,7 +1,7 @@
 use anyhow::{ensure, Result};
-use canopy_scheduler::{Input, Key, Store, Target, Task};
+use canopy_scheduler::{Id, Input, Key, Store, Target, Task};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use ts_rs::TS;
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone)]
@@ -35,8 +35,6 @@ pub struct CardV1 {
     pub id: u32,
     pub revision: u32,
     pub draft: DraftV1,
-    pub state: String,
-    pub reason: String,
 }
 
 #[derive(Deserialize, TS, Debug)]
@@ -47,6 +45,9 @@ pub enum BoardActionV1 {
         id: Option<u32>,
         revision: Option<u32>,
         draft: Box<DraftV1>,
+    },
+    Remove {
+        id: u32,
     },
 }
 
@@ -146,7 +147,31 @@ impl TryFrom<Task> for DraftV1 {
     }
 }
 
+/// True when `task` would run before itself, through the tasks before it.
+fn loops(store: &Store, task: Id, sources: BTreeSet<Id>) -> Result<bool> {
+    let before: BTreeMap<_, _> = store
+        .board_tasks()?
+        .into_iter()
+        .map(|(key, body)| (key.task, body.prerequisites()))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut next: Vec<_> = sources.into_iter().collect();
+    while let Some(id) = next.pop() {
+        if id == task {
+            return Ok(true);
+        }
+        if seen.insert(id) {
+            next.extend(before.get(&id).into_iter().flatten());
+        }
+    }
+    Ok(false)
+}
+
 pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
+    if let BoardActionV1::Remove { id } = action {
+        store.remove(id.into())?;
+        return cards(store);
+    }
     if let BoardActionV1::Save {
         id,
         revision,
@@ -171,7 +196,11 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
             (Some(task_id), Some(rev)) => {
                 ensure!(
                     !prerequisites.contains(&i64::from(task_id)),
-                    "A task cannot depend on itself"
+                    "A task cannot run after itself"
+                );
+                ensure!(
+                    !loops(store, task_id.into(), prerequisites)?,
+                    "These tasks would wait for each other"
                 );
                 let key = Key {
                     task: task_id.into(),
@@ -187,40 +216,24 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
             _ => anyhow::bail!("Missing task or revision"),
         }
     }
-    store
-        .board_tasks()?
+    cards(store)
+}
+
+fn cards(store: &Store) -> Result<Vec<CardV1>> {
+    let tasks = store.board_tasks()?;
+    let here: BTreeSet<_> = tasks.iter().map(|(key, _)| key.task).collect();
+    tasks
         .into_iter()
-        .map(|(key, task)| card_from_task(key, task))
+        .map(|(key, mut task)| {
+            // A task that used the result of a removed task keeps it.
+            task.dependencies.retain(|id| here.contains(id));
+            Ok(CardV1 {
+                id: key.task.try_into()?,
+                revision: key.revision.try_into()?,
+                draft: task.try_into()?,
+            })
+        })
         .collect()
-}
-
-pub fn card(store: &Store, key: Key) -> Result<CardV1> {
-    card_from_task(key, store.task(key)?)
-}
-
-fn card_from_task(key: Key, task: Task) -> Result<CardV1> {
-    let deps = task.prerequisites();
-    let (state, reason) = if deps.is_empty() {
-        ("draft", String::new())
-    } else {
-        (
-            "blocked",
-            format!(
-                "Needs {}",
-                deps.iter()
-                    .map(|n| format!("#{n}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        )
-    };
-    Ok(CardV1 {
-        id: key.task.try_into()?,
-        revision: key.revision.try_into()?,
-        draft: task.try_into()?,
-        state: state.into(),
-        reason,
-    })
 }
 #[test]
 fn board_bindings_match() {
@@ -274,5 +287,28 @@ fn only_save_drafts_and_reject_stale_editor() -> Result<()> {
     for kind in ["start", "claim", "send", "quit"] {
         assert!(serde_json::from_value::<BoardActionV1>(serde_json::json!({"kind":kind})).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn tasks_cannot_wait_for_each_other_and_a_removed_one_leaves() -> Result<()> {
+    let mut db = Store::open(":memory:")?;
+    let first = db.create(Task::new("First", "a"))?;
+    let mut task = Task::new("Second", "b");
+    task.dependencies = vec![first.task];
+    db.create(task.clone())?;
+    task.dependencies = vec![2];
+    let save = |task: Task| -> Result<_> {
+        Ok(BoardActionV1::Save {
+            id: Some(1),
+            revision: Some(1),
+            draft: Box::new(task.try_into()?),
+        })
+    };
+    let refused = apply(&mut db, save(task)?).unwrap_err().to_string();
+    assert_eq!(refused, "These tasks would wait for each other");
+    let left = apply(&mut db, BoardActionV1::Remove { id: 1 })?;
+    assert_eq!(left.len(), 1);
+    assert!(left[0].draft.dependencies.is_empty());
     Ok(())
 }

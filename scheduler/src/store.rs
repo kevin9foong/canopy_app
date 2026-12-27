@@ -66,6 +66,47 @@ impl Store {
         })
     }
 
+    /// Take a task off the board. Its history stays, so a task that already
+    /// used its result keeps it. A task that still waits for it waits for the
+    /// tasks before it instead.
+    pub fn remove(&mut self, task: Id) -> Result<()> {
+        let done = match self.latest_success(task)? {
+            Some(attempt) => !self.is_stale(attempt)?,
+            None => false,
+        };
+        let tasks = self.board_tasks()?;
+        let (_, gone) = tasks
+            .iter()
+            .find(|(key, _)| key.task == task)
+            .context("The task is no longer here")?;
+        let mut edits = vec![];
+        for (key, next) in &tasks {
+            if done || !next.prerequisites().contains(&task) {
+                continue;
+            }
+            let mut next = next.clone();
+            next.dependencies.retain(|id| *id != task);
+            ensure!(
+                !next.prerequisites().contains(&task),
+                "“{}” uses the result of this task",
+                next.title
+            );
+            for id in gone.prerequisites() {
+                if !next.dependencies.contains(&id) {
+                    next.dependencies.push(id);
+                }
+            }
+            edits.push((*key, next));
+        }
+        for (key, next) in edits {
+            self.edit(key, next)?;
+        }
+        self.write(|db| {
+            db.execute("INSERT INTO removed(task) VALUES (?)", [task])?;
+            Ok(())
+        })
+    }
+
     pub fn move_card(&mut self, task: Id, position: i64) -> Result<()> {
         self.write(|db| {
             let changed = db.execute(
@@ -78,9 +119,9 @@ impl Store {
     }
 
     pub fn board(&self) -> Result<Vec<Key>> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT id, revision FROM tasks ORDER BY position, id")?;
+        let mut stmt = self.db.prepare(
+            "SELECT id, revision FROM tasks WHERE id NOT IN removed ORDER BY position, id",
+        )?;
         let rows = stmt.query_map([], |r| {
             Ok(Key {
                 task: r.get(0)?,
@@ -95,7 +136,7 @@ impl Store {
         let mut stmt = self.db.prepare(
             "SELECT t.id, t.revision, r.body FROM tasks t
              LEFT JOIN revisions r ON r.task = t.id AND r.revision = t.revision
-             ORDER BY t.position, t.id",
+             WHERE t.id NOT IN removed ORDER BY t.position, t.id",
         )?;
         let mut rows = stmt.query([])?;
         let mut tasks = Vec::new();
@@ -346,6 +387,10 @@ impl Store {
             Ok(true)
         })
     }
+    /// Whether a task could take this folder now.
+    pub fn folder_free(&self, resource: &str, agent: bool) -> Result<bool> {
+        Ok(!occupied(&self.db, resource, agent)?)
+    }
     /// Return the most recent successful attempt, even if later attempts failed.
     /// Callers must still check lineage before offering or accepting reuse.
     pub fn latest_success(&self, task: Id) -> Result<Option<Id>> {
@@ -460,6 +505,42 @@ pub(crate) fn start_selected(db: &Connection, selection: Selection) -> Result<Id
 #[cfg(test)]
 mod board_tests {
     use super::*;
+
+    #[test]
+    fn a_removed_task_leaves_its_chain_joined() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        let first = store.create(Task::new("First", "a"))?;
+        let mut task = Task::new("Middle", "b");
+        task.dependencies = vec![first.task];
+        let middle = store.create(task.clone())?;
+        task.dependencies = vec![middle.task];
+        let last = store.create(task)?;
+        store.remove(middle.task)?;
+        let board = store.board_tasks()?;
+        assert_eq!(board.len(), 2);
+        assert_eq!(board[1].1.dependencies, [first.task]);
+        assert!(store.remove(middle.task).is_err());
+
+        // A result that the next task can use keeps the next task as it is.
+        let run = store.start_selected(Selection::new(vec![first]))?;
+        let (id, _) = store.claim_next(run, 1)?.unwrap();
+        store.begin_send(id, 2)?;
+        store.acknowledge(id, "x", 3)?;
+        store.finish(id, Outcome::success(4, "ok"))?;
+        store.remove(first.task)?;
+        let board = store.board_tasks()?;
+        assert_eq!(
+            board[0].0,
+            Key {
+                task: last.task,
+                revision: 2
+            }
+        );
+        let mut selection = Selection::new(vec![board[0].0]);
+        selection.reuse.insert(first.task, id);
+        store.start_selected(selection)?;
+        Ok(())
+    }
 
     #[test]
     fn board_tasks_returns_current_revisions_in_position_then_id_order() -> Result<()> {

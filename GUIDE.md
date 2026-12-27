@@ -67,8 +67,8 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 <!-- mac-keys -->
 | Action | Keys |
 | --- | --- |
-| Task board | ⇧⌘B |
-| Draft from selection | ⇧⌘N |
+| Tasks | ⇧⌘B |
+| New task from selection | ⇧⌘N |
 | New tab | ⌘T |
 | Reopen closed tab | ⇧⌘T |
 | Close tab | ⌥⌘W |

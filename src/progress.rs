@@ -1,8 +1,7 @@
-use crate::queue::now;
-use anyhow::{ensure, Result};
-use canopy_scheduler::{Block, Dispatch, Id, Status, Store};
+use crate::queue::Now;
+use anyhow::Result;
+use canopy_scheduler::{Dispatch, Id, Status, Store};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use ts_rs::TS;
 
 #[derive(Deserialize, TS)]
@@ -11,7 +10,6 @@ use ts_rs::TS;
 pub enum ProgressActionV1 {
     List,
     Details { id: u32 },
-    Approve { attempt: u32 },
 }
 #[derive(Serialize, TS)]
 pub struct OutputV1 {
@@ -37,50 +35,20 @@ pub struct AttemptV1 {
 #[derive(Serialize, TS)]
 pub struct ActivityV1 {
     id: u32,
-    revision: u32,
-    runs: Vec<u32>,
     status: String,
-    reason: String,
+    /// One line: what the agent does now, its answer, or what went wrong.
+    summary: String,
     attempt: Option<u32>,
+    /// When it started, or when it may start. Milliseconds since 1970.
+    started: String,
+    finished: String,
 }
 #[derive(Serialize, TS)]
 pub struct ProgressV1 {
-    fixture: bool,
     activity: Vec<ActivityV1>,
     history: Vec<AttemptV1>,
-    notice: String,
 }
 
-fn fixture() -> bool {
-    #[cfg(debug_assertions)]
-    {
-        crate::fixture::enabled()
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        false
-    }
-}
-fn throttled(id: Id) -> bool {
-    #[cfg(debug_assertions)]
-    if fixture() {
-        let root = std::path::PathBuf::from(std::env::var_os("CANOPY_TEST").unwrap());
-        return !root.join("cleared").exists()
-            && std::fs::read_to_string(root.join("throttle")).is_ok_and(|s| s == id.to_string());
-    }
-    let _ = id;
-    false
-}
-fn waiting(id: Id) -> bool {
-    #[cfg(debug_assertions)]
-    if fixture() {
-        let root = std::path::PathBuf::from(std::env::var_os("CANOPY_TEST").unwrap());
-        return !root.join("approved").exists()
-            && std::fs::read_to_string(root.join("waiting")).is_ok_and(|s| s == id.to_string());
-    }
-    let _ = id;
-    false
-}
 fn status(db: &Store, id: Id, result: Option<&Status>, active: bool) -> Result<&'static str> {
     Ok(match result {
         Some(Status::Succeeded) if db.is_stale(id)? => "stale",
@@ -89,26 +57,18 @@ fn status(db: &Store, id: Id, result: Option<&Status>, active: bool) -> Result<&
         Some(Status::Cancelled) => "cancelled",
         Some(Status::Interrupted) => "interrupted",
         None if !active => "review",
-        None if throttled(id) => "throttled",
-        None if waiting(id) || crate::managed::waiting(id) => "waiting",
+        None if crate::managed::waiting(id) => "waiting",
         None if db.dispatch(id)? == Dispatch::Reserved => "queued",
         None => "running",
     })
 }
-fn reason(b: &Block) -> String {
-    match b {
-        Block::Missing(id) => format!("Excluded prerequisite #{id}"),
-        Block::Waiting(id) => format!("Waiting for #{id}"),
-        Block::Failed(id) => format!("Prerequisite #{id} did not succeed"),
-        Block::MissingOutput(id) => format!("Missing output from #{id}"),
-        Block::MissingSession(id) => format!("Missing session from #{id}"),
-        Block::Stale => "Changed revision · select again".into(),
-        Block::Busy(_) => "Session busy".into(),
-        Block::Capacity => "Waiting for capacity".into(),
-        Block::Clock(_) => "Check system clock".into(),
-        Block::Paused => "Paused".into(),
-        Block::Cancelled => "Cancelled".into(),
-    }
+/// The first line that says something, without the marks of a heading or list.
+fn first_line(text: &str) -> String {
+    text.lines()
+        .map(|line| line.trim_matches(|c: char| c.is_whitespace() || "#*->`_".contains(c)))
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_owned()
 }
 fn managed_receipt(receipt: &str) -> Option<(&str, &str)> {
     let (provider, rest) = receipt.split_once(':')?;
@@ -177,96 +137,85 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
     }
     Ok(row)
 }
-pub fn read(
-    db: &Store,
-    action: ProgressActionV1,
-    active: Option<Id>,
-    notice: String,
-) -> Result<ProgressV1> {
+#[cfg(target_os = "macos")]
+use crate::agents::doing;
+#[cfg(not(target_os = "macos"))]
+fn doing(_: Id) -> Option<String> {
+    None
+}
+
+pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Result<ProgressV1> {
     let mut history = vec![];
     let mut activity = vec![];
-    match action {
-        ProgressActionV1::Approve { attempt } => {
-            ensure!(
-                waiting(attempt.into())
-                    && Some(db.attempt(attempt.into())?.run) == active
-                    && db.outcome(attempt.into())?.is_none(),
-                "Approval unavailable"
-            );
-            #[cfg(debug_assertions)]
-            if fixture() {
-                std::fs::File::create_new(
-                    std::path::PathBuf::from(std::env::var_os("CANOPY_TEST").unwrap())
-                        .join("approved"),
-                )?;
-            }
+    if let ProgressActionV1::Details { id } = action {
+        let now = now();
+        for n in db.attempt_ids(id.into())? {
+            history.push(details(db, n, now.runs.contains(&db.attempt(n)?.run))?);
         }
-        ProgressActionV1::Details { id } => {
-            for n in db.attempt_ids(id.into())? {
-                history.push(details(db, n, Some(db.attempt(n)?.run) == active)?);
-            }
-            return Ok(ProgressV1 {
-                fixture: fixture(),
-                notice,
-                activity,
-                history,
-            });
-        }
-        ProgressActionV1::List => {}
+        return Ok(ProgressV1 { activity, history });
     }
-    let mut plans = BTreeMap::new();
+    // Before the results, so a run that ends meanwhile never looks lost.
+    let latest = &now;
+    let mut now = now();
     for item in db.activity()? {
-        let live = active == Some(item.run);
-        let (state, message) = if let Some((id, result)) = &item.latest {
-            let s = status(db, *id, result.as_ref(), live)?;
-            let message = match s {
-                "throttled" => "Rate limited · waiting for provider",
-                "waiting" => "Waiting for approval",
-                "review" => "Needs reconciliation",
-                "stale" => "Inputs changed · review result",
-                _ => s,
-            };
-            #[cfg(target_os = "macos")]
-            let doing = crate::agents::doing(*id).filter(|_| s == "running");
-            #[cfg(not(target_os = "macos"))]
-            let doing: Option<String> = None;
-            let message = doing.as_deref().unwrap_or(message);
-            (s, format!("Run #{} · Attempt #{id} · {message}", item.run))
-        } else {
-            if let std::collections::btree_map::Entry::Vacant(slot) = plans.entry(item.run) {
-                slot.insert(db.plan(item.run, now())?);
-            }
-            if db.run_state(item.run)? == canopy_scheduler::RunState::Cancelled {
-                ("cancelled", "Run cancelled".into())
-            } else if let Some(limit) = db.limit_reason(item.run, now())? {
-                ("blocked", limit)
-            } else if let Some(b) = plans[&item.run].blocked.get(&item.key.task) {
-                ("blocked", reason(b))
-            } else if live {
-                ("queued", "Ready".into())
-            } else {
-                ("review", "Run inactive · review before retry".into())
-            }
+        let task = item.task;
+        let mut live = now.runs.contains(&item.run);
+        if item.status.is_none() && !live {
+            // It can also have started since.
+            live = latest().runs.contains(&item.run);
+        }
+        let mut state = status(db, item.attempt, item.status.as_ref(), live)?;
+        let mut summary = match state {
+            "running" => doing(item.attempt).unwrap_or_default(),
+            "waiting" => "Wants to run a command".into(),
+            "review" => "Canopy closed while this ran".into(),
+            _ => first_line(&item.summary),
         };
+        let mut started = item.started_ms;
+        if let Some(problem) = now.problems.remove(&task) {
+            // A task without a result keeps its lease, which matters more.
+            if state != "review" {
+                (state, summary) = ("failed", problem);
+            }
+        }
+        if let Some(at) = now.waiting.remove(&task) {
+            (state, summary, started) = ("queued", String::new(), at);
+        } else if now.live.remove(&task) && !live {
+            (state, summary) = ("queued", String::new());
+        }
         activity.push(ActivityV1 {
-            id: item.key.task.try_into()?,
-            revision: item.key.revision.try_into()?,
-            runs: item
-                .runs
-                .into_iter()
-                .map(u32::try_from)
-                .collect::<Result<_, _>>()?,
+            id: task.try_into()?,
             status: state.into(),
-            reason: message,
-            attempt: item.latest.map(|(n, _)| n.try_into()).transpose()?,
+            summary,
+            attempt: Some(item.attempt.try_into()?),
+            started: started.to_string(),
+            finished: item.finished_ms.map_or(String::new(), |ms| ms.to_string()),
         });
     }
-    Ok(ProgressV1 {
-        fixture: fixture(),
-        activity,
-        history,
-        notice,
-    })
+    // Tasks that never ran.
+    let waiting = now
+        .waiting
+        .into_iter()
+        .map(|(id, at)| (id, "queued", String::new(), at));
+    let starting = now
+        .live
+        .into_iter()
+        .map(|id| (id, "queued", String::new(), 0));
+    let failed = now
+        .problems
+        .into_iter()
+        .map(|(id, why)| (id, "failed", why, 0));
+    for (id, state, summary, at) in waiting.chain(starting).chain(failed) {
+        activity.push(ActivityV1 {
+            id: id.try_into()?,
+            status: state.into(),
+            summary,
+            attempt: None,
+            started: at.to_string(),
+            finished: String::new(),
+        });
+    }
+    Ok(ProgressV1 { activity, history })
 }
 #[test]
 fn progress_bindings_match() {

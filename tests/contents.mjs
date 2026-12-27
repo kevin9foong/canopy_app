@@ -105,6 +105,11 @@ export async function contents(page, origin, capture) {
       ),
       "a long heading is cut",
     );
+    // It has room for headings as people write them: this one is on two lines.
+    const [one, two] = await Promise.all(
+      [item, row].map(async (part) => (await part.boundingBox()).height),
+    );
+    assert.ok(two < one * 1.5, `a long heading is ${two} px high, not ${one}`);
     const box = await menu.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= size.width);
     assert.ok(box.y >= 0 && box.y + box.height <= size.height);

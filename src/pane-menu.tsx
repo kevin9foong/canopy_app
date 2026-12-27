@@ -44,6 +44,7 @@ export function Menu({
   label,
   position,
   owner,
+  wide,
   close,
   children,
 }: {
@@ -51,10 +52,13 @@ export function Menu({
   position: MenuPosition;
   /** The button of the menu, when a second press on it closes the menu. */
   owner?: RefObject<HTMLElement | null>;
+  /** The menu has room for long names. */
+  wide?: boolean;
   close: (focus: boolean) => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const width = wide ? 340 : 212;
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -83,9 +87,13 @@ export function Menu({
       className="pane-menu"
       ref={ref}
       style={{
+        width: wide ? `min(${width}px, calc(100vw - 8px))` : undefined,
         left: Math.max(
           4,
-          Math.min(position.x - (position.end ? 212 : 0), innerWidth - 216),
+          Math.min(
+            position.x - (position.end ? width : 0),
+            innerWidth - width - 4,
+          ),
         ),
       }}
       // One item is lit: the one under the pointer takes the keys.

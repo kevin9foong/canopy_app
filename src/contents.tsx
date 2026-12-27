@@ -71,7 +71,13 @@ export function Contents({
         Contents
       </button>
       {menu && (
-        <Menu label="Contents" position={menu} owner={button} close={close}>
+        <Menu
+          label="Contents"
+          position={menu}
+          owner={button}
+          wide
+          close={close}
+        >
           {menu.headings.map((heading, index) => (
             <button
               key={index}

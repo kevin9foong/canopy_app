@@ -29,6 +29,7 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
+import { freshLinks } from "./fresh-links";
 import {
   linkedFile,
   markerRanges,
@@ -307,6 +308,7 @@ export function App({
       },
     });
     term.open(node);
+    freshLinks(term);
     const field = find.current!;
     // In the find field a copy takes the text selected there, or else the
     // match. Select All takes every row of the screen, and the rows after

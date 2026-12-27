@@ -83,6 +83,30 @@ export async function diagrams(page, origin) {
     await clipboard(),
     /^<svg [^>]*class="mermaid mermaid-flowchart"/,
   );
+  const wide = Number(/viewBox="\S+ \S+ (\S+)/.exec(await clipboard())[1]);
+  // As an image it has the background of the dialog, in every corner.
+  await page.evaluate(() => {
+    navigator.clipboard.write = async ([item]) => {
+      const image = await createImageBitmap(await item.getType("image/png"));
+      const { width, height } = image;
+      const context = Object.assign(document.createElement("canvas"), {
+        width,
+        height,
+      }).getContext("2d");
+      context.drawImage(image, 0, 0);
+      const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+      window.copied = { width, corner: [red, green, blue, alpha] };
+    };
+  });
+  await viewer.getByRole("button", { name: "More ways to copy" }).click();
+  await viewer.getByRole("menuitem", { name: "Copy image" }).click();
+  await viewer.getByRole("button", { name: "Copied image" }).waitFor();
+  const image = await clipboard();
+  assert.deepEqual(image.corner, [28, 31, 37, 255]);
+  assert.ok(
+    Math.abs(image.width - wide * 2) <= 4,
+    `${image.width} for ${wide}`,
+  );
   await page.keyboard.press("Escape");
   await viewer.waitFor({ state: "detached" });
   await figures.nth(0).getByRole("button", { name: "Copy source" }).click();

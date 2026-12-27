@@ -725,6 +725,7 @@ export async function preview(page, origin) {
   const menu = dialog.getByRole("menu");
   await arrow.press("Enter");
   await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
   assert.equal(
     await page.evaluate(() => document.activeElement.textContent),
     "Copy for Slack",

@@ -128,7 +128,9 @@ export async function projectsDialog(page, origin) {
   // A save that fails keeps the dialog and what is in it.
   await named.fill("bravo");
   await button("Save").click();
-  await alert("project name already exists").waitFor();
+  await alert(
+    "A project named “bravo” already exists. Choose another name.",
+  ).waitFor();
   assert.equal(await named.inputValue(), "bravo");
   assert.deepEqual(await listed(), chosen);
 

@@ -27,7 +27,8 @@ import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
 import { replyOnScreen, type ScreenText } from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
-import { fileKind, fileName } from "./file-links";
+import { failed, fileFailed, imageFailed, projectFailed } from "./failures";
+import { fileKind } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -37,6 +38,7 @@ import {
   type CommandId,
 } from "./commands";
 import { hasPendingInput } from "./input";
+import { Message } from "./message";
 import {
   TabBell,
   tabDescription,
@@ -61,6 +63,19 @@ import "./dialog.css";
 import "./colours.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
+
+// What each action does, in the words of the person who asked for it.
+const tried = {
+  create: "Could not open a new tab",
+  open: "Could not open a new tab",
+  reopen: "Could not reopen the tab",
+  select: "Could not go to that tab",
+  reorder: "Could not move the tab",
+  assign: "Could not move the tab",
+  move: "Could not move the pane",
+  close: "Could not close the pane",
+  resize: "Could not keep the size of the panes",
+};
 
 // The dialog about a project that is open. It holds the project as it was
 // when it opened: the list refreshes each second, and must not change what
@@ -132,6 +147,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
   };
   const [error, setError] = useState("");
+  // What a person just did, where the window does not show it.
+  const [said, setSaid] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!manager.notice) return;
@@ -394,7 +411,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         void refreshTitles();
       })
       .catch(() => {
-        if (!disposed) setError("Could not load terminals");
+        if (!disposed)
+          setError(
+            "Could not load your terminals. Quit Canopy and open it again.",
+          );
       });
     return () => {
       disposed = true;
@@ -454,7 +474,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (active && footer && !switching && native) {
       void manager
         .ready?.(active)
-        .catch(() => setError("Could not focus window"));
+        .catch(() =>
+          setError(
+            "Could not give the keyboard to this window. Click it, then type.",
+          ),
+        );
     }
   }, [active, footer, switching, manager, native?.window]);
 
@@ -551,7 +575,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         const result = await manager.apply!({ kind: "resize", tree });
         if (revision === version.current && !busy.current) setCatalog(result);
       } catch {
-        if (revision === version.current) setError("Could not save pane sizes");
+        if (revision === version.current) setError(failed(tried.resize));
       }
     });
   };
@@ -591,6 +615,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       receiver.current = undefined;
       setSwitching(true);
       setError("");
+      setSaid("");
       setMenu(undefined);
     }
     try {
@@ -649,6 +674,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       // A pane that moves to another tab shows with the panes of that tab.
       if (action.kind === "move")
         setZoomed((old) => old.filter((id) => id !== action.id));
+      if (action.kind === "assign")
+        setSaid(
+          "Moved to " +
+            (projects.projects.find((p) => p.id === action.project)?.name ??
+              "Scratch"),
+        );
       setCatalog(next);
       // The keys after "exit" were for the shell that went, not for the pane
       // that has the keyboard next.
@@ -657,13 +688,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void refreshTitles();
     } catch (reason) {
       setError(
-        ["add", "open", "edit", "delete", "assign"].includes(action.kind)
-          ? String(reason)
+        action.kind === "add" ||
+          action.kind === "edit" ||
+          action.kind === "delete"
+          ? projectFailed(reason, "name" in action ? action.name : "")
           : String(reason).includes("window unavailable")
             ? "Pane moved. Reopen Canopy to recover its window."
-            : action.kind === "reopen"
-              ? "Could not reopen the tab"
-              : "Could not " + action.kind + " pane",
+            : failed(
+                action.kind === "create" && action.target
+                  ? "Could not split the pane"
+                  : action.kind === "select" && group?.ids.includes(action.id)
+                    ? "Could not go to that pane"
+                    : tried[action.kind],
+                reason,
+              ),
       );
     } finally {
       busy.current = false;
@@ -759,8 +797,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         next.sessions.some((session) => session.id === native.active)
       )
         next = await manager.apply({ kind: "select", id: native.active });
-    } catch {
-      setError("Could not open window");
+    } catch (reason) {
+      setError(
+        failed(
+          // Its shell started before the window failed.
+          next
+            ? "Could not open a new window, so its terminal is a tab here"
+            : "Could not open a new window",
+          reason,
+        ),
+      );
     } finally {
       // A shell that could not move out stays here as a tab.
       if (next) setCatalog(next);
@@ -943,7 +989,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
-      .catch(() => setError("Could not quit"));
+      .catch(() => setError(failed("Could not quit")));
   const question = quitting && (
     <QuitQuestion
       answer={(confirmed) => {
@@ -1113,6 +1159,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (waiting) void change(waiting);
     else showGroup(id);
   };
+  const openLink =
+    manager.open &&
+    ((url: string) =>
+      void manager.open!(url).then(
+        () => setError(""),
+        () => setError(failed("Could not open the link in your browser")),
+      ));
   // A document or an image, read through the pane that named it.
   // It shows only if no other file was asked for, and the preview did not
   // change, before the read ends.
@@ -1400,12 +1453,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   });
 
   const recovery = notice && (
-    <span role="alert">
-      {notice}
+    <span role="alert" className="recovery">
+      <span title={notice}>{notice}</span>
       {notice.startsWith("Workspace save failed") && manager.discard && (
         <button
           onClick={() =>
-            void manager.discard!().catch(() => setError("Retry Quit"))
+            void manager.discard!().catch(() =>
+              setError(failed("Could not quit")),
+            )
           }
         >
           Quit without saving
@@ -1782,13 +1837,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           openFile={
             manager.readFile && ((path) => showFile(preview.pane, path))
           }
-          onLink={
-            manager.open &&
-            ((url) =>
-              void manager.open!(url).catch(() =>
-                setError("Could not open link"),
-              ))
-          }
+          onLink={openLink}
           onClose={() => setPreview(undefined)}
         />
       )}
@@ -1889,13 +1938,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   typing={view(id).typing}
                   keys={keys}
                   ended={() => exit(id)}
-                  openLink={
-                    manager.open &&
-                    ((url) =>
-                      void manager.open!(url).catch(() =>
-                        setError("Could not open link"),
-                      ))
-                  }
+                  openLink={openLink}
                   diagramReplies={
                     manager.diagramReplies &&
                     (() => manager.diagramReplies!(id))
@@ -1905,25 +1948,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   }
                   openFile={
                     manager.readFile &&
-                    ((path) =>
-                      void showFile(id, path).catch(() =>
-                        setError("Could not open " + fileName(path)),
-                      ))
+                    ((path) => {
+                      setError("");
+                      void showFile(id, path).catch((reason) =>
+                        setError(fileFailed(path, reason)),
+                      );
+                    })
                   }
                   openPasted={
                     manager.pastedImage && currentPlatform() === "mac"
-                      ? (number) =>
+                      ? (number) => {
+                          setError("");
                           void manager.pastedImage!(id, number)
                             .then((path) => showFile(id, path))
-                            .catch((error) =>
-                              setError(
-                                // After a pull, the page of `dev.mjs dev` can
-                                // be newer than the app that it runs in.
-                                error === "Command pasted_image not found"
-                                  ? "Restart Canopy to open pasted images"
-                                  : `Could not find image ${number}`,
-                              ),
-                            )
+                            .catch((reason) =>
+                              setError(imageFailed(number, reason)),
+                            );
+                        }
                       : undefined
                   }
                   meters={
@@ -2078,7 +2119,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         </button>
                       )}
                       {error && !projectDialog && (
-                        <span role="alert">{error}</span>
+                        <Message
+                          text={error}
+                          over={
+                            error === refreshError
+                              ? undefined
+                              : () => setError("")
+                          }
+                        />
+                      )}
+                      {said && (
+                        <Message
+                          role="status"
+                          text={said}
+                          over={() => setSaid("")}
+                        />
                       )}
                       {recovery}
                     </>

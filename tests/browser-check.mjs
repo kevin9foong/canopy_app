@@ -323,6 +323,9 @@ async function scenario(browser, files) {
   await macKeys(page, origin);
   const { tabs } = await import("./tabs.mjs");
   await tabs(page, origin);
+  const { messages } = await import("./messages.mjs");
+  await messages(page, origin);
+  console.log("Browser passed the messages and the keys of the footer");
   const { rename } = await import("./rename.mjs");
   await rename(page, origin);
   const { projectsDialog } = await import("./projects-dialog.mjs");

@@ -26,7 +26,7 @@
     background: var(--panel);
     border-color: var(--divider);
   }
-  .workspace footer [role="status"],
+  .workspace footer [data-state],
   .pane-menu hr {
     border-color: var(--divider);
   }

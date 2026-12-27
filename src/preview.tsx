@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
+import { fileFailed } from "./failures";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
   Files,
@@ -140,7 +141,7 @@ export function Preview({
     const load = imageLoader(file?.path, (path) => reader.current!(path));
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
-  // The name of a linked file that could not be read.
+  // Why a linked file did not open.
   const [lost, setLost] = useState("");
   // Another file in the same dialog starts at its top. The link that
   // opened it is gone, and it had the keyboard: the document takes it.
@@ -159,7 +160,9 @@ export function Preview({
       return path && opener.current
         ? () => {
             setLost("");
-            void opener.current?.(path).catch(() => setLost(fileName(path)));
+            void opener
+              .current?.(path)
+              .catch((reason) => setLost(fileFailed(path, reason)));
           }
         : undefined;
     },
@@ -228,7 +231,7 @@ export function Preview({
       </header>
       {lost && (
         <p role="alert" className="preview-lost">
-          Could not open {lost}
+          {lost}
         </p>
       )}
       <div

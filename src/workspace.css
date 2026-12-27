@@ -100,8 +100,11 @@
 .workspace-footer {
   grid-area: footer;
 }
+/* One row at every width, so that a message never moves the terminal. The
+   bell gets the room that the message leaves. Both have all of their words in
+   a tooltip. */
 .workspace footer {
-  flex-wrap: wrap;
+  white-space: nowrap;
   justify-content: start;
   gap: 4px;
   padding-left: 8px;
@@ -112,7 +115,9 @@
 }
 /* A tab that needs attention: its bell and its name. */
 .workspace footer button.tab-news.bell {
+  flex: 1 0 30px;
   min-width: 0;
+  max-width: max-content;
   gap: 6px;
   color: #efcb82;
 }
@@ -137,7 +142,22 @@
 .workspace footer span {
   margin-left: 8px;
 }
-.workspace footer [role="status"] {
+.workspace footer .message,
+.workspace footer .recovery > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace footer .recovery {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.workspace footer .recovery > button {
+  flex: none;
+  margin-left: 8px;
+}
+.workspace footer [data-state] {
   padding-left: 14px;
   border-left: 1px solid #414956;
 }

@@ -43,6 +43,7 @@ import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
 import { pasteable, pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
+import { Message } from "./message";
 import { cursorKey, macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
@@ -308,6 +309,10 @@ export function App({
       },
     });
     term.open(node);
+    // Tab goes to the program, so the terminal would keep a person who came
+    // to it with Tab. Tab passes it by. Escape comes back from the footer, and
+    // from the page itself, where Tab goes after the last button.
+    if (term.textarea) term.textarea.tabIndex = -1;
     freshLinks(term);
     const field = find.current!;
     // In the find field a copy takes the text selected there, or else the
@@ -441,7 +446,12 @@ export function App({
         return;
       const button = quit.current;
       if (!button) return;
-      if (event.target === button && event.key === "Escape") term.focus();
+      if (
+        event.key === "Escape" &&
+        (event.target === document.body ||
+          button.closest("footer")?.contains(event.target as Node))
+      )
+        term.focus();
       if (matchCommand(event, currentPlatform(), keymap.current) !== "app.quit")
         return;
       event.preventDefault();
@@ -589,7 +599,6 @@ export function App({
         .catch(fail);
     };
     term.textarea?.addEventListener("blur", invalidatePaste);
-    let noticeTimer: number | undefined;
     const clipboard = async (action: "copy" | "paste") => {
       try {
         if (action === "copy") {
@@ -609,9 +618,11 @@ export function App({
         }
       } catch {
         if (!active) return "";
-        setNotice(action === "copy" ? "Copy failed" : "Paste failed");
-        window.clearTimeout(noticeTimer);
-        noticeTimer = window.setTimeout(() => setNotice(""), 3000);
+        setNotice(
+          action === "copy"
+            ? "Could not copy. Try again."
+            : "Could not read the clipboard. Click the terminal, then paste again.",
+        );
       }
       return "";
     };
@@ -830,7 +841,6 @@ export function App({
       if (typing) typing.current = null;
       observer.disconnect();
       window.clearTimeout(settling);
-      window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
       node.removeEventListener("paste", onPaste, true);
@@ -864,7 +874,7 @@ export function App({
       <span role="status" data-state={status}>
         {status}
       </span>
-      {notice && <span role="alert">{notice}</span>}
+      {notice && <Message text={notice} over={() => setNotice("")} />}
       {meters}
       <button
         ref={quit}
@@ -872,7 +882,9 @@ export function App({
         aria-keyshortcuts="Control+Shift+Q"
         title="Quit Canopy and end all sessions (Ctrl+Shift+Q to focus, Enter to quit)"
         onClick={() =>
-          void client({ kind: "quit" }).catch(() => setNotice("Could not quit"))
+          void client({ kind: "quit" }).catch(() =>
+            setNotice("Could not quit. Try again."),
+          )
         }
       >
         Quit

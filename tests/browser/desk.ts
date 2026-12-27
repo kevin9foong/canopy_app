@@ -90,7 +90,12 @@ export function createDesk(shell: () => Fixture) {
   // The steps that wait, by name, each with what lets it go on.
   const slow = new Map<
     string,
-    { wait: Promise<void>; go: () => void; refuse: () => void; met?: true }
+    {
+      wait: Promise<void>;
+      go: () => void;
+      refuse: (reason: unknown) => void;
+      met?: true;
+    }
   >();
   const pass = (step: string) => {
     const held = slow.get(step);
@@ -275,7 +280,9 @@ export function createDesk(shell: () => Fixture) {
       if (held.has(path))
         await new Promise<void>((resolve) => held.set(path, resolve));
       const data = files.get(path);
-      if (!data) throw Error("not found");
+      // As in files.rs: the reason names the whole path.
+      if (!data)
+        throw (path[0] === "/" ? "" : "/code/app/") + path + " not found";
       return data.slice().buffer;
     },
     async pastedImage(id, number) {
@@ -520,19 +527,19 @@ export function createDesk(shell: () => Fixture) {
      * this kind waits until letGo. */
     holdStep(step: string) {
       let go = () => {};
-      let refuse = () => {};
+      let refuse = (_: unknown) => {};
       const wait = new Promise<void>((resolve, reject) => {
         go = resolve;
-        refuse = () => reject(Error("refused"));
+        refuse = reject;
       });
       slow.set(step, { wait, go, refuse });
     },
     /** True when a step of this kind waits. */
     waits: (step: string) => !!slow.get(step)?.met,
-    /** The steps that wait go on, or fail. */
-    letGo(step: string, fail = false) {
+    /** The steps that wait go on, or fail, with the reason of the runtime. */
+    letGo(step: string, fail: boolean | string = false) {
       const held = slow.get(step);
-      if (fail) held?.refuse();
+      if (fail) held?.refuse(fail === true ? Error("refused") : fail);
       else held?.go();
       slow.delete(step);
     },

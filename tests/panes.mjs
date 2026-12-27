@@ -676,7 +676,7 @@ export async function panes(page, origin) {
       await press("Meta+t");
       await page.keyboard.type("ab");
       await letGo("create", true);
-      await page.getByText("Could not create pane").waitFor();
+      await page.getByText("Could not open a new tab. Try again.").waitFor();
       await focused(1);
       await page.keyboard.type("x");
       await received(1, "x");

@@ -137,12 +137,12 @@ footer {
   background: #1c1f25;
   border-top: 1px solid #30353e;
 }
-footer [role="status"] {
+footer [data-state] {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-footer [role="status"]::before {
+footer [data-state]::before {
   content: "";
   width: 7px;
   height: 7px;

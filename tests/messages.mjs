@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+
+// What the footer says when an action fails, or when the window does not show
+// what an action did. It says what to do next, goes away by itself, and never
+// moves the terminal. The keyboard reaches each button of the footer.
+export async function messages(page, origin) {
+  const press = (keys) => page.keyboard.press(keys);
+  const desk = (name, ...args) =>
+    page.evaluate(
+      ([name, args]) => window.canopyDesk[name](...args),
+      [name, args],
+    );
+  const focused = (id) =>
+    page
+      .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
+      .waitFor({ state: "attached" });
+  const footer = page.locator("footer");
+  const alert = page.getByRole("alert");
+  const says = (text) =>
+    footer.getByText(text, { exact: true }).waitFor({ timeout: 3000 });
+  // An action that the runtime refuses for a reason.
+  const refused = async (step, act, reason) => {
+    await desk("holdStep", step);
+    await act();
+    await page.waitForFunction((step) => window.canopyDesk.waits(step), step);
+    await desk("letGo", step, reason);
+  };
+  // Each wait of the page of 3 seconds or more ends when the scenario says so.
+  const holdWaits = () =>
+    page.evaluate(() => {
+      const { setTimeout: start, clearTimeout: stop } = window;
+      const waits = new Map();
+      window.setTimeout = (run, ms = 0, ...rest) => {
+        if (ms < 3000) return start(run, ms, ...rest);
+        const id = start(() => {}, 2 ** 30);
+        waits.set(id, { run, ms });
+        return id;
+      };
+      window.clearTimeout = (id) => {
+        waits.delete(id);
+        stop(id);
+      };
+      window.endWaits = (upTo) => {
+        for (const [id, { run, ms }] of waits)
+          if (ms <= upTo) {
+            waits.delete(id);
+            run();
+          }
+      };
+    });
+  const later = (seconds) =>
+    page.evaluate((ms) => window.endWaits(ms), seconds * 1000);
+  const open = async (path) => {
+    // The pointer comes from another cell, so the terminal looks for a link.
+    await page.mouse.move(5, 5);
+    const link = page.locator(".xterm-rows > div").filter({ hasText: path });
+    const { x, y, height } = await link.last().boundingBox();
+    await page.keyboard.down("Meta");
+    await page.mouse.move(x + 20, y + height / 2, { steps: 2 });
+    await page.locator(".xterm-cursor-pointer").waitFor();
+    await page.mouse.click(x + 20, y + height / 2);
+    await page.keyboard.up("Meta");
+  };
+
+  const size = page.viewportSize();
+  await page.goto(origin + "/index.html?platform=mac&titlebar&projects#tabs");
+  await page.evaluate(() => localStorage.removeItem("canopy.navigation.v1"));
+  await page.reload();
+  await focused(1);
+  await holdWaits();
+
+  // A message has the words of the action, the reason and the next step.
+  await refused("create", () => press("Meta+t"), "session limit reached (32)");
+  await says(
+    "32 terminals are open, which is the most Canopy can run. Close one, then try again.",
+  );
+  await focused(1);
+  // The next thing that works takes it away.
+  await press("Meta+t");
+  await focused(2);
+  assert.equal(await alert.count(), 0);
+  await refused("create", () => press("Meta+d"), "invalid split");
+  await says("Could not split the pane. Try again.");
+  await refused("select", () => press("Meta+1"), "unknown pane");
+  await says("Could not go to that tab. Try again.");
+  // It goes away by itself, but not while the pointer rests on it.
+  await later(7);
+  assert.equal(await alert.count(), 1);
+  await alert.hover();
+  await later(60);
+  assert.equal(await alert.count(), 1);
+  await page.mouse.move(400, 300);
+  await later(8);
+  await alert.waitFor({ state: "detached" });
+  // A window that does not open leaves its shell here, and says so.
+  await desk("failMoves", true);
+  await press("Meta+n");
+  await says(
+    "Could not open a new window, so its terminal is a tab here. Try again.",
+  );
+  await desk("failMoves", false);
+
+  // The strip does not show the project of a tab, so the footer says where a
+  // tab went.
+  await desk("addProject", "Atlas", ["/code/atlas"]);
+  await page.getByRole("tab", { selected: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to “Atlas”" }).click();
+  await says("Moved to Atlas");
+  assert.equal(await alert.count(), 0);
+  await later(3);
+  await footer.getByText("Moved to Atlas").waitFor({ state: "detached" });
+
+  // In a small window with a bell, a done tab and the usage meter, a message
+  // is cut and has all of its words in its tooltip. The terminal keeps its
+  // size.
+  await desk("title", 1, "Fix the refund webhook that fails twice");
+  await desk("bell", 1);
+  await desk("done", 2);
+  await desk("usage", {
+    claude: "connected",
+    agents: ["claude", "codex"].map((agent) => ({
+      agent,
+      age: 60,
+      limits: [{ minutes: 300, used: 40 }],
+    })),
+  });
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await footer.locator("button.usage").waitFor();
+  await desk("file", "docs/plan.md", "# Plan\n");
+  await desk("output", 3, "\r\ndocs/plan.md\r\ndocs/missing.md\r\n");
+  await footer.getByText("Done (1)").waitFor();
+  for (const width of [640, 900]) {
+    await page.setViewportSize({ width, height: 480 });
+    const height = () => footer.evaluate((node) => node.offsetHeight);
+    const before = await height();
+    await open("docs/missing.md");
+    const text = "Could not open missing.md. It is not in /code/app/docs.";
+    await says(text);
+    assert.equal(await alert.getAttribute("title"), text);
+    assert.equal(await height(), before);
+    // The bell keeps only its icon before the message is cut.
+    const cut = await alert.evaluate(
+      (node) => node.scrollWidth > node.clientWidth,
+    );
+    const bell = await footer
+      .locator("button.bell")
+      .evaluate((node) => node.offsetWidth);
+    assert.ok(!cut || bell === 30, `${width}: ${bell} px of bell`);
+    // Nothing in the footer is over the edge of the window.
+    assert.deepEqual(
+      await footer.evaluate(
+        (node) =>
+          [...node.querySelectorAll("button, [role=alert]")]
+            .filter((part) => part.offsetWidth)
+            .map((part) => part.getBoundingClientRect())
+            .filter((box) => box.left < 0 || box.right > innerWidth).length,
+      ),
+      0,
+    );
+    // A file that opens takes the message away.
+    await open("docs/plan.md");
+    await page.getByRole("heading", { name: "Plan", exact: true }).waitFor();
+    assert.equal(await alert.count(), 0);
+    await press("Escape");
+    await focused(3);
+  }
+  await page.setViewportSize(size);
+
+  // Tab goes from the list of tabs to each button of the footer, and not into
+  // the terminal, where the program takes the key. Escape goes back.
+  const buttons = await footer.evaluate((node) =>
+    [...node.querySelectorAll("button")]
+      .filter((button) => button.offsetWidth)
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  );
+  await press("Meta+Shift+s");
+  const reached = [];
+  // One more Tab after the last button goes out of the page. In WebKit, the
+  // app lets Tab reach the buttons, and a test needs Option+Tab for that.
+  const tab =
+    page.context().browser().browserType().name() === "webkit"
+      ? "Alt+Tab"
+      : "Tab";
+  for (let step = 0; step < 20 && reached.at(-1) !== buttons.at(-1); step++) {
+    await press(tab);
+    const place = await page.evaluate(() => {
+      const at = document.activeElement;
+      return {
+        label: at.getAttribute("aria-label") ?? at.textContent,
+        footer: !!at.closest("footer"),
+        terminal: at.matches(".xterm *"),
+      };
+    });
+    assert.equal(place.terminal, false);
+    if (place.footer) reached.push(place.label);
+  }
+  assert.deepEqual(reached, buttons);
+  await footer.locator("button.usage").focus();
+  await press("Escape");
+  await focused(3);
+  // Escape comes back also when Tab left every button behind.
+  await page.evaluate(() => document.activeElement.blur());
+  await press("Escape");
+  await focused(3);
+}

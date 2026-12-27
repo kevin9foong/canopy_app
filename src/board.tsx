@@ -576,17 +576,17 @@ export function Board({
   const runAll = (at?: number) =>
     void run(turns ? chains.flat() : idle.map((s) => s.card.id), turns, at);
   /** Give a chain the turn of the one before or after it. */
-  async function moveChain(flow: Flow, by: -1 | 1) {
+  function moveChain(flow: Flow, by: -1 | 1) {
     const order = movable.filter((other) => other !== flow);
     order.splice(movable.indexOf(flow) + by, 0, flow);
     const button = document.activeElement;
-    await act(async () =>
-      setCards(
-        await request({ kind: "order", ids: order.flatMap((f) => idsOf(f)) }),
-      ),
-    );
-    // A chain that moves on the page loses the keyboard.
-    if (button instanceof HTMLElement) button.focus();
+    return act(async () => {
+      const ids = order.flatMap(idsOf);
+      const moved = await request({ kind: "order", ids });
+      flushSync(() => setCards(moved));
+      // A chain that moves on the page loses the keyboard.
+      if (button instanceof HTMLElement) button.focus();
+    });
   }
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
   const joins = (after: number[]) =>

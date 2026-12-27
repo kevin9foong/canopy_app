@@ -140,8 +140,12 @@ export function overnight(client: Client): SessionManager {
     },
     async suggest(provider, cwd, text) {
       // The same words as in src/suggest.rs.
-      if (cwd === "/gone")
-        throw "Cannot find the folder /gone. Choose another one.";
+      if (cwd === "/work/gone")
+        return {
+          word: "",
+          items: [],
+          folder: "This folder does not exist. Choose another one.",
+        };
       const word = /\S*$/.exec(text)![0];
       const lists: Record<string, [string, string][]> = {
         claude: [
@@ -159,7 +163,7 @@ export function overnight(client: Client): SessionManager {
       const items = lists[provider]
         .filter(([text]) => word && text.startsWith(word))
         .map(([text, detail]) => ({ text, detail }));
-      return { word, items };
+      return { word, items, folder: "" };
     },
     taskImages: {
       async save(image) {

@@ -668,9 +668,10 @@
 .prompt-field {
   position: relative;
 }
-.prompt-field [role="status"] {
+.prompt-field > p {
   margin: 6px 0 0;
-  overflow-wrap: anywhere;
+}
+.prompt-field [role="status"] {
   color: var(--muted);
 }
 .prompt-field [role="listbox"] {
@@ -789,6 +790,13 @@
 }
 .side .task-folder input {
   height: 100%;
+}
+.side .task-folder input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.task-folder > p {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .task-folder > div:has(.folder-list) input {
   padding-right: 32px;

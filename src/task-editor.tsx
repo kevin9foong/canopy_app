@@ -159,6 +159,7 @@ export function TaskEditor({
   const [adding, setAdding] = useState(0);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
+  const [folderError, setFolderError] = useState("");
   // The last choice, for an image that is ready before the next render.
   const chosen = useRef(provider);
   const agent = provider !== "shell";
@@ -167,6 +168,7 @@ export function TaskEditor({
     prompt,
     provider,
     () => cwd.current!.value.trim(),
+    setFolderError,
     currentPlatform() === "mac" ? suggest : undefined,
   );
   const late = card ? followers(card.id, cards) : new Set<number>();
@@ -262,6 +264,7 @@ export function TaskEditor({
   }
   function setFolder(path: string) {
     cwd.current!.value = path;
+    setFolderError("");
     touch();
   }
   async function pickFolder() {
@@ -381,7 +384,12 @@ export function TaskEditor({
               required
               spellCheck={false}
               defaultValue={old?.cwd || source?.cwd || here || places[0] || "~"}
-              onChange={() => touch()}
+              aria-invalid={!!folderError}
+              aria-describedby={folderError ? "task-cwd-error" : undefined}
+              onChange={() => {
+                setFolderError("");
+                touch();
+              }}
             />
             {places.length > 0 && (
               <span className="folder-list">
@@ -413,6 +421,11 @@ export function TaskEditor({
             >
               Choose…
             </button>
+          )}
+          {folderError && (
+            <p id="task-cwd-error" role="alert">
+              {folderError}
+            </p>
           )}
         </div>
         {others.length > 0 && (

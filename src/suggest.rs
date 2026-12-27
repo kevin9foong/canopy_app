@@ -28,17 +28,22 @@ const PATIENCE: Duration = Duration::from_secs(15);
 
 /// `text` is the prompt up to the cursor.
 pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<SuggestionsV1> {
-    ensure!(!cwd.is_empty(), "Fill in Folder to see suggestions.");
     let cwd = &crate::files::typed_folder(cwd, env::home_dir().as_deref());
-    ensure!(
-        cwd.is_absolute(),
-        "Folder needs a full path, such as ~/code/app."
-    );
-    ensure!(
-        cwd.is_dir(),
-        "Cannot find the folder {}. Choose another one.",
-        cwd.display()
-    );
+    let refused = if cwd.as_os_str().is_empty() {
+        "Choose a folder."
+    } else if !cwd.is_absolute() {
+        "Use the full path, such as ~/code/app."
+    } else if !cwd.is_dir() {
+        "This folder does not exist. Choose another one."
+    } else {
+        ""
+    };
+    if !refused.is_empty() {
+        return Ok(SuggestionsV1 {
+            folder: refused.into(),
+            ..Default::default()
+        });
+    }
     ensure!(!text.contains('\0'), "Invalid text");
     if provider == "shell" {
         let shell = env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), PathBuf::from);
@@ -71,6 +76,7 @@ pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<
     Ok(SuggestionsV1 {
         word: word.into(),
         items,
+        folder: String::new(),
     })
 }
 
@@ -297,7 +303,11 @@ fn command(shell: &Path, profile: &Path, cwd: &Path, text: &str) -> Result<Sugge
             });
         }
     }
-    Ok(SuggestionsV1 { word, items })
+    Ok(SuggestionsV1 {
+        word,
+        items,
+        folder: String::new(),
+    })
 }
 
 /// Runs a shell that needs a terminal until it exits.
@@ -408,17 +418,20 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_used_is_explained() {
-        let ask = |cwd: &str| suggest(Path::new("/"), "claude", cwd, "plain");
-        let refused = |cwd: &str| ask(cwd).unwrap_err().to_string();
-        assert!(ask("~").is_ok());
-        assert_eq!(refused(""), "Fill in Folder to see suggestions.");
+        let refused = |cwd: &str| {
+            suggest(Path::new("/"), "claude", cwd, "plain")
+                .unwrap()
+                .folder
+        };
+        assert_eq!(refused("~"), "");
+        assert_eq!(refused(""), "Choose a folder.");
         assert_eq!(
             refused("code/app"),
-            "Folder needs a full path, such as ~/code/app."
+            "Use the full path, such as ~/code/app."
         );
         assert_eq!(
             refused("/no/such"),
-            "Cannot find the folder /no/such. Choose another one."
+            "This folder does not exist. Choose another one."
         );
     }
 

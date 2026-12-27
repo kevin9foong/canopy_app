@@ -221,15 +221,24 @@ export async function taskForm(page, origin, capture) {
   await page.keyboard.press("Tab");
   assert.equal(await focused(), false);
 
-  // A folder that is gone is named, and the same text completes after the
-  // person chooses another one.
+  // A folder that is gone is marked at its own field, and the same text
+  // completes after the person chooses another one.
   await prompt.fill("git ch");
-  await folder.fill("/gone");
+  await folder.fill("/work/gone");
   await prompt.focus();
   await page.keyboard.press("Tab");
-  await form.getByText("Cannot find the folder /gone.").waitFor();
+  const problem = form.locator(".task-folder").getByRole("alert");
+  await problem.waitFor();
+  assert.equal(await folder.getAttribute("aria-invalid"), "true");
+  assert.equal(
+    await folder.getAttribute("aria-describedby"),
+    await problem.getAttribute("id"),
+  );
+  assert.equal(await focused(), true);
   await capture("task-folder-gone");
   await folder.fill("/work/canopy");
+  await problem.waitFor({ state: "detached" });
+  assert.equal(await folder.getAttribute("aria-invalid"), "false");
   await prompt.focus();
   await page.keyboard.press("Tab");
   await list.waitFor();

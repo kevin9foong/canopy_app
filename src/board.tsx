@@ -222,9 +222,9 @@ export function Board({
     [cards, project],
   );
   const all = useMemo(
-    () => steps(mine, activity, seen.current ?? new Set(), now),
+    () => steps(cards ?? [], activity, seen.current ?? new Set(), now),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mine, activity, now, seenAt],
+    [cards, activity, now, seenAt],
   );
   const { open, singles, finished } = useMemo(() => {
     const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
@@ -243,7 +243,11 @@ export function Board({
       finished: found.filter(over),
     };
   }, [mine, all]);
-  const list = [...all.values()];
+  const list = mine.map((card) => all.get(card.id)!);
+  // The footer counts every project, so the page names the other ones.
+  const elsewhere = [...all.values()].find(
+    (s) => s.phase === "needs" && s.card.draft.project !== project,
+  )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
@@ -324,7 +328,7 @@ export function Board({
         if (!live) return;
         setCards(result);
         setError("");
-        if (initialText !== undefined) {
+        if (initialText !== undefined && !held()) {
           setSelected(undefined);
           setEdit({ token: crypto.randomUUID(), initialText });
         }
@@ -389,6 +393,12 @@ export function Board({
   function closeEditor() {
     dirty.current = false;
     setWarning("");
+    setEdit(undefined);
+  }
+  function switchTo(name: string) {
+    if (held()) return;
+    setChosen(name);
+    setSelected(undefined);
     setEdit(undefined);
   }
   const select = useCallback(
@@ -515,12 +525,11 @@ export function Board({
     });
   }
 
-  function resume(attempt: AttemptV1, { card }: Step) {
-    const folder = `'${card.draft.cwd.replaceAll("'", `'\\''`)}'`;
-    const command =
-      card.draft.provider === "claude" ? "claude --resume" : "codex resume";
+  function resume({ cwd, provider, session }: AttemptV1) {
+    const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+    const command = provider === "claude" ? "claude --resume" : "codex resume";
     close();
-    inTerminal!(`cd ${folder} && ${command} ${attempt.session}`);
+    inTerminal!(`cd ${quote(cwd)} && ${command} ${quote(session)}`);
   }
 
   const chart = (flow: Flow) => (
@@ -591,12 +600,7 @@ export function Board({
             <select
               aria-label="Project"
               value={project}
-              onChange={(event) => {
-                if (held()) return;
-                setChosen(event.target.value);
-                setSelected(undefined);
-                setEdit(undefined);
-              }}
+              onChange={(event) => switchTo(event.target.value)}
             >
               {names.map((name) => (
                 <option key={name} value={name}>
@@ -609,6 +613,11 @@ export function Board({
           <h1>{names[0] || "Tasks"}</h1>
         )}
         <Summary all={list} show={show} />
+        {elsewhere !== undefined && (
+          <button className="elsewhere" onClick={() => switchTo(elsewhere)}>
+            {elsewhere || "No project"} needs you
+          </button>
+        )}
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space" />
         {busy.length > 0 && (
@@ -736,7 +745,7 @@ export function Board({
             key={edit.token}
             {...edit}
             joins={joins}
-            cards={mine}
+            cards={cards}
             project={project}
             folders={folders}
             localCodex={localCodex}
@@ -757,9 +766,7 @@ export function Board({
               now={now}
               request={progress}
               resume={
-                inTerminal && currentPlatform() === "mac"
-                  ? (attempt) => resume(attempt, step)
-                  : undefined
+                inTerminal && currentPlatform() === "mac" ? resume : undefined
               }
               openLink={openLink}
               close={() => setSelected(undefined)}

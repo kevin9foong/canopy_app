@@ -105,7 +105,7 @@ export function TaskPanel({
     .filter(Boolean);
   const session =
     latest &&
-    draft.provider !== "shell" &&
+    latest.provider !== "shell" &&
     latest.finished &&
     !latest.session.startsWith("new/") &&
     latest.session;

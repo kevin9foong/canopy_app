@@ -180,6 +180,11 @@
   color: var(--needs);
   font-weight: 600;
 }
+.task-board .elsewhere {
+  border-color: transparent;
+  padding-inline: 6px;
+  color: var(--needs);
+}
 .board-space {
   flex: 1;
 }

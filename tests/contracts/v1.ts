@@ -80,6 +80,8 @@ export type AttemptV1 = {
   id: number;
   run: number;
   revision: number;
+  provider: string;
+  cwd: string;
   session: string;
   turn: string;
   status: string;

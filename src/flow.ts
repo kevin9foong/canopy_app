@@ -86,7 +86,7 @@ export function steps(
     if (Number(item.started) > now)
       return `Starts at ${clock(Number(item.started))}`;
     if (open.length) return `After ${quote(titles.get(open[0])!)}`;
-    return "Waits for its turn in the folder";
+    return "Waits for its turn";
   }
   return new Map(
     cards.map((card) => {
@@ -199,13 +199,17 @@ export function flows(cards: CardV1[]): Flow[] {
 }
 
 /** The task and all that must be done before it, without what is done or
- * already on its way. */
+ * already on its way. A person has to check a task that Canopy lost. */
 export function toRun(id: number, all: Map<number, Step>): number[] {
   const found = new Set<number>([id]);
   for (const next of found)
     for (const source of before(all.get(next)!.card.draft)) {
-      const phase = all.get(source)?.phase;
-      if (phase && !["done", "running", "next"].includes(phase))
+      const step = all.get(source);
+      if (
+        step &&
+        ["idle", "needs"].includes(step.phase) &&
+        !["review", "waiting"].includes(step.activity?.status ?? "")
+      )
         found.add(source);
     }
   return [...found].reverse();

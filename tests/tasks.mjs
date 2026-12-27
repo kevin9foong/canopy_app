@@ -160,7 +160,10 @@ async function exercise(root, scale) {
     await status(1, "done");
     await status(2, "failed");
     await status(3, "queued");
-    await tasks().getByText("Waits for “Check”").waitFor();
+    await tasks()
+      .locator('[data-task="3"]')
+      .getByText("Waits for “Check”")
+      .waitFor();
     await capture("needs-you");
     fs.writeFileSync(file("fixed"), "");
     await button("1 needs you").click();

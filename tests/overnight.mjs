@@ -30,7 +30,17 @@ export async function overnight(page, capture) {
   await tasks.getByLabel("Project").selectOption("FormSG");
   await step(6).waitFor();
   assert.equal(await tasks.locator("[data-task]").count(), 1);
+  // A task of another project that needs a person is one press away.
+  await button("Run 1 task").click();
+  await phase(6, "running");
   await tasks.getByLabel("Project").selectOption("Canopy");
+  await finish(6, "failed", "No such form");
+  await button("FormSG needs you").click();
+  await open(6);
+  await button("Mark as done", panel("Draft the form")).click();
+  await phase(6, "done");
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await step(5).waitFor();
 
   // Tasks after the same task are in one column. The chart reads across.
   const place = async (id) => {
@@ -63,6 +73,12 @@ export async function overnight(page, capture) {
   await open(1);
   await tasks.getByText("Save or cancel this task first.").waitFor();
   await page.keyboard.press("Escape");
+  // Nor does a new task from the terminal take its place.
+  await button("Terminal").click();
+  await terminal.waitFor({ state: "attached" });
+  await page.keyboard.press("Control+Shift+n");
+  await tasks.waitFor();
+  await tasks.getByText("Save or cancel this task first.").waitFor();
   assert.equal(
     await prompt.or(command).inputValue(),
     "Fix what the linter found\nKeep it small",

@@ -98,6 +98,12 @@ test("running a task brings the tasks before it that are not done", () => {
   expect([...followers(2, cards)]).toEqual([3, 4]);
 });
 
+test("a task that Canopy lost is not run again by the one after it", () => {
+  const cards = [card(1), card(2, [1])];
+  const all = steps(cards, [did(1, "review")], new Set(), 0);
+  expect(toRun(2, all)).toEqual([2]);
+});
+
 test("the line of a task is plain text", () => {
   expect(plain("## Findings\n\nSee **two** `forms` in [the doc](x.md)")).toBe(
     "Findings See two forms in the doc",

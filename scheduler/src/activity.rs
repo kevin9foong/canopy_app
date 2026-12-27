@@ -25,7 +25,8 @@ impl Store {
                 ELSE coalesce(json_extract(r.body,'$.outputs.output'), json_extract(r.body,'$.outputs.stdout'))
               END, 1, 600)
              FROM attempts a LEFT JOIN results r ON r.attempt=a.id
-             WHERE a.id IN (SELECT max(id) FROM attempts GROUP BY task) ORDER BY a.task",
+             WHERE a.id IN (SELECT max(id) FROM attempts GROUP BY task)
+               AND a.task NOT IN removed ORDER BY a.task",
         )?;
         let mut rows = stmt.query([])?;
         let mut items = vec![];

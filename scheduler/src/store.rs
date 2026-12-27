@@ -415,7 +415,8 @@ pub(crate) fn occupied(db: &Connection, resource: &str, agent: bool) -> Result<b
     let mut query = db.prepare_cached(
         "SELECT w.resource,json_extract(v.body,'$.provider')!='shell' FROM writers w
          JOIN attempts a ON a.id=w.attempt JOIN revisions v ON v.task=a.task AND v.revision=a.revision
-         LEFT JOIN results r ON r.attempt=w.attempt WHERE r.attempt IS NULL",
+         LEFT JOIN results r ON r.attempt=w.attempt
+         WHERE r.attempt IS NULL AND a.task NOT IN removed",
     )?;
     let path = Path::new(resource);
     let mut rows = query.query([])?;

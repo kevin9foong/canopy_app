@@ -1,7 +1,11 @@
 // Generated from src/progress.rs
 export type ProgressActionV1 = { "kind": "list" } | { "kind": "details", id: number, };
 export type OutputV1 = { name: string, text: string, };
-export type AttemptV1 = { id: number, run: number, revision: number, session: string, turn: string, status: string, started: string, finished: string, evidence: Array<string>, checks: Array<string>, outputs: Array<OutputV1>, artifacts: Array<string>, inputs: Array<string>, };
+export type AttemptV1 = { id: number, run: number, revision: number, 
+/**
+ * The tool and the folder of this session. The task can have changed.
+ */
+provider: string, cwd: string, session: string, turn: string, status: string, started: string, finished: string, evidence: Array<string>, checks: Array<string>, outputs: Array<OutputV1>, artifacts: Array<string>, inputs: Array<string>, };
 export type ActivityV1 = { id: number, status: string, 
 /**
  * One line: what the agent does now, its answer, or what went wrong.

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { followers } from "./flow";
+import { before, followers } from "./flow";
 import { AgentMark } from "./flow-chart";
 import { agentName } from "./task-panel";
 
@@ -103,16 +103,28 @@ export function TaskEditor({
         ? source.provider
         : agents[0]),
   );
-  const [picked, setPicked] = useState<number[]>(
-    () => old?.dependencies ?? (after === undefined ? [] : [after]),
+  const [picked, setPicked] = useState<number[]>(() =>
+    old
+      ? before(old).filter((id) => cards.some((c) => c.id === id))
+      : after === undefined
+        ? []
+        : [after],
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const agent = provider !== "shell";
   const late = card ? followers(card.id, cards) : new Set<number>();
-  const others = cards.filter((c) => c.id !== card?.id && !late.has(c.id));
+  const mine = cards.filter((c) => c.draft.project === project);
+  // A task saved by an earlier version can wait for one of another project.
+  const [kept] = useState(picked);
+  const others = cards.filter(
+    (c) =>
+      c.id !== card?.id &&
+      !late.has(c.id) &&
+      (c.draft.project === project || kept.includes(c.id)),
+  );
   const places = [
-    ...new Set([...folders, ...cards.map((c) => c.draft.cwd)]),
+    ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
   ].filter(Boolean);
 
   useLayoutEffect(() => prompt.current?.focus(), []);

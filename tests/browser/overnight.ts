@@ -53,6 +53,7 @@ export function overnight(client: Client): SessionManager {
   function start() {
     for (const { id, at } of [...waiting]) {
       const { draft } = cards.find((c) => c.id === id)!;
+      const { provider, cwd } = draft;
       const ready = draft.dependencies.every((d) => last(d)?.status === "done");
       if (at > Date.now() || !ready) continue;
       waiting = waiting.filter((w) => w.id !== id);
@@ -61,6 +62,8 @@ export function overnight(client: Client): SessionManager {
         id: attempts.length + 1,
         run: attempts.length + 1,
         revision: 1,
+        provider,
+        cwd,
         session: "session-" + id,
         turn: "",
         status: "running",

@@ -21,6 +21,9 @@ pub struct AttemptV1 {
     id: u32,
     run: u32,
     revision: u32,
+    /// The tool and the folder of this session. The task can have changed.
+    provider: String,
+    cwd: String,
     session: String,
     turn: String,
     status: String,
@@ -83,7 +86,10 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
     let attempt = db.attempt(id)?;
     let outcome = db.outcome(id)?;
     let state = status(db, id, outcome.as_ref().map(|o| &o.status), active)?;
+    let task = db.task(attempt.key)?;
     let mut row = AttemptV1 {
+        provider: task.provider.clone(),
+        cwd: task.cwd.clone(),
         id: id.try_into()?,
         run: attempt.run.try_into()?,
         revision: attempt.key.revision.try_into()?,
@@ -128,7 +134,7 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
     }
     let reuse = db.selection(attempt.run)?.reuse;
     if !reuse.is_empty() {
-        for source in db.task(attempt.key)?.prerequisites() {
+        for source in task.prerequisites() {
             if let Some(pin) = reuse.get(&source) {
                 row.inputs
                     .push(format!("Reused task #{source} ← attempt #{pin}"));

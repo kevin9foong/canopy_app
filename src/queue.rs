@@ -30,6 +30,8 @@ pub enum QueueActionV1 {
 struct Live {
     run: Option<Id>,
     stop: Arc<AtomicBool>,
+    folder: PathBuf,
+    agent: bool,
 }
 #[derive(Default)]
 struct Work {
@@ -120,24 +122,37 @@ fn ready(
     key: Key,
     task: &canopy_scheduler::Task,
     work: &Work,
-) -> Result<Option<Selection>> {
+) -> Result<Option<(Selection, PathBuf)>> {
     let mut selection = Selection::new(vec![key]);
     for source in task.prerequisites() {
         if work.live.contains_key(&source) || work.waiting.iter().any(|(id, _)| *id == source) {
             return Ok(None);
         }
-        let Some(&latest) = db.attempt_ids(source)?.first() else {
-            return Ok(None);
-        };
-        if db.latest_success(source)? != Some(latest) || db.is_stale(latest)? {
-            return Ok(None);
+        let latest = db.attempt_ids(source)?.first().copied();
+        match latest {
+            Some(id) if db.latest_success(source)? == latest && !db.is_stale(id)? => {
+                selection.reuse.insert(source, id);
+            }
+            // Nobody can run a removed task again, so waiting would not end.
+            _ => {
+                head(db, source).ok().context(
+                    "The result of a removed task is out of date. Edit this task and save it.",
+                )?;
+                return Ok(None);
+            }
         }
-        selection.reuse.insert(source, latest);
     }
     let folder = canopy_orchestration::workspace_identity(&task.cwd)?;
+    // A task that just started has not claimed its folder in the store yet.
+    let (path, agent) = (Path::new(&folder), task.provider != "shell");
+    if work.live.values().any(|live| {
+        !(agent && live.agent) && (path.starts_with(&live.folder) || live.folder.starts_with(path))
+    }) {
+        return Ok(None);
+    }
     Ok(db
-        .folder_free(&folder, task.provider != "shell")?
-        .then_some(selection))
+        .folder_free(&folder, agent)?
+        .then_some((selection, folder.into())))
 }
 fn head(db: &Store, task: Id) -> Result<Key> {
     let board = db.board()?;
@@ -306,7 +321,7 @@ fn work_on(shared: Shared, path: PathBuf, task: Id, selection: Selection, stop: 
     let mut work = shared.0.lock().unwrap();
     work.live.remove(&task);
     if let Err(error) = result {
-        work.problems.insert(task, error.to_string());
+        work.problems.insert(task, format!("{error:#}"));
     }
     shared.1.notify_all();
 }
@@ -329,26 +344,29 @@ fn dispatch(shared: Shared, path: PathBuf) {
             work = shared.1.wait(work).unwrap();
             continue;
         }
+        // One time for the whole pass, so a task cannot become due unseen.
+        let time = now();
         match Store::open(&path) {
             Ok(db) => {
                 for (task, at) in work.waiting.clone() {
                     if work.live.len() >= PLACES {
                         break;
                     }
-                    if at > now() {
+                    if at > time {
                         continue;
                     }
                     let next = head(&db, task).and_then(|key| {
                         let body = db.task(key)?;
                         validate(&body)?;
-                        ready(&db, key, &body, &work)
+                        let next = ready(&db, key, &body, &work)?;
+                        Ok(next.map(|(selection, folder)| (selection, folder, body.provider)))
                     });
-                    let selection = match next {
+                    let (selection, folder, provider) = match next {
                         Ok(None) => continue,
-                        Ok(Some(selection)) => selection,
+                        Ok(Some(next)) => next,
                         Err(error) => {
                             work.waiting.retain(|(id, _)| *id != task);
-                            work.problems.insert(task, error.to_string());
+                            work.problems.insert(task, format!("{error:#}"));
                             continue;
                         }
                     };
@@ -359,6 +377,8 @@ fn dispatch(shared: Shared, path: PathBuf) {
                         Live {
                             run: None,
                             stop: stop.clone(),
+                            folder,
+                            agent: provider != "shell",
                         },
                     );
                     let (shared, path) = (shared.clone(), path.clone());
@@ -367,13 +387,13 @@ fn dispatch(shared: Shared, path: PathBuf) {
             }
             Err(error) => {
                 for (task, _) in std::mem::take(&mut work.waiting) {
-                    work.problems.insert(task, error.to_string());
+                    work.problems.insert(task, format!("{error:#}"));
                 }
             }
         }
         // Finished work and new requests wake this up. Only a start time and
         // a folder that another task holds need a look at the clock.
-        if work.live.is_empty() && work.waiting.iter().all(|(_, at)| *at <= now()) {
+        if work.live.is_empty() && work.waiting.iter().all(|(_, at)| *at <= time) {
             break;
         }
         work = shared
@@ -453,6 +473,21 @@ impl Runner {
         self.work.1.notify_all();
     }
 
+    /// A saved or removed task can free the tasks that wait for it.
+    pub fn board(
+        &self,
+        path: &Path,
+        action: crate::board::BoardActionV1,
+    ) -> Result<Vec<crate::board::CardV1>> {
+        let mut store = self.open(path)?;
+        if let crate::board::BoardActionV1::Remove { id } = action {
+            self.idle(id.into())?;
+        }
+        let cards = crate::board::apply(&mut store, action)?;
+        self.wake(path);
+        Ok(cards)
+    }
+
     pub fn request(&self, path: PathBuf, action: QueueActionV1) -> Result<()> {
         let db = self.open(&path)?;
         match action {
@@ -464,6 +499,16 @@ impl Runner {
                 }
                 let mut work = self.work.0.lock().unwrap();
                 ensure!(!work.stopped, "Canopy is closing");
+                for id in ids.iter().map(|id| Id::from(*id)) {
+                    // It still holds its folder, so the person decides first.
+                    let last = db.attempt_ids(id)?.first().copied();
+                    let open = last.map(|id| db.outcome(id)).transpose()?;
+                    ensure!(
+                        !matches!(open, Some(None)) || work.live.contains_key(&id),
+                        "Check how “{}” ended first",
+                        db.task(head(&db, id)?)?.title
+                    );
+                }
                 for id in ids.into_iter().map(Id::from) {
                     if work.live.contains_key(&id) {
                         continue;
@@ -772,6 +817,29 @@ impl Page {
         task.dependencies = after.to_vec();
         Ok(self.runner.open(&self.path)?.create(task)?.task)
     }
+    /// What the page does when a person removes or saves a task.
+    fn board(&self, action: crate::board::BoardActionV1) -> Result<Vec<crate::board::CardV1>> {
+        self.runner.board(&self.path, action)
+    }
+    fn remove(&self, id: Id) -> Result<()> {
+        let id = id as u32;
+        self.board(crate::board::BoardActionV1::Remove { id })?;
+        Ok(())
+    }
+    /// Canopy ends while the task runs, and starts again.
+    #[cfg(unix)]
+    fn crash(&mut self, id: Id) -> Result<()> {
+        let mut db = self.runner.open(&self.path)?;
+        let key = head(&db, id)?;
+        let run = db.start_selected(Selection::new(vec![key]))?;
+        let folder = canopy_orchestration::workspace_identity(&db.task(key)?.cwd)?;
+        let paths = BTreeMap::from([(key, folder)]);
+        let attempt = db.claim_workspace(run, now(), &paths)?.context("claim")?;
+        db.begin_send(attempt, now())?;
+        db.acknowledge(attempt, "shell/1", now())?;
+        self.runner = Runner::default();
+        Ok(())
+    }
     fn run(&self, ids: &[Id], at: Option<i64>) -> Result<()> {
         let ids = ids.iter().map(|id| *id as u32).collect();
         let at = at.map(|at| at.to_string());
@@ -915,7 +983,71 @@ fn a_task_that_can_never_run_is_refused_by_name() -> Result<()> {
     task.cwd = page.dir.join("missing").to_string_lossy().into_owned();
     db.create(task)?;
     let error = page.run(&[1], None).unwrap_err();
-    assert_eq!(error.to_string(), "“Lost” cannot run");
+    assert_eq!(
+        format!("{error:#}").split(": ").take(2).collect::<Vec<_>>(),
+        [
+            "“Lost” cannot run",
+            "Choose a folder that exists, by its full path"
+        ]
+    );
     assert!(page.states()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn removing_or_editing_what_a_task_waits_for_lets_it_start() -> Result<()> {
+    let page = Page::new("free")?;
+    let failed = page.add("cd ready", &[])?;
+    let next = page.add("echo next", &[failed])?;
+    let last = page.add("echo last", &[failed])?;
+    page.run(&[failed, next, last], None)?;
+    page.settle()?;
+    let cards = page.board(crate::board::BoardActionV1::List)?;
+    let mut draft = serde_json::to_value(&cards[1])?["draft"].take();
+    draft["dependencies"] = serde_json::json!([]);
+    page.board(serde_json::from_value(serde_json::json!({
+        "kind": "save", "id": next, "revision": 1, "draft": draft
+    }))?)?;
+    let free = states(&[(1, "failed"), (2, "done"), (3, "queued")]);
+    assert_eq!(page.settle()?, free);
+    page.remove(failed)?;
+    // A removed task is not a reason to look at the page.
+    assert_eq!(page.settle()?, states(&[(2, "done"), (3, "done")]));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_cut_off_by_a_crash_waits_for_the_person_and_can_be_removed() -> Result<()> {
+    let mut page = Page::new("cut")?;
+    let cut = page.add("echo cut", &[])?;
+    let next = page.add("echo next", &[cut])?;
+    page.crash(cut)?;
+    assert_eq!(page.states()?, states(&[(1, "review")]));
+    let error = page.run(&[cut, next], None).unwrap_err();
+    assert_eq!(error.to_string(), "Check how “echo cut” ended first");
+    page.run(&[next], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "review"), (2, "queued")]));
+    // Its folder is free again, also for tasks that did not wait for it.
+    page.remove(cut)?;
+    assert_eq!(page.settle()?, states(&[(2, "done")]));
+    Ok(())
+}
+
+#[test]
+fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
+    let page = Page::new("old")?;
+    let first = page.add("echo first", &[])?;
+    let middle = page.add("echo middle", &[first])?;
+    let last = page.add("echo last", &[middle])?;
+    page.run(&[first, middle, last], None)?;
+    page.settle()?;
+    page.remove(middle)?;
+    page.run(&[last], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (3, "done")]));
+    page.run(&[first], None)?;
+    page.settle()?;
+    page.run(&[last], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (3, "failed")]));
     Ok(())
 }

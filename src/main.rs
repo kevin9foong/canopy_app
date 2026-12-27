@@ -97,7 +97,8 @@ async fn queue_action(
     })
     .await
     .map_err(|_| "Queue unavailable".to_owned())?
-    .map_err(|e| e.to_string())
+    // With the reason, such as a folder that is not there.
+    .map_err(|e| format!("{e:#}"))
 }
 #[tauri::command]
 async fn board_action(
@@ -108,13 +109,7 @@ async fn board_action(
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
         let runner = window.state::<queue::Runner>();
-        let mut store = runner
-            .open(&path)
-            .map_err(|_| "Cannot open task database".to_owned())?;
-        if let board::BoardActionV1::Remove { id } = action {
-            runner.idle(id.into()).map_err(|e| e.to_string())?;
-        }
-        board::apply(&mut store, action).map_err(|e| e.to_string())
+        runner.board(&path, action).map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "Board unavailable".to_owned())?

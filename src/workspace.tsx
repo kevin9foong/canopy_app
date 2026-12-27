@@ -241,13 +241,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       });
   }, [native, catalog, layouts]);
   const bindings = new Map(projects.bindings.map((b) => [b.id, b]));
-  const sections = [undefined, ...projects.projects].map((project) => ({
+  // The tabs of no project come first, and then those of each project, folder
+  // by folder. The strip and the keys take the same order, and so does
+  // `beside` in registry.rs.
+  const tabsIn = (project?: number, folder?: number) =>
+    rawGroups.filter((g) => {
+      const binding = bindings.get(g.id);
+      return binding?.project === project && binding?.folder === folder;
+    });
+  const scratch = tabsIn();
+  const sections = projects.projects.map((project) => ({
     project,
-    groups: rawGroups.filter(
-      (g) => bindings.get(g.id)?.project === project?.id,
-    ),
+    folders: project.folders.map((path, folder) => ({
+      path,
+      label: folderLabel(project.folders, folder),
+      tabs: tabsIn(project.id, folder),
+    })),
   }));
-  const groups = sections.flatMap((section) => section.groups);
+  const groups = [
+    ...scratch,
+    ...sections.flatMap(({ folders }) => folders.flatMap(({ tabs }) => tabs)),
+  ];
   const group = groups.find((g) => g.ids.includes(active!));
   const unread = new Set(
     catalog?.sessions.filter((s) => s.unread && !s.ended).map((s) => s.id),
@@ -305,14 +319,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (heard) attention();
     // Only a change of the panes with a bell asks again.
   }, [heard]);
-  const compatible = (id: number) => {
-    const source = bindings.get(active!);
-    const destination = bindings.get(id);
-    return (
-      source?.project === destination?.project &&
-      source?.folder === destination?.folder
-    );
+  // The folder of a project that a tab is in.
+  const placeOf = (id: number) => {
+    const binding = bindings.get(id);
+    return binding && binding.project + "/" + binding.folder;
   };
+  const compatible = (id: number) => placeOf(id) === placeOf(active!);
   const views = useMemo(
     () =>
       new Map<
@@ -1045,7 +1057,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           void apply({ kind: "assign", id, project, folder })
       : undefined,
   );
-  const over = held?.over;
   const showGroup = (id: number) => {
     const tab = groups.find((g) => g.id === id);
     void change((tab && lastOf(tab.ids)) ?? id);
@@ -1064,7 +1075,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       bell: g.ids.some((pane) => bells.has(pane)),
       ended: !!g.ended,
       panes: g.ids.length,
-      section: binding?.project,
+      section: placeOf(g.id),
     };
   };
   // A tab opens at the pane that rang, or else at the one with new output.
@@ -1175,10 +1186,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return (
           manager.reorder &&
           (() => {
-            // A tab moves among the tabs of its project. At the edge it
-            // stays where it is.
-            const project = (g: { id: number }) => bindings.get(g.id)?.project;
-            const mates = groups.filter((g) => project(g) === project(group));
+            // A tab moves among the tabs of its folder. At the edge it stays
+            // where it is.
+            const mates = groups.filter(
+              (g) => placeOf(g.id) === placeOf(group.id),
+            );
             const step = id === "group.move-up" ? -1 : 1;
             if (mates[mates.indexOf(group) + step])
               void apply({ kind: "reorder", id: active, step });
@@ -1351,49 +1363,121 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
     </span>
   );
-  // An empty Scratch says nothing in a window with no tab.
-  const listed = empty ? sections.filter(({ project }) => project) : sections;
+  const terminalRow = (entry: (typeof groups)[number]) => {
+    const { id } = entry;
+    const tab = tabOf(entry);
+    const { label } = tab;
+    return (
+      <div
+        key={id}
+        className="terminal-row"
+        data-held={held?.id === id || undefined}
+      >
+        <button
+          ref={id === group?.id ? selected : null}
+          {...dragRow(id, label, {
+            project: bindings.get(id)?.project,
+            folder: bindings.get(id)?.folder,
+          })}
+          aria-current={id === group?.id ? "true" : undefined}
+          data-tab={id}
+          data-ended={tab.ended || undefined}
+          aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
+          title={tabHint(tab)}
+          aria-label={label}
+          aria-description={tabDescription(tab)}
+          disabled={switching}
+          onClick={() => showTab(id)}
+          // A row does what a tab does: a middle click closes
+          // it, a double-click asks for its name, and a
+          // right-click or the menu key opens its menu.
+          onAuxClick={(event) => {
+            if (event.button === 1 && native) closeGroup(id);
+          }}
+          onDoubleClick={() => {
+            const target = groups.find((g) => g.id === id);
+            if (manager.rename && target) renameGroup(target);
+          }}
+          onContextMenu={(event) => {
+            if (!native || event.shiftKey) return;
+            event.preventDefault();
+            tabMenu(id, event.clientX, event.clientY);
+          }}
+          onKeyDown={(event) => {
+            if (
+              !native ||
+              !(
+                event.key === "ContextMenu" ||
+                (event.key === "F10" && event.shiftKey)
+              )
+            )
+              return;
+            event.preventDefault();
+            const box = event.currentTarget.getBoundingClientRect();
+            tabMenu(id, box.right, box.top);
+          }}
+        >
+          {/* The sign has a place of its own, so no name moves. */}
+          <span className="tab-sign">
+            <TabSign {...tab} />
+          </span>
+          <span className="tab-label">{label}</span>
+          <TabPanes {...tab} />
+        </button>
+        {native && (
+          <button
+            className="close-terminal"
+            aria-label={"Close " + label}
+            title="Close tab"
+            tabIndex={-1}
+            disabled={switching}
+            onClick={() => closeGroup(id)}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="m4.5 4.5 7 7m0-7-7 7" />
+            </svg>
+          </button>
+        )}
+      </div>
+    );
+  };
+  const over = held?.over;
   const sidebar = (
     <nav
       aria-label="Terminals"
       aria-keyshortcuts="Control+PageUp Control+PageDown"
       data-dragging={!!held || undefined}
     >
-      {manager.project && (
-        <button
-          className="new-project"
-          disabled={switching}
-          aria-haspopup="dialog"
-          onClick={() => showProjectDialog({ kind: "new" })}
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 16">
-            <path d="M8 2v12M2 8h12" />
-          </svg>
-          New project…
-        </button>
-      )}
-      {listed.map(({ project, groups }) => (
+      {/* An empty Scratch says nothing in a window with no tab. */}
+      {!empty && (
         <div
-          key={project?.id ?? "scratch"}
           className="project-section"
-          data-project={project?.id ?? ""}
+          data-project=""
+          data-drop={(over && over.project === undefined) || undefined}
+        >
+          <h2>
+            {metadataMissing
+              ? "Unverified terminals"
+              : manager.project
+                ? "Scratch"
+                : "Terminals"}
+          </h2>
+          {scratch.map(terminalRow)}
+        </div>
+      )}
+      {sections.map(({ project, folders }) => (
+        <div
+          key={project.id}
+          className="project-section"
+          data-project={project.id}
           data-drop={
-            (over &&
-              over.project === project?.id &&
-              over.folder === undefined) ||
+            (over?.project === project.id && over.folder === undefined) ||
             undefined
           }
         >
           <div className="project-heading">
-            <h2 title={project?.name}>
-              {project?.name ??
-                (metadataMissing
-                  ? "Unverified terminals"
-                  : manager.project
-                    ? "Scratch"
-                    : "Terminals")}
-            </h2>
-            {project && manager.editProject && (
+            <h2 title={project.name}>{project.name}</h2>
+            {manager.editProject && (
               <button
                 className="edit-project"
                 aria-label={"Edit project " + project.name}
@@ -1408,129 +1492,55 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               </button>
             )}
           </div>
-          {project?.folders.length === 0 && (
-            <p className="empty-project">No folders</p>
-          )}
-          {project?.folders.map((path, folder) => {
-            const label = folderLabel(project.folders, folder);
-            return (
+          {folders.length === 0 && <p className="empty-project">No folders</p>}
+          {folders.map(({ path, label, tabs }, folder) => (
+            <div
+              key={folder}
+              className="project-folder"
+              data-folder={folder}
+              data-drop={
+                (over?.project === project.id && over.folder === folder) ||
+                undefined
+              }
+            >
               <button
-                key={folder}
-                title={path}
-                aria-label={"Open " + label}
+                title={`New tab in ${label}\n${path}`}
+                aria-label={"New tab in " + label}
                 className="open-folder"
-                data-folder={folder}
-                data-drop={
-                  (over?.project === project.id && over.folder === folder) ||
-                  undefined
-                }
                 disabled={switching}
-                onClick={() =>
-                  void apply({ kind: "open", project: project.id, folder })
-                }
+                onClick={(event) => {
+                  // A double-click asks for one tab, which keeps the keyboard.
+                  if (event.detail > 1) focus();
+                  else
+                    void apply({ kind: "open", project: project.id, folder });
+                }}
               >
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M1.5 3h5l2 2h6v8h-13z" />
                 </svg>
-                <div className="folder-name">{label}</div>
+                <span className="tab-label">{label}</span>
                 <svg aria-hidden="true" viewBox="0 0 16 16">
                   <path d="M8 3v10M3 8h10" />
                 </svg>
               </button>
-            );
-          })}
-          {groups.map((entry) => {
-            const { id } = entry;
-            const tab = tabOf(entry);
-            const { label } = tab;
-            const folder = bindings.get(id)?.folder;
-            return (
-              <div
-                key={id}
-                className="terminal-row"
-                data-held={held?.id === id || undefined}
-              >
-                <button
-                  ref={id === group?.id ? selected : null}
-                  {...dragRow(id, label, {
-                    project: project?.id,
-                    folder,
-                  })}
-                  aria-current={id === group?.id ? "true" : undefined}
-                  data-tab={id}
-                  data-ended={tab.ended || undefined}
-                  aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
-                  title={tabHint(tab)}
-                  aria-label={label}
-                  aria-description={tabDescription(tab)}
-                  disabled={switching}
-                  onClick={() => showTab(id)}
-                  // A row does what a tab does: a middle click closes
-                  // it, a double-click asks for its name, and a
-                  // right-click or the menu key opens its menu.
-                  onAuxClick={(event) => {
-                    if (event.button === 1 && native) closeGroup(id);
-                  }}
-                  onDoubleClick={() => {
-                    const target = groups.find((g) => g.id === id);
-                    if (manager.rename && target) renameGroup(target);
-                  }}
-                  onContextMenu={(event) => {
-                    if (!native || event.shiftKey) return;
-                    event.preventDefault();
-                    tabMenu(id, event.clientX, event.clientY);
-                  }}
-                  onKeyDown={(event) => {
-                    if (
-                      !native ||
-                      !(
-                        event.key === "ContextMenu" ||
-                        (event.key === "F10" && event.shiftKey)
-                      )
-                    )
-                      return;
-                    event.preventDefault();
-                    const box = event.currentTarget.getBoundingClientRect();
-                    tabMenu(id, box.right, box.top);
-                  }}
-                >
-                  {/* The sign takes the place of the icon, so no name moves. */}
-                  <span className="tab-sign">
-                    {tab.bell || tab.activity ? (
-                      <TabSign {...tab} />
-                    ) : (
-                      <svg aria-hidden="true" viewBox="0 0 16 16">
-                        <path d="m2 4 4 4-4 4m6 0h6" />
-                      </svg>
-                    )}
-                  </span>
-                  <div className="folder-name">
-                    <span className="tab-label">{label}</span>
-                    {project && folder !== undefined && (
-                      <small>{folderLabel(project.folders, folder)}</small>
-                    )}
-                  </div>
-                  <TabPanes {...tab} />
-                </button>
-                {native && (
-                  <button
-                    className="close-terminal"
-                    aria-label={"Close " + label}
-                    title="Close tab"
-                    tabIndex={-1}
-                    disabled={switching}
-                    onClick={() => closeGroup(id)}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 16 16">
-                      <path d="m4.5 4.5 7 7m0-7-7 7" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            );
-          })}
+              {tabs.map(terminalRow)}
+            </div>
+          ))}
         </div>
       ))}
+      {manager.project && (
+        <button
+          className="new-project"
+          disabled={switching}
+          aria-haspopup="dialog"
+          onClick={() => showProjectDialog({ kind: "new" })}
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <path d="M8 2v12M2 8h12" />
+          </svg>
+          New project…
+        </button>
+      )}
     </nav>
   );
   const projectQuestion =

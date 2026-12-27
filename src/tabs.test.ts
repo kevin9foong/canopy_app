@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { dragSteps, slotsPassed, type Tab } from "./tabs";
 import { loadNavigation, navigationKey, saveNavigation } from "./navigation";
 
-const tab = (id: number, section?: number): Tab => ({
+const tab = (id: number, section?: string): Tab => ({
   id,
   label: "Terminal " + id,
   current: false,
@@ -14,7 +14,7 @@ const tab = (id: number, section?: number): Tab => ({
 });
 
 test("a dragged tab stays among the tabs of its section", () => {
-  const tabs = [tab(1), tab(2), tab(3), tab(4, 7), tab(5, 7)];
+  const tabs = [tab(1), tab(2), tab(3), tab(4, "7/0"), tab(5, "7/0")];
   expect(dragSteps(tabs, 0, 1)).toBe(1);
   expect(dragSteps(tabs, 0, 9)).toBe(2);
   expect(dragSteps(tabs, 2, -9)).toBe(-2);

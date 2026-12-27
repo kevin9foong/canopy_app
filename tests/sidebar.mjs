@@ -29,7 +29,7 @@ export async function sidebar(page, origin) {
   await focused(1);
   await desk("addProject", "Atlas", ["/code/atlas-web"]);
   await press("Meta+b");
-  await nav.getByRole("button", { name: "Open atlas-web" }).click();
+  await nav.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(2);
   await press("Meta+t");
   await focused(3);
@@ -141,7 +141,7 @@ export async function sidebar(page, origin) {
   assert.deepEqual(await nav.getByRole("heading").allTextContents(), ["Atlas"]);
 
   // A folder opens a terminal of its project.
-  await nav.getByRole("button", { name: "Open atlas-web" }).click();
+  await nav.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(4);
   await press("Meta+b");
   await row(4).waitFor();
@@ -167,7 +167,10 @@ export async function sidebar(page, origin) {
     section(name)
       .getByRole("button", { name: /^Terminal \d+$/ })
       .evaluateAll((nodes) => nodes.map((node) => node.ariaLabel));
-  const folder = (name) => nav.getByRole("button", { name: "Open " + name });
+  const folder = (name) =>
+    nav.locator(".project-folder").filter({
+      has: page.getByRole("button", { name: "New tab in " + name }),
+    });
   const binding = async (id) =>
     page.evaluate(
       async (id) =>
@@ -185,6 +188,10 @@ export async function sidebar(page, origin) {
   const marked = () =>
     nav.locator("[data-drop]").evaluateAll((nodes) => nodes.length);
   const ghost = page.locator(".dragged-tab");
+  const order = () =>
+    nav
+      .locator("[data-tab]")
+      .evaluateAll((rows) => rows.map((row) => row.dataset.tab));
 
   await row(4).click();
   await focused(4);
@@ -201,6 +208,35 @@ export async function sidebar(page, origin) {
   assert.equal(await binding(5), 1);
   assert.equal(await ghost.count(), 0);
   assert.equal(await row(4).getAttribute("aria-current"), "true");
+  await focused(4);
+
+  // The tab is under its folder, and that folder comes after the one before it
+  // in the strip and for the keys.
+  await folder("docs").locator('[data-tab="5"]').waitFor();
+  assert.equal(await folder("api").locator("[data-tab]").count(), 0);
+  await folder("api")
+    .getByRole("button", { name: "New tab in api" })
+    .dblclick();
+  await focused(6);
+  await page.waitForTimeout(100);
+  assert.deepEqual(await order(), ["4", "6", "5"]);
+  await press("Meta+3");
+  await focused(5);
+  await press("Meta+b");
+  await strip.waitFor();
+  assert.deepEqual(await strip.getByRole("tab").allTextContents(), [
+    "Terminal 4",
+    "Terminal 6",
+    "Terminal 5",
+  ]);
+  await press("Meta+b");
+  // A tab moves among the tabs of its folder, and this one is alone there.
+  await press("Control+Shift+PageUp");
+  assert.deepEqual(await order(), ["4", "6", "5"]);
+  await desk("idle", 6);
+  await row(6).click({ button: "middle" });
+  await row(6).waitFor({ state: "detached" });
+  await row(4).click();
   await focused(4);
 
   // Escape and a release outside the sidebar leave it where it is. So does
@@ -237,7 +273,9 @@ export async function sidebar(page, origin) {
   await page.mouse.up();
   await page.setViewportSize({ width: 1120, height: 720 });
   await section("Bare").getByLabel("Terminal 5", { exact: true }).waitFor();
-  await section("Bare").getByRole("button", { name: "Open here" }).waitFor();
+  await section("Bare")
+    .getByRole("button", { name: "New tab in here" })
+    .waitFor();
   assert.equal(await page.getByRole("alert").count(), 0);
 
   // Scratch takes it out of its project, and a plain click still selects.

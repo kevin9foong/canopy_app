@@ -166,7 +166,7 @@ async function exercise(root, scale) {
     await addProject(name, path);
     await addProject("Backlog", "");
     await nav.getByText("No folders", { exact: true }).scrollIntoViewIfNeeded();
-    await button("Open " + folder).waitFor();
+    await button("New tab in " + folder).waitFor();
     assert.equal(await nav.locator("[data-tab]").count(), 1);
     await capture("projects");
 

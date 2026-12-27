@@ -6,6 +6,7 @@ import {
   terminalOptions,
 } from "./settings";
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -165,6 +166,12 @@ export function App({
   useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
   const [notice, setNotice] = useState("");
+  // A key that had nothing to do says so for a moment.
+  const [hint, setHint] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHint(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [hint]);
   useLayoutEffect(() => {
     const node = host.current!;
     // Some named colours are faint on their background. The terminal lifts
@@ -679,14 +686,17 @@ export function App({
       const size = term.options.fontSize ?? loadSettings().fontSize;
       switch (command) {
         case "terminal.prompt-previous":
-        case "terminal.prompt-next":
-          // Without a mark to jump to, the keys belong to the program.
-          if (
-            event.target === term.textarea &&
-            prompts.jump(command === "terminal.prompt-previous" ? -1 : 1)
-          )
-            taken();
+        case "terminal.prompt-next": {
+          if (event.target !== term.textarea) return;
+          const previous = command === "terminal.prompt-previous";
+          const found = prompts.jump(previous ? -1 : 1);
+          // A program that has the whole screen gets the key.
+          if (found === undefined) return;
+          taken();
+          if (!found)
+            setHint(previous ? "No earlier prompt." : "No later prompt.");
           return;
+        }
         case "terminal.font-bigger":
         case "terminal.font-smaller":
         case "terminal.font-reset":
@@ -865,6 +875,7 @@ export function App({
         {status}
       </span>
       {notice && <span role="alert">{notice}</span>}
+      {hint && <span role="status">{hint}</span>}
       {meters}
       <button
         ref={quit}

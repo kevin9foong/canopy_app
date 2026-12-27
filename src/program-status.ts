@@ -13,6 +13,7 @@ export function programStatus(term: Terminal, blocked: () => void) {
   return term.parser.registerOscHandler(7501, (data) => {
     if (data === "?") term.input(statusReply, false);
     else if (/(^|:)\s*state\s*=\s*blocked\s*(:|$)/.test(data)) blocked();
-    return true;
+    // The marks of the prompts read the reports too.
+    return false;
   });
 }

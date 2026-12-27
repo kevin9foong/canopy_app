@@ -2,8 +2,17 @@ import type { IMarker, Terminal } from "@xterm/xterm";
 
 const limit = 1000;
 
+// How a row starts that has the field for a prompt of Claude Code or Codex, or
+// a prompt that they printed.
+const field = /^[❯›](\s|$)/;
+const printed = /^[❯›]\s\S/;
+
 export function promptMarks(term: Terminal) {
   let marks: IMarker[] = [];
+  // Above the first prompt of an agent, and above those of its later turns.
+  // They are not among the marks of the shell, which say what a command
+  // printed.
+  let turns: IMarker[] = [];
   // Where the output of the last command starts (OSC 133 C), and the prompt
   // that came after it. No prompt yet: the command still runs.
   let output: IMarker | undefined;
@@ -34,11 +43,60 @@ export function promptMarks(term: Terminal) {
     return false;
   });
 
-  function clear() {
-    for (const mark of marks) {
-      if (!mark.isDisposed) mark.dispose();
+  // An agent marks no prompts, but it says when it starts to work (OSC 7501).
+  const reports = term.parser.registerOscHandler(7501, (data) => {
+    if (/(^|:)\s*state\s*=\s*working\s*(:|$)/.test(data)) markTurn();
+    return false;
+  });
+
+  const text = (line: number) =>
+    term.buffer.active.getLine(line)?.translateToString(true) ?? "";
+
+  // The prompt is still in the field, at the cursor. The agent then prints it
+  // near that place and moves the field down, with every mark on it. So mark
+  // the last text above the field, which stays.
+  function markTurn() {
+    const { type, baseY, cursorY } = term.buffer.active;
+    if (type !== "normal") return;
+    const cursor = baseY + cursorY;
+    let line = cursor;
+    while (line > baseY && !field.test(text(line))) line--;
+    if (!field.test(text(line))) return;
+    // The field has a line, which can hold a name, or blank rows above it.
+    while (line > 0 && /^\s*(─{3}.*)?$/.test(text(--line)));
+    const mark = term.registerMarker(line - cursor);
+    if (mark) turns.push(mark);
+    if (turns.length > limit) turns.shift()?.dispose();
+  }
+
+  const live = (all: IMarker[]) =>
+    all.filter((mark) => !mark.isDisposed).map((mark) => mark.line);
+
+  // The rows of the prompts that agents printed. An agent talks from its first
+  // turn to the next prompt of the shell. Its prompts are read there, because
+  // it says nothing of one that a person sent while it worked.
+  function agentPrompts(last: number) {
+    const buffer = term.buffer.active;
+    const shell = live(marks);
+    const rows: number[] = [];
+    let end = -1;
+    // A mark goes, and its line is -1, when its row left the buffer, or when
+    // the agent cleared the buffer to print its talk again, as Codex does for
+    // a new width. The talk then starts at the first row.
+    for (const start of turns.map((mark) => mark.line).sort((a, b) => a - b)) {
+      if (start < end) continue;
+      end = Math.min(last + 1, ...shell.filter((line) => line > start));
+      for (let line = Math.max(start, 0); line < end; line++)
+        if (printed.test(buffer.getLine(line)!.translateToString(false, 0, 3)))
+          rows.push(line);
     }
+    return rows;
+  }
+
+  function clear() {
+    for (const mark of [...marks, ...turns]) mark.dispose();
     marks = [];
+    turns = [];
     output?.dispose();
     output = ended = undefined;
   }
@@ -53,35 +111,35 @@ export function promptMarks(term: Terminal) {
     /** Clear the terminal. It keeps the row of the cursor and drops every
      * mark, also the one of the prompt that this row is a part of. */
     clearTerminal() {
-      const live = () => marks.some((mark) => !mark.isDisposed);
+      const some = () => live(marks).length > 0;
       const running = output && !ended;
-      const prompt = term.buffer.active.type === "normal" && !running && live();
+      const prompt = term.buffer.active.type === "normal" && !running && some();
       term.clear();
-      if (!prompt || live()) return;
+      if (!prompt || some()) return;
       const mark = term.registerMarker();
       marks = mark ? [mark] : [];
     },
-    jump(direction: -1 | 1): boolean {
+    /** Scroll to the previous (-1) or the next prompt. After the last one
+     * comes the end of the output. False: there is none. Undefined: a program
+     * has the whole screen, and the key is for it. */
+    jump(direction: -1 | 1): boolean | undefined {
       const buffer = term.buffer.active;
-      if (buffer.type !== "normal") return false;
+      if (buffer.type !== "normal") return;
       const { baseY, viewportY } = buffer;
-      if (baseY === 0) return false;
 
       // Marker lines move with xterm's buffer. Cursor movement can also
       // place a newer prompt above an older one.
-      let usable = false;
-      let target = direction === 1 ? baseY : -1;
-      for (const mark of marks) {
-        const line = mark.line;
-        if (mark.isDisposed || line < 0 || line > baseY) continue;
-        usable = true;
-        if (direction === -1 && line < viewportY)
-          target = Math.max(target, line);
-        if (direction === 1 && line > viewportY)
-          target = Math.min(target, line);
-      }
-      if (!usable) return false;
-      if (target >= 0 && target !== viewportY) term.scrollToLine(target);
+      const lines = [...live(marks), ...agentPrompts(baseY)].filter(
+        (line) => line >= 0 && line <= baseY,
+      );
+      const target =
+        direction === -1
+          ? Math.max(...lines.filter((line) => line < viewportY))
+          : lines.length > 0 && viewportY < baseY
+            ? Math.min(baseY, ...lines.filter((line) => line > viewportY))
+            : -Infinity;
+      if (target < 0) return false;
+      term.scrollToLine(target);
       return true;
     },
     /** The buffer lines that the last finished command printed: from the
@@ -102,6 +160,7 @@ export function promptMarks(term: Terminal) {
     clear,
     dispose() {
       handler.dispose();
+      reports.dispose();
       reset.dispose();
       clear();
     },

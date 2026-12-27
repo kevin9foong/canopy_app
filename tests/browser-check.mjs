@@ -190,24 +190,18 @@ async function scenario(browser, files) {
     [],
   );
 
-  const passUp = async (screen, count) => {
-    await screen.waitFor();
-    await page.keyboard.press("Control+Shift+ArrowUp");
-    await advance(25);
-    assert.deepEqual(
-      (await inspect()).requests.filter((r) => r.kind === "input"),
-      Array.from({ length: count }, () => ({
-        kind: "input",
-        data: "\x1b[1;6A",
-      })),
-    );
-    await screen.waitFor();
-  };
   await page.evaluate(() =>
     window.canopyFixture.output("\x1b[?1049h\x1b[HAlternate screen"),
   );
   await advance(25);
-  await passUp(lines.first().filter({ hasText: "Alternate screen" }), 1);
+  // A program that has the whole screen gets the key.
+  await lines.first().filter({ hasText: "Alternate screen" }).waitFor();
+  await page.keyboard.press("Control+Shift+ArrowUp");
+  await advance(25);
+  const inputs = async () =>
+    (await inspect()).requests.filter((r) => r.kind === "input");
+  const passed = [{ kind: "input", data: "\x1b[1;6A" }];
+  assert.deepEqual(await inputs(), passed);
   await page.evaluate(() => window.canopyFixture.output("\x1b[?1049l"));
   await advance(25);
   await bottom.waitFor();
@@ -221,7 +215,40 @@ async function scenario(browser, files) {
     "\x1bc" + noise + "\r\n" + noise + "\r\nAfter reset",
   );
   await advance(25);
-  await passUp(lines.last().filter({ hasText: "After reset" }), 2);
+  // No prompt is left, so the footer says so and the program gets no key.
+  await lines.last().filter({ hasText: "After reset" }).waitFor();
+  for (const [key, words] of [
+    ["Up", "No earlier prompt."],
+    ["Down", "No later prompt."],
+  ]) {
+    await page.keyboard.press("Control+Shift+Arrow" + key);
+    const hint = page.locator("footer").getByText(words, { exact: true });
+    await hint.waitFor();
+    await advance(25);
+    assert.deepEqual(await inputs(), passed);
+    await capture("no-prompt-" + key.toLowerCase());
+    await hint.waitFor({ state: "detached" });
+  }
+
+  // Claude Code marks no prompts. The keys go to those that it printed.
+  const talk = await readFile("tests/fixtures/claude-inline.vt", "utf8");
+  await page.evaluate((data) => window.canopyFixture.output(data), talk);
+  await advance(25);
+  await rows.filter({ hasText: "Resume this session" }).waitFor();
+  for (const [key, number] of [
+    ["Up", 4],
+    ["Up", 3],
+    ["Up", 2],
+    ["Up", 1],
+    ["Down", 2],
+  ]) {
+    await page.keyboard.press("Control+Shift+Arrow" + key);
+    await lines
+      .first()
+      .filter({ hasText: "❯ Prompt number " + number })
+      .waitFor();
+  }
+  await capture("agent-prompt");
 
   await live();
   await page.evaluate(() => window.canopyFixture.disconnect());

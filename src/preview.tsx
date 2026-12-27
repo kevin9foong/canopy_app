@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Contents } from "./contents";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
@@ -150,6 +151,11 @@ export function Preview({
       body.current?.focus();
     setLost("");
   }, [source]);
+  const goTo = (heading: HTMLElement) => {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView();
+  };
   // A link to another document or image opens it here.
   const opener = useRef(openFile);
   opener.current = openFile;
@@ -190,6 +196,7 @@ export function Preview({
           </small>
         </h2>
         <div>
+          <Contents body={body} of={source} goTo={goTo} />
           {image ? (
             <CopyButton
               label="Copy image"

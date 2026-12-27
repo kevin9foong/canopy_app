@@ -132,19 +132,38 @@
 .copy-button:disabled {
   opacity: 0.5;
 }
+/* The menu of the headings scrolls below its button. Over it, the second press
+   of a double-click would choose a heading. */
+.preview .pane-menu {
+  max-height: calc(88vh - 48px);
+}
+/* A long heading folds there. */
+.preview .pane-menu button {
+  padding-block: 5px;
+  line-height: 1.35;
+  text-align: start;
+}
+.preview .pane-menu [aria-current] {
+  font-weight: 600;
+}
 .preview kbd {
   margin-left: 4px;
   color: var(--muted);
   font: inherit;
 }
-/* A code block cuts off what reaches outside it. */
-.preview [role="region"] :focus-visible:not(a) {
+/* A code block cuts off what reaches outside it. A heading has the keyboard
+   only after a link to it, which put it at the top. */
+.preview-body [data-depth]:focus {
+  outline: none;
+}
+.preview [role="region"] :focus-visible:not(a, [data-depth]) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .preview-body {
   min-height: 0;
   overflow: auto;
+  scroll-padding-top: 12px;
   padding: 6px var(--gutter) 24px;
   font-size: 14px;
   line-height: 1.6;

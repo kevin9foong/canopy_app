@@ -64,7 +64,10 @@ export function Menu({
   });
   useLayoutEffect(() => {
     const menu = ref.current!;
-    menu.querySelector("button")?.focus();
+    (
+      menu.querySelector<HTMLElement>("[aria-current]") ??
+      menu.querySelector("button")
+    )?.focus();
     const dismiss = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!menu.contains(target) && !owner?.current?.contains(target))

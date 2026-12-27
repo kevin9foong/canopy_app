@@ -305,8 +305,13 @@ export function Preview({
             <kbd>{shortcutLabel(backKey(), currentPlatform(), defaults)}</kbd>
           </button>
         )}
-        <h2 id={title} className="dialog-title">
-          Preview{" "}
+        {/* A file is known by its name, which takes all the room there is. */}
+        <h2
+          id={title}
+          className="dialog-title"
+          data-file={file ? "" : undefined}
+        >
+          <span>Preview </span>
           <small title={file?.path}>
             {file ? fileName(file.path) : (source as { origin: string }).origin}
           </small>

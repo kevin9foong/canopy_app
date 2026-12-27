@@ -63,6 +63,18 @@ dialog.preview:not(.task-board) ~ .preview[open]::backdrop {
   font-size: 1em;
   font-weight: 400;
 }
+.preview header h2[data-file] > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.preview header h2[data-file] small {
+  margin: 0;
+  color: inherit;
+  font-weight: inherit;
+}
 .preview header > div {
   display: flex;
   flex-shrink: 0;

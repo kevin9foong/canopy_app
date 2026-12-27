@@ -72,6 +72,27 @@ export async function documentLinks(page, origin, capture) {
     assert.equal(await dialog.count(), 1);
     assert.equal((await back.innerText()).replace(/\s+/g, " "), label);
 
+    // The header of a small window has room for the name of the file, and a
+    // screen reader hears what the dialog is too.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 640, height: 480 });
+    const name = dialog.locator("h2 small");
+    assert.deepEqual(
+      await name.evaluate((name) => {
+        const [text, title] = [name, name.closest("h2")].map((part) =>
+          part.getBoundingClientRect(),
+        );
+        return [
+          name.innerText,
+          text.right <= title.right + 1,
+          text.left - title.left < 1,
+        ];
+      }),
+      ["plan.md", true, true],
+    );
+    await page.getByRole("dialog", { name: "Preview plan.md" }).waitFor();
+    await page.setViewportSize(size);
+
     // A link to a heading of the same document goes there. Back returns.
     const start = await place(link("Risks"));
     await link("Risks").click();

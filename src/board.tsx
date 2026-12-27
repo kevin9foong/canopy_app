@@ -25,7 +25,7 @@ import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useCovered, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
-import { currentPlatform } from "./commands";
+import { currentPlatform, pressed } from "./commands";
 import "./board.css";
 
 type BoardProps = Pick<
@@ -86,6 +86,16 @@ const ranks: Record<Phase, number> = {
   idle: 4,
   done: 5,
 };
+/** The key to the next task that needs a person, and how people read it. It is
+ * the one that goes to a terminal that needs them. */
+const nextKey =
+  currentPlatform() === "mac"
+    ? { chord: "Cmd+Shift+U", aria: "Meta+Shift+U", label: "⇧⌘U" }
+    : {
+        chord: "Ctrl+Shift+U",
+        aria: "Control+Shift+U",
+        label: "Ctrl+Shift+U",
+      };
 function Summary({
   all,
   selected,
@@ -100,10 +110,11 @@ function Summary({
   const fresh = all.filter((s) => s.fresh);
   // What waits for a person is a button that goes to the one after the task
   // that is open, or to the first.
-  const jump = (steps: Step[], words: string, title: string) =>
+  const jump = (steps: Step[], words: string, title: string, keys?: string) =>
     steps.length > 0 && (
       <button
         data-phase={steps[0].phase}
+        aria-keyshortcuts={keys}
         title={title}
         onClick={() => {
           const open = steps.findIndex((s) => s.card.id === selected);
@@ -126,7 +137,8 @@ function Summary({
       {jump(
         needs,
         needs.length === 1 ? "needs you" : "need you",
-        "Show the next task that needs you",
+        `Show the next task that needs you (${nextKey.label})`,
+        nextKey.aria,
       )}
       {jump(
         fresh,
@@ -668,6 +680,17 @@ export function Board({
         else close();
       }}
       onKeyDown={(event) => {
+        if (pressed(nextKey.chord, event.nativeEvent)) {
+          event.preventDefault();
+          event.stopPropagation();
+          // It presses the button in the header, for this project or else for
+          // another one, so that the key and the button do the same.
+          const next = event.currentTarget.querySelector<HTMLElement>(
+            '.board-summary [data-phase="needs"], .elsewhere:not([data-phase="done"])',
+          );
+          if (!event.repeat) next?.click();
+          return;
+        }
         const typing =
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||

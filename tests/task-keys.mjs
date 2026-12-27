@@ -54,6 +54,18 @@ export async function taskKeys(page, origin, capture) {
   await finish(5, "failed", "3 problems");
   await button("2 need you").waitFor();
 
+  // The key of the count goes from one task that needs a person to the next,
+  // wherever the keyboard is.
+  await press("Tab");
+  for (const name of ["Research the schema", "Run the linter"]) {
+    await press("Control+Shift+u");
+    await at(heading(name), "the next task that needs a person");
+  }
+  await press("Control+Shift+u");
+  await at(heading("Research the schema"), "the first one again");
+  await close();
+  await at(card(1), "the card of the task that the key opened");
+
   // Four keys from the count to a new run. Then on to the next one.
   await button("2 need you").focus();
   await press("Enter");
@@ -127,6 +139,22 @@ export async function taskKeys(page, origin, capture) {
   await panel("Review both").getByRole("heading").first().focus();
   await close();
   await at(card(4), "back at the card in a narrow window");
+
+  // The count has one line, also when it is the only one.
+  const project = tasks.getByLabel("Project");
+  await project.selectOption("FormSG");
+  await button("Run 1 task").click();
+  await phase(6, "running");
+  await finish(6, "failed", "No connection");
+  const only = button("1 needs you");
+  await only.waitFor();
+  assert.equal((await only.boundingBox()).height, 30);
+  await capture("task-count");
+  // The key goes to another project when nothing here needs a person.
+  await project.selectOption("Canopy");
+  await button("FormSG needs you").waitFor();
+  await press("Control+Shift+u");
+  await card(6).waitFor();
   await press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed the tasks page with the keyboard alone");

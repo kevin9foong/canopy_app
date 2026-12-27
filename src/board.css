@@ -176,6 +176,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  /* The margin makes the box around it narrower than the button. */
+  max-width: none;
   margin: 0 -6px;
   padding: 0 6px;
   border-color: transparent;

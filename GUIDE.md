@@ -166,7 +166,7 @@ You don't need to watch. The footer shows how many tasks run and how many need y
 
 To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This also removes results that you have not opened, and cannot be undone. All other tasks stay.
 
-**When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top to go to it. The panel takes the keyboard: Tab goes to its buttons, and Escape goes back to what opened it. It says what went wrong. Then:
+**When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top, or press Ctrl+Shift+U (⇧⌘U on macOS), to go to it. Press the key again for the next one. The panel takes the keyboard: Tab goes to its buttons, and Escape goes back to what opened it. It says what went wrong. Then:
 
 - **Run again** starts it over with a fresh context.
 - **Mark as done** accepts the work as it is, and the next tasks start.

@@ -369,13 +369,17 @@ export function Board({
     .map((flow) => idsOf(flow).filter((id) => all.get(id)!.phase === "idle"))
     .filter((ids) => ids.length > 0);
   // Those that run or wait take a turn too.
-  const choice =
-    chains.length > 0 &&
-    [...open, ...settled].filter((flow) =>
-      idsOf(flow).some((id) =>
-        ["idle", "running", "next"].includes(all.get(id)!.phase),
-      ),
-    ).length > 1;
+  const going = [...open, ...settled].filter((flow) =>
+    idsOf(flow).some((id) =>
+      ["idle", "running", "next"].includes(all.get(id)!.phase),
+    ),
+  );
+  const choice = chains.length > 0 && going.length > 1;
+  /** The folders of each chain. One that is there twice has two chains. */
+  const used = going.flatMap((flow) => [
+    ...new Set(idsOf(flow).map((id) => all.get(id)!.card.draft.cwd)),
+  ]);
+  const shared = new Set(used).size < used.length;
   // The chains that nothing but their turn puts in a place of the page.
   const movable = open.filter((flow) =>
     idsOf(flow)
@@ -425,6 +429,18 @@ export function Board({
       if (from instanceof HTMLElement && from.isConnected) from.focus();
     };
   }, [visibleBoard]);
+
+  // A long chain scrolls to the task in use. The other ones show their start,
+  // which names them.
+  const inUse = edit?.after ?? selected;
+  const last = useRef(inUse);
+  useLayoutEffect(() => {
+    if (inUse !== undefined) last.current = inUse;
+    if (!visibleBoard) return;
+    for (const row of dialog.current!.querySelectorAll(".flow-scroll"))
+      if (!row.querySelector(`[data-task="${last.current}"]`))
+        row.scrollLeft = 0;
+  }, [visibleBoard, inUse]);
 
   useLayoutEffect(() => {
     if (!visibleBoard) return;
@@ -813,7 +829,13 @@ export function Board({
           </button>
         )}
         {lost && <span role="alert">Live updates stopped</span>}
-        <span className="board-space" />
+        <span className="board-space">
+          {choice && !turns && shared && (
+            <small aria-hidden="true">
+              Chains that run together can change the same files
+            </small>
+          )}
+        </span>
         {busy.length > 0 && (
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>
             Stop all

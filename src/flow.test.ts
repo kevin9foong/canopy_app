@@ -131,6 +131,20 @@ test("only the first task of a chain says when the chain starts", () => {
   expect(all.get(2)!.line).toBe("After “T1”");
 });
 
+test("a task that waits for several says how many", () => {
+  const cards = [card(1), card(2), card(3), card(4, [1, 2, 3])];
+  const line = (...done: ActivityV1[]) =>
+    steps(cards, [...done, did(4, "queued")], new Set(), 0).get(4)!.line;
+  const [first, second] = [did(1, "running"), did(2, "running")];
+  expect(line(first, second, did(3, "running"))).toBe("After 3 tasks");
+  expect(line(first, second, did(3, "done"))).toBe("After 2 tasks");
+  expect(line(first, did(2, "done"), did(3, "done"))).toBe("After “T1”");
+  // The one that a person has to run or settle comes first.
+  expect(line(first, did(2, "failed"), did(3, "done"))).toBe(
+    "Waits for “T2” and 1 more",
+  );
+});
+
 test("running a task brings the tasks before it that are not done", () => {
   const cards = [card(1), card(2, [1]), card(3, [2]), card(4, [3])];
   const all = steps(cards, [did(1, "done")], new Set(), 0);

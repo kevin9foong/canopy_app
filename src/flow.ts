@@ -99,7 +99,11 @@ export function steps(
     );
     // A task that nobody runs holds the chain, so it is named first.
     const held = open.find((id) => ["needs", "idle"].includes(phase(id)));
-    if (held !== undefined) return `Waits for ${quote(titles.get(held)!)}`;
+    if (held !== undefined)
+      return (
+        `Waits for ${quote(titles.get(held)!)}` +
+        (open.length > 1 ? ` and ${open.length - 1} more` : "")
+      );
     const ahead = item.behind && latest.get(item.behind);
     // One that starts later than the chain before it says when.
     const first =
@@ -108,6 +112,8 @@ export function steps(
       chain(ahead.id);
     if (first) return `After ${first}`;
     // Only the first task of a chain starts at the time.
+    // A card has no room for two names.
+    if (open.length > 1) return `After ${open.length} tasks`;
     if (open.length) return `After ${quote(titles.get(open[0])!)}`;
     if (Number(item.started) > now)
       return `Starts at ${clock(Number(item.started))}`;

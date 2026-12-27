@@ -376,6 +376,85 @@ export async function overnight(page, capture) {
   await button("Run 5 tasks").click();
   await phase(1, "running");
   await phase(5, "running");
+
+  // The page says why chains can take turns, where the header has room.
+  await page.reload();
+  await terminal.waitFor({ state: "attached" });
+  await footer.click();
+  const why = tasks.getByText(
+    "Chains that run together can change the same files",
+  );
+  const header = tasks.locator(".board-tools");
+  const said = async () =>
+    (await why.boundingBox()).y < (await turns.boundingBox()).y + 10;
+  const tall = async () => (await header.boundingBox()).height;
+  await page.setViewportSize({ width: 1120, height: 720 });
+  assert(await said(), "The header says why");
+  await page.setViewportSize({ width: 640, height: 480 });
+  assert(!(await said()), "It has no room for that in a small window");
+  const without = await tall();
+  await turns.check();
+  await why.waitFor({ state: "detached" });
+  assert.equal(await tall(), without, "The words take no row of their own");
+
+  // A chain of four has room beside its number.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  const chains = [
+    ["Run the linter", "Fix the format", "Check the format", "Report it"],
+    ["Import", "Check the import", "Test the import", "Ship the import"],
+  ];
+  for (const names of chains)
+    for (const [at, name] of names.entries()) {
+      if (name === "Run the linter") continue;
+      const before = names[at - 1];
+      if (before)
+        await tasks.locator(".step-card", { hasText: before }).hover();
+      await button(before ? "Add a task after " + before : "New task").click();
+      await prompt.or(command).fill(name);
+      await button("Save task", editor).click();
+      await editor.waitFor({ state: "detached" });
+    }
+  await button("Close task").click();
+  const rows = tasks.locator(".chain");
+  assert.equal(await rows.count(), 3);
+  const cut = () =>
+    rows.evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        const box = (of) => node.querySelector(of).getBoundingClientRect();
+        const last = box("[data-last] .step-add");
+        return box(".chain-turn").right > box(".step-card").left ||
+          last.right > innerWidth
+          ? [node.querySelector("strong").textContent]
+          : [];
+      }),
+    );
+  assert.deepEqual(await cut(), [], "Every chain is in view from its start");
+  await capture("tasks-turns-four");
+
+  // Beside the panel a chain scrolls. It shows its start again as soon as the
+  // person goes on with another one.
+  const linter = rows.filter({ hasText: "Run the linter" });
+  const row = linter.locator(".flow-scroll");
+  await open(5);
+  await row.evaluate((node) => (node.scrollLeft = node.scrollWidth));
+  await linter.locator(".flow-scroll[data-before]").waitFor();
+  await capture("tasks-turns-panel");
+  assert.match(
+    await row.evaluate((node) => getComputedStyle(node).maskImage),
+    /gradient/,
+    "A card fades before it gets to the number",
+  );
+  await tasks.locator(".step-card", { hasText: /^Import/ }).click();
+  await panel("Import").waitFor();
+  assert.equal(await row.evaluate((node) => node.scrollLeft), 0);
+  await linter.locator(".flow-scroll:not([data-before])").waitFor();
+  // So it is when the page opens again.
+  await row.evaluate((node) => (node.scrollLeft = node.scrollWidth));
+  await button("Terminal").click();
+  await footer.click();
+  await panel("Import").waitFor();
+  assert.equal(await row.evaluate((node) => node.scrollLeft), 0);
+  await turns.uncheck();
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log(

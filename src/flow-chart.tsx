@@ -2,10 +2,11 @@ import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
 import { phaseWord, stateWord, type Flow, type Phase, type Step } from "./flow";
 
-// The page places each task itself, so there is nothing to arrange.
-const WIDTH = 240;
+// The page places each task itself, so there is nothing to arrange. Four
+// tasks fit side by side in a window of 1120 pixels.
+const WIDTH = 220;
 const HEIGHT = 68;
-const ACROSS = 60;
+const ACROSS = 48;
 const DOWN = 18;
 
 /** A filled circle asks a person to look. The others only inform. */
@@ -135,7 +136,12 @@ export const FlowChart = memo(function FlowChart({
   const top = (row: number) => row * (HEIGHT + DOWN);
   const sources = new Set(flow.edges.map(([from]) => from));
   return (
-    <div className="flow-scroll">
+    <div
+      className="flow-scroll"
+      onScroll={({ currentTarget: row }) =>
+        row.toggleAttribute("data-before", row.scrollLeft > 1)
+      }
+    >
       <ol
         className="flow"
         style={{

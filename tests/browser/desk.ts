@@ -98,6 +98,7 @@ export function createDesk(shell: () => Fixture) {
   // The panes that moved out to windows of their own.
   const away: number[] = [];
   const files = new Map<string, Uint8Array>();
+  const pasted = new Map<string, string>();
   const read: string[] = [];
   const held = new Map<string, () => void>();
   let groups: Tree[] = [];
@@ -268,6 +269,11 @@ export function createDesk(shell: () => Fixture) {
       const data = files.get(path);
       if (!data) throw Error("not found");
       return data.slice().buffer;
+    },
+    async pastedImage(id, number) {
+      const path = pasted.get(id + " " + number);
+      if (!path) throw Error("not found");
+      return path;
     },
     async reorder(id, step) {
       await pass("reorder");
@@ -484,6 +490,9 @@ export function createDesk(shell: () => Fixture) {
       );
     },
     read: () => [...read],
+    /** An image that a person pasted into the Claude Code of a pane. */
+    paste: (id: number, number: number, path: string) =>
+      void pasted.set(id + " " + number, path),
     /** Each close waits until releaseClose. */
     holdClose() {
       gate = new Promise((resolve) => (ungate = resolve));

@@ -61,6 +61,9 @@ export interface SessionManager {
   quits?(asked: () => void): void;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
+  /** The path of the image that `[Image #number]` stands for in the Claude
+   * Code that runs in a pane. */
+  pastedImage?(id: number, number: number): Promise<string>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
   editProject?(
@@ -117,6 +120,7 @@ export const sessions: SessionManager = {
   zoom: () => invoke("window_zoom"),
   attention: () => invoke("window_attention"),
   readFile: (id, path) => invoke("preview_file", { id, path }),
+  pastedImage: (id, number) => invoke("pasted_image", { id, number }),
   drops: (dropped) =>
     void invoke("watch_drops", { sink: new Channel<DropV1>(dropped) }).catch(
       () => {},

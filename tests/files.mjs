@@ -659,6 +659,37 @@ export async function files(page, origin, capture) {
     assert.equal((await read()).at(-1), "1 /pictures/2.png");
     await close();
 
+    // Claude Code writes the marker of a pasted image with no link, and it
+    // reads the mouse. It breaks a line at the space in the marker.
+    if (modifier === "Meta") {
+      await page.evaluate(() => {
+        window.canopyDesk.paste(1, 7, "/pictures/2.png");
+        window.canopyDesk.paste(1, 8, "/pictures/2.png");
+      });
+      await say(
+        "\x1bc\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h" +
+          "look at [Image #7] and [Image\r\n  #8] but [Image #9]\r\n",
+      );
+      await page.locator(".xterm-rows").filter({ hasText: "#9]" }).waitFor();
+      const count = (await read()).length;
+      await click("#7]");
+      assert.equal((await read()).length, count);
+      for (const part of ["#7]", "#8]"]) {
+        await click(part, modifier);
+        await dialog.waitFor();
+        assert.equal((await read()).at(-1), "1 /pictures/2.png");
+        await close();
+      }
+      assert.equal((await read()).length, count + 2);
+      await click("#9]", modifier);
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "Could not find image 9" })
+        .waitFor();
+      assert.equal(await dialog.count(), 0);
+      await say("\x1bc");
+    }
+
     // On a display with two device pixels for each point, the picture
     // layer has the device pixels and shows at the size of the screen. A
     // picture is as large on the screen as on a display with one.

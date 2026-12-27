@@ -101,6 +101,10 @@ Choose ? or press Ctrl+Shift+/ to open Keyboard shortcuts. Escape returns to the
 
 Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offline helper at two WebView2 scales with reduced motion. Run the splits scenario for activity behind zoom.
 
+## Pasted images
+
+`src/claude_images.rs` finds the image of a marker such as `[Image #2]` on macOS. Claude Code writes the marker as plain text, so the terminal finds it by its form (`markerRanges` in `src/file-links.ts`). The process that has the terminal of the pane gives the session, through `~/.claude/sessions/<pid>.json`, and the image is `images/2.png` in the folder of that session in `/tmp/claude-<uid>`. Claude Code does not document these places, so a new version can move them. Canopy then says that it could not find the image.
+
 ## Tasks
 
 `src/board.tsx` is the page. `src/flow.ts` turns saved tasks and their last attempts into phases and places on the chart, with no React in it. `src/task-panel.tsx` shows one task and `src/task-editor.tsx` edits one. The page asks for progress every 750 ms while it is open, and the footer every 3 seconds while it is closed.

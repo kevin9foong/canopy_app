@@ -3,6 +3,8 @@
 mod agents;
 mod board;
 mod catalog;
+#[cfg(target_os = "macos")]
+mod claude_images;
 #[cfg(windows)]
 mod codex_process;
 #[cfg(windows)]
@@ -514,6 +516,33 @@ async fn preview_file(
     .map_err(|e| e.to_string())?
 }
 
+// The person clicked the marker of a pasted image, such as `[Image #2]`, with
+// the command key. Returns the path of the image.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn pasted_image(
+    window: tauri::WebviewWindow,
+    id: u32,
+    number: u32,
+) -> Result<String, String> {
+    let owner = authorize(&window)?;
+    let group = window
+        .state::<Registry>()
+        .foreground(owner, id)
+        .map_err(|e| e.to_string())?
+        .ok_or("no program runs in this pane")?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use anyhow::Context;
+        let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
+        claude_images::find(&sources.claude, &claude_images::folder(), group, number)
+            .and_then(|path| Ok(path.to_str().context("not a readable path")?.to_owned()))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn list_sessions(window: tauri::WebviewWindow) -> Result<CatalogV1, String> {
     window_state(window).await.map(Into::into)
@@ -912,6 +941,8 @@ fn run() -> anyhow::Result<()> {
             window_zoom,
             window_attention,
             preview_file,
+            #[cfg(target_os = "macos")]
+            pasted_image,
             project_action,
             edit_project,
             delete_project,

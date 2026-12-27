@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
@@ -29,7 +29,13 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
-import { linkedFile, pathRanges, webAddress, type Cell } from "./file-links";
+import {
+  linkedFile,
+  markerRanges,
+  pathRanges,
+  webAddress,
+  type Cell,
+} from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -70,6 +76,7 @@ export function App({
   keys = defaults,
   openLink,
   openFile,
+  openPasted,
   ended,
   bell,
 }: {
@@ -94,6 +101,8 @@ export function App({
   openLink?: (url: string) => void;
   /** Show a document or image at a path from the terminal. */
   openFile?: (path: string) => void;
+  /** Show the image that a marker such as `[Image #2]` stands for. */
+  openPasted?: (number: number) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
@@ -105,6 +114,8 @@ export function App({
   follow.current = openLink;
   const show = useRef(openFile);
   show.current = openFile;
+  const showPasted = useRef(openPasted);
+  showPasted.current = openPasted;
   const exited = useRef(ended);
   exited.current = ended;
   const rings = useRef(bell);
@@ -206,49 +217,80 @@ export function App({
         leave: () => hint(false),
       }),
     );
-    // A path to a document or an image opens in Preview the same way.
+    // The line of output that holds a row, whole: a long line folds over
+    // several rows, and a path that folds is one link.
+    const lineAt = (row: number) => {
+      const buffer = term.buffer.active;
+      let first = row;
+      while (
+        first > 1 &&
+        row - first < 64 &&
+        buffer.getLine(first - 1)?.isWrapped
+      )
+        first--;
+      const rows: Cell[][] = [];
+      for (let y = first; rows.length < 128; y++) {
+        const line = buffer.getLine(y - 1);
+        if (!line || (y > first && !line.isWrapped)) break;
+        const cells: Cell[] = [];
+        for (let x = 0; x < line.length; x++) {
+          const cell = line.getCell(x);
+          cells.push({
+            chars: cell?.getChars() ?? "",
+            width: cell?.getWidth() ?? 1,
+          });
+        }
+        rows.push(cells);
+      }
+      return { first, rows };
+    };
+    // A path to a document or an image opens in Preview the same way, and so
+    // does the marker of an image that you pasted into Claude Code.
     term.registerLinkProvider({
       provideLinks(row, done) {
-        const buffer = term.buffer.active;
-        if (!buffer.getLine(row - 1) || !show.current) return done(undefined);
-        // A long line folds over several rows. Read the whole line, so
-        // that a path that folds is one link.
-        let first = row;
-        while (
-          first > 1 &&
-          row - first < 64 &&
-          buffer.getLine(first - 1)?.isWrapped
-        )
-          first--;
-        const rows: Cell[][] = [];
-        for (let y = first; rows.length < 128; y++) {
-          const line = buffer.getLine(y - 1);
-          if (!line || (y > first && !line.isWrapped)) break;
-          const cells: Cell[] = [];
-          for (let x = 0; x < line.length; x++) {
-            const cell = line.getCell(x);
-            cells.push({
-              chars: cell?.getChars() ?? "",
-              width: cell?.getWidth() ?? 1,
-            });
-          }
-          rows.push(cells);
+        if (!term.buffer.active.getLine(row - 1)) return done(undefined);
+        const line = lineAt(row);
+        const link = (
+          { start, end }: Pick<ILink["range"], "start" | "end">,
+          first: number,
+          text: string,
+          open: () => void,
+        ): ILink => ({
+          text,
+          range: {
+            start: { x: start.x, y: start.y + first - 1 },
+            end: { x: end.x, y: end.y + first - 1 },
+          },
+          activate(event) {
+            if (mac ? event.metaKey : event.ctrlKey) open();
+          },
+          hover: () => hint(true),
+          leave: () => hint(false),
+        });
+        const links: ILink[] = [];
+        if (show.current)
+          for (const { path, ...range } of pathRanges(line.rows))
+            links.push(
+              link(range, line.first, path, () => show.current?.(path)),
+            );
+        if (showPasted.current) {
+          const above = line.first > 1 ? lineAt(line.first - 1) : undefined;
+          const below = lineAt(line.first + line.rows.length);
+          for (const { number, ...range } of markerRanges([
+            ...(above ? [above.rows] : []),
+            line.rows,
+            below.rows,
+          ]))
+            links.push(
+              link(range, (above ?? line).first, `[Image #${number}]`, () =>
+                showPasted.current?.(number),
+              ),
+            );
         }
-        const links = pathRanges(rows)
-          .map(({ path, start, end }) => ({
-            text: path,
-            range: {
-              start: { x: start.x, y: start.y + first - 1 },
-              end: { x: end.x, y: end.y + first - 1 },
-            },
-            activate(event: MouseEvent) {
-              if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
-            },
-            hover: () => hint(true),
-            leave: () => hint(false),
-          }))
-          .filter(({ range }) => range.start.y <= row && row <= range.end.y);
-        done(links.length ? links : undefined);
+        const here = links.filter(
+          ({ range }) => range.start.y <= row && row <= range.end.y,
+        );
+        done(here.length ? here : undefined);
       },
     });
     term.open(node);

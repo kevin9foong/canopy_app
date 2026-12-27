@@ -1885,6 +1885,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         setError("Could not open " + fileName(path)),
                       ))
                   }
+                  openPasted={
+                    manager.pastedImage && currentPlatform() === "mac"
+                      ? (number) =>
+                          void manager.pastedImage!(id, number)
+                            .then((path) => showFile(id, path))
+                            .catch(() =>
+                              setError(`Could not find image ${number}`),
+                            )
+                      : undefined
+                  }
                   meters={
                     <UsageMeter
                       {...usage}

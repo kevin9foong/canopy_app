@@ -7,6 +7,48 @@ const WIDTH = 240;
 const HEIGHT = 68;
 const ACROSS = 60;
 const DOWN = 18;
+type Place = Flow["places"][number];
+/** How far a line stays from a card that it goes around. */
+const CLEAR = 7;
+const left = (column: number) => column * (WIDTH + ACROSS);
+const top = (row: number) => row * (HEIGHT + DOWN);
+const middle = (row: number) => top(row) + HEIGHT / 2;
+
+/** The line from one task to a later one. It goes around the cards of the
+ * columns that it passes, so it never seems to join a task between them. */
+function route(places: Place[], a: Place, b: Place) {
+  let x = left(a.column) + WIDTH;
+  let y = middle(a.row);
+  let path = `M${x} ${y}`;
+  const curve = (toX: number, toY: number) => {
+    const bend = ACROSS / 2;
+    path += `C${x + bend} ${y} ${toX - bend} ${toY} ${toX} ${toY}`;
+    [x, y] = [toX, toY];
+  };
+  const end = middle(b.row);
+  for (let column = a.column + 1; column < b.column; column++) {
+    const cards = places.filter((p) => p.column === column);
+    const free = (at: number) =>
+      cards.every((p) => Math.abs(middle(p.row) - at) >= HEIGHT / 2 + CLEAR);
+    const far = (at: number) => Math.abs(at - y) + Math.abs(at - end);
+    // Straight on where there is room, or else above or below a card.
+    const [best] = [
+      end,
+      y,
+      ...cards.flatMap((p) => [
+        top(p.row) - CLEAR,
+        top(p.row) + HEIGHT + CLEAR,
+      ]),
+    ]
+      .filter(free)
+      .sort((one, other) => far(one) - far(other));
+    curve(left(column), best);
+    x += WIDTH;
+    path += `H${x}`;
+  }
+  curve(left(b.column), end);
+  return path;
+}
 
 /** A filled circle asks a person to look. The others only inform. */
 export function PhaseIcon({
@@ -131,8 +173,6 @@ export const FlowChart = memo(function FlowChart({
   add: (after: number) => void;
 }) {
   const places = new Map(flow.places.map((place) => [place.id, place]));
-  const left = (column: number) => column * (WIDTH + ACROSS);
-  const top = (row: number) => row * (HEIGHT + DOWN);
   const sources = new Set(flow.edges.map(([from]) => from));
   return (
     <div className="flow-scroll">
@@ -153,11 +193,6 @@ export const FlowChart = memo(function FlowChart({
           {flow.edges.map(([from, to]) => {
             const a = places.get(from)!;
             const b = places.get(to)!;
-            const x1 = left(a.column) + WIDTH;
-            const y1 = top(a.row) + HEIGHT / 2;
-            const x2 = left(b.column);
-            const y2 = top(b.row) + HEIGHT / 2;
-            const bend = ACROSS / 2;
             const done = all.get(from)?.phase === "done";
             return (
               <path
@@ -169,7 +204,7 @@ export const FlowChart = memo(function FlowChart({
                       ? "done"
                       : undefined
                 }
-                d={`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`}
+                d={route(flow.places, a, b)}
               />
             );
           })}

@@ -370,6 +370,8 @@ async function scenario(browser, files) {
   await overnight(page, capture);
   const { taskForm } = await import("./task-form.mjs");
   await taskForm(page, origin, capture);
+  const { taskLines } = await import("./task-lines.mjs");
+  await taskLines(page, origin, capture);
   assert.deepEqual(errors, []);
   console.log(
     "Browser passed focus, echo, virtual delay, resize, end, prompt navigation, disconnect and Quit",

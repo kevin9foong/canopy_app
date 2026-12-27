@@ -1,5 +1,5 @@
-//! What an agent reads: the text of the task, and its images at the place
-//! where the person pasted them. A marker such as `[Image #2]` is the place.
+//! What an agent reads: the text of the task, and its images. A marker such
+//! as `[Image #2]` in the text is the place where the person pasted one.
 use anyhow::{bail, Context, Result};
 use base64::prelude::{Engine, BASE64_STANDARD};
 use canopy_scheduler::Image;
@@ -65,30 +65,17 @@ impl Prompt<'_> {
         Ok(text + &self.instruction[end..] + self.results)
     }
 
-    /// One message for Claude Code, with each image after its first marker.
-    /// An image whose marker is gone comes after the words of the person.
+    /// One message for Claude Code. Each image comes after its marker, and
+    /// then the whole prompt names the markers. Claude Code reads `/skill`
+    /// and `@file` only in the last text, so nothing may split the prompt.
     pub fn claude(&self) -> Result<String> {
+        let text = |text: String| json!({"type": "text", "text": text});
         let mut content = Vec::new();
-        // Claude refuses a text block with nothing in it.
-        let say = |content: &mut Vec<Value>, text: &str| {
-            if !text.trim().is_empty() {
-                content.push(json!({"type": "text", "text": text}));
-            }
-        };
-        let mut left: Vec<_> = self.images.iter().collect();
-        let mut end = 0;
-        for (range, number) in markers(self.instruction) {
-            if let Some(at) = left.iter().position(|i| i.number == number) {
-                say(&mut content, &self.instruction[end..range.end]);
-                content.push(block(left.remove(at))?);
-                end = range.end;
-            }
-        }
-        say(&mut content, &self.instruction[end..]);
-        for image in left {
+        for image in self.images {
+            content.push(text(format!("[Image #{}]:", image.number)));
             content.push(block(image)?);
         }
-        say(&mut content, self.results);
+        content.push(text(format!("{}{}", self.instruction, self.results)));
         let message = json!({"type": "user", "message": {"role": "user", "content": content}});
         Ok(format!("{message}\n"))
     }
@@ -126,51 +113,28 @@ mod tests {
     }
 
     #[test]
-    fn each_image_is_at_its_marker() {
+    fn each_image_has_the_number_of_its_marker() {
         let (dir, images) = images("prompt-places");
+        // The answer of an earlier agent does not place an image. An image
+        // whose marker is gone still goes with the prompt.
         let prompt = Prompt {
-            instruction: "Turn [Image #3] into [Image #2]\nKeep the text of [Image #3]. ",
-            results: "",
+            instruction: "/fix 雪 [Image #3] [Image #9] [Image #] like [Image #3]",
+            results: "\n\nEarlier: [Image #2]",
             images: &images,
         };
         assert_eq!(
             claude(&prompt),
             [
-                "Turn [Image #3]",
-                "<3>",
-                " into [Image #2]",
+                "[Image #2]:",
                 "<2>",
-                "\nKeep the text of [Image #3]. ",
+                "[Image #3]:",
+                "<3>",
+                "/fix 雪 [Image #3] [Image #9] [Image #] like [Image #3]\n\nEarlier: [Image #2]",
             ]
         );
         assert_eq!(
             prompt.codex().unwrap(),
-            "Turn [Image #2] into [Image #1]\nKeep the text of [Image #2]. "
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_marker_with_no_image_is_text_and_an_image_with_no_marker_comes_last() {
-        let (dir, images) = images("prompt-last");
-        let prompt = Prompt {
-            instruction: "雪 [Image #9] [Image #] [Image #2]",
-            // The answer of an earlier agent does not place an image.
-            results: "\n\nEarlier: [Image #3]",
-            images: &images,
-        };
-        assert_eq!(
-            claude(&prompt),
-            [
-                "雪 [Image #9] [Image #] [Image #2]",
-                "<2>",
-                "<3>",
-                "\n\nEarlier: [Image #3]",
-            ]
-        );
-        assert_eq!(
-            prompt.codex().unwrap(),
-            "雪 [Image #9] [Image #] [Image #1]\n\nEarlier: [Image #3]"
+            "/fix 雪 [Image #2] [Image #9] [Image #] like [Image #2]\n\nEarlier: [Image #2]"
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

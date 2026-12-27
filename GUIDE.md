@@ -62,7 +62,7 @@ A project has a name and a list of folders. In the dialog, **Choose folders…**
 
 To change a project, choose the pencil beside its name in the sidebar. A terminal stays in the project while the project lists its folder. When you remove the folder, the terminal moves to **Scratch** and keeps running. You can rename a project while one of its folders is missing. Task cards keep the project name that they were saved with.
 
-To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch** to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
+To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch**, or choose **Move to Scratch**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
 
 With no tab open, the sidebar still lists your projects. Choose a folder there to start in it, or press the sidebar key to hide the list.
 

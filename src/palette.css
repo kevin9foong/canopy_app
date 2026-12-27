@@ -67,6 +67,7 @@
   .workspace nav .new-output {
     color: var(--success);
   }
+  .workspace footer button.new-output.bell,
   .workspace nav .new-output.bell {
     color: var(--warning);
   }

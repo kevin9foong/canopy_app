@@ -190,9 +190,14 @@ export async function tabs(page, origin) {
   assert.equal(await belled.locator(".tab-bell").count(), 1);
   assert.equal(await belled.locator(".tab-activity").count(), 0);
   assert.equal(await asked(), 1);
-  await belled.click();
+  // The footer names the tab that rang and leads to its pane. The new
+  // output of that pane is not counted beside it.
+  const footer = page.locator("footer");
+  assert.equal(await footer.getByText(/^New \(/).count(), 0);
+  await footer.getByRole("button", { name: "Show bell in Terminal 1" }).click();
   await focused(3);
   await belled.waitFor({ state: "detached" });
+  assert.equal(await footer.getByRole("button", { name: /bell/ }).count(), 0);
   await tab("vim notes.md").click();
   await focused(2);
 

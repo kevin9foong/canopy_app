@@ -126,6 +126,15 @@ export async function sidebar(page, origin) {
     choice,
   );
 
+  // The key for the list goes to the projects, also when they are hidden.
+  await press("Meta+b");
+  await nav.waitFor({ state: "detached" });
+  await press("Meta+Shift+s");
+  const first = nav.getByRole("button", { name: "New tab in atlas-web" });
+  assert.ok(await first.evaluate((n) => n === document.activeElement));
+  await press("Escape");
+  assert.ok(await create.evaluate((n) => n === document.activeElement));
+
   // A project dialog has the keys while it is open.
   const dialog = page.getByRole("dialog");
   await nav.getByRole("button", { name: "New project…" }).click();
@@ -322,6 +331,130 @@ export async function sidebar(page, origin) {
   await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
   await row(5).click();
   await focused(5);
+
+  // One key goes to the current tab in the sidebar, and the arrow keys go
+  // through the tabs, the folders and New project. No tab opens on the way.
+  const at = () =>
+    page.evaluate(() => {
+      const { dataset, ariaLabel, textContent } = document.activeElement;
+      return dataset.tab ?? ariaLabel ?? textContent;
+    });
+  const go = async (...keys) => {
+    const places = [];
+    for (const key of keys) {
+      await press(key);
+      places.push(await at());
+    }
+    return places;
+  };
+  await row(4).click();
+  await focused(4);
+  assert.deepEqual(await go("Meta+Shift+s", "ArrowDown", "ArrowDown"), [
+    "4",
+    "New tab in api",
+    "New tab in docs",
+  ]);
+  assert.deepEqual(await go("End", "ArrowDown", "ArrowUp"), [
+    "New project…",
+    "New project…",
+    "New tab in here",
+  ]);
+  assert.deepEqual(await go("Home", "ArrowUp"), ["5", "5"]);
+  assert.equal(await row(4).getAttribute("aria-current"), "true");
+  // Escape goes back to the terminal, and Enter opens the tab.
+  await press("Escape");
+  await focused(4);
+  assert.deepEqual(await go("Meta+Shift+s", "Home"), ["4", "5"]);
+  await press("Enter");
+  await focused(5);
+  // A tab can go while it has the keyboard: its shell can exit. The terminal
+  // takes the keyboard then.
+  await press("Meta+t");
+  await row(5).and(page.locator(":not([aria-current])")).waitFor();
+  await row(5).click();
+  await focused(5);
+  const [, going] = await go("Meta+Shift+s", "ArrowDown");
+  assert.match(going, /^\d+$/);
+  await desk("end", Number(going));
+  await row(going).waitFor({ state: "detached" });
+  await focused(5);
+
+  // A row that is dragged past others of its folder goes there, and a line
+  // shows the place. The tab in use stays in use.
+  await press("Meta+t");
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 4,
+  );
+  const inScratch = () => within("Scratch");
+  const [one, two, three] = await inScratch();
+  const slot = () =>
+    nav
+      .locator("[data-slot]")
+      .evaluateAll((rows) =>
+        rows.map((row) => [
+          row.querySelector(".tab-label").textContent,
+          row.dataset.slot,
+        ]),
+      );
+  const hold = async (name, onto, part) => {
+    const at = (label) =>
+      section("Scratch").getByLabel(label, { exact: true }).boundingBox();
+    const [from, to] = [await at(name), await at(onto)];
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + to.height * part, { steps: 6 });
+  };
+  const used = await nav.locator("[aria-current]").getAttribute("data-tab");
+  await hold(one, three, 0.8);
+  assert.deepEqual(await slot(), [[three, "after"]]);
+  assert.equal(await marked(), 0);
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('[data-project=""] .tab-label')].at(-1)
+        .textContent === name,
+    one,
+  );
+  assert.deepEqual(await inScratch(), [two, three, one]);
+  await hold(one, three, 0.2);
+  assert.deepEqual(await slot(), [[three, "before"]]);
+  await press("Escape");
+  assert.deepEqual(await slot(), []);
+  await page.mouse.up();
+  // Over its own row there is nowhere to go.
+  await hold(two, two, 0.1);
+  assert.deepEqual(await slot(), []);
+  await page.mouse.up();
+  assert.deepEqual(await inScratch(), [two, three, one]);
+  assert.equal(
+    await nav.locator("[aria-current]").getAttribute("data-tab"),
+    used,
+  );
+
+  // A tab can go while a row is held, and the rows below it move up. The row
+  // goes where the line is then.
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 5,
+  );
+  const last = (await inScratch()).at(-1);
+  await hold(two, one, 0.8);
+  assert.deepEqual(await slot(), [[one, "after"]]);
+  await desk("end", Number(three.split(" ")[1]));
+  await nav
+    .locator(".terminal-row", { hasText: last })
+    .and(page.locator('[data-slot="after"]'))
+    .waitFor();
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('[data-project=""] .tab-label')].at(-1)
+        .textContent === name,
+    two,
+  );
+  assert.deepEqual(await inScratch(), [one, last, two]);
+  assert.equal(await page.getByRole("alert").count(), 0);
 
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);

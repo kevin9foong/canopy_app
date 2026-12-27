@@ -29,6 +29,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Action | Default keys or control |
 | --- | --- |
 | Start a scratch shell or switch tabs | Ctrl+Shift+T or Ctrl+Page Up / Page Down |
+| Go through the tabs with the keyboard | Ctrl+Shift+S, or ⇧⌘S on macOS, goes to the current tab in the sidebar or in the tab strip. The arrow keys, Home and End move through the list, and Enter opens the tab. In the sidebar they also reach each folder and **New project…**. Press Shift+F10 on a tab for its menu, and Escape to go back to the terminal |
 | See which tab wants you | A tab that is not in view shows a dot when it has new output. It shows a bell when its program rang the terminal bell, as an agent does when it waits for an answer. The footer then names that tab, also when the tab is scrolled out of view. Select the name to go there. A bell while Canopy is behind another app also marks the tab of the pane in view, and bounces the Dock icon once on macOS or flashes the taskbar button on Windows. |
 | Open another window | On macOS press ⌘N. The window starts a shell in the folder of the current pane. On Windows, use **Move to new window** in Pane actions |
 | Group work by folder | Choose **New project…** at the end of the sidebar. The tabs of a project are listed under their folder. Select a folder to open a tab in it. The pencil beside a project edits or deletes it |
@@ -66,6 +67,8 @@ To move a tab into a project, drag its row in the sidebar onto the project, or o
 
 With no tab open, the sidebar still lists your projects. Choose a folder there to start in it, or press the sidebar key to hide the list.
 
+To put the tabs of a folder in another order, drag a row up or down in the sidebar. A line shows where the tab goes.
+
 To delete a project, choose the pencil, then **Delete project…**. Its terminals keep running and move to **Scratch**. The folders and their files stay on your computer.
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane** ends that shell. On macOS, a shell that waits at its prompt closes at once. A shell that runs a program asks first, and **End session** stops the shell and its processes. On Windows, Canopy asks each time. On macOS, a shell that exits closes its pane: type `exit` or press Ctrl+D at an empty prompt. A session that had ended before the window opened stays, and shows **Session ended**. On Windows, the pane of a shell that exits stays until you close it. **Quit** ends all sessions across windows. On Windows, Ctrl+Shift+Q focuses Quit and Enter activates it. On macOS, choose **Quit Canopy** in the menu bar or press ⌘Q. While a shell runs a program, or the queue runs a task, Canopy asks first: Enter quits, and Esc keeps Canopy open. When every shell waits at its prompt, Canopy quits at once, and the next launch opens the same tabs in the same folders. If Canopy cannot save the tabs, it stays open and says so, and **Quit without saving** ends it. Finish or stop active work first.
@@ -91,6 +94,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Go to tab 1 to 8 | ⌘1 – ⌘8 |
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
+| Go to the list of tabs | ⇧⌘S |
 | Settings | ⌘, |
 | Keyboard shortcuts | ⌘/ |
 | Pane actions | ⌃⇧P |

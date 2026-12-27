@@ -386,6 +386,13 @@
 .terminal-row[data-held] {
   opacity: 0.5;
 }
+/* The line where a tab goes among the tabs of its folder. */
+.terminal-row[data-slot="before"] {
+  box-shadow: 0 -2px var(--accent);
+}
+.terminal-row[data-slot="after"] {
+  box-shadow: 0 2px var(--accent);
+}
 .project-section[data-drop],
 .project-folder[data-drop] {
   border-radius: var(--r-control);

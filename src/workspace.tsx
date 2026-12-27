@@ -48,7 +48,7 @@ import {
 import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel } from "./tab-title";
 import type { TitleV1 } from "./titles";
-import { loadNavigation, saveNavigation } from "./navigation";
+import { listKeys, loadNavigation, saveNavigation } from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
@@ -481,10 +481,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
 
   // A pane that goes without a word takes its divider with it, and the
   // divider can have the keyboard. The terminal takes it then. The Find
-  // field of another pane keeps it.
+  // field of another pane keeps it. A tab in the list can go in the same way.
   useLayoutEffect(() => {
     if (calm && document.activeElement === document.body) focus();
-  }, [group?.ids.length]);
+  }, [group?.ids.length, groups.map((g) => g.id).join()]);
   useLayoutEffect(() => {
     if (group && active)
       recent.current = [
@@ -1056,6 +1056,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? (id, { project = null, folder = null }) =>
           void apply({ kind: "assign", id, project, folder })
       : undefined,
+    manager.reorder && !switching
+      ? (id, steps) => void moveGroup(id, steps)
+      : undefined,
   );
   const showGroup = (id: number) => {
     const tab = groups.find((g) => g.id === id);
@@ -1130,7 +1133,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ? () => void openWindow()
             : id === "sidebar.toggle" && manager.project
               ? () => setEmptySidebar((shown) => !shown)
-              : undefined;
+              : id === "tabs.focus" && manager.project
+                ? () => {
+                    flushSync(() => setEmptySidebar(true));
+                    document
+                      .querySelector<HTMLElement>(
+                        ".workspace nav :is(.open-folder, .new-project)",
+                      )
+                      ?.focus();
+                  }
+                : undefined;
     const panes = group.ids;
     const several = !zoom && panes.length > 1;
     const cycle = <T,>(items: T[], current: T, step: number) =>
@@ -1175,6 +1187,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return native && (() => void openWindow());
       case "sidebar.toggle":
         return toggleSidebar;
+      case "tabs.focus":
+        return () => {
+          // A window with one tab can show no list. The sidebar is one. The
+          // person did not choose it, so the choice for later stays.
+          if (!expanded && !strip) flushSync(() => setExpanded(true));
+          document
+            .querySelector<HTMLElement>(
+              '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
+            )
+            ?.focus();
+        };
       case "group.previous":
         return () => showGroup(cycle(groups, group, -1).id);
       case "group.next":
@@ -1372,6 +1395,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         key={id}
         className="terminal-row"
         data-held={held?.id === id || undefined}
+        data-slot={
+          held?.slot?.beside === id
+            ? held.slot.after
+              ? "after"
+              : "before"
+            : undefined
+        }
       >
         <button
           ref={id === group?.id ? selected : null}
@@ -1447,6 +1477,19 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       aria-label="Terminals"
       aria-keyshortcuts="Control+PageUp Control+PageDown"
       data-dragging={!!held || undefined}
+      onKeyDown={(event) =>
+        listKeys(
+          event,
+          "[data-tab], .open-folder, .new-project",
+          ["ArrowUp", "ArrowDown"],
+          active
+            ? focus
+            : () =>
+                document
+                  .querySelector<HTMLElement>(".empty-window button")
+                  ?.focus(),
+        )
+      }
     >
       {/* An empty Scratch says nothing in a window with no tab. */}
       {!empty && (
@@ -1730,6 +1773,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           disabled={switching}
           newHint={hint("terminal.new")}
           select={showTab}
+          leave={focus}
           create={() => void change()}
           close={native ? closeGroup : undefined}
           menu={native ? (id, x, y) => tabMenu(id, x, y) : undefined}

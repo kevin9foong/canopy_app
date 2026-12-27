@@ -1,3 +1,4 @@
+import { listKeys } from "./navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import "./tabs.css";
 
@@ -113,6 +114,7 @@ export function TabStrip({
   move,
   menu,
   rename,
+  leave,
   doubleClickCreates = true,
 }: {
   tabs: Tab[];
@@ -126,6 +128,8 @@ export function TabStrip({
   menu?: (id: number, x: number, y: number) => void;
   /** Asks for the name of a tab. */
   rename?: (id: number) => void;
+  /** Gives the keyboard back to the terminal. */
+  leave: () => void;
   // Off under an overlay title bar, where a double-click zooms the window.
   doubleClickCreates?: boolean;
 }) {
@@ -205,7 +209,14 @@ export function TabStrip({
           create();
       }}
     >
-      <div ref={list} role="tablist" aria-label="Terminal tabs">
+      <div
+        ref={list}
+        role="tablist"
+        aria-label="Terminal tabs"
+        onKeyDown={(event) =>
+          listKeys(event, "[role=tab]", ["ArrowLeft", "ArrowRight"], leave)
+        }
+      >
         {tabs.map((tab, index) => {
           const moving = lifted?.id === tab.id;
           // Tabs between the old and the new place make room.
@@ -277,18 +288,7 @@ export function TabStrip({
                     event.preventDefault();
                     const box = event.currentTarget.getBoundingClientRect();
                     menu(tab.id, box.left, box.bottom);
-                    return;
                   }
-                  const step =
-                    event.key === "ArrowRight"
-                      ? 1
-                      : event.key === "ArrowLeft"
-                        ? -1
-                        : 0;
-                  const next = tabs[index + step];
-                  if (!step || !next) return;
-                  event.preventDefault();
-                  select(next.id);
                 }}
                 onPointerDown={(event) => {
                   // A drag swallows only the click that ends it. That click

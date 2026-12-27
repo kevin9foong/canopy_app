@@ -7,6 +7,7 @@ import {
   Files,
   Images,
   Markdown,
+  because,
   type FileOpener,
   type ImageLoader,
 } from "./markdown";
@@ -140,7 +141,7 @@ export function Preview({
     const load = imageLoader(file?.path, (path) => reader.current!(path));
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
-  // The name of a linked file that could not be read.
+  // The linked file that could not be read, and why.
   const [lost, setLost] = useState("");
   // Another file in the same dialog starts at its top. The link that
   // opened it is gone, and it had the keyboard: the document takes it.
@@ -159,7 +160,11 @@ export function Preview({
       return path && opener.current
         ? () => {
             setLost("");
-            void opener.current?.(path).catch(() => setLost(fileName(path)));
+            void opener
+              .current?.(path)
+              .catch((reason) =>
+                setLost(`${fileName(path)}. ${because(reason)}`),
+              );
           }
         : undefined;
     },
@@ -180,6 +185,13 @@ export function Preview({
       onCancel={(event) => {
         event.preventDefault();
         onClose();
+      }}
+      // A click beside the document leaves the keys with it, so that they
+      // still scroll it.
+      onClick={() => {
+        const active = document.activeElement;
+        if (active === dialog.current || active === document.body)
+          body.current?.focus({ preventScroll: true });
       }}
     >
       <header className="dialog-header">
@@ -226,11 +238,6 @@ export function Preview({
           </button>
         </div>
       </header>
-      {lost && (
-        <p role="alert" className="preview-lost">
-          Could not open {lost}
-        </p>
-      )}
       <div
         ref={body}
         className="preview-body"
@@ -257,9 +264,9 @@ export function Preview({
             alt={fileName(file!.path)}
             onError={() => setBroken(image)}
           />
-        ) : diagram ? (
+        ) : text.trim() && diagram ? (
           <Diagram source={text} bare={!file} />
-        ) : text ? (
+        ) : text.trim() ? (
           <Files value={files}>
             <Images value={images}>
               <Markdown source={fenceDiagrams(text)} onLink={onLink} />
@@ -270,6 +277,11 @@ export function Preview({
             {file
               ? "This file is empty."
               : "Nothing to preview. Select text in the terminal first."}
+          </p>
+        )}
+        {lost && (
+          <p role="alert" className="preview-lost">
+            Could not open {lost}
           </p>
         )}
       </div>

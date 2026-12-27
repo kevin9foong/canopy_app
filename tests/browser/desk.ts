@@ -274,7 +274,7 @@ export function createDesk(shell: () => Fixture) {
       if (held.has(path))
         await new Promise<void>((resolve) => held.set(path, resolve));
       const data = files.get(path);
-      if (!data) throw Error("not found");
+      if (!data) throw Error(path + " not found");
       return data.slice().buffer;
     },
     async pastedImage(id, number) {

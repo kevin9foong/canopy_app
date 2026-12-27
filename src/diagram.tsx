@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isLightPalette } from "./palette";
+import { isLightPalette, useLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
 
 type Drawn =
@@ -42,6 +42,8 @@ export const drawingUrl = (svg: string) =>
 // lines before it are drawn and the others are shown as text.
 export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
   const [drawn, setDrawn] = useState<Drawn>({ state: "loading" });
+  // A new theme draws it again. The old drawing stays until then.
+  const light = useLightPalette();
   useEffect(() => {
     let url = "";
     let stale = false;
@@ -84,7 +86,7 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
       stale = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [source, bare]);
+  }, [source, bare, light]);
   const figure = (
     <figure className="md-code md-diagram">
       <figcaption>

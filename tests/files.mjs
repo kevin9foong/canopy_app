@@ -394,8 +394,12 @@ export async function files(page, origin, capture) {
     );
     assert.match(await shown.first().getAttribute("src"), /^blob:/);
     await dialog.getByText("Image: Gone").waitFor();
-    await dialog.getByText("Could not show gone.png").waitFor();
+    // Each says why.
+    await dialog
+      .getByText("Could not show gone.png. docs/img/gone.png not found.")
+      .waitFor();
     await dialog.getByText("Image: Logo").waitFor();
+    await dialog.getByText("(not loaded from the web)").waitFor();
     // Each file is read one time, and the web address is not read.
     assert.deepEqual((await read()).slice(before).sort(), [
       "1 docs/img/gone.png",
@@ -428,11 +432,11 @@ export async function files(page, origin, capture) {
     await dialog
       .getByRole("heading", { name: "Report", exact: true })
       .waitFor();
-    // A linked file that cannot be read says so, and the document stays.
+    // A linked file that cannot be read says why, and the document stays.
     await dialog.getByRole("link", { name: "Lost" }).click();
     await dialog
       .getByRole("alert")
-      .filter({ hasText: "Could not open lost.md" })
+      .filter({ hasText: "Could not open lost.md. docs/lost.md not found." })
       .waitFor();
     await dialog
       .getByRole("heading", { name: "Report", exact: true })
@@ -442,6 +446,75 @@ export async function files(page, origin, capture) {
     assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
     assert.equal((await read()).at(-1), "1 docs/plan.md");
     assert.equal(await dialog.getByRole("alert").count(), 0);
+    await close();
+
+    // The message lies over a long document, and moves none of its text. A
+    // click beside the document leaves the keys with it. Only the first 24
+    // images show, and the next one says so.
+    await page.evaluate((png) => {
+      const names = Array.from({ length: 25 }, (_, at) => `${at + 1}.png`);
+      for (const name of names) window.canopyDesk.file(name, png, true);
+      window.canopyDesk.file(
+        "long.md",
+        `# Long\n\n${"A line.\n\n".repeat(40)}[Lost](lost.md)\n\n` +
+          "A line.\n\n".repeat(40) +
+          names.map((name) => `![${name}](${name})`).join(" ") +
+          "\n\nThe end.\n",
+      );
+      window.canopyDesk.file("empty.mmd", "\n");
+      window.canopyFixture.output("\r\nWrote long.md and empty.mmd\r\n");
+      window.canopyFixture.advance(25);
+    }, png);
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "empty.mmd" })
+      .waitFor();
+    await click("long.md", modifier);
+    await dialog
+      .getByText("Could not show 25.png. Preview shows the first 24 images")
+      .waitFor();
+    await dialog.locator("img").nth(23).waitFor();
+    const lost = dialog.getByRole("link", { name: "Lost" });
+    await lost.scrollIntoViewIfNeeded();
+    const spot = await lost.boundingBox();
+    await lost.click();
+    await dialog.getByRole("alert").waitFor();
+    assert.deepEqual(await lost.boundingBox(), spot);
+    // Chrome can lose a key that comes while the last one still scrolls.
+    const goes = async (key, there) => {
+      for (let n = 0; n < 60; n++) {
+        if (n % 10 === 0) await page.keyboard.press(key);
+        await page.waitForTimeout(50);
+        if (await dialog.locator(".preview-body").evaluate(there)) return;
+      }
+      assert.fail(`${key} does not scroll the document`);
+    };
+    for (const [x, y] of [
+      // The shade, and the title.
+      [4, 4],
+      await dialog
+        .locator("h2")
+        .boundingBox()
+        .then((box) => [box.x + 4, box.y + 4]),
+    ]) {
+      await goes("Home", (body) => body.scrollTop === 0);
+      await page.mouse.click(x, y);
+      await goes(
+        "End",
+        (body) => body.scrollTop + body.clientHeight >= body.scrollHeight - 1,
+      );
+    }
+    // The last line is above the message.
+    const [end, message] = await Promise.all([
+      dialog.getByText("The end.").boundingBox(),
+      dialog.getByRole("alert").boundingBox(),
+    ]);
+    assert.ok(end.y + end.height <= message.y + 1);
+    await close();
+
+    // A diagram file with nothing in it is an empty file.
+    await click("empty.mmd", modifier);
+    await dialog.getByText("This file is empty.").waitFor();
     await close();
 
     // A link can name a line of the file.

@@ -80,6 +80,10 @@ export function frontMatter(source: string): [string, string] {
 export type ImageLoader = (href: string) => Promise<Blob> | undefined;
 export const Images = createContext<ImageLoader | undefined>(undefined);
 
+/** Why a file was not read, as a sentence. The app rejects with a text. */
+export const because = (reason: unknown) =>
+  (reason instanceof Error ? reason.message : String(reason)) + ".";
+
 // An image of the document. The image shows from a blob address, which can
 // run no script and load nothing. Until it is read, and when it cannot be
 // shown, its place shows what the source says.
@@ -94,7 +98,8 @@ function Picture({
 }) {
   const load = useContext(Images);
   const [url, setUrl] = useState<string>();
-  const [lost, setLost] = useState(false);
+  // Why the image cannot be shown.
+  const [lost, setLost] = useState("");
   useEffect(() => {
     let made: string | undefined;
     let gone = false;
@@ -104,12 +109,12 @@ function Picture({
         made = URL.createObjectURL(blob);
         setUrl(made);
       },
-      () => gone || setLost(true),
+      (reason) => gone || setLost(because(reason)),
     );
     return () => {
       gone = true;
       setUrl(undefined);
-      setLost(false);
+      setLost("");
       if (made) URL.revokeObjectURL(made);
     };
   }, [load, href]);
@@ -119,16 +124,21 @@ function Picture({
       src={url}
       alt={alt}
       title={href}
-      onError={() => setLost(true)}
+      onError={() => setLost("The file is damaged or is not an image.")}
     />
   ) : (
     <>
       {children}
-      {lost && (
-        <span className="md-lost">
-          {" "}
-          Could not show {fileName(fileBeside(undefined, href) ?? href)}
-        </span>
+      {load && web.test(href) ? (
+        <span className="md-lost"> (not loaded from the web)</span>
+      ) : (
+        lost && (
+          <span className="md-lost">
+            {" "}
+            Could not show {fileName(fileBeside(undefined, href) ?? href)}.{" "}
+            {lost}
+          </span>
+        )
       )}
     </>
   );

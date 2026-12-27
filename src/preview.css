@@ -316,10 +316,15 @@
   padding: 8px 12px 0;
   color: var(--danger);
 }
-.preview-lost {
-  margin: 0;
+/* It lies over the text, so that it moves none of it. At the end of the
+   document it takes the margin of the last line and the padding under it. */
+.preview-body .preview-lost {
+  position: sticky;
+  bottom: -24px;
+  margin: -0.7em calc(-1 * var(--gutter)) -24px;
   padding: 6px var(--gutter);
-  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  border-top: 1px solid var(--line);
   color: var(--danger);
 }
 

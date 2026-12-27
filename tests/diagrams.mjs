@@ -151,6 +151,43 @@ export async function diagrams(page, origin) {
   ]);
   await dialog.getByRole("button", { name: "Copy Markdown" }).waitFor();
 
+  // The theme of the computer changes under an open document. The drawing
+  // takes the new colours.
+  const light = () =>
+    figures.locator("img").evaluate(async (img) => {
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const context = canvas.getContext("2d");
+      context.drawImage(img, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      // The middle pixel of all that are not clear.
+      const seen = [];
+      for (let at = 0; at < data.length; at += 4)
+        if (data[at + 3] > 200) seen.push(data[at + 1]);
+      return seen.sort((a, b) => a - b)[seen.length >> 1] > 128;
+    });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "canopy.settings.v1",
+      JSON.stringify({ theme: "system" }),
+    ),
+  );
+  await show(["flowchart LR", "  A[Plan the work] --> B[Ship the work]"]);
+  await figures.locator("img").waitFor();
+  assert.equal(await light(), false);
+  const old = await figures.locator("img").getAttribute("src");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(
+    (old) => document.querySelector(".md-diagram img").src !== old,
+    old,
+  );
+  assert.equal(await light(), true);
+  await page.emulateMedia({ colorScheme: null });
+  await page.evaluate(() => localStorage.clear());
+
   // A listing is not a diagram because its first name is a diagram word.
   await show(["architecture", "docs", "src"]);
   await dialog.locator("p").filter({ hasText: "architecture" }).waitFor();

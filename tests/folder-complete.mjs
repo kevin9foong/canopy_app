@@ -65,7 +65,7 @@ export async function folderComplete(page, origin, capture) {
       .locator("[data-pane] textarea:focus")
       .waitFor({ state: "attached" });
     if (!(await sidebar.isVisible()))
-      await page.getByRole("button", { name: "Toggle sidebar" }).click();
+      await page.getByRole("button", { name: "Projects", exact: true }).click();
     await sidebar.getByRole("button", { name: "New project…" }).click();
     const id = "project-folders";
     const field = dialog.getByRole("combobox", { name: "Folders" });

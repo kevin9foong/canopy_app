@@ -199,10 +199,8 @@ public class CheckWindow {
   }
 
   async function sidebar(order) {
-    if (
-      (await button("Toggle sidebar").getAttribute("aria-expanded")) === "false"
-    )
-      await button("Toggle sidebar").click();
+    if ((await button("Projects").getAttribute("aria-expanded")) === "false")
+      await button("Projects").click();
     await until("sidebar order " + order, async () => {
       const ids = await page
         .locator("nav [data-tab]")

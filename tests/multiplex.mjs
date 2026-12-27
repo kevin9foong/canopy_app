@@ -186,7 +186,7 @@ async function exercise(root) {
       /DETACHED-hidden-1.*DETACHED-hidden-2.*DETACHED-hidden-3/s,
     );
     await probe(first);
-    await button("Toggle sidebar").click();
+    await button("Projects").click();
     await terminal(1).waitFor({ state: "hidden" });
     await prompt(first);
     await capture("collapsed");
@@ -194,7 +194,7 @@ async function exercise(root) {
     await probe(second);
     await page.keyboard.press("Control+PageUp");
     await probe(first);
-    await button("Toggle sidebar").click();
+    await button("Projects").click();
     await terminal(2).click();
     await probe(second);
 

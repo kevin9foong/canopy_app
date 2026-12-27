@@ -1563,8 +1563,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 </button>
               )}
             </div>
-            {folders.length === 0 && (
-              <p className="empty-project">No folders</p>
+            {/* A project with no folder can open no tab, so its row asks for
+                one, in the place where the folder goes. */}
+            {folders.length === 0 && manager.editProject && (
+              <button
+                className="open-folder"
+                aria-label={"Add a folder to " + project.name}
+                aria-haspopup="dialog"
+                disabled={switching}
+                onClick={() => showProjectDialog({ kind: "edit", project })}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M1.5 3h5l2 2h6v8h-13z" />
+                </svg>
+                <span className="tab-label">Add a folder…</span>
+              </button>
             )}
             {folders.map(({ path, label, tabs }, folder) => (
               <div
@@ -1930,7 +1943,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   controls={
                     <>
                       <button
-                        aria-label="Toggle sidebar"
                         aria-expanded={expanded}
                         title={
                           hint("sidebar.toggle")
@@ -1949,6 +1961,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           />
                           <path d="M6 3v10" />
                         </svg>
+                        Projects
                       </button>
                       <button
                         aria-label="New tab"

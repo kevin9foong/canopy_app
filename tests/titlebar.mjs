@@ -98,7 +98,8 @@ export async function titlebar(page, origin) {
   );
 
   // The footer's buttons have one look: no border, and one width for the
-  // icons, so their centres are as far apart as each other.
+  // icons, so their centres are as far apart as each other. Projects and
+  // Tasks say what they are for.
   await page.goto(origin + "/index.html?platform=mac&titlebar#overnight");
   await page.reload();
   const board = page.getByRole("button", { name: "Tasks", exact: true });
@@ -116,11 +117,15 @@ export async function titlebar(page, origin) {
   for (const button of buttons)
     assert.equal(button.border, "0px", `${button.name} has a border`);
   const icons = buttons.filter((button) => button.icon);
-  assert.equal(icons.length, 4, JSON.stringify(buttons));
+  assert.equal(icons.length, 3, JSON.stringify(buttons));
+  assert.deepEqual(
+    buttons.filter((button) => !button.icon).map((button) => button.name),
+    ["Projects", "Tasks"],
+  );
   assert.equal(new Set(icons.map((button) => button.width)).size, 1);
   assert.equal(
     await page
-      .getByRole("button", { name: "Toggle sidebar" })
+      .getByRole("button", { name: "Projects", exact: true })
       .getAttribute("title"),
     "Show or hide sidebar (⌘B)",
   );

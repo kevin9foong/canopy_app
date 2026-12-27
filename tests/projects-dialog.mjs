@@ -42,6 +42,10 @@ export async function projectsDialog(page, origin) {
     sidebar.getByRole("button", { name: "Edit project " + name, exact: true });
   const alert = (text) => dialog.getByRole("alert").filter({ hasText: text });
   const closed = () => dialog.waitFor({ state: "detached" });
+  const onNow = async (control) =>
+    assert.ok(
+      await control.evaluate((node) => node === document.activeElement),
+    );
   const fieldFocused = () =>
     page.waitForFunction(
       () => document.activeElement?.id === "project-folders",
@@ -52,7 +56,11 @@ export async function projectsDialog(page, origin) {
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.reload();
   await focused(1);
-  await press("Meta+b");
+
+  // The first screen has a button that says Projects, and it leads to them.
+  const footer = page.getByRole("button", { name: "Projects", exact: true });
+  assert.equal(await footer.innerText(), "Projects");
+  await footer.click();
 
   // A new project takes folders from the picker and typed lines.
   await sidebar.getByRole("button", { name: "New project…" }).click();
@@ -129,6 +137,9 @@ export async function projectsDialog(page, origin) {
   await named.fill("bravo");
   await button("Save").click();
   await alert("project name already exists").waitFor();
+  // The button that had the keyboard was off while the save ran. The name
+  // takes the keyboard, so that the person can type another one.
+  await onNow(named);
   assert.equal(await named.inputValue(), "bravo");
   assert.deepEqual(await listed(), chosen);
 
@@ -215,9 +226,18 @@ export async function projectsDialog(page, origin) {
   await focused(2);
   assert.deepEqual(await headings(), ["Scratch", "Cedar", "Bravo"]);
 
-  // The terminal of a deleted project runs on under Scratch.
+  // A delete that fails says so, and the answer keeps the keyboard.
   await edit("Cedar").click();
   await button("Delete project…").click();
+  await desk("holdStep", "delete");
+  await button("Delete project").click();
+  await page.waitForFunction(() => window.canopyDesk.waits("delete"));
+  assert.equal(await button("Delete project").isDisabled(), true);
+  await desk("letGo", "delete", true);
+  await alert("refused").waitFor();
+  await onNow(button("Delete project"));
+
+  // The terminal of a deleted project runs on under Scratch.
   await button("Delete project").click();
   await closed();
   await focused(2);
@@ -225,6 +245,55 @@ export async function projectsDialog(page, origin) {
   assert.deepEqual(await under("Scratch"), ["Terminal 1", "Terminal 2"]);
   await page.keyboard.type("still here");
   await page.waitForFunction(() => window.canopyDesk.typed(2) === "still here");
+
+  // A project with no folder asks for one, by pointer and by keyboard, and
+  // the field for the folder has the keyboard then.
+  const ask = sidebar.getByRole("button", { name: "Add a folder to Bravo" });
+  assert.equal(await ask.innerText(), "Add a folder…");
+  await press("Meta+Shift+s");
+  await press("End");
+  await press("ArrowUp");
+  await onNow(ask);
+  await press("Enter");
+  await dialog.getByRole("heading", { name: "Edit project" }).waitFor();
+  await fieldFocused();
+  await type("/code/bravo");
+  await press("Enter");
+  await closed();
+  await sidebar.getByRole("button", { name: "New tab in bravo" }).waitFor();
+  assert.equal(await ask.count(), 0);
+
+  // The first folder names a project that has no name: one from the picker,
+  // and one that is still in its field. A name that is there stays.
+  await sidebar.getByRole("button", { name: "New project…" }).click();
+  await desk("picks", ["/code/delta", "/code/echo"]);
+  await button("Choose folders…").click();
+  await fieldFocused();
+  assert.equal(await named.inputValue(), "delta");
+  await type("/code/foxtrot");
+  assert.equal(await named.inputValue(), "delta");
+  await button("Create").click();
+  await closed();
+  await heading("delta").waitFor();
+  await sidebar.getByRole("button", { name: "New project…" }).click();
+  await field.fill("/code/golf/");
+  await button("Create").click();
+  await closed();
+  await heading("golf").waitFor();
+  await sidebar.getByRole("button", { name: "New tab in golf" }).waitFor();
+  // A name that the person takes out is the name of the folder again.
+  await edit("golf").click();
+  await named.fill("Hotel");
+  await named.fill(" ");
+  await button("Save").click();
+  await closed();
+  await heading("golf").waitFor();
+  // With no name and no folder there is nothing to make.
+  await sidebar.getByRole("button", { name: "New project…" }).click();
+  await button("Create").click();
+  assert.equal(await dialog.count(), 1);
+  await press("Escape");
+  await closed();
 
   // A long name wraps beside its button.
   const long = "Public-services-and-infrastructure-development-workspace";

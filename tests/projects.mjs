@@ -172,10 +172,8 @@ async function exercise(root) {
   }
 
   async function expand() {
-    if (
-      (await button("Toggle sidebar").getAttribute("aria-expanded")) === "false"
-    )
-      await button("Toggle sidebar").click();
+    if ((await button("Projects").getAttribute("aria-expanded")) === "false")
+      await button("Projects").click();
     await button("New project…").waitFor();
   }
 
@@ -288,7 +286,7 @@ async function exercise(root) {
       await probe(id);
       assert.equal(await terminal(id).getAttribute("aria-current"), "true");
     }
-    await button("Toggle sidebar").click();
+    await button("Projects").click();
     await terminal(1).waitFor({ state: "hidden" });
     for (const id of visible) {
       await page.keyboard.press("Control+PageDown");

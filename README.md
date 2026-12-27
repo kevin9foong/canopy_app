@@ -65,7 +65,7 @@ Your computer shows a warning because the builds don't have a paid signing certi
 
 Then start your first project:
 
-1. Choose **New project…** in the sidebar and add your repo folders.
+1. Choose **Projects** at the bottom of the window, then **New project…**, and add your repo folders.
 2. Select a folder to open a terminal in it.
 3. Run `claude`, `codex` or any other command.
 

@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { flushSync } from "react-dom";
 import { FolderField, type ListFolders } from "./folder-field";
 import type { ProjectV1 } from "./projects";
@@ -29,6 +35,29 @@ const lines = (text: string) =>
     .map((line) => line.trim().replace(/([^\\/:])[\\/]+$/, "$1"))
     .filter(Boolean);
 
+/** The name of a folder, or the path itself for a root such as `/`. */
+const lastPart = (path: string) =>
+  path
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .at(-1) ?? path;
+
+/** Gives `target` the keyboard when a change ends and its dialog is still
+ * open: the change failed. The button that started it was off in that time,
+ * and so lost the keyboard. A field keeps it. */
+function useFocusAfter(busy: boolean, target: RefObject<HTMLElement | null>) {
+  const ran = useRef(busy);
+  useEffect(() => {
+    if (
+      ran.current &&
+      !busy &&
+      !(document.activeElement instanceof HTMLInputElement)
+    )
+      target.current?.focus();
+    ran.current = busy;
+  }, [busy]);
+}
+
 /** Asks for the name and folders of a project: a new one, or `project`. */
 export function ProjectDialog({
   project,
@@ -51,6 +80,7 @@ export function ProjectDialog({
   remove: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [folders, setFolders] = useState(project?.folders ?? []);
   // A path that the person types, until Enter or a save takes it.
@@ -61,13 +91,19 @@ export function ProjectDialog({
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
+    // A project with no folder needs one before it is of use.
+    if (project && !project.folders.length) field.current!.focus();
     return () => element.close();
   }, []);
+  useFocusAfter(busy, nameField);
   const list = useRef<HTMLUListElement>(null);
   const add = (paths: string[]) => {
     flushSync(() =>
       setFolders((listed) => [...new Set([...listed, ...paths])]),
     );
+    // The first folder names a project that has no name.
+    if (paths.length && !nameField.current!.value.trim())
+      nameField.current!.value = lastPart(paths[0]);
     // A long list scrolls to what was added.
     list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
   };
@@ -96,11 +132,12 @@ export function ProjectDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const values = new FormData(event.currentTarget);
+          const paths = [...new Set([...folders, ...lines(typed)])];
           setFailure("");
-          save(String(values.get("name")).trim(), [
-            ...new Set([...folders, ...lines(typed)]),
-          ]);
+          save(
+            nameField.current!.value.trim() || lastPart(paths[0] ?? ""),
+            paths,
+          );
         }}
       >
         <h2 id="project-title" className="dialog-title">
@@ -109,8 +146,9 @@ export function ProjectDialog({
         <label htmlFor="project-name">Name</label>
         <input
           id="project-name"
-          name="name"
-          required
+          ref={nameField}
+          required={!folders.length && !typed.trim()}
+          placeholder="Leave empty to use the folder name"
           readOnly={busy}
           defaultValue={project?.name}
         />
@@ -118,11 +156,7 @@ export function ProjectDialog({
         {folders.length > 0 && (
           <ul className="project-folders" ref={list}>
             {folders.map((path) => {
-              const name =
-                path
-                  .split(/[\\/]+/)
-                  .filter(Boolean)
-                  .at(-1) ?? path;
+              const name = lastPart(path);
               const parent = path.slice(0, path.lastIndexOf(name));
               return (
                 <li key={path} title={path}>
@@ -238,6 +272,7 @@ export function DeleteProject({
     answer.current!.focus();
     return () => element.close();
   }, []);
+  useFocusAfter(busy, answer);
   return (
     <dialog
       className="pane-confirm"

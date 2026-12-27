@@ -573,11 +573,6 @@
 .project-dialog .delete-project {
   margin: 0 auto 0 -8px;
 }
-.empty-project {
-  margin: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
 
 /* macOS quits from the menu bar or with Command+Q, and the tab strip has
    its own New tab button. The footer does not repeat either. */

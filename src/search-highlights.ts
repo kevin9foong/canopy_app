@@ -68,6 +68,29 @@ export function searchHighlights(
       span.style.height = 100 / term.rows + "%";
     }
     while (layer.childElementCount > index) layer.lastElementChild!.remove();
+    uncover();
+  }
+
+  // The bar stands over the first rows. A match there cannot always scroll
+  // out from under it, so the bar goes to the last rows, and comes back when
+  // it covers a match there. In a pane too low for both, it stays.
+  function uncover() {
+    const bar = field.parentElement!;
+    const pane = bar.parentElement!.getBoundingClientRect();
+    const { left, right, height } = bar.getBoundingClientRect();
+    const covers = (top: number) =>
+      [...layer.querySelectorAll(".current")].some((match) => {
+        const box = match.getBoundingClientRect();
+        return (
+          box.left < right &&
+          box.right > left &&
+          box.top < top + height &&
+          box.bottom > top
+        );
+      });
+    const first = covers(pane.top);
+    const last = covers(pane.bottom - height);
+    if (first !== last) bar.toggleAttribute("data-low", first);
   }
 
   function clear() {
@@ -79,6 +102,7 @@ export function searchHighlights(
     render = write = resize = undefined;
     skipped.length = 0;
     dirty = false;
+    field.parentElement!.removeAttribute("data-low");
     layer.remove();
     layer.replaceChildren();
   }

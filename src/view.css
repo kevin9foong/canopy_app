@@ -71,6 +71,10 @@ main {
   box-shadow: 0 6px 18px #0006;
   white-space: nowrap;
 }
+.terminal-find[data-low] {
+  top: auto;
+  bottom: 0;
+}
 :root[data-palette="light"] .terminal-find:not([hidden]) {
   box-shadow: 0 6px 18px #0003;
 }

@@ -721,6 +721,58 @@ export async function find(page, origin, capture = async () => {}) {
       }
       await page.setViewportSize(wide);
     },
+    // The first row of a pane that does not scroll is under the bar.
+    async "Find never covers its current match"() {
+      const wide = page.viewportSize();
+      const place = () =>
+        page.evaluate(() => {
+          const bar = document.querySelector(
+            '[data-pane="1"] .terminal-find:not([hidden])',
+          );
+          const mark = document.querySelector(
+            '[data-pane="1"] .terminal-match.current',
+          );
+          if (!bar || !mark) return "nothing found";
+          const [a, b] = [bar, mark].map((one) => one.getBoundingClientRect());
+          const covered =
+            a.left < b.right &&
+            a.right > b.left &&
+            a.top < b.bottom &&
+            a.bottom > b.top;
+          const { top, bottom } = bar.parentElement.getBoundingClientRect();
+          const side = a.top - top < bottom - a.bottom ? "first" : "last";
+          return covered ? "covered" : side + " rows";
+        });
+      for (const [width, column] of [
+        [1120, 100],
+        [360, 20],
+      ]) {
+        await page.setViewportSize({ width, height: 480 });
+        await open();
+        const right = " ".repeat(column - 8);
+        await send("\x1b[2J\x1b[H" + right + "upper\r\n\r\n\r\nleft");
+        await send("\x1b[99;1H" + right + "lower\x1b[4;5H");
+        await rows.filter({ hasText: "lower" }).waitFor();
+        for (const [word, side] of [
+          ["left", "first rows"],
+          ["upper", "last rows"],
+          // It stays where it is until it covers a match again.
+          ["left", "last rows"],
+          ["lower", "first rows"],
+          ["upper", "last rows"],
+        ]) {
+          await search(word);
+          await bar.getByText("1 of 1").waitFor();
+          await capture(`find-${word}-${width}`);
+          assert.equal(await place(), side, `${word} at ${width}`);
+        }
+        await press("Escape");
+        await press("Meta+f");
+        await bar.getByText("1 of 1").waitFor();
+        assert.equal(await place(), "last rows", "opened again");
+      }
+      await page.setViewportSize(wide);
+    },
   };
   for (const [name, run] of Object.entries(cases)) {
     try {

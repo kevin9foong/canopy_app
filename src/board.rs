@@ -105,7 +105,7 @@ impl TryFrom<DraftV1> for Task {
             d.instruction.len() <= 1024 * 1024
                 && d.title.len() <= 1024
                 && !d.instruction.contains('\0'),
-            "Invalid draft size or content"
+            "The text is too long, or has a character that cannot be saved"
         );
         ensure!(d.images.len() <= 20, "A task takes up to 20 images");
         let target = match d.mode.as_str() {
@@ -234,7 +234,7 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
             for &source in &prerequisites {
                 ensure!(
                     existing.iter().any(|key| key.task == source),
-                    "Missing prerequisite #{source}"
+                    "A task before it was removed. Close Tasks and open it again"
                 );
             }
         }
@@ -257,9 +257,9 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
                 };
                 if let Err(err) = store.edit(key, task) {
                     if !store.board()?.contains(&key) {
-                        anyhow::bail!("Draft changed in another window. Cancel and reopen the board to reload.");
+                        anyhow::bail!("It changed in another window. Copy your text, choose Cancel, then close Tasks and open it again");
                     }
-                    return Err(err.context("Could not update draft"));
+                    return Err(err);
                 }
             }
             _ => anyhow::bail!("Missing task or revision"),
@@ -333,7 +333,8 @@ fn only_save_drafts_and_reject_stale_editor() -> Result<()> {
     let cards = apply(&mut db, save(None, None))?;
     assert_eq!(cards[0].draft.instruction, draft.instruction);
     apply(&mut db, save(Some(1), Some(1)))?;
-    assert!(apply(&mut db, save(Some(1), Some(1))).is_err());
+    let stale = apply(&mut db, save(Some(1), Some(1))).unwrap_err();
+    assert!(stale.to_string().starts_with("It changed in another window"));
     assert!(db.selection(1).is_err());
     assert!(db.pending()?.is_empty());
     for kind in ["start", "claim", "send", "quit"] {

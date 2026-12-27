@@ -122,7 +122,8 @@ export function overnight(client: Client): SessionManager {
       throw Error("Single terminal fixture");
     },
     async board(action) {
-      if (agents.locked) throw Error("The database is locked");
+      // The words of SQLite.
+      if (agents.locked) throw Error("database is locked");
       if (action.kind === "remove")
         cards = cards
           .filter((c) => c.id !== action.id)

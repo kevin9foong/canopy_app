@@ -890,11 +890,18 @@
   position: sticky;
   bottom: -18px;
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: auto -18px -18px;
   padding: 12px 18px;
   border-top: 1px solid var(--edge);
   background: var(--bar);
+}
+/* Why the task is not saved, above the button that the person pressed. */
+.editor-bar [role="alert"] {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* In a narrow window the flow becomes a list that says what follows what,

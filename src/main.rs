@@ -115,7 +115,8 @@ async fn board_action(
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
         let runner = window.state::<queue::Runner>();
-        runner.board(&path, action).map_err(|e| e.to_string())
+        // With the reason, as for the queue.
+        runner.board(&path, action).map_err(|e| format!("{e:#}"))
     })
     .await
     .map_err(|_| "Board unavailable".to_owned())?

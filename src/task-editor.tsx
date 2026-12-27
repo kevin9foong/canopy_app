@@ -6,6 +6,7 @@ import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
 import { agentName } from "./task-panel";
+import { taskFailed } from "./task-failures";
 import {
   Thumbnails,
   addMarkers,
@@ -270,7 +271,7 @@ export function TaskEditor({
         keepImages([...pasted.current, image]);
       } catch (reason) {
         removeImage(number);
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(taskFailed("Could not add the image", reason));
       }
     setAdding((count) => count - 1);
   }
@@ -288,6 +289,7 @@ export function TaskEditor({
   function setFolder(path: string) {
     cwd.current!.value = path;
     uncheckFolder();
+    setError("");
     touch();
     void checkFolder();
   }
@@ -298,7 +300,7 @@ export function TaskEditor({
       const [path] = await choose!(true);
       if (path) setFolder(path);
     } catch (reason) {
-      setError(String(reason));
+      setError(taskFailed("Could not choose a folder", reason));
     } finally {
       setPicking(false);
       cwd.current?.focus();
@@ -316,13 +318,18 @@ export function TaskEditor({
       setError(TEXT_ONLY);
       return;
     }
+    if (!draft.cwd) {
+      setError("Choose the folder to work in.");
+      cwd.current?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       await save(draft);
       checkpoint?.(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(taskFailed("Could not save the task", reason));
       setBusy(false);
     }
   }
@@ -336,6 +343,8 @@ export function TaskEditor({
         ref={form}
         className="side-body"
         autoComplete="off"
+        // The form says itself what is missing, for the keys and the button.
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -363,6 +372,7 @@ export function TaskEditor({
               {...suggestions.field}
               onChange={() => {
                 edited.current = true;
+                setError("");
                 touch();
                 suggestions.typed();
               }}
@@ -412,6 +422,7 @@ export function TaskEditor({
               aria-describedby={folderError ? "task-cwd-error" : undefined}
               onChange={() => {
                 uncheckFolder();
+                setError("");
                 touch();
               }}
               // The message moves what is under it, so a click ends first.
@@ -491,8 +502,8 @@ export function TaskEditor({
             before it.
           </p>
         )}
-        {error && <p role="alert">{error}</p>}
         <div className="editor-bar">
+          {error && <p role="alert">{error}</p>}
           <button
             type="submit"
             className="primary"

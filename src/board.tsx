@@ -23,6 +23,7 @@ import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
+import { taskFailed, whyTask } from "./task-failures";
 import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
 import { currentPlatform } from "./commands";
@@ -396,13 +397,18 @@ export function Board({
           setEdit({ token: crypto.randomUUID(), initialText });
         }
       },
-      (reason) => live && setError(String(reason)),
+      (reason) =>
+        live && setError(`Could not load the tasks. ${whyTask(reason)}`),
     );
     void saves.current
       .then(() => control?.({ kind: "list" }))
       .then(
         (data) => live && data && setBackups(data.backups),
-        () => live && setWarning("Cannot read unsaved tasks"),
+        () =>
+          live &&
+          setWarning(
+            "Could not read your unsaved tasks. Open this page again.",
+          ),
       );
     void managed?.({ kind: "status" }).then(
       (port) => live && setLocalCodex(!!port),
@@ -495,18 +501,22 @@ export function Board({
     [edit],
   );
 
-  async function act(work: () => Promise<unknown> | undefined) {
+  async function act(
+    work: () => Promise<unknown> | undefined,
+    failure = "Could not run the tasks",
+  ) {
     setWarning("");
     try {
       await work();
       await refresh();
     } catch (reason) {
-      setWarning(String(reason));
+      setWarning(taskFailed(failure, reason));
     }
   }
   const run = (ids: number[], at?: number) =>
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
-  const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  const stop = (ids: number[]) =>
+    act(() => queue?.({ kind: "stop", ids }), "Could not stop the tasks");
   const joins = (after: number[]) =>
     after.some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
@@ -551,7 +561,10 @@ export function Board({
         <button
           className="primary"
           onClick={() =>
-            void act(() => managed?.({ kind: "decline", attempt: attemptId! }))
+            void act(
+              () => managed?.({ kind: "decline", attempt: attemptId! }),
+              "Could not decline the command",
+            )
           }
         >
           Decline command
@@ -566,7 +579,10 @@ export function Board({
               <button
                 title="Go on with the next tasks"
                 onClick={() =>
-                  void act(() => control?.({ kind: "accept", task: id }))
+                  void act(
+                    () => control?.({ kind: "accept", task: id }),
+                    "Could not mark the task as done",
+                  )
                 }
               >
                 Mark as done
@@ -588,7 +604,7 @@ export function Board({
     void act(async () => {
       setCards(await request({ kind: "remove", id }));
       setSelected(undefined);
-    });
+    }, "Could not remove the task");
   }
   function removeAll(ids: number[]) {
     if (held()) return;
@@ -604,7 +620,7 @@ export function Board({
       } finally {
         setCards(await request({ kind: "list" }));
       }
-    });
+    }, "Could not remove all of the tasks");
   }
 
   function resume({ cwd, provider, session }: AttemptV1) {
@@ -625,6 +641,9 @@ export function Board({
     />
   );
   const backup = backups[0];
+  // One task that cannot run stops all of them. Two can have the same name.
+  const named = mine.filter((c) => warning.startsWith(`“${c.draft.title}” `));
+  const refused = !edit && named.length === 1 ? named[0] : undefined;
   return (
     <dialog
       ref={dialog}
@@ -737,7 +756,7 @@ export function Board({
       </header>
       {error && (
         <div className="board-notice" role="alert">
-          <p>Could not load the tasks. {error}</p>
+          <p>{error}</p>
           <button
             onClick={() => {
               setError("");
@@ -749,9 +768,14 @@ export function Board({
         </div>
       )}
       {warning && (
-        <p className="board-notice" role="alert">
-          {warning}
-        </p>
+        <div className="board-notice" role="alert">
+          <p>{warning}</p>
+          {refused && (
+            <button onClick={() => openEditor({ card: refused })}>
+              Edit task
+            </button>
+          )}
+        </div>
       )}
       <div
         className="board-main"
@@ -785,7 +809,7 @@ export function Board({
                               ? card
                               : undefined,
                         });
-                      });
+                      }, "Could not open the unsaved task");
                     }}
                   >
                     Continue

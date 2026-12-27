@@ -62,6 +62,25 @@ export async function taskMessages(page, origin, capture) {
   await card(8).click();
   await tasks.getByRole("alert").waitFor({ state: "detached" });
 
+  // One task stops a run of all. One press goes to its folder.
+  await button("Close task").click();
+  await button("Run 9 tasks").click();
+  await inView("cannot run: Choose a folder that exists");
+  await button("Edit task").click();
+  await inView("This folder does not exist.");
+  await capture("task-message-edit");
+  // Nobody can save a task without a folder, also not with the keys.
+  const edit = panel("Edit task");
+  const folder = edit.getByLabel("Folder", { exact: true });
+  await folder.fill("");
+  await page.keyboard.press("Control+Enter");
+  await inView("Choose the folder to work in.");
+  await folder.fill("/work/canopy");
+  await tasks.getByRole("alert").waitFor({ state: "detached" });
+  await button("Save task", edit).click();
+  await panel(word).waitFor();
+  await button("Close task").click();
+
   // The same place says why a form that has text stays open.
   await button("New task").click();
   await form.locator("textarea").fill("Half a thought");
@@ -90,7 +109,35 @@ export async function taskMessages(page, origin, capture) {
   await button("Try again").click();
   await tasks.getByRole("alert").waitFor({ state: "detached" });
   await card(8).waitFor();
-  await page.keyboard.press("Control+Shift+b");
+
+  // A form says above its buttons why it did not save, and keeps the text. The
+  // one for an agent is the longest.
+  await page.goto(origin + "/index.html?platform=mac#overnight");
+  await page.reload();
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  await card(5).waitFor();
+  for (const size of [
+    { width: 640, height: 480 },
+    { width: 1120, height: 720 },
+  ]) {
+    await page.setViewportSize(size);
+    await button("New task").click();
+    await button("Save task", form).click();
+    await inView("Say what the agent should do.");
+    await page.evaluate(() => (window.agents.locked = true));
+    await form.locator("textarea").pressSequentially("Not lost");
+    await tasks.getByRole("alert").waitFor({ state: "detached" });
+    await button("Save task", form).click();
+    await inView("Could not save the task. Try again.");
+    await capture("task-not-saved-" + size.width);
+    await page.evaluate(() => (window.agents.locked = false));
+    assert.equal(await form.locator("textarea").inputValue(), "Not lost");
+    await button("Save task", form).click();
+    await button("Remove").click();
+    await button("Remove for good").click();
+    await form.waitFor({ state: "detached" });
+  }
+  await page.getByRole("button", { name: "Terminal", exact: true }).click();
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed messages of the tasks page in view");
 }

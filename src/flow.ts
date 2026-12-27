@@ -19,6 +19,8 @@ export type Step = {
   activity?: ActivityV1;
   /** Done, and nobody has acknowledged it. */
   fresh: boolean;
+  /** A person stopped it, so it started once. */
+  stopped: boolean;
 };
 
 const phases: Record<string, Phase> = {
@@ -40,8 +42,12 @@ export function before(draft: DraftV1): number[] {
 }
 
 /** The phase, and for a done task whether a person acknowledged it. */
-export const stateWord = ({ phase, fresh }: Step) =>
-  phase === "done" && !fresh ? "Done, acknowledged" : phaseWord[phase];
+export const stateWord = ({ phase, fresh, stopped }: Step) =>
+  phase === "done"
+    ? `Done, ${fresh ? "not " : ""}acknowledged`
+    : stopped
+      ? "Stopped"
+      : phaseWord[phase];
 
 export function clock(ms: number) {
   return new Date(ms).toLocaleTimeString([], {
@@ -107,10 +113,16 @@ export function steps(
                 : item?.status === "stale"
                   ? "Changed since it ran"
                   : phaseWord.idle
-              : plain(item!.summary) || phaseWord[at];
+              : [item!.status === "failed" && "Failed", plain(item!.summary)]
+                  .filter(Boolean)
+                  .join(" · ") || phaseWord[at];
       const fresh =
         at === "done" && !!item?.attempt && !acknowledged.has(item.attempt);
-      return [card.id, { card, phase: at, line, activity: item, fresh }];
+      const stopped = at === "idle" && item?.status === "cancelled";
+      return [
+        card.id,
+        { card, phase: at, line, activity: item, fresh, stopped },
+      ];
     }),
   );
 }

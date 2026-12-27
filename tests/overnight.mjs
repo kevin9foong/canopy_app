@@ -126,6 +126,9 @@ export async function overnight(page, capture) {
   const result = panel("Research the schema");
   await result.getByRole("heading", { name: "Schema", exact: true }).waitFor();
   assert.equal(await result.getByRole("listitem").count(), 2);
+  // The top of the page counts them, and goes to the next one.
+  await step(1).getByText("To acknowledge", { exact: true }).waitFor();
+  await button("2 to acknowledge").waitFor();
   // Nor does a look at the result.
   await button("Research the schema, done, not acknowledged").waitFor();
   await button("Acknowledge", result).click();
@@ -136,6 +139,7 @@ export async function overnight(page, capture) {
   await open(4);
   await button("Stop", panel("Review both")).click();
   await step(4).getByText("Stopped").waitFor();
+  await button("Review both, stopped").waitFor();
   await button("Stop all").click();
   await button("Run 3 tasks").waitFor();
 
@@ -211,14 +215,16 @@ export async function overnight(page, capture) {
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   await footer.click();
-  for (const [id, name] of [
-    [3, "Build the page"],
-    [4, "Review both"],
-    [7, "Fix what the linter found"],
+  // The count goes to each one in turn, also when an acknowledgement
+  // shortens the list.
+  for (const [left, name] of [
+    [4, "Build the page"],
+    [3, "Review both"],
+    [2, "Fix what the linter found"],
   ]) {
     await button(name + ", done, not acknowledged").waitFor();
-    if (id < 7) assert.equal(await settled.count(), 0);
-    await open(id);
+    if (left > 2) assert.equal(await settled.count(), 0);
+    await button(left + " to acknowledge").click();
     await button("Acknowledge", panel(name)).click();
   }
   await settled.getByText("Done, acknowledged (5)", { exact: true }).click();
@@ -232,6 +238,10 @@ export async function overnight(page, capture) {
   await button("Remove all 5 for good", settled).click();
   await settled.waitFor({ state: "detached" });
   await panel("Fix what the linter found").waitFor({ state: "detached" });
+  await button("1 to acknowledge").click();
+  await panel("Update the changelog")
+    .getByText("Done, not acknowledged")
+    .waitFor();
   assert.deepEqual(
     await tasks
       .locator("[data-task]")

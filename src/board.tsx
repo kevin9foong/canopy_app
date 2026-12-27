@@ -89,32 +89,54 @@ const ranks: Record<Phase, number> = {
   idle: 4,
   done: 5,
 };
-const order: Phase[] = ["needs", "running", "next", "done"];
-
-function Summary({ all, show }: { all: Step[]; show: (id: number) => void }) {
-  const next = useRef(0);
-  const counts = order
-    .map((phase) => [phase, all.filter((s) => s.phase === phase)] as const)
-    .filter(([, steps]) => steps.length);
+function Summary({
+  all,
+  selected,
+  show,
+}: {
+  all: Step[];
+  selected?: number;
+  show: (id: number) => void;
+}) {
+  const at = (phase: Phase) => all.filter((s) => s.phase === phase);
+  const needs = at("needs");
+  const fresh = all.filter((s) => s.fresh);
+  // What waits for a person is a button that goes to the one after the task
+  // that is open, or to the first.
+  const jump = (steps: Step[], words: string, title: string) =>
+    steps.length > 0 && (
+      <button
+        data-phase={steps[0].phase}
+        title={title}
+        onClick={() => {
+          const open = steps.findIndex((s) => s.card.id === selected);
+          show(steps[(open + 1) % steps.length].card.id);
+        }}
+      >
+        <PhaseIcon phase={steps[0].phase} fresh={steps[0].fresh} />
+        {steps.length} {words}
+      </button>
+    );
+  const count = (phase: Phase, { length }: Step[]) =>
+    length > 0 && (
+      <span>
+        <PhaseIcon phase={phase} />
+        {length} {phaseWord[phase].toLowerCase()}
+      </span>
+    );
   return (
     <div className="board-summary" role="status">
-      {counts.map(([phase, steps]) =>
-        phase === "needs" ? (
-          <button
-            key={phase}
-            data-phase={phase}
-            title="Show the next task that needs you"
-            onClick={() => show(steps[next.current++ % steps.length].card.id)}
-          >
-            <PhaseIcon phase={phase} />
-            {steps.length} {steps.length === 1 ? "needs you" : "need you"}
-          </button>
-        ) : (
-          <span key={phase}>
-            <PhaseIcon phase={phase} />
-            {steps.length} {phaseWord[phase].toLowerCase()}
-          </span>
-        ),
+      {jump(
+        needs,
+        needs.length === 1 ? "needs you" : "need you",
+        "Show the next task that needs you",
+      )}
+      {jump(fresh, "to acknowledge", "Show the next result to acknowledge")}
+      {count("running", at("running"))}
+      {count("next", at("next"))}
+      {count(
+        "done",
+        at("done").filter((s) => !s.fresh),
       )}
     </div>
   );
@@ -670,7 +692,7 @@ export function Board({
         ) : (
           <h1>{names[0] || "Tasks"}</h1>
         )}
-        <Summary all={list} show={show} />
+        <Summary all={list} selected={selected} show={show} />
         {elsewhere !== undefined && (
           <button className="elsewhere" onClick={() => switchTo(elsewhere)}>
             {elsewhere || "No project"} needs you

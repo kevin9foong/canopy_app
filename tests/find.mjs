@@ -598,7 +598,11 @@ export async function find(page, origin) {
         await tabMenu.getByRole("menuitem", { name: /“/ }).count(),
         0,
       );
-      await tabMenu.getByRole("menuitem", { name: "Move to project…" }).click();
+      // The list opens in the same place, under a pointer at rest.
+      const corner = await tabMenu.boundingBox();
+      await page.mouse.move(corner.x + 60, corner.y + 60);
+      await tabMenu.getByRole("menuitem", { name: "Move to project…" }).focus();
+      await press("Enter");
       const places = page
         .getByRole("menu", { name: "Move to project" })
         .getByRole("menuitem");
@@ -606,6 +610,18 @@ export async function find(page, origin) {
       assert.deepEqual(
         await places.allTextContents(),
         [1, 2, 3, 4].map((n) => `“Repo ${n}”`),
+      );
+      // The pointer is on another item than the keyboard. One item is lit.
+      await page.locator(".pane-menu button:hover:not(:focus)").waitFor();
+      assert.equal(
+        await places.evaluateAll(
+          (items) =>
+            items.filter(
+              (item) =>
+                getComputedStyle(item).backgroundColor !== "rgba(0, 0, 0, 0)",
+            ).length,
+        ),
+        1,
       );
       await press("ArrowDown");
       await press("Enter");

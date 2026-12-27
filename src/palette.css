@@ -35,7 +35,7 @@
   .pane-confirm button:not(.plain):hover,
   .pane-confirm .plain:hover,
   .shortcut-help button:hover,
-  .pane-menu button:is(:hover, :focus):enabled {
+  .pane-menu button:focus:enabled {
     background: var(--hover);
   }
   /* The current row has the look of the current tab in the strip. */
@@ -43,7 +43,7 @@
     box-shadow: inset 0 0 0 1px var(--divider);
   }
   footer button:hover,
-  .pane-menu button:is(:hover, :focus):enabled {
+  .pane-menu button:focus:enabled {
     color: var(--ink);
   }
   .workspace nav h2,

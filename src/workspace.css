@@ -314,7 +314,9 @@
   padding: 0 10px;
   border-radius: 4px;
 }
-.pane-menu button:is(:hover, :focus):enabled {
+/* A pointer that moves over an item gives it the keyboard, so one item is
+   lit, also when the menu opens under a pointer at rest. */
+.pane-menu button:focus:enabled {
   background: #354052;
   outline: none;
   color: white;

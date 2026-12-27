@@ -334,7 +334,9 @@ fn only_save_drafts_and_reject_stale_editor() -> Result<()> {
     assert_eq!(cards[0].draft.instruction, draft.instruction);
     apply(&mut db, save(Some(1), Some(1)))?;
     let stale = apply(&mut db, save(Some(1), Some(1))).unwrap_err();
-    assert!(stale.to_string().starts_with("It changed in another window"));
+    assert!(stale
+        .to_string()
+        .starts_with("It changed in another window"));
     assert!(db.selection(1).is_err());
     assert!(db.pending()?.is_empty());
     for kind in ["start", "claim", "send", "quit"] {

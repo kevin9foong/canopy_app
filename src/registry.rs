@@ -145,6 +145,9 @@ impl Tree {
     }
 }
 
+/// The project of a pane and the place of its folder in that project.
+type Repository = (u32, u32);
+
 #[derive(Default, Clone)]
 struct Window {
     active: u32,
@@ -193,7 +196,6 @@ impl Window {
 struct Entry {
     // Only panes created in this process have a PTY.
     session: Option<Session>,
-    repository: Option<(u32, u32)>,
     // The folder from the saved file. A pane whose shell did not start gives
     // it to the next one.
     folder: Option<PathBuf>,
@@ -227,12 +229,17 @@ struct ClosedPane {
     name: Option<String>,
     size: (u16, u16),
     cwd: Option<PathBuf>,
-    repository: Option<(u32, u32)>,
+    repository: Option<Repository>,
 }
 
 #[derive(Clone)]
 struct State {
     projects: Vec<ProjectV1>,
+    /// The ID that the last added project got. An ID is never used again
+    /// in a run, so a window with an old list cannot act on another project.
+    last_project: u32,
+    /// The panes that are in a project.
+    repositories: BTreeMap<u32, Repository>,
     windows: BTreeMap<u32, Window>,
     last_window: u32,
     sessions: BTreeMap<u32, Arc<Entry>>,
@@ -248,16 +255,13 @@ struct State {
 
 impl State {
     fn bindings(&self, include: impl Fn(u32) -> bool) -> Vec<BindingV1> {
-        self.sessions
+        self.repositories
             .iter()
             .filter(|(id, _)| include(**id))
-            .filter_map(|(&id, entry)| {
-                let (project, folder) = entry.repository?;
-                Some(BindingV1 {
-                    id,
-                    project,
-                    folder,
-                })
+            .map(|(&id, &(project, folder))| BindingV1 {
+                id,
+                project,
+                folder,
             })
             .collect()
     }
@@ -272,7 +276,7 @@ impl State {
         target: Option<u32>,
         axis: &str,
         session: Session,
-        repository: Option<(u32, u32)>,
+        repository: Option<Repository>,
     ) -> Result<()> {
         self.window(window)?;
         if let Some(t) = target {
@@ -287,11 +291,13 @@ impl State {
             id,
             Arc::new(Entry {
                 session: Some(session),
-                repository,
                 folder: None,
                 resizing: RwLock::new(()),
             }),
         );
+        if let Some(repository) = repository {
+            self.repositories.insert(id, repository);
+        }
         self.windows.get_mut(&window).unwrap().add(id, target, axis);
         // A pane that splits a named tab is of that tab.
         if let Some(name) = target.and_then(|t| self.names.get(&t).cloned()) {
@@ -306,8 +312,8 @@ impl State {
     fn beside<'a>(&self, tabs: &'a [Tree], index: usize) -> Option<&'a Tree> {
         let mut strip: Vec<usize> = (0..tabs.len()).collect();
         strip.sort_by_key(|&tab| {
-            let entry = &self.sessions[&tabs[tab].leftmost()];
-            entry.repository.map(|(project, _)| project)
+            let repository = self.repositories.get(&tabs[tab].leftmost());
+            repository.map(|&(project, _)| project)
         });
         let place = strip.iter().position(|&tab| tab == index)?;
         let next = strip.get(place + 1).or(strip.get(place.wrapping_sub(1)))?;
@@ -360,7 +366,7 @@ impl State {
                 ensure!(t != id, "cannot split beside self");
                 window.check(t)?;
                 ensure!(
-                    self.sessions[&id].repository == self.sessions[&t].repository,
+                    self.repositories.get(&id) == self.repositories.get(&t),
                     "different repository assignments"
                 );
             }
@@ -545,7 +551,7 @@ impl Registry {
     // A window with no tab does not come back. With no tab in any window,
     // the first window starts with a new shell, as at the first launch.
     fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
-        let start = |repository: Option<(u32, u32)>, kept: Option<PathBuf>| {
+        let start = |repository: Option<Repository>, kept: Option<PathBuf>| {
             let home = match repository {
                 Some((project, folder)) => {
                     let project = saved.projects.iter().find(|p| p.id == project)?;
@@ -557,6 +563,7 @@ impl Registry {
         };
         let mut windows = BTreeMap::new();
         let mut sessions = BTreeMap::new();
+        let mut repositories = BTreeMap::new();
         for window in &saved.windows {
             if window.groups.is_empty() {
                 continue;
@@ -580,6 +587,9 @@ impl Registry {
                         .iter()
                         .find(|b| b.id == id)
                         .map(|b| (b.project, b.folder));
+                    if let Some(repository) = repository {
+                        repositories.insert(id, repository);
+                    }
                     let folder = saved
                         .folders
                         .iter()
@@ -589,7 +599,6 @@ impl Registry {
                         id,
                         Arc::new(Entry {
                             session: start(repository, folder.clone()),
-                            repository,
                             folder,
                             resizing: RwLock::new(()),
                         }),
@@ -599,6 +608,8 @@ impl Registry {
         }
         let mut state = State {
             projects: saved.projects.clone(),
+            last_project: saved.projects.iter().map(|p| p.id).max().unwrap_or(0),
+            repositories,
             last_window: windows.keys().next_back().copied().unwrap_or(1),
             last_id: sessions.keys().next_back().copied().unwrap_or(0),
             windows,
@@ -626,11 +637,22 @@ impl Registry {
 
     pub fn saved(&self) -> Saved {
         let state = self.state.lock().unwrap();
+        // Every version of Canopy reads only a file that numbers the
+        // projects 1, 2, 3 in order.
+        let numbers: BTreeMap<u32, u32> = state.projects.iter().map(|p| p.id).zip(1..).collect();
+        let mut projects = state.projects.clone();
+        for project in &mut projects {
+            project.id = numbers[&project.id];
+        }
+        let mut bindings = state.bindings(|_| true);
+        for binding in &mut bindings {
+            binding.project = numbers[&binding.project];
+        }
         let mut saved = Saved {
             version: 1,
             focused: 1,
-            projects: state.projects.clone(),
-            bindings: state.bindings(|_| true),
+            projects,
+            bindings,
             windows: state
                 .windows
                 .iter()
@@ -706,7 +728,7 @@ impl Registry {
             .iter()
             .position(|g| g.contains(id))
             .context("unknown pane")?;
-        let project = |pane: u32| state.sessions[&pane].repository.map(|(p, _)| p);
+        let project = |pane: u32| state.repositories.get(&pane).map(|&(p, _)| p);
         let sibling = |&i: &usize| project(groups[i].leftmost()) == project(id);
         let other = if step < 0 {
             (0..index).rfind(sibling)
@@ -732,6 +754,8 @@ impl Registry {
     fn open(launch: Launch) -> Result<Self> {
         let mut state = State {
             projects: vec![],
+            last_project: 0,
+            repositories: BTreeMap::new(),
             windows: BTreeMap::from([(1, Window::default())]),
             last_window: 1,
             sessions: BTreeMap::new(),
@@ -915,7 +939,7 @@ impl Registry {
                     name: None,
                     size: session.map_or(crate::session::START, Session::size),
                     cwd: session.and_then(Session::cwd),
-                    repository: entry.as_ref().and_then(|e| e.repository),
+                    repository: None,
                 }
             })
             .collect();
@@ -924,6 +948,7 @@ impl Registry {
             .into_iter()
             .map(|pane| ClosedPane {
                 name: state.names.get(&pane.id).cloned(),
+                repository: state.repositories.get(&pane.id).copied(),
                 ..pane
             })
             .collect();
@@ -1031,11 +1056,13 @@ impl Registry {
                 id,
                 Arc::new(Entry {
                     session: Some(session),
-                    repository,
                     folder: None,
                     resizing: RwLock::new(()),
                 }),
             );
+            if let Some(repository) = repository {
+                state.repositories.insert(id, repository);
+            }
             if let Some(name) = &pane.name {
                 state.names.insert(id, name.clone());
             }
@@ -1147,7 +1174,11 @@ impl Registry {
                     !state.projects.iter().any(|p| p.name.to_lowercase() == key),
                     "project name already exists"
                 );
-                project.id = state.projects.len() as u32 + 1;
+                state.last_project = state
+                    .last_project
+                    .checked_add(1)
+                    .context("project IDs exhausted")?;
+                project.id = state.last_project;
                 state.projects.push(project);
                 drop(state);
                 self.list(window)
@@ -1205,7 +1236,7 @@ impl Registry {
                     .and_then(Option::as_ref)
                     .context("runtime shutting down")?;
                 let repository = target
-                    .and_then(|id| state.sessions[&id].repository)
+                    .and_then(|id| state.repositories.get(&id).copied())
                     .or(requested);
                 let project = repository
                     .map(|(id, folder)| {
@@ -1258,6 +1289,7 @@ impl Registry {
                 state.leave(window, id);
                 removed = state.sessions.remove(&id);
                 state.names.remove(&id);
+                state.repositories.remove(&id);
             }
             ActionV1::Resize { tree } => {
                 let current = state

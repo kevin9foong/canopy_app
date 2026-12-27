@@ -105,6 +105,10 @@
   color: var(--on-accent);
   font-weight: 600;
 }
+.task-board button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
 .task-board button.primary:enabled:hover {
   filter: brightness(1.08);
 }
@@ -321,6 +325,10 @@
    the selected task. */
 .flow-scroll {
   overflow-x: auto;
+  margin: -8px -24px;
+  padding: 8px 24px;
+}
+.singles .flow-scroll {
   margin: -8px;
   padding: 8px;
 }
@@ -754,6 +762,12 @@
   }
   .singles {
     display: grid;
+  }
+  .flow-scroll,
+  .singles .flow-scroll {
+    overflow: visible;
+    margin: 0;
+    padding: 0;
   }
   .flow-lines,
   .step[data-last]::after {

@@ -160,6 +160,20 @@ function RunLater({ start }: { start: (at: number) => void }) {
   );
 }
 
+/** It cannot be undone, so it takes two presses. */
+function RemoveButton({ remove }: { remove: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <button
+      className={sure ? "danger" : undefined}
+      onBlur={() => setSure(false)}
+      onClick={() => (sure ? remove() : setSure(true))}
+    >
+      {sure ? "Remove for good" : "Remove"}
+    </button>
+  );
+}
+
 export function Board({
   managed,
   control,
@@ -761,7 +775,7 @@ export function Board({
                     </button>
                   )}
                   {step.phase !== "running" && (
-                    <button onClick={() => remove(step.card.id)}>Remove</button>
+                    <RemoveButton remove={() => remove(step.card.id)} />
                   )}
                 </>
               }

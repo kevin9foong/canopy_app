@@ -125,6 +125,7 @@ export async function overnight(page, capture) {
   await panel("Edit task").getByLabel("Name").fill("Lint");
   await button("Save task", panel("Edit task")).click();
   await button("Remove", panel("Lint")).click();
+  await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
 
   // In a narrow window the chart is a list that says what follows what.

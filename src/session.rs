@@ -908,6 +908,13 @@ impl Session {
         self.title().1.map(std::path::PathBuf::from).filter(is_dir)
     }
 
+    /// The process group that has the terminal: the program that runs in the
+    /// shell, or the shell at its prompt.
+    #[cfg(target_os = "macos")]
+    pub fn foreground(&self) -> Option<i32> {
+        self.master.lock().unwrap().process_group_leader()
+    }
+
     /// The folder that the shell started in.
     pub fn started(&self) -> &std::path::Path {
         &self.started

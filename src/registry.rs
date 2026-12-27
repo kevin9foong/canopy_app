@@ -1133,6 +1133,18 @@ impl Registry {
         Ok(entry.and_then(|entry| entry.session.as_ref()?.cwd()))
     }
 
+    /// The process group that has the terminal of a pane of this window.
+    #[cfg(target_os = "macos")]
+    pub fn foreground(&self, window: u32, id: u32) -> Result<Option<i32>> {
+        let entry = {
+            let state = self.state.lock().unwrap();
+            ensure!(state.window(window)?.owns(id), "pane is not in this window");
+            state.sessions.get(&id).cloned()
+        };
+        // Read the session only after releasing the registry lock.
+        Ok(entry.and_then(|entry| entry.session.as_ref()?.foreground()))
+    }
+
     /// True when one of these sessions of the window can lose work if it
     /// ends now.
     pub fn busy(&self, window: u32, ids: &[u32]) -> Result<bool> {

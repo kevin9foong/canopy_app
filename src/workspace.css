@@ -194,6 +194,10 @@
     transition: none;
   }
 }
+/* A pane that lost its connection has a message to read. */
+[data-multiple="true"] [data-pane]:has(.terminal-lost) {
+  opacity: 1;
+}
 /* A person who asks for more contrast gets an outline and no dimmed text. */
 @media (prefers-contrast: more), (forced-colors: active) {
   [data-multiple="true"] [data-pane]:not([data-focused="true"]) {

@@ -323,6 +323,9 @@ async function scenario(browser, files) {
   await macKeys(page, origin);
   const { tabs } = await import("./tabs.mjs");
   await tabs(page, origin);
+  const { lost } = await import("./lost.mjs");
+  await lost(page, origin);
+  console.log("Browser passed a lost connection and the way back");
   const { rename } = await import("./rename.mjs");
   await rename(page, origin);
   const { projectsDialog } = await import("./projects-dialog.mjs");

@@ -51,7 +51,7 @@
   .project-dialog small,
   .pane-menu kbd,
   .empty-window kbd,
-  main.ended::after {
+  main[data-ended]::after {
     color: var(--muted);
   }
   footer [data-state="Connection lost"],
@@ -78,7 +78,8 @@
   .pane-menu,
   .pane-confirm,
   .shortcut-help,
-  .terminal-find:not([hidden]) {
+  .terminal-find:not([hidden]),
+  .terminal-lost {
     color-scheme: light;
     background: #fff;
     color: var(--ink);

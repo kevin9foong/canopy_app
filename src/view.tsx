@@ -164,6 +164,25 @@ export function App({
   // Find marks its matches in the text, which a drawing covers.
   useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
+  // One refused request ends a view for good, but not its session. A new view
+  // then draws the session again from its start.
+  const [views, setViews] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const reconnect = () => {
+    const at = document.activeElement;
+    // The old rows stay until the session answers.
+    void client({ kind: "read", after: null }).then(
+      () => {
+        // The pane takes the keyboard, if the person did not go elsewhere.
+        if (document.activeElement === at)
+          host.current?.querySelector("textarea")?.focus();
+        setRefused(false);
+        setStatus("Connecting…");
+        setViews((count) => count + 1);
+      },
+      () => setRefused(true),
+    );
+  };
   const [notice, setNotice] = useState("");
   useLayoutEffect(() => {
     const node = host.current!;
@@ -636,6 +655,8 @@ export function App({
     field.addEventListener("input", search);
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
+      // No program takes Tab now. It goes to the button that reconnects.
+      if (!active && event.key === "Tab") return event.stopPropagation();
       const platform = currentPlatform();
       const command = matchCommand(event, platform, keymap.current);
       const taken = () => {
@@ -850,7 +871,7 @@ export function App({
       applyReader.current = null;
       term.dispose();
     };
-  }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);
+  }, [client, sleep, focusTerminal, typing, readSelection, readScreen, views]);
   // Change only the accessibility tree. Restarting the pump would lose
   // selection and reset the scroll position on every pane switch.
   useLayoutEffect(() => {
@@ -888,7 +909,11 @@ export function App({
   return (
     <>
       <main
-        className={status === "Session ended" ? "ended" : undefined}
+        data-ended={
+          status === "Session ended"
+            ? `Session ended. ${shortcutLabel("pane.close", platform, keys)} closes it.`
+            : undefined
+        }
         inert={switching}
         aria-label="Terminal"
         aria-keyshortcuts="Control+Shift+F Control+Shift+C Control+Shift+V Control+= Control+- Control+0"
@@ -946,6 +971,16 @@ export function App({
             </svg>
           </button>
         </div>
+        {status === "Connection lost" && (
+          <div className="terminal-lost">
+            <p role="alert">
+              {refused
+                ? "Could not reconnect. Try again, or close this pane."
+                : "Connection lost. The program can still be running."}
+            </p>
+            <button onClick={reconnect}>Reconnect</button>
+          </div>
+        )}
       </main>
       {footer && (footerHost ? createPortal(footer, footerHost) : footer)}
     </>

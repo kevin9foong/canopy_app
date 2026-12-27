@@ -70,7 +70,7 @@ main {
   box-shadow: 0 6px 18px #0006;
   white-space: nowrap;
 }
-:root[data-palette="light"] .terminal-find:not([hidden]) {
+:root[data-palette="light"] :is(.terminal-find:not([hidden]), .terminal-lost) {
   box-shadow: 0 6px 18px #0003;
 }
 .terminal-find span {
@@ -117,8 +117,40 @@ main {
   border: 1px solid var(--accent);
   border-radius: var(--r-control);
 }
-main.ended::after {
-  content: "Session ended";
+/* Over the last rows, so that the terminal keeps its size. */
+.terminal-lost {
+  position: absolute;
+  z-index: 4;
+  right: 8px;
+  bottom: 8px;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 8px 8px 8px 12px;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  box-shadow: 0 6px 18px #0006;
+}
+.terminal-lost p {
+  margin: 0;
+}
+.terminal-lost button {
+  min-height: 24px;
+  padding: 0 12px;
+  color: var(--graphite);
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--r-control);
+}
+main[data-ended]::after {
+  content: attr(data-ended);
   position: absolute;
   inset: 0;
   display: grid;

@@ -216,7 +216,10 @@ export function createDesk(shell: () => Fixture) {
     // Quit goes to the app, so it works with no shell left.
     client: (id) => async (request) => {
       if (request.kind === "quit") quits++;
-      if (request.kind === "read") await pass("read");
+      if (request.kind === "read") {
+        await pass("read");
+        await pass("read " + id);
+      }
       const shell = shells.get(id);
       return shell ? shell.client(request) : { kind: "ok" };
     },
@@ -511,8 +514,8 @@ export function createDesk(shell: () => Fixture) {
     },
     /** True while a close waits. */
     closeWaits: () => waits > 0,
-    /** Every "remember", "reopen", "read", "busy", "reorder" or action of
-     * this kind waits until letGo. */
+    /** Every "remember", "reopen", "read", "read 1" (of one pane), "busy",
+     * "reorder" or action of this kind waits until letGo. */
     holdStep(step: string) {
       let go = () => {};
       let refuse = () => {};

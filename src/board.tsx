@@ -18,6 +18,7 @@ import {
   type Flow,
   type Phase,
   type Step,
+  clock,
 } from "./flow";
 import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
@@ -148,9 +149,26 @@ export function nextTime(time: string, now: number) {
   return at.getTime();
 }
 
-function RunLater({ start }: { start: (at: number) => void }) {
+/** This time as the field for a time has it. */
+const fieldTime = (ms: number) => {
+  const at = new Date(ms);
+  return [at.getHours(), at.getMinutes()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+};
+
+/** Starts tasks later. Those that already have a time, `set`, get another one
+ * or run now. */
+function RunLater({
+  start,
+  set,
+}: {
+  start: (at?: number) => void;
+  set?: number;
+}) {
   const [open, setOpen] = useState(false);
-  const [time, setTime] = useState("22:00");
+  const [typed, setTime] = useState<string>();
+  const time = typed ?? (set ? fieldTime(set) : "22:00");
   const at = time ? nextTime(time, Date.now()) : 0;
   const today = new Date(at).getDate() === new Date().getDate();
   return (
@@ -164,13 +182,18 @@ function RunLater({ start }: { start: (at: number) => void }) {
       }}
     >
       <button
-        className="icon"
-        aria-label="Run later"
-        title="Run later"
+        className={set ? undefined : "icon"}
+        aria-label={set ? undefined : "Run later"}
+        title={set ? "Change the time, or run now" : "Run later"}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          // The box shows the time that is set, not one that was only typed.
+          if (set) setTime(undefined);
+          setOpen(!open);
+        }}
       >
         <PhaseIcon phase="next" />
+        {set && `Starts at ${clock(set)}`}
       </button>
       {open && (
         <form
@@ -191,8 +214,20 @@ function RunLater({ start }: { start: (at: number) => void }) {
             />
           </label>
           <span>{today ? "Today" : "Tomorrow"}</span>
-          <button type="submit">Schedule</button>
+          <button type="submit">{set ? "Change" : "Schedule"}</button>
           <small>Canopy must stay open. It keeps the computer awake.</small>
+          {set && (
+            <button
+              type="button"
+              className="run-now"
+              onClick={() => {
+                setOpen(false);
+                start();
+              }}
+            >
+              Run now
+            </button>
+          )}
         </form>
       )}
     </div>
@@ -610,6 +645,20 @@ export function Board({
     inTerminal!(`cd ${quote(cwd)} && ${command} ${quote(session)}`);
   }
 
+  // The tasks that wait for the next start time.
+  const startOf = (s: Step) => Number(s.activity?.started);
+  const later = list.filter((s) => s.phase === "next" && startOf(s) > now);
+  const startsAt = Math.min(...later.map(startOf));
+  /** Give the tasks that wait for the next start time another one, or none. */
+  const move = (at?: number) =>
+    act(() =>
+      queue?.({
+        kind: "run",
+        ids: later.filter((s) => startOf(s) === startsAt).map((s) => s.card.id),
+        at: at ? String(at) : null,
+      }),
+    );
+
   const chart = (flow: Flow) => (
     <FlowChart
       key={flow.places[0].id}
@@ -702,6 +751,11 @@ export function Board({
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>
             Stop all
           </button>
+        )}
+        {later.length > 0 && (
+          <div className="run-group">
+            <RunLater set={startsAt} start={(at) => void move(at)} />
+          </div>
         )}
         {idle.length > 0 && queue && (
           <div className="run-group">

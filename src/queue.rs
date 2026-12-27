@@ -996,6 +996,8 @@ fn a_start_time_holds_a_task_until_it_is_stopped_or_due() -> Result<()> {
     page.runner
         .request(page.path.clone(), QueueActionV1::Stop { ids })?;
     assert_eq!(page.settle()?, states(&[(2, "done")]));
+    // A person can choose another time while it waits.
+    page.run(&[later], Some(now() + 3_600_000))?;
     page.run(&[later], Some(now() + 1))?;
     assert_eq!(page.settle()?, states(&[(1, "done"), (2, "done")]));
     Ok(())

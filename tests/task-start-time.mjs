@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+
+// A person who chose a start time can choose another one, or start at once,
+// without stopping the tasks first.
+export async function taskStartTime(page, origin, capture) {
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.goto(origin + "/index.html#overnight");
+  await page.reload();
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  const button = (name) => tasks.getByRole("button", { name, exact: true });
+  const task = (id) => tasks.locator(`[data-task="${id}"]`);
+  const phase = (id, name) =>
+    tasks.locator(`[data-task="${id}"][data-phase="${name}"]`).waitFor();
+  const start = tasks.getByRole("button", { name: /^Starts at / });
+  const field = tasks.getByLabel("Start at");
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  await task(5).waitFor();
+  assert.equal(await start.count(), 0);
+  await button("Run later").click();
+  await field.fill("00:00");
+  await button("Schedule").click();
+
+  // The button says the time, and opens the box with that time in it.
+  await start.filter({ hasText: "12:00" }).click();
+  assert.equal(await field.inputValue(), "00:00");
+  await field.fill("01:00");
+  await capture("task-start-time");
+  await button("Change").click();
+  await start.filter({ hasText: "1:00" }).waitFor();
+  for (const id of [1, 5])
+    await task(id)
+      .getByText(/^Starts at 1:00/)
+      .waitFor();
+
+  // The box stays in a small window too.
+  for (const width of [450, 640, 1120]) {
+    await page.setViewportSize({ width, height: 720 });
+    await start.click();
+    const box = await tasks.locator(".run-later form").boundingBox();
+    assert(box.x >= 0 && box.x + box.width <= width, `In view at ${width}`);
+    assert.equal(await field.inputValue(), "01:00");
+    await field.fill("02:00");
+    await start.click();
+  }
+
+  // A task that does not wait for the time stays as it is.
+  await task(5).locator(".step-card").click();
+  await button("Don’t run").click();
+  await phase(5, "idle");
+  await start.click();
+  await button("Run now").click();
+  await phase(1, "running");
+  await phase(2, "next");
+  await phase(5, "idle");
+  await start.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  console.log("Browser passed another start time, and a start at once");
+}

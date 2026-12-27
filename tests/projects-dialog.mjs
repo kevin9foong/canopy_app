@@ -72,7 +72,7 @@ export async function projectsDialog(page, origin) {
   await heading("Borealis").waitFor();
   // Scratch has nothing to edit.
   assert.equal(await sidebar.locator(".edit-project").count(), 2);
-  await sidebar.getByRole("button", { name: "Open atlas-web" }).click();
+  await sidebar.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(2);
   assert.deepEqual(await under("Atlas"), ["Terminal 2"]);
 

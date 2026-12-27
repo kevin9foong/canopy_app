@@ -67,6 +67,7 @@ async function exercise(root) {
 
   const workspace = join(profile.dir, "workspace.json");
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const terminal = (id) => page.locator(`nav [data-tab="${id}"]`);
   const state = () =>
     page.evaluate(() => window.__TAURI_INTERNALS__.invoke("window_state"));
   const runtimes = [],
@@ -203,21 +204,16 @@ public class CheckWindow {
     )
       await button("Toggle sidebar").click();
     await until("sidebar order " + order, async () => {
-      const labels = await page
-        .getByRole("button", { name: /^Terminal \d+$/ })
-        .evaluateAll((items) =>
-          items.map((el) => el.getAttribute("aria-label")),
-        );
-      return labels.join() === order.map((id) => "Terminal " + id).join();
+      const ids = await page
+        .locator("nav [data-tab]")
+        .evaluateAll((rows) => rows.map((row) => row.dataset.tab));
+      return ids.join() === order.join();
     });
   }
   async function split() {
     await page.locator('[data-pane="3"][data-focused=true]').waitFor();
     await page.getByRole("separator").waitFor();
-    assert.equal(
-      await button("Terminal 2").getAttribute("aria-current"),
-      "true",
-    );
+    assert.equal(await terminal(2).getAttribute("aria-current"), "true");
     const left = await pane(2).boundingBox(),
       right = await pane(3).boundingBox();
     assert(left.x + left.width <= right.x && left.y === right.y);
@@ -326,7 +322,7 @@ public class CheckWindow {
     await sidebar([2, 1]);
     assert.deepEqual(await split(), boxes);
     await capture("restored");
-    await button("Terminal 1").click();
+    await terminal(1).click();
     await pane(1).waitFor();
     await restored(1, [1, 2, 3]);
     await button("New tab").click();
@@ -356,7 +352,7 @@ public class CheckWindow {
       .getByRole("alert")
       .filter({ hasText: "folder is missing" })
       .waitFor();
-    await button("Open missing-repository").click();
+    await button("New tab in missing-repository").click();
     await page
       .getByRole("alert")
       .filter({ hasText: "missing-repository" })
@@ -369,11 +365,11 @@ public class CheckWindow {
       lifecycle((await state()).sessions),
       lifecycle(moved.sessions),
     );
-    await button("Terminal 4").click();
+    await terminal(4).click();
     assert.deepEqual(moved.groups, offline.windows[0].groups);
     const relocated = native();
     // Do not capture the path-specific error in the screenshot.
-    await button("Terminal 1").click();
+    await terminal(1).click();
     await restored(1, [1, 2, 3, 4], [4]);
     await capture("relocated");
     await quit();

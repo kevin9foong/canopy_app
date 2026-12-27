@@ -1,18 +1,23 @@
+import { listKeys } from "./navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import "./tabs.css";
 
 export type Tab = {
   id: number;
   label: string;
+  /** The folder of the shell, or the title behind a name. */
   detail?: string;
+  /** The folder of its project. */
+  path?: string;
   current: boolean;
   activity: boolean;
   /** A program in the tab rang the bell and waits to be seen. */
   bell: boolean;
   ended: boolean;
   panes: number;
-  // Only tabs in the same section can swap places.
-  section: number | undefined;
+  // Only tabs in the same section can swap places: one folder of a project,
+  // or no project.
+  section: string | undefined;
 };
 
 /** The sign of a tab whose program rang the bell. */
@@ -21,6 +26,39 @@ export function TabBell() {
     <svg className="tab-bell" aria-hidden="true" viewBox="0 0 16 16">
       <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
     </svg>
+  );
+}
+
+/** What a tab shows to a pointer that rests on it: its whole name, what its
+ * shell reports, and the folder of its project. */
+export const tabHint = ({ label, detail, path }: Tab) =>
+  [...new Set([label, detail, path])].filter(Boolean).join("\n");
+
+/** What the signs of a tab say, for a screen reader. */
+export const tabDescription = (tab: Tab) =>
+  [
+    tab.bell ? "Bell" : tab.activity && "New output",
+    tab.ended && "Session ended",
+    tab.panes > 1 && tab.panes + " panes",
+    tab.path,
+  ]
+    .filter(Boolean)
+    .join(", ") || undefined;
+
+/** The sign of a tab that wants a look: a bell, or a dot for new output. */
+export function TabSign({ bell, activity }: Pick<Tab, "bell" | "activity">) {
+  if (bell) return <TabBell />;
+  return activity && <span className="tab-activity" />;
+}
+
+/** How many panes a tab has, when it has more than one. */
+export function TabPanes({ panes }: Pick<Tab, "panes">) {
+  return (
+    panes > 1 && (
+      <span className="tab-panes" aria-hidden="true">
+        {panes}
+      </span>
+    )
   );
 }
 
@@ -76,6 +114,7 @@ export function TabStrip({
   move,
   menu,
   rename,
+  leave,
   doubleClickCreates = true,
 }: {
   tabs: Tab[];
@@ -89,6 +128,8 @@ export function TabStrip({
   menu?: (id: number, x: number, y: number) => void;
   /** Asks for the name of a tab. */
   rename?: (id: number) => void;
+  /** Gives the keyboard back to the terminal. */
+  leave: () => void;
   // Off under an overlay title bar, where a double-click zooms the window.
   doubleClickCreates?: boolean;
 }) {
@@ -168,7 +209,14 @@ export function TabStrip({
           create();
       }}
     >
-      <div ref={list} role="tablist" aria-label="Terminal tabs">
+      <div
+        ref={list}
+        role="tablist"
+        aria-label="Terminal tabs"
+        onKeyDown={(event) =>
+          listKeys(event, "[role=tab]", ["ArrowLeft", "ArrowRight"], leave)
+        }
+      >
         {tabs.map((tab, index) => {
           const moving = lifted?.id === tab.id;
           // Tabs between the old and the new place make room.
@@ -202,16 +250,8 @@ export function TabStrip({
                 role="tab"
                 aria-selected={tab.current}
                 tabIndex={tab.current ? 0 : -1}
-                title={tab.detail ?? tab.label}
-                aria-description={
-                  [
-                    tab.bell ? "Bell" : tab.activity && "New output",
-                    tab.ended && "Session ended",
-                    tab.panes > 1 && tab.panes + " panes",
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || undefined
-                }
+                title={tabHint(tab)}
+                aria-description={tabDescription(tab)}
                 disabled={disabled}
                 onClick={(event) => {
                   ended.current = slid.current;
@@ -248,18 +288,7 @@ export function TabStrip({
                     event.preventDefault();
                     const box = event.currentTarget.getBoundingClientRect();
                     menu(tab.id, box.left, box.bottom);
-                    return;
                   }
-                  const step =
-                    event.key === "ArrowRight"
-                      ? 1
-                      : event.key === "ArrowLeft"
-                        ? -1
-                        : 0;
-                  const next = tabs[index + step];
-                  if (!step || !next) return;
-                  event.preventDefault();
-                  select(next.id);
                 }}
                 onPointerDown={(event) => {
                   // A drag swallows only the click that ends it. That click
@@ -306,17 +335,9 @@ export function TabStrip({
                 onPointerCancel={drop}
                 onLostPointerCapture={drop}
               >
-                {tab.bell ? (
-                  <TabBell />
-                ) : (
-                  tab.activity && <span className="tab-activity" />
-                )}
+                <TabSign {...tab} />
                 <span className="tab-label">{tab.label}</span>
-                {tab.panes > 1 && (
-                  <span className="tab-panes" aria-hidden="true">
-                    {tab.panes}
-                  </span>
-                )}
+                <TabPanes {...tab} />
               </button>
               {close && (
                 <button

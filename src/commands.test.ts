@@ -96,6 +96,7 @@ test("macOS adds the Cmd shortcuts people know from other terminals", () => {
     ["Cmd+Digit0", "terminal.font-reset"],
     ["Cmd+ArrowUp", "terminal.prompt-previous"],
     ["Cmd+B", "sidebar.toggle"],
+    ["Cmd+Shift+S", "tabs.focus"],
     ["Cmd+Shift+B", "board.open"],
     ["Cmd+Slash", "help.shortcuts"],
   ];

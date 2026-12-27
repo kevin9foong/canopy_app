@@ -38,10 +38,10 @@ export async function tabs(page, origin) {
   });
   await tab("app").waitFor();
   assert.deepEqual(await names(), ["app", "vim notes.md"]);
-  assert.equal(await tab("app").getAttribute("title"), "~/code/app");
+  assert.equal(await tab("app").getAttribute("title"), "app\n~/code/app");
   assert.equal(
     await tab("vim notes.md").getAttribute("title"),
-    "/home/me/notes",
+    "vim notes.md\n/home/me/notes",
   );
 
   await tab("app").click();
@@ -198,6 +198,30 @@ export async function tabs(page, origin) {
   await focused(3);
   await belled.waitFor({ state: "detached" });
   assert.equal(await footer.getByRole("button", { name: /bell/ }).count(), 0);
+  await tab("vim notes.md").click();
+  await focused(2);
+  // Two panes of one tab are one tab that rang. A new title in that tab does
+  // not make a screen reader say the bell again.
+  const said = page.locator(".activity-announcement");
+  await page.evaluate(() => {
+    window.canopyDesk.bell(1);
+    window.canopyDesk.bell(3);
+  });
+  await said.getByText("Bell in Terminal 1", { exact: true }).waitFor();
+  const rung = footer.getByRole("button", { name: /^Show bell in/ });
+  assert.equal(await rung.textContent(), "Terminal 1");
+  await page.evaluate(() => {
+    window.canopyDesk.title(1, "build 2%");
+    window.canopyDesk.title(3, "build 2%");
+  });
+  await rung.getByText("build 2%").waitFor();
+  assert.equal(await said.textContent(), "Bell in Terminal 1");
+  await page.evaluate(() => {
+    window.canopyDesk.title(1, "");
+    window.canopyDesk.title(3, "");
+  });
+  await tab("Terminal 1").click();
+  await rung.waitFor({ state: "detached" });
   await tab("vim notes.md").click();
   await focused(2);
 
@@ -509,6 +533,31 @@ export async function tabs(page, origin) {
   await item("Close tabs to the right").click();
   await tab("Terminal " + end).waitFor({ state: "detached" });
   assert.equal(await page.getByRole("dialog").count(), 0);
+  // The keys of the strip are those of the sidebar: an arrow moves through the
+  // tabs, Escape goes back to the terminal, and Enter opens a tab.
+  const at = () => page.evaluate(() => document.activeElement.textContent);
+  const labels = await names();
+  await focused(middle);
+  await press("Meta+Shift+s");
+  assert.equal(await at(), "Terminal " + middle);
+  await press("Home");
+  assert.equal(await at(), labels[0]);
+  await press("ArrowRight");
+  assert.equal(await at(), labels[1]);
+  assert.equal(
+    await tab("Terminal " + middle).getAttribute("aria-selected"),
+    "true",
+  );
+  await press("Escape");
+  await focused(middle);
+  await press("Meta+Shift+s");
+  await press("Home");
+  await press("Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[role="tab"]').ariaSelected === "true" &&
+      document.activeElement.matches("textarea"),
+  );
   // The last tab has no tab after it. The menu key opens the menu too.
   await tab("Terminal " + middle).click();
   await focused(middle);
@@ -532,6 +581,16 @@ export async function tabs(page, origin) {
     (await desk()).sessions.map((session) => session.id),
     [middle],
   );
+  // A window with one tab shows no list. The key brings the sidebar.
+  await press("Meta+Shift+s");
+  await sidebar.locator(`[data-tab="${middle}"]:focus`).waitFor();
+  // The person did not choose the sidebar, so the choice stays as it was.
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), key),
+    "tabs",
+  );
+  await press("Meta+b");
+  await sidebar.waitFor({ state: "detached" });
 
   // The two menus look the same: an item that closes has the colour of the
   // other items. The question that follows marks the action that ends shells.

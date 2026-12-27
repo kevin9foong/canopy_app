@@ -5,8 +5,7 @@ export async function sidebar(page, origin) {
   const key = "canopy.navigation.v1";
   const press = (keys) => page.keyboard.press(keys);
   const nav = page.getByRole("navigation", { name: "Terminals" });
-  const row = (id) =>
-    nav.getByRole("button", { name: "Terminal " + id, exact: true });
+  const row = (id) => nav.locator(`[data-tab="${id}"]`);
   const cross = (label) =>
     nav.getByRole("button", { name: "Close " + label, exact: true });
   const focused = (id) =>
@@ -30,7 +29,7 @@ export async function sidebar(page, origin) {
   await focused(1);
   await desk("addProject", "Atlas", ["/code/atlas-web"]);
   await press("Meta+b");
-  await nav.getByRole("button", { name: "Open atlas-web" }).click();
+  await nav.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(2);
   await press("Meta+t");
   await focused(3);
@@ -38,9 +37,11 @@ export async function sidebar(page, origin) {
   // The cross shows on the tab in view and on the row under the pointer.
   // The name does not move when it does.
   await page.mouse.move(700, 400);
+  const tall = (await row(2).boundingBox()).height;
   await desk("title", 2, "a program with a name that takes two lines");
   await nav.getByText("a program with a name").waitFor();
   const label = "a program with a name that takes two lines";
+  const strip = page.getByRole("tablist", { name: "Terminal tabs" });
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.equal(await opacity(cross(label)), 0);
   assert.ok((await opacity(cross("Terminal 3"))) > 0);
@@ -50,6 +51,37 @@ export async function sidebar(page, origin) {
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.deepEqual(await row(2).boundingBox(), before);
   assert.ok(await nav.evaluate((n) => n.scrollWidth <= n.clientWidth));
+
+  // A long title keeps the row at the height that it had, and so does a sign.
+  // The tooltip has the whole name.
+  assert.equal(before.height, tall);
+  await desk("bell", 2);
+  await desk("unread", 1);
+  await row(2).locator(".tab-bell").waitFor();
+  await row(1).locator(".tab-activity").waitFor();
+  assert.deepEqual(await row(2).boundingBox(), before);
+  assert.equal(await row(2).getAttribute("title"), label + "\n/code/atlas-web");
+
+  // A tab has the same name, signs, words and hint in the strip.
+  const facts = (tabs) =>
+    tabs.evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        name: node.ariaLabel ?? node.querySelector(".tab-label").textContent,
+        about: node.getAttribute("aria-description"),
+        hint: node.title,
+        bell: node.querySelectorAll(".tab-bell").length,
+        dot: node.querySelectorAll(".tab-activity").length,
+      })),
+    );
+  const listed = await facts(nav.locator("[data-tab]"));
+  await press("Meta+b");
+  assert.deepEqual(await facts(strip.getByRole("tab")), listed);
+  assert.equal(listed[2].about, "Bell, /code/atlas-web");
+  await press("Meta+b");
+  await row(1).click();
+  await row(2).click();
+  await row(3).click();
+  await focused(3);
 
   // It closes its own tab, and the tab in view keeps the keyboard. A shell
   // that runs a program asks first.
@@ -94,6 +126,15 @@ export async function sidebar(page, origin) {
     choice,
   );
 
+  // The key for the list goes to the projects, also when they are hidden.
+  await press("Meta+b");
+  await nav.waitFor({ state: "detached" });
+  await press("Meta+Shift+s");
+  const first = nav.getByRole("button", { name: "New tab in atlas-web" });
+  assert.ok(await first.evaluate((n) => n === document.activeElement));
+  await press("Escape");
+  assert.ok(await create.evaluate((n) => n === document.activeElement));
+
   // A project dialog has the keys while it is open.
   const dialog = page.getByRole("dialog");
   await nav.getByRole("button", { name: "New project…" }).click();
@@ -109,7 +150,7 @@ export async function sidebar(page, origin) {
   assert.deepEqual(await nav.getByRole("heading").allTextContents(), ["Atlas"]);
 
   // A folder opens a terminal of its project.
-  await nav.getByRole("button", { name: "Open atlas-web" }).click();
+  await nav.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(4);
   await press("Meta+b");
   await row(4).waitFor();
@@ -135,7 +176,10 @@ export async function sidebar(page, origin) {
     section(name)
       .getByRole("button", { name: /^Terminal \d+$/ })
       .evaluateAll((nodes) => nodes.map((node) => node.ariaLabel));
-  const folder = (name) => nav.getByRole("button", { name: "Open " + name });
+  const folder = (name) =>
+    nav.locator(".project-folder").filter({
+      has: page.getByRole("button", { name: "New tab in " + name }),
+    });
   const binding = async (id) =>
     page.evaluate(
       async (id) =>
@@ -153,6 +197,10 @@ export async function sidebar(page, origin) {
   const marked = () =>
     nav.locator("[data-drop]").evaluateAll((nodes) => nodes.length);
   const ghost = page.locator(".dragged-tab");
+  const order = () =>
+    nav
+      .locator("[data-tab]")
+      .evaluateAll((rows) => rows.map((row) => row.dataset.tab));
 
   await row(4).click();
   await focused(4);
@@ -169,6 +217,35 @@ export async function sidebar(page, origin) {
   assert.equal(await binding(5), 1);
   assert.equal(await ghost.count(), 0);
   assert.equal(await row(4).getAttribute("aria-current"), "true");
+  await focused(4);
+
+  // The tab is under its folder, and that folder comes after the one before it
+  // in the strip and for the keys.
+  await folder("docs").locator('[data-tab="5"]').waitFor();
+  assert.equal(await folder("api").locator("[data-tab]").count(), 0);
+  await folder("api")
+    .getByRole("button", { name: "New tab in api" })
+    .dblclick();
+  await focused(6);
+  await page.waitForTimeout(100);
+  assert.deepEqual(await order(), ["4", "6", "5"]);
+  await press("Meta+3");
+  await focused(5);
+  await press("Meta+b");
+  await strip.waitFor();
+  assert.deepEqual(await strip.getByRole("tab").allTextContents(), [
+    "Terminal 4",
+    "Terminal 6",
+    "Terminal 5",
+  ]);
+  await press("Meta+b");
+  // A tab moves among the tabs of its folder, and this one is alone there.
+  await press("Control+Shift+PageUp");
+  assert.deepEqual(await order(), ["4", "6", "5"]);
+  await desk("idle", 6);
+  await row(6).click({ button: "middle" });
+  await row(6).waitFor({ state: "detached" });
+  await row(4).click();
   await focused(4);
 
   // Escape and a release outside the sidebar leave it where it is. So does
@@ -205,7 +282,9 @@ export async function sidebar(page, origin) {
   await page.mouse.up();
   await page.setViewportSize({ width: 1120, height: 720 });
   await section("Bare").getByLabel("Terminal 5", { exact: true }).waitFor();
-  await section("Bare").getByRole("button", { name: "Open here" }).waitFor();
+  await section("Bare")
+    .getByRole("button", { name: "New tab in here" })
+    .waitFor();
   assert.equal(await page.getByRole("alert").count(), 0);
 
   // Scratch takes it out of its project, and a plain click still selects.
@@ -252,6 +331,130 @@ export async function sidebar(page, origin) {
   await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
   await row(5).click();
   await focused(5);
+
+  // One key goes to the current tab in the sidebar, and the arrow keys go
+  // through the tabs, the folders and New project. No tab opens on the way.
+  const at = () =>
+    page.evaluate(() => {
+      const { dataset, ariaLabel, textContent } = document.activeElement;
+      return dataset.tab ?? ariaLabel ?? textContent;
+    });
+  const go = async (...keys) => {
+    const places = [];
+    for (const key of keys) {
+      await press(key);
+      places.push(await at());
+    }
+    return places;
+  };
+  await row(4).click();
+  await focused(4);
+  assert.deepEqual(await go("Meta+Shift+s", "ArrowDown", "ArrowDown"), [
+    "4",
+    "New tab in api",
+    "New tab in docs",
+  ]);
+  assert.deepEqual(await go("End", "ArrowDown", "ArrowUp"), [
+    "New project…",
+    "New project…",
+    "New tab in here",
+  ]);
+  assert.deepEqual(await go("Home", "ArrowUp"), ["5", "5"]);
+  assert.equal(await row(4).getAttribute("aria-current"), "true");
+  // Escape goes back to the terminal, and Enter opens the tab.
+  await press("Escape");
+  await focused(4);
+  assert.deepEqual(await go("Meta+Shift+s", "Home"), ["4", "5"]);
+  await press("Enter");
+  await focused(5);
+  // A tab can go while it has the keyboard: its shell can exit. The terminal
+  // takes the keyboard then.
+  await press("Meta+t");
+  await row(5).and(page.locator(":not([aria-current])")).waitFor();
+  await row(5).click();
+  await focused(5);
+  const [, going] = await go("Meta+Shift+s", "ArrowDown");
+  assert.match(going, /^\d+$/);
+  await desk("end", Number(going));
+  await row(going).waitFor({ state: "detached" });
+  await focused(5);
+
+  // A row that is dragged past others of its folder goes there, and a line
+  // shows the place. The tab in use stays in use.
+  await press("Meta+t");
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 4,
+  );
+  const inScratch = () => within("Scratch");
+  const [one, two, three] = await inScratch();
+  const slot = () =>
+    nav
+      .locator("[data-slot]")
+      .evaluateAll((rows) =>
+        rows.map((row) => [
+          row.querySelector(".tab-label").textContent,
+          row.dataset.slot,
+        ]),
+      );
+  const hold = async (name, onto, part) => {
+    const at = (label) =>
+      section("Scratch").getByLabel(label, { exact: true }).boundingBox();
+    const [from, to] = [await at(name), await at(onto)];
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + to.height * part, { steps: 6 });
+  };
+  const used = await nav.locator("[aria-current]").getAttribute("data-tab");
+  await hold(one, three, 0.8);
+  assert.deepEqual(await slot(), [[three, "after"]]);
+  assert.equal(await marked(), 0);
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('[data-project=""] .tab-label')].at(-1)
+        .textContent === name,
+    one,
+  );
+  assert.deepEqual(await inScratch(), [two, three, one]);
+  await hold(one, three, 0.2);
+  assert.deepEqual(await slot(), [[three, "before"]]);
+  await press("Escape");
+  assert.deepEqual(await slot(), []);
+  await page.mouse.up();
+  // Over its own row there is nowhere to go.
+  await hold(two, two, 0.1);
+  assert.deepEqual(await slot(), []);
+  await page.mouse.up();
+  assert.deepEqual(await inScratch(), [two, three, one]);
+  assert.equal(
+    await nav.locator("[aria-current]").getAttribute("data-tab"),
+    used,
+  );
+
+  // A tab can go while a row is held, and the rows below it move up. The row
+  // goes where the line is then.
+  await press("Meta+t");
+  await page.waitForFunction(
+    () => window.canopyDesk.state().groups.length === 5,
+  );
+  const last = (await inScratch()).at(-1);
+  await hold(two, one, 0.8);
+  assert.deepEqual(await slot(), [[one, "after"]]);
+  await desk("end", Number(three.split(" ")[1]));
+  await nav
+    .locator(".terminal-row", { hasText: last })
+    .and(page.locator('[data-slot="after"]'))
+    .waitFor();
+  await page.mouse.up();
+  await page.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('[data-project=""] .tab-label')].at(-1)
+        .textContent === name,
+    two,
+  );
+  assert.deepEqual(await inScratch(), [one, last, two]);
+  assert.equal(await page.getByRole("alert").count(), 0);
 
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);

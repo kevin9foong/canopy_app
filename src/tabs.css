@@ -1,4 +1,6 @@
-.tab-strip {
+/* The sidebar lists the same tabs, so it takes the same colours. */
+.tab-strip,
+.workspace nav {
   --tab-chrome: #1c1f25;
   --tab-line: #30353e;
   --tab-hover: #272c35;
@@ -8,6 +10,8 @@
   --tab-activity: #83d4ac;
   --tab-bell: #efcb82;
   --tab-press: #ffffff1f;
+}
+.tab-strip {
   grid-area: tabs;
   display: flex;
   align-items: center;
@@ -96,10 +100,6 @@
   background: var(--tab-fill);
   color: var(--tab-text-current);
 }
-.tab-strip .tab[data-ended] .tab-label {
-  text-decoration: line-through;
-  opacity: 0.7;
-}
 .tab-strip .tab[data-moving] {
   z-index: 1;
   transition: none;
@@ -130,49 +130,42 @@
 }
 .tab-strip .tab-label {
   flex: 1;
+}
+/* The name and the signs of a tab, in the strip and in the sidebar. */
+.tab-label {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tab-strip .tab-activity {
+[data-ended] .tab-label {
+  text-decoration: line-through;
+}
+.tab-activity {
   flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--tab-activity);
 }
-.tab-strip .tab-bell {
+.tab-strip .tab-bell,
+.workspace nav .tab-bell {
   flex: none;
-  width: 12px;
-  height: 12px;
-  fill: var(--tab-bell);
+  width: 13px;
+  height: 13px;
+  color: var(--tab-bell);
+  fill: currentColor;
 }
-/* How many panes a tab has, in the strip and in the sidebar. */
-.tab-strip .tab-panes,
-.workspace nav .tab-panes {
+/* How many panes a tab has. The line is quieter than the number. */
+.tab-panes {
   flex: none;
-  color: inherit;
   min-width: 16px;
   padding: 0 4px;
   box-sizing: border-box;
-  border: 1px solid currentColor;
+  border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
   border-radius: 4px;
   font-size: 11px;
   line-height: 14px;
   text-align: center;
-  opacity: 0.7;
-}
-/* In light, 0.7 leaves the text of a tab out of view at 3.25:1. */
-:root[data-palette="light"]
-  .tab-strip
-  :is(.tab-panes, .tab[data-ended] .tab-label),
-:root[data-palette="light"] .workspace nav .tab-panes {
-  color: inherit;
-  opacity: 0.86;
-}
-/* A word about the tab comes first, and the count stays at the edge. */
-.workspace nav span + .tab-panes {
-  margin-left: 0;
 }
 .tab-strip svg {
   width: 14px;
@@ -235,7 +228,7 @@
 .tab-strip button:disabled {
   cursor: default;
 }
-:root[data-palette="light"] .tab-strip {
+:root[data-palette="light"] :is(.tab-strip, .workspace nav) {
   --tab-chrome: #eef2f7;
   --tab-line: #b8c3d1;
   --tab-hover: #e1e8f1;
@@ -256,6 +249,11 @@
   }
 }
 @media (forced-colors: active) {
+  /* A plain background goes in forced colours, and the dot is one. */
+  .tab-activity {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
   .tab-strip .tab[data-current] {
     outline: 2px solid Highlight;
     outline-offset: -2px;

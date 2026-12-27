@@ -18,7 +18,7 @@ html[data-colours][data-palette="light"] {
 html[data-colours]:root .workspace {
   --divider: var(--frame-line);
 }
-html[data-colours]:root .tab-strip {
+html[data-colours]:root :is(.tab-strip, .workspace nav) {
   --tab-chrome: var(--frame);
   --tab-line: var(--frame-line);
   --tab-hover: var(--frame-hover);
@@ -29,12 +29,10 @@ html[data-colours]:root
   background: var(--frame);
   border-color: var(--frame-line);
 }
-html[data-colours]:root .workspace nav button:hover,
 html[data-colours]:root footer button:hover,
 html[data-colours]:root .workspace footer button[aria-label]:hover {
   background: var(--frame-hover);
 }
-html[data-colours]:root .workspace nav button[aria-current],
 html[data-colours]:root .workspace footer button.zoom[aria-pressed="true"] {
   background: var(--frame-current);
 }

@@ -90,7 +90,7 @@ async function exercise(root) {
   const directories = repos.map(({ name }) =>
     join(profile.cwd, "Local projects", name),
   );
-  const terminal = (id) => button("Terminal " + id);
+  const terminal = (id) => page.locator(`nav [data-tab="${id}"]`);
   const capture = async (name) => {
     assert(
       !(await page.locator("body").innerText())
@@ -166,10 +166,9 @@ async function exercise(root) {
   }
 
   async function order() {
-    const buttons = page.getByRole("button", { name: /^Terminal \d+$/ });
-    return buttons.evaluateAll((items) =>
-      items.map((el) => Number(el.getAttribute("aria-label").split(" ")[1])),
-    );
+    return page
+      .locator("nav [data-tab]")
+      .evaluateAll((rows) => rows.map((row) => Number(row.dataset.tab)));
   }
 
   async function expand() {
@@ -242,7 +241,7 @@ async function exercise(root) {
     await addFolders(directories);
     await button("Create").click();
     await dialog.waitFor({ state: "hidden" });
-    await button("Open FormSG").waitFor();
+    await button("New tab in FormSG").waitFor();
     await page.getByRole("heading", { name: "Public services" }).waitFor();
     await onlyScratch();
     assert.deepEqual(await order(), [1]);
@@ -251,14 +250,14 @@ async function exercise(root) {
     const away = directories[0] + "-temporarily-away";
     fs.renameSync(directories[0], away);
     try {
-      await button("Open FormSG").click();
+      await button("New tab in FormSG").click();
       await page.getByRole("alert").filter({ hasText: "FormSG" }).waitFor();
       await onlyScratch();
     } finally {
       fs.renameSync(away, directories[0]);
     }
     for (const { id, name } of repos) {
-      await button("Open " + name).click();
+      await button("New tab in " + name).click();
       await terminal(id).waitFor();
       await probe(id);
     }
@@ -304,7 +303,7 @@ async function exercise(root) {
     await expand();
     assert.deepEqual(await order(), visible);
     assert.equal(await terminal(3).getAttribute("aria-current"), "true");
-    for (const { name } of repos) await button("Open " + name).waitFor();
+    for (const { name } of repos) await button("New tab in " + name).waitFor();
     await capture("reopened");
     for (const id of [1, 2, 4]) {
       await terminal(id).click();
@@ -326,7 +325,7 @@ async function exercise(root) {
         return bindings.find(({ id }) => id === 1)?.folder ?? null;
       });
     for (const [target, folder] of [
-      [button("Open Highway"), 1],
+      [button("New tab in Highway"), 1],
       [page.getByRole("heading", { name: "Scratch" }), null],
       [page.getByRole("heading", { name: "Public services" }), 0],
     ]) {

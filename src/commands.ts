@@ -106,6 +106,12 @@ const specs = {
     group: "Workspace",
     mac: ["Cmd+B"],
   },
+  "tabs.focus": {
+    label: "Go to the list of tabs",
+    group: "Workspace",
+    mac: ["Cmd+Shift+S"],
+    shared: ["Ctrl+Shift+S"],
+  },
   // macOS quits from the menu bar or with Command+Q, and shows no Quit
   // button to focus.
   "app.quit": {

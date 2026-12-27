@@ -30,7 +30,8 @@ export async function taskChange(page, origin, capture) {
   const schema = panel("Research the schema");
   const form = panel("Edit task");
   const save = form.getByRole("button", { name: /^Save( task)?$/ });
-  const now = button("Stop and run", form);
+  const now = form.getByRole("button", { name: /^Stop and run/ });
+  const later = form.getByRole("button", { name: /^Save for next run/ });
   const change = async (text) => {
     await button("Edit").click();
     await form.locator("textarea").fill(text);
@@ -45,10 +46,14 @@ export async function taskChange(page, origin, capture) {
   await open(1);
   await change("Research the schema of the forms.");
   await form
-    .getByText("Stop and run starts the task over with it now.")
+    .getByText("Stop and run uses it now, with a fresh context.")
     .waitFor();
   await capture("task-stop-and-run");
-  await now.click();
+  assert.equal(
+    await form.locator("button.primary").innerText(),
+    "Stop and run",
+  );
+  await page.keyboard.press("Control+Enter");
   await ran(1, 2);
   assert.deepEqual(await runs(1), ["cancelled", "running"]);
   assert.equal(
@@ -101,18 +106,40 @@ export async function taskChange(page, origin, capture) {
   await phase(2, "idle");
   await page.evaluate(() => delete window.agents.stop);
 
-  // The run ends well while the person types. The form then runs the task.
+  // The run can also go on. When it ends, the chain waits for the person, and
+  // the footer says so.
   await button("Run 5 tasks").click();
   await phase(1, "running");
+  await change("Research each schema.");
+  await later.click();
+  await schema.getByText("before the last change").waitFor();
+  await finish(1, "done", "An answer to the old prompt");
+  await phase(1, "needs");
+  await tasks
+    .locator('[data-task="1"]')
+    .getByText("Changed since it ran")
+    .waitFor();
+  await schema.getByText("An answer to the old prompt").first().waitFor();
+  await capture("task-changed-needs-you");
+  for (const id of [2, 3, 4]) await phase(id, "next");
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  const footer = page.getByRole("button", { name: /^Tasks/ });
+  await footer.getByText("1 needs you").click();
+  await button("Run again", schema).click();
+  await phase(1, "running");
+
+  // The run ends well while the person types. The form then runs the task.
   await change("Research every schema.");
   await finish(1, "done", "An answer to the old prompt");
   await form.getByText("This run ended without your change.").waitFor();
   await button("Save and run", form).click();
   await phase(1, "running");
-  // The tasks after it started with the answer to the old prompt.
+  // The tasks after it started with the answer to the old prompt. The last one
+  // waits for them.
   for (const id of [2, 3]) await finish(id, "done", "Not of use");
   await finish(1, "done", "One table.");
-  for (const id of [2, 3]) await phase(id, "idle");
+  for (const id of [2, 3]) await phase(id, "needs");
   await button("Run 2 tasks").click();
   for (const id of [2, 3]) await phase(id, "running");
 

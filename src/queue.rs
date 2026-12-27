@@ -1066,6 +1066,37 @@ fn removing_or_editing_what_a_task_waits_for_lets_it_start() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_changed_task_needs_the_person_while_another_one_waits_for_it() -> Result<()> {
+    let page = Page::new("changed")?;
+    let first = page.add("echo first", &[])?;
+    let next = page.add("echo next", &[first])?;
+    let save = |revision| -> Result<()> {
+        let cards = page.board(crate::board::BoardActionV1::List)?;
+        let draft = serde_json::to_value(&cards[0])?["draft"].take();
+        page.board(serde_json::from_value(serde_json::json!({
+            "kind": "save", "id": first, "revision": revision, "draft": draft
+        }))?)?;
+        Ok(())
+    };
+    page.run(&[first], None)?;
+    page.settle()?;
+    save(1)?;
+    assert_eq!(page.settle()?, states(&[(1, "stale")]));
+    page.run(&[next], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "changed"), (2, "queued")]));
+    let done = states(&[(1, "done"), (2, "done")]);
+    page.run(&[first], None)?;
+    assert_eq!(page.settle()?, done);
+    // The person can also keep the result that it has.
+    save(2)?;
+    page.run(&[next], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "changed"), (2, "queued")]));
+    page.runner.accept(&page.path, first)?;
+    assert_eq!(page.settle()?, done);
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn a_task_cut_off_by_a_crash_waits_for_the_person_and_can_be_removed() -> Result<()> {

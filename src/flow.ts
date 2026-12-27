@@ -28,6 +28,7 @@ const phases: Record<string, Phase> = {
   failed: "needs",
   interrupted: "needs",
   review: "needs",
+  changed: "needs",
   running: "running",
   queued: "next",
   done: "done",
@@ -235,6 +236,11 @@ export function followers(id: number, cards: CardV1[]): Set<number> {
   found.delete(id);
   return found;
 }
+
+/** Run at the top of the page starts this one. A task that failed needs a look
+ * first, but one that only changed does not. */
+export const startable = (step: Step) =>
+  step.phase === "idle" || step.activity?.status === "changed";
 
 /** How many tasks after this one are done. When it runs again, their results
  * no longer count. */

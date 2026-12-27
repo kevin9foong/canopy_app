@@ -163,6 +163,15 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
     // Before the results, so a run that ends meanwhile never looks lost.
     let latest = &now;
     let mut now = now();
+    // What the tasks in the queue wait for.
+    let mut held = std::collections::BTreeSet::new();
+    if !now.waiting.is_empty() {
+        for key in db.board()? {
+            if now.waiting.contains_key(&key.task) {
+                held.extend(db.task(key)?.prerequisites());
+            }
+        }
+    }
     for item in db.activity()? {
         let task = item.task;
         let mut live = now.runs.contains(&item.run);
@@ -171,7 +180,12 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             live = latest().runs.contains(&item.run);
         }
         let mut state = status(db, item.attempt, item.status.as_ref(), live)?;
+        // Nothing runs it again by itself, so the chain waits for the person.
+        if state == "stale" && held.contains(&task) {
+            state = "changed";
+        }
         let mut summary = match state {
+            "changed" => "Changed since it ran".into(),
             "running" => doing(item.attempt).unwrap_or_default(),
             "waiting" => "Wants to run a command".into(),
             "review" => "Canopy closed while this ran".into(),

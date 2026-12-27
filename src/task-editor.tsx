@@ -186,7 +186,8 @@ export function TaskEditor({
   // The run can end while a person types, and it still had the old task.
   const [missed, setMissed] = useState(live);
   if (live && !missed) setMissed(true);
-  const runs = again || (missed && !live);
+  // A result of the old task does not count, so the likely step is a new run.
+  const runs = again || (missed && (!live || stops));
   const [busy, setBusy] = useState(false);
   const cwd = useRef<HTMLInputElement>(null);
   // The ref has the images before the next render, for a backup.
@@ -386,7 +387,9 @@ export function TaskEditor({
             {!live
               ? "This run ended without your change. Save and run to use it."
               : stops
-                ? "This run does not get your change. Stop and run starts the task over with it now. If you only save, run the task again when this run ends."
+                ? "This run does not get your change. Stop and run uses it now" +
+                  (agent ? ", with a fresh context" : "") +
+                  ". If you save for the next run, run the task again when this one ends."
                 : "This run does not get your change. When it ends, run the task again."}
             {live && late.size > 0 && " The tasks after it wait for that."}
           </p>
@@ -542,35 +545,28 @@ export function TaskEditor({
           <button
             type="submit"
             className="primary"
+            title={
+              runs && live
+                ? "Start over with this change. What the run did in the folder stays."
+                : undefined
+            }
             disabled={busy || adding > 0 || picking}
           >
             {runs
-              ? "Save and run"
+              ? live
+                ? "Stop and run"
+                : "Save and run"
               : !card && joins(picked)
                 ? "Add and run"
                 : "Save task"}
           </button>
-          {live && stops && (
-            <button
-              type="button"
-              title={
-                agent
-                  ? "Start over with this change and a fresh context. What the run did in the folder stays."
-                  : "Start over with this change. What the run did in the folder stays."
-              }
-              disabled={busy || adding > 0 || picking}
-              onClick={() => void submit(true)}
-            >
-              Stop and run
-            </button>
-          )}
           {runs && (
             <button
               type="button"
               disabled={busy || adding > 0 || picking}
               onClick={() => void submit(false)}
             >
-              Save task
+              {live ? "Save for next run" : "Save task"}
             </button>
           )}
           <button type="button" disabled={busy} onClick={cancel}>

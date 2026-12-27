@@ -14,6 +14,7 @@ import {
   doneAfter,
   flows,
   phaseWord,
+  startable,
   steps,
   toRun,
   type Flow,
@@ -313,7 +314,7 @@ export function Board({
   const elsewhere = [...all.values()].find(
     (s) => s.phase === "needs" && s.card.draft.project !== project,
   )?.card.draft.project;
-  const idle = list.filter((step) => step.phase === "idle");
+  const idle = list.filter(startable);
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -1008,7 +1009,13 @@ export function TasksButton({
   }, [progress, watching]);
   const count = (list: string[]) =>
     activity.filter((item) => list.includes(item.status)).length;
-  const needs = count(["waiting", "failed", "interrupted", "review"]);
+  const needs = count([
+    "waiting",
+    "failed",
+    "interrupted",
+    "review",
+    "changed",
+  ]);
   const running = count(["running"]);
   const note = needs
     ? `${needs} ${needs === 1 ? "needs" : "need"} you`

@@ -271,13 +271,22 @@ export function overnight(client: Client): SessionManager {
           };
         if (!attempt) return [];
         const { started, finished } = attempt;
+        // A task in the queue waits for its result.
+        const held =
+          status(id) === "stale" &&
+          waiting.some((w) => {
+            const { dependencies } = cards.find((c) => c.id === w.id)!.draft;
+            return dependencies.includes(id);
+          });
         const summary =
           attempt.status === "running"
             ? "Editing client.ts"
-            : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
+            : held
+              ? "Changed since it ran"
+              : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
         return {
           id,
-          status: status(id)!,
+          status: held ? "changed" : status(id)!,
           summary,
           attempt: attempt.id,
           started,

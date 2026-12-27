@@ -173,7 +173,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 - **Edit** changes the prompt first. **Save and run** then starts it over with the new prompt.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
-You can also edit a task that runs. That run does not get the change. **Stop and run** in the form stops the agent and starts it over with the new prompt. What it did in the folder stays. If you only save, the run goes on: run the task again when it ends. The tasks after it wait for that.
+You can also edit a task that runs. That run does not get the change. **Stop and run** in the form stops the agent and starts it over with the new prompt. What it did in the folder stays. **Save for next run** lets this run go on. When it ends, the task needs you if other tasks wait for it: choose **Run again**, or **Mark as done** to keep the result that it has.
 
 A change to a done task makes its result out of date, and also those of the done tasks after it. They must all run again. The form says how many.
 

@@ -81,7 +81,7 @@ export async function overnight(page, capture) {
   // The panel says the same beside the new prompt, also to a person who comes
   // back later. The agent beside it has its prompt as it is.
   await form.locator("textarea").fill("Build the client in TypeScript.");
-  await button("Save task", form).click();
+  await button("Save for next run", form).click();
   const before = "This run started before the last change.";
   await panel("Build the client").getByText(before).waitFor();
   await capture("tasks-old-prompt");

@@ -218,8 +218,13 @@
   align-items: center;
   gap: 6px;
 }
-.run-now {
+.run-instead {
   grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+}
+.run-instead button {
+  flex: 1;
 }
 .task-board .run-later .phase {
   color: inherit;

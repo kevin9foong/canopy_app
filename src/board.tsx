@@ -157,14 +157,16 @@ const fieldTime = (ms: number) => {
     .join(":");
 };
 
-/** Starts tasks later. Those that already have a time, `set`, get another one
- * or run now. */
+/** Starts tasks later. Those that already have a time, `set`, get another one,
+ * run now, or do not run. */
 function RunLater({
   start,
   set,
+  callOff,
 }: {
   start: (at?: number) => void;
   set?: number;
+  callOff?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [typed, setTime] = useState<string>();
@@ -184,7 +186,7 @@ function RunLater({
       <button
         className={set ? undefined : "icon"}
         aria-label={set ? undefined : "Run later"}
-        title={set ? "Change the time, or run now" : "Run later"}
+        title={set ? "Change the time, run now, or do not run" : "Run later"}
         aria-expanded={open}
         onClick={() => {
           // The box shows the time that is set, not one that was only typed.
@@ -217,16 +219,26 @@ function RunLater({
           <button type="submit">{set ? "Change" : "Schedule"}</button>
           <small>Canopy must stay open. It keeps the computer awake.</small>
           {set && (
-            <button
-              type="button"
-              className="run-now"
-              onClick={() => {
-                setOpen(false);
-                start();
-              }}
-            >
-              Run now
-            </button>
+            <div className="run-instead">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  start();
+                }}
+              >
+                Run now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  callOff?.();
+                }}
+              >
+                Don’t run
+              </button>
+            </div>
           )}
         </form>
       )}
@@ -649,15 +661,12 @@ export function Board({
   const startOf = (s: Step) => Number(s.activity?.started);
   const later = list.filter((s) => s.phase === "next" && startOf(s) > now);
   const startsAt = Math.min(...later.map(startOf));
+  const due = later
+    .filter((s) => startOf(s) === startsAt)
+    .map((s) => s.card.id);
   /** Give the tasks that wait for the next start time another one, or none. */
   const move = (at?: number) =>
-    act(() =>
-      queue?.({
-        kind: "run",
-        ids: later.filter((s) => startOf(s) === startsAt).map((s) => s.card.id),
-        at: at ? String(at) : null,
-      }),
-    );
+    act(() => queue?.({ kind: "run", ids: due, at: at ? String(at) : null }));
 
   const chart = (flow: Flow) => (
     <FlowChart
@@ -754,7 +763,11 @@ export function Board({
         )}
         {later.length > 0 && (
           <div className="run-group">
-            <RunLater set={startsAt} start={(at) => void move(at)} />
+            <RunLater
+              set={startsAt}
+              start={(at) => void move(at)}
+              callOff={() => void stop(due)}
+            />
           </div>
         )}
         {idle.length > 0 && queue && (

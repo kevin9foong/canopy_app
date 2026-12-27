@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
-// A person who chose a start time can choose another one, or start at once,
-// without stopping the tasks first.
+// A person who chose a start time can choose another one, start at once, or
+// call the run off, all in the box of that time.
 export async function taskStartTime(page, origin, capture) {
   await page.setViewportSize({ width: 1120, height: 720 });
   await page.goto(origin + "/index.html#overnight");
@@ -53,6 +53,21 @@ export async function taskStartTime(page, origin, capture) {
   await phase(2, "next");
   await phase(5, "idle");
   await start.waitFor({ state: "detached" });
+
+  // The box calls the run off too, and not what runs already.
+  await button("Run later").click();
+  await field.fill("00:00");
+  await button("Schedule").click();
+  await phase(5, "next");
+  await start.click();
+  await tasks
+    .locator(".run-later")
+    .getByRole("button", { name: "Don’t run" })
+    .click();
+  await phase(5, "idle");
+  await start.waitFor({ state: "detached" });
+  await phase(1, "running");
+  await phase(2, "next");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed another start time, and a start at once");

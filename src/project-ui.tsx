@@ -58,11 +58,16 @@ function useFocusAfter(busy: boolean, target: RefObject<HTMLElement | null>) {
   }, [busy]);
 }
 
+/** What a person typed in the dialog of a project and did not save. */
+export type ProjectDraft = { name: string; folders: string[]; typed: string };
+
 /** Asks for the name and folders of a project: a new one, or `project`. */
 export function ProjectDialog({
   project,
+  draft,
   busy,
   error,
+  clear,
   choose,
   listFolders,
   close,
@@ -71,20 +76,26 @@ export function ProjectDialog({
 }: {
   // The project as it was when the dialog opened.
   project?: ProjectV1;
+  // What was typed before the question to delete the project.
+  draft?: ProjectDraft;
   busy: boolean;
   error: string;
+  /** The person changes the text that the error is about. */
+  clear: () => void;
   choose?: () => Promise<string[]>;
   listFolders?: ListFolders;
   close: () => void;
   save: (name: string, folders: string[]) => void;
-  remove: () => void;
+  remove: (draft: ProjectDraft) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const [folders, setFolders] = useState(project?.folders ?? []);
+  const [folders, setFolders] = useState(
+    draft?.folders ?? project?.folders ?? [],
+  );
   // A path that the person types, until Enter or a save takes it.
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(draft?.typed ?? "");
   const [picking, setPicking] = useState(false);
   const [failure, setFailure] = useState("");
   const waiting = busy || picking;
@@ -130,14 +141,21 @@ export function ProjectDialog({
       }}
     >
       <form
+        onInput={() => {
+          setFailure("");
+          clear();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           const paths = [...new Set([...folders, ...lines(typed)])];
+          const name =
+            nameField.current!.value.trim() || lastPart(paths[0] ?? "");
+          if (!name) {
+            setFailure("Type a name or add a folder.");
+            return nameField.current!.focus();
+          }
           setFailure("");
-          save(
-            nameField.current!.value.trim() || lastPart(paths[0] ?? ""),
-            paths,
-          );
+          save(name, paths);
         }}
       >
         <h2 id="project-title" className="dialog-title">
@@ -147,10 +165,9 @@ export function ProjectDialog({
         <input
           id="project-name"
           ref={nameField}
-          required={!folders.length && !typed.trim()}
           placeholder="Leave empty to use the folder name"
           readOnly={busy}
-          defaultValue={project?.name}
+          defaultValue={draft?.name ?? project?.name}
         />
         <label htmlFor="project-folders">Folders</label>
         {folders.length > 0 && (
@@ -232,7 +249,9 @@ export function ProjectDialog({
               type="button"
               className="plain delete-project"
               disabled={waiting}
-              onClick={remove}
+              onClick={() =>
+                remove({ name: nameField.current!.value, folders, typed })
+              }
             >
               Delete project…
             </button>

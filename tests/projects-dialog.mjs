@@ -142,6 +142,11 @@ export async function projectsDialog(page, origin) {
   await onNow(named);
   assert.equal(await named.inputValue(), "bravo");
   assert.deepEqual(await listed(), chosen);
+  // The message is about the old name, so it goes with the next letter.
+  await press("End");
+  await press("x");
+  assert.equal(await dialog.getByRole("alert").count(), 0);
+  await press("Backspace");
 
   // A saved project keeps its place, and the terminal its folder.
   await named.fill("Cedar");
@@ -206,8 +211,12 @@ export async function projectsDialog(page, origin) {
   await button("Cancel").click();
   await closed();
 
-  // Delete asks first, and Escape keeps the project.
+  // Delete asks first. Escape keeps the project, and what was typed.
   await edit("Cedar").click();
+  await named.fill("Cypress");
+  await type("/code/cypress");
+  await field.fill("/code/half");
+  const folders = await listed();
   await button("Delete project…").click();
   const question = page.getByRole("dialog", { name: "Delete “Cedar”?" });
   await question.waitFor();
@@ -221,6 +230,11 @@ export async function projectsDialog(page, origin) {
     "Cancel",
     "Delete project",
   ]);
+  await press("Escape");
+  await question.waitFor({ state: "detached" });
+  assert.equal(await named.inputValue(), "Cypress");
+  assert.equal(await field.inputValue(), "/code/half");
+  assert.deepEqual(await listed(), folders);
   await press("Escape");
   await closed();
   await focused(2);
@@ -288,10 +302,14 @@ export async function projectsDialog(page, origin) {
   await button("Save").click();
   await closed();
   await heading("golf").waitFor();
-  // With no name and no folder there is nothing to make.
+  // With no name and no folder there is nothing to make. The dialog says
+  // what it needs until the person types.
   await sidebar.getByRole("button", { name: "New project…" }).click();
   await button("Create").click();
-  assert.equal(await dialog.count(), 1);
+  await alert("Type a name or add a folder.").waitFor();
+  await onNow(named);
+  await press("I");
+  assert.equal(await dialog.getByRole("alert").count(), 0);
   await press("Escape");
   await closed();
 

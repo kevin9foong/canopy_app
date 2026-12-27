@@ -20,7 +20,12 @@ import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
 import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
-import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
+import {
+  DeleteProject,
+  ProjectDialog,
+  folderLabel,
+  type ProjectDraft,
+} from "./project-ui";
 import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
@@ -66,7 +71,8 @@ const refreshError = "Could not refresh projects. Retrying…";
 // when it opened: the list refreshes each second, and must not change what
 // the person reads or types.
 type ProjectDialogState =
-  { kind: "new" } | { kind: "edit" | "delete"; project: ProjectV1 };
+  | { kind: "new" }
+  | { kind: "edit" | "delete"; project: ProjectV1; draft?: ProjectDraft };
 
 // The place of a pane in the layout. The pane's own element comes and goes
 // with its place, and the terminal inside it stays whole.
@@ -1526,7 +1532,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             data-project=""
             data-drop={(over && over.project === undefined) || undefined}
           >
-            <h2>
+            <h2
+              title={
+                manager.project && !metadataMissing
+                  ? "Tabs with no project"
+                  : undefined
+              }
+            >
               {metadataMissing
                 ? "Unverified terminals"
                 : manager.project
@@ -1637,7 +1649,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         name={projectDialog.project.name}
         busy={switching}
         error={error}
-        close={() => showProjectDialog()}
+        close={() => showProjectDialog({ ...projectDialog, kind: "edit" })}
         confirm={() =>
           void apply({ kind: "delete", id: projectDialog.project.id })
         }
@@ -1648,8 +1660,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           project={
             projectDialog.kind === "edit" ? projectDialog.project : undefined
           }
+          draft={
+            projectDialog.kind === "edit" ? projectDialog.draft : undefined
+          }
           busy={switching}
           error={error}
+          clear={() => setError("")}
           choose={
             manager.chooseFolders && (() => manager.chooseFolders!(false))
           }
@@ -1667,9 +1683,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 : { kind: "add", name, folders },
             )
           }
-          remove={() =>
+          remove={(draft) =>
             projectDialog.kind === "edit" &&
-            showProjectDialog({ ...projectDialog, kind: "delete" })
+            showProjectDialog({ ...projectDialog, kind: "delete", draft })
           }
         />
       )

@@ -440,7 +440,7 @@ export async function panes(page, origin) {
         return style;
       };
       await press("Meta+w");
-      const close = await look("Close Terminal 3?", "End session");
+      const close = await look("Close “Terminal 3”?", "End session");
       await tab(0).dblclick();
       assert.deepEqual(await look("Rename tab", "Rename"), close);
       assert.equal(close.fontWeight, "600");
@@ -593,7 +593,7 @@ export async function panes(page, origin) {
       await end(1);
       await question.getByText("Close 2 tabs?").waitFor();
       await end(2);
-      await question.getByText("Close Terminal 3?").waitFor();
+      await question.getByText("Close “Terminal 3”?").waitFor();
       await press("Escape");
       await focused(4);
     },

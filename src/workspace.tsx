@@ -833,7 +833,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       else
         close(
           [target],
-          group.ids.length === 1 ? labelOf(group).label : undefined,
+          group.ids.length === 1 ? quoted(group) : undefined,
           // A tab of several panes has one name, so the question takes what
           // this pane reports.
           tabLabel(
@@ -888,7 +888,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 ? undefined
                 : tabs.length > 1
                   ? tabs.length + " tabs"
-                  : tabs[0] && labelOf(tabs[0]).label,
+                  : tabs[0] && quoted(tabs[0]),
           }
         : undefined,
     );
@@ -1001,6 +1001,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
   const labelOf = (g: { id: number; ids: number[] }) =>
     tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
+  // The name of a tab in a question, as the one of a pane is there.
+  const quoted = (g: { id: number; ids: number[] }) => `“${labelOf(g).label}”`;
   const tabNameOf = (pane: number) => {
     const tab = groups.find((g) => g.ids.includes(pane));
     return tab ? labelOf(tab).label : "Terminal " + pane;
@@ -1025,7 +1027,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const live = target.ids.some(
       (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
     );
-    if (live) close(target.ids, labelOf(target).label);
+    if (live) close(target.ids, quoted(target));
     else void closeAll(target.ids);
   };
   // The first pane of a tab names it, and that pane can go while the menu

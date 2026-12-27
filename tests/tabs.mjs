@@ -291,7 +291,7 @@ export async function tabs(page, origin) {
 
   // Closing a live tab asks first. Escape keeps it.
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
-  const confirm = page.getByRole("dialog", { name: "Close vim notes.md?" });
+  const confirm = page.getByRole("dialog", { name: "Close “vim notes.md”?" });
   await confirm.waitFor();
   // The buttons sit at the right as in every other dialog, the answer last.
   const gap = await confirm.evaluate((node) => {
@@ -326,7 +326,7 @@ export async function tabs(page, origin) {
   // A tab with two panes names how many sessions end. A tab whose shell
   // exits closes by itself: tests/exit.mjs has the rest.
   await page.getByRole("button", { name: "Close Terminal 1" }).click();
-  const both = page.getByRole("dialog", { name: "Close Terminal 1?" });
+  const both = page.getByRole("dialog", { name: "Close “Terminal 1”?" });
   assert.match(await both.innerText(), /ends 2 sessions/);
   await press("Enter");
   await page.waitForFunction(
@@ -377,7 +377,7 @@ export async function tabs(page, origin) {
   // the pane when the tab has others.
   const only = (await desk()).active;
   await press("Meta+w");
-  const whole = page.getByRole("dialog", { name: /^Close Terminal \d+\?$/ });
+  const whole = page.getByRole("dialog", { name: /^Close “Terminal \d+”\?$/ });
   await whole.waitFor();
   await press("Escape");
   await whole.waitFor({ state: "detached" });
@@ -485,7 +485,7 @@ export async function tabs(page, origin) {
     ["Meta+Comma", "Settings"],
     ["Meta+Slash", "Keyboard shortcuts"],
     ["Meta+Shift+R", /^Preview/],
-    ["Meta+w", /^Close Terminal \d+\?$/],
+    ["Meta+w", /^Close “Terminal \d+”\?$/],
   ]) {
     await press(keys);
     const open = page.getByRole("dialog", { name });

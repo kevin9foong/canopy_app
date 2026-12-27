@@ -89,7 +89,7 @@ export async function sidebar(page, origin) {
   // It closes its own tab, and the tab in view keeps the keyboard. A shell
   // that runs a program asks first.
   await cross(label).click();
-  const question = page.getByRole("dialog", { name: `Close ${label}?` });
+  const question = page.getByRole("dialog", { name: `Close “${label}”?` });
   await question.waitFor();
   await press("Escape");
   await question.waitFor({ state: "detached" });

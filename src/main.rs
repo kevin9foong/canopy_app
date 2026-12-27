@@ -9,8 +9,6 @@ mod codex_process;
 mod codex_rpc;
 mod drops;
 mod files;
-#[cfg(debug_assertions)]
-mod fixture;
 mod launch;
 mod layout;
 mod links;
@@ -92,18 +90,16 @@ async fn progress_action(
 async fn queue_action(
     window: tauri::WebviewWindow,
     action: queue::QueueActionV1,
-    limits: Option<queue::LimitsV1>,
-) -> Result<queue::QueueV1, String> {
+) -> Result<(), String> {
     authorize(&window)?;
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
-        window
-            .state::<queue::Runner>()
-            .request(path, action, limits)
+        window.state::<queue::Runner>().request(path, action)
     })
     .await
     .map_err(|_| "Queue unavailable".to_owned())?
-    .map_err(|e| e.to_string())
+    // With the reason, such as a folder that is not there.
+    .map_err(|e| format!("{e:#}"))
 }
 #[tauri::command]
 async fn board_action(
@@ -113,11 +109,8 @@ async fn board_action(
     authorize(&window)?;
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
-        let mut store = window
-            .state::<queue::Runner>()
-            .open(&path)
-            .map_err(|_| "Cannot open task database".to_owned())?;
-        board::apply(&mut store, action).map_err(|e| e.to_string())
+        let runner = window.state::<queue::Runner>();
+        runner.board(&path, action).map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "Board unavailable".to_owned())?

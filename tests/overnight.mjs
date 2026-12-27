@@ -1,155 +1,177 @@
 import assert from "node:assert/strict";
 
+// A person builds a flow of agents, runs it, leaves, and comes back to what
+// needs them. The agents of this page are simulated.
 export async function overnight(page, capture) {
-  // Changing just the hash keeps the previous fixture's Workspace mounted.
   await page.setViewportSize({ width: 1440, height: 960 });
+  await page.evaluate(() => localStorage.removeItem("canopy.tasks.seen"));
+  // Changing just the hash keeps the previous fixture's Workspace mounted.
   await page.reload();
   const terminal = page.locator(
     '[data-pane="1"][data-focused=true] textarea:focus',
   );
-  const click = (name) =>
-    page.getByRole("button", { name, exact: true }).click();
-  const board = page.getByRole("dialog", { name: "Task board" });
-  const report = page.getByRole("dialog", { name: "Morning report" });
-  const card = (id) => board.locator(`[data-task="${id}"]`);
-  const entry = (id) => report.locator(`[data-report-task="${id}"]`);
-  const selected = ["1", "2", "3"];
-  const visibleIds = () =>
-    board
-      .locator("[data-task]")
-      .evaluateAll((cards) => cards.map((node) => node.dataset.task).sort());
-  const statuses = async (row, expected) => {
-    for (const [i, state] of expected.entries())
-      assert.equal(await row(i + 1).getAttribute("data-status"), state);
-  };
-  const output = async (id, expected) => {
-    const stdout = entry(id).locator('pre[aria-label="stdout"]');
-    await stdout.waitFor();
-    assert.equal((await stdout.textContent()).trim(), expected);
-  };
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  const step = (id) => tasks.locator(`[data-task="${id}"]`);
+  const open = (id) => step(id).locator(".step-card").click();
+  const panel = (name) => tasks.getByRole("complementary", { name });
+  const button = (name, inside = tasks) =>
+    inside.getByRole("button", { name, exact: true });
+  const finish = (...end) =>
+    page.evaluate((end) => window.agents.finish(...end), end);
+  const phase = (id, name) =>
+    tasks.locator(`[data-task="${id}"][data-phase="${name}"]`).waitFor();
+  const footer = page.getByRole("button", { name: /^Tasks/ });
 
+  // The page is about one project, that of the terminal or the first one.
   await terminal.waitFor({ state: "attached" });
-  await click("Board");
-  await board.getByText("Offline simulation", { exact: true }).waitFor();
-  assert.deepEqual(await visibleIds(), [...selected, "4"]);
-  for (const id of selected) await card(id).getByRole("checkbox").check();
-  await page.evaluate(() => {
-    window.queueWrite = new Promise((resolve) => {
-      window.finishQueueWrite = resolve;
-    });
-  });
-  await click("Add to queue");
-  const graphTrigger = board.getByRole("button", {
-    name: "Dependency graph",
-    exact: true,
-  });
-  assert(
-    await graphTrigger.isDisabled(),
-    "Graph must wait for pending queue edits",
+  await footer.click();
+  await step(5).waitFor();
+  assert.equal(await tasks.locator("[data-task]").count(), 5);
+  await tasks.getByLabel("Project").selectOption("FormSG");
+  await step(6).waitFor();
+  assert.equal(await tasks.locator("[data-task]").count(), 1);
+  // A task of another project that needs a person is one press away.
+  await button("Run 1 task").click();
+  await phase(6, "running");
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await finish(6, "failed", "No such form");
+  await button("FormSG needs you").click();
+  await open(6);
+  await button("Mark as done", panel("Draft the form")).click();
+  await phase(6, "done");
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await step(5).waitFor();
+
+  // Tasks after the same task are in one column. The chart reads across.
+  const place = async (id) => {
+    const { x, y } = await step(id).boundingBox();
+    return { x, y };
+  };
+  const [one, two, three, four] = await Promise.all([1, 2, 3, 4].map(place));
+  assert.equal(two.x, three.x);
+  assert(one.x < two.x && two.x < four.x);
+  assert.notEqual(two.y, three.y);
+
+  // One button runs everything. A task starts when those before it are done.
+  await button("Run 5 tasks").click();
+  await phase(1, "running");
+  await phase(5, "running");
+  for (const id of [2, 3, 4]) await phase(id, "next");
+  await finish(1, "done", "## Schema\n\n- `forms`\n- `responses`");
+  await phase(2, "running");
+  await phase(3, "running");
+  await capture("tasks-running");
+
+  // A task added after one that runs joins the run.
+  await step(5).hover();
+  await button("Add a task after Run the linter").click();
+  const editor = panel("New task");
+  const prompt = editor.getByLabel("What should the agent do?");
+  const command = editor.getByLabel("Which command should run?");
+  await prompt.or(command).fill("Fix what the linter found\nKeep it small");
+  // A half-written task stays until the person decides.
+  await open(1);
+  await tasks.getByText("Save or cancel this task first.").waitFor();
+  await page.keyboard.press("Escape");
+  // Nor does a new task from the terminal take its place.
+  await button("Terminal").click();
+  await terminal.waitFor({ state: "attached" });
+  await page.keyboard.press("Control+Shift+n");
+  await tasks.waitFor();
+  await tasks.getByText("Save or cancel this task first.").waitFor();
+  assert.equal(
+    await prompt.or(command).inputValue(),
+    "Fix what the linter found\nKeep it small",
   );
-  await page.evaluate(() => window.finishQueueWrite());
-  const queue = page.getByRole("dialog", { name: "Queue preview" });
-  await queue.waitFor();
-  assert.deepEqual(
-    await queue
-      .locator("[data-queued]")
-      .evaluateAll((rows) => rows.map((node) => node.dataset.queued)),
-    selected,
-  );
-  await queue
-    .locator('[data-queued="2"]')
-    .getByText(/Requires #1/)
-    .first()
+  await button("Add and run", editor).click();
+  await phase(7, "next");
+  await panel("Fix what the linter found").waitFor();
+
+  // The page closes, the work goes on, and the footer says who needs help.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await tasks.waitFor({ state: "hidden" });
+  await terminal.waitFor({ state: "attached" });
+  await footer
+    .getByText("2 running")
+    .or(footer.getByText("3 running"))
     .waitFor();
-  await capture("overnight-queue");
-  await click("Close preview");
-  const search = board.getByLabel("Search tasks");
-  await search.fill("Generate client");
-  assert.deepEqual(await visibleIds(), ["2"]);
-  await click("Dependency graph");
-  const graph = page.getByRole("dialog", { name: "Dependency graph" });
-  const current = graph.locator("[data-graph-current]");
-  await current.getByText("Generate client").waitFor();
-  await click("Explore #1");
-  await current.getByText("Review schema").waitFor();
-  await graph.getByRole("button", { name: /Back/ }).click();
-  await current.getByText("Generate client").waitFor();
-  const picker = graph.getByLabel("Explore task");
-  // Arrow keys on a closed select do not change its value in Chrome on macOS.
-  const pick = (key, value) =>
-    process.platform === "darwin"
-      ? picker.selectOption(value)
-      : page.keyboard.press(key);
-  await picker.focus();
-  await pick("ArrowDown", "3");
-  await current.getByText("Run lint").waitFor();
-  assert(
-    await picker.evaluate((el) => el === document.activeElement),
-    "Keep picker focus",
-  );
-  await pick("ArrowUp", "2");
-  await current.getByText("Generate client").waitFor();
+  await finish(2, "interrupted", "Running npm test");
+  await finish(3, "done", "The page is ready.");
+  await footer.getByText("1 needs you").waitFor();
+
+  // What ended while the page was closed is new. What was seen is not.
+  await footer.click();
+  await button("Build the page, done, new").waitFor();
+  await button("Research the schema, done").waitFor();
+  await step(4).getByText("Waits for “Build the client”").waitFor();
+  await button("1 needs you").click();
+  const stuck = panel("Build the client");
+  await stuck.getByText("Not allowed · Running npm test").waitFor();
+  await capture("tasks-needs-you");
+  await button("Mark as done", stuck).click();
+  await phase(4, "running");
+
+  // A result reads as a document.
+  await open(1);
+  const result = panel("Research the schema");
+  await result.getByRole("heading", { name: "Schema", exact: true }).waitFor();
+  assert.equal(await result.getByRole("listitem").count(), 2);
+
+  // Stop one, then everything that is left.
+  await open(4);
+  await button("Stop", panel("Review both")).click();
+  await step(4).getByText("Stopped").waitFor();
+  await button("Stop all").click();
+  await button("Run 3 tasks").waitFor();
+
+  // A start time is the next one that the clock shows.
+  await button("Run later").click();
+  await tasks.getByLabel("Start at").fill("00:00");
+  await tasks.getByText("Tomorrow").waitFor();
+  await button("Schedule").click();
+  await step(5)
+    .getByText(/^Starts at /)
+    .waitFor();
+  await button("Stop all").click();
+
+  // Editing keeps the task, and removing takes it out.
+  await open(5);
+  await button("Edit", panel("Run the linter")).click();
+  await panel("Edit task").getByLabel("Name").fill("Lint");
+  await button("Save task", panel("Edit task")).click();
+  await button("Remove", panel("Lint")).click();
+  await button("Remove for good", panel("Lint")).click();
+  await step(5).waitFor({ state: "detached" });
+
+  // In a narrow window the chart is a list that says what follows what.
   await page.setViewportSize({ width: 400, height: 670 });
+  await step(4)
+    .getByText("After Build the client and Build the page")
+    .waitFor();
+  assert.equal((await place(1)).x, (await place(4)).x);
+  assert(
+    await tasks
+      .locator(".board-body")
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  );
   await page.evaluate(
     () => (document.documentElement.dataset.palette = "light"),
   );
-  await capture("overnight-graph");
-  assert(await graph.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await capture("tasks-narrow");
   await page.evaluate(() => delete document.documentElement.dataset.palette);
   await page.setViewportSize({ width: 1440, height: 960 });
-  await click("Close graph");
-  assert.deepEqual(await visibleIds(), ["2"]);
-  await search.fill("");
-  await click("Queue (3)");
-  await queue.waitFor();
-  assert.deepEqual(
-    await queue
-      .locator("[data-queued]")
-      .evaluateAll((rows) => rows.map((row) => row.dataset.queued)),
-    selected,
-  );
-  await click("Start selected (3)");
-  await queue.waitFor({ state: "hidden" });
-  await card(1)
-    .getByText(/Waiting for approval/)
-    .waitFor();
-  await card(2)
-    .getByText(/Blocked by #1 Review schema/)
-    .waitFor();
-  const parked = ["waiting", "blocked", "done"];
-  await statuses(card, [...parked, "draft"]);
-  await capture("overnight-waiting");
 
-  await click("Morning report");
-  await output(3, "lint passed");
-  assert.equal(await report.locator("[data-report-task]").count(), 3);
-  await statuses(entry, parked);
-  await entry(2).getByText("No attempt for this selection.").waitFor();
-  await capture("overnight-report");
-  await click("Close report");
-
-  await click("Approve fixture");
-  await board.locator('[data-task="2"][data-status="done"]').waitFor();
-  const completed = ["done", "done", "done"];
-  await statuses(card, [...completed, "draft"]);
-  await click("Morning report");
-  await output(1, "schema approved");
-  await output(2, "client generated");
-  await output(3, "lint passed");
-  assert.equal(await report.locator("[data-report-task]").count(), 3);
-  await statuses(entry, completed);
-  await capture("overnight-complete");
-  await click("Close report");
-
-  await board.getByLabel("Filter by state").selectOption("done");
-  assert.deepEqual(await visibleIds(), selected);
-  await click("Clear filters");
-  assert.deepEqual(await visibleIds(), [...selected, "4"]);
-  await board.getByLabel("Search tasks").focus();
+  // N opens a task. An untouched one closes at once.
+  await step(1).locator(".step-card").focus();
+  await page.keyboard.press("n");
+  await panel("New task").waitFor();
+  await page.keyboard.press("Escape");
+  await panel("New task").waitFor({ state: "detached" });
   await page.keyboard.press("Control+Shift+b");
-  await board.waitFor({ state: "hidden" });
+  await tasks.waitFor({ state: "hidden" });
   await terminal.waitFor({ state: "attached" });
   console.log(
-    "Browser passed simulated overnight selection, approval, report, filtering and focus",
+    "Browser passed the tasks page: flow, run, join, stop, schedule, results",
   );
 }

@@ -101,7 +101,7 @@ export async function titlebar(page, origin) {
   // icons, so their centres are as far apart as each other.
   await page.goto(origin + "/index.html?platform=mac&titlebar#overnight");
   await page.reload();
-  const board = page.getByRole("button", { name: "Board", exact: true });
+  const board = page.getByRole("button", { name: "Tasks", exact: true });
   await board.waitFor();
   const buttons = await page
     .locator(".workspace footer button:not(.quit, .usage):visible")
@@ -125,7 +125,7 @@ export async function titlebar(page, origin) {
     "Show or hide sidebar (⌘B)",
   );
 
-  // The board's toolbar fills the top of the window, and its buttons clear
+  // The toolbar of the tasks page fills the top of the window, and its buttons clear
   // the window buttons.
   await board.click();
   const tools = page.locator(".board-tools");

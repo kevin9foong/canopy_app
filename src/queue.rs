@@ -1,87 +1,65 @@
-use crate::board::{card, CardV1};
 use anyhow::{ensure, Context, Result};
 use canopy_orchestration::{complete_shell, Check, Completion, Dispatcher};
 use canopy_scheduler::{Id, Key, Selection, Store, Target};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
     thread::{self, JoinHandle},
     time::{SystemTime, UNIX_EPOCH},
 };
 use ts_rs::TS;
 
-mod reuse;
-
-#[derive(Deserialize, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct ReuseV1 {
-    source: u32,
-    revision: u32,
-    attempt: u32,
-}
+/// How many tasks run at the same time.
+const PLACES: usize = 4;
 
 #[derive(Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct PickV1 {
-    id: u32,
-    revision: u32,
-}
-#[derive(Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum QueueActionV1 {
-    List,
-    Replace {
-        version: u32,
-        ordered: Vec<PickV1>,
-    },
-    Start {
-        version: u32,
-        ordered: Vec<PickV1>,
-        concurrency: u16,
-        #[ts(optional)]
-        reuse: Option<Vec<ReuseV1>>,
-    },
+    /// Each task starts when the tasks before it are done, and not before
+    /// `at`, in milliseconds since 1970.
+    Run { ids: Vec<u32>, at: Option<String> },
+    /// Take tasks out of the queue and stop the ones that run.
+    Stop { ids: Vec<u32> },
 }
-#[derive(Serialize, TS)]
-pub struct QueueV1 {
-    version: u32,
-    ordered: Vec<CardV1>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    reusable: Option<Vec<ReuseV1>>,
-    run: Option<u32>,
-    notice: String,
-}
-#[derive(Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct LimitsV1 {
-    pub deadline: Option<String>,
-    pub max_attempts: u32,
-    pub awake: bool,
-}
-fn keys(picks: Vec<PickV1>) -> Vec<Key> {
-    picks
-        .into_iter()
-        .map(|p| Key {
-            task: p.id.into(),
-            revision: p.revision.into(),
-        })
-        .collect()
+
+struct Live {
+    run: Option<Id>,
+    stop: Arc<AtomicBool>,
+    folder: PathBuf,
+    agent: bool,
 }
 #[derive(Default)]
+struct Work {
+    waiting: Vec<(Id, i64)>,
+    live: BTreeMap<Id, Live>,
+    /// Why a task could not start, until it is asked to run again.
+    problems: BTreeMap<Id, String>,
+    driver: Option<JoinHandle<()>>,
+    driving: bool,
+    stopped: bool,
+}
+/// What the page shows about tasks that wait or run now.
+#[derive(Default)]
+pub struct Now {
+    pub waiting: BTreeMap<Id, i64>,
+    pub live: BTreeSet<Id>,
+    pub runs: BTreeSet<Id>,
+    pub problems: BTreeMap<Id, String>,
+}
+
+/// Runs each task by itself, in a run of one. A chain is only the rule that a
+/// task waits for the tasks before it, so work can join, stop and start again
+/// while other tasks run.
+#[derive(Default)]
 pub struct Runner {
-    pub(crate) owners: Mutex<std::collections::BTreeMap<String, u32>>,
-    pub(crate) interrupt: Arc<AtomicBool>,
+    pub(crate) owners: Mutex<BTreeMap<String, u32>>,
     initialized: Mutex<bool>,
-    pub(crate) worker: Mutex<Option<(Id, JoinHandle<()>)>>,
-    stopped: Arc<AtomicBool>,
-    notice: Arc<Mutex<String>>,
+    work: Arc<(Mutex<Work>, Condvar)>,
 }
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -90,67 +68,98 @@ pub(crate) fn now() -> i64 {
         .as_millis() as i64
 }
 const PREFIX: &str = "stdout contains:";
-fn validate(store: &Store, s: &Selection) -> Result<()> {
-    ensure!(
-        (1..=4).contains(&s.concurrency),
-        "Choose 1–4 concurrent tasks"
-    );
+/// Refuse a task that could never run, before it waits in the queue.
+fn validate(task: &canopy_scheduler::Task) -> Result<()> {
+    canopy_orchestration::workspace_identity(&task.cwd)
+        .context("Choose a folder that exists, by its full path")?;
     #[cfg(windows)]
-    let mut managed = 0;
-    for &key in &s.ordered {
-        let task = store.task(key)?;
-        #[cfg(debug_assertions)]
-        if crate::fixture::enabled() && task.provider != "shell" {
-            crate::fixture::validate(&task)?;
-            continue;
-        }
-
-        canopy_orchestration::workspace_identity(&task.cwd)
-            .with_context(|| format!("Task #{} has an unusable working directory", key.task))?;
-        #[cfg(windows)]
-        {
-            use std::path::{Component, Prefix};
-            let path = Path::new(&task.cwd);
-            ensure!(
-                matches!(path.canonicalize()?.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)|Prefix::VerbatimDisk(_))),
-                "Choose a local drive"
-            );
-            if task.provider == "codex" {
-                // Parked requests retain processes even after releasing a slot.
-                managed += 1;
-                ensure!(managed <= 8, "Select at most eight managed Codex tasks");
-                crate::managed::validate(&task)?;
-                continue;
-            }
-            ensure!(
-                !task.instruction.contains(['\r', '\n'])
-                    && task.instruction.encode_utf16().count() < 8100,
-                "Expected one cmd command line"
-            );
-        }
-        #[cfg(target_os = "macos")]
-        if task.provider != "shell" {
-            ensure!(
-                task.target == Target::New && task.checks.is_empty() && task.workspace.is_none(),
-                "An agent task starts a fresh session, without checks or a workspace source"
-            );
-            canopy_orchestration::validate_template(&task)?;
-            crate::agents::find(&task.provider)?;
-            continue;
-        }
+    {
+        use std::path::{Component, Prefix};
+        let path = Path::new(&task.cwd);
         ensure!(
-            task.provider == "shell" && task.target == Target::New && task.inputs.is_empty(),
-            "Only isolated new shell commands without named inputs are available"
+            matches!(path.canonicalize()?.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)|Prefix::VerbatimDisk(_))),
+            "Choose a local drive"
         );
+        if task.provider == "codex" {
+            return crate::managed::validate(task);
+        }
         ensure!(
-            task.checks
-                .iter()
-                .all(|c| c.strip_prefix(PREFIX).is_some_and(|v| !v.is_empty())),
-            "Unsupported success check"
+            !task.instruction.contains(['\r', '\n'])
+                && task.instruction.encode_utf16().count() < 8100,
+            "A command must be one line"
         );
     }
+    #[cfg(target_os = "macos")]
+    if task.provider != "shell" {
+        ensure!(
+            task.target == Target::New && task.checks.is_empty() && task.workspace.is_none(),
+            "Save the task again, so it starts a fresh session"
+        );
+        canopy_orchestration::validate_template(task)?;
+        crate::agents::find(&task.provider)?;
+        return Ok(());
+    }
+    ensure!(
+        task.provider == "shell",
+        "This computer cannot run this agent"
+    );
+    ensure!(
+        task.target == Target::New
+            && task.inputs.is_empty()
+            && task
+                .checks
+                .iter()
+                .all(|c| c.strip_prefix(PREFIX).is_some_and(|v| !v.is_empty())),
+        "Save the task again, so it runs as a plain command"
+    );
     Ok(())
 }
+
+/// The pins for a task whose earlier tasks are all done and whose folder is
+/// free. Nothing yet for a task that has to wait.
+fn ready(
+    db: &Store,
+    key: Key,
+    task: &canopy_scheduler::Task,
+    work: &Work,
+) -> Result<Option<(Selection, PathBuf)>> {
+    let mut selection = Selection::new(vec![key]);
+    for source in task.prerequisites() {
+        if work.live.contains_key(&source) || work.waiting.iter().any(|(id, _)| *id == source) {
+            return Ok(None);
+        }
+        let latest = db.attempt_ids(source)?.first().copied();
+        match latest {
+            Some(id) if db.latest_success(source)? == latest && !db.is_stale(id)? => {
+                selection.reuse.insert(source, id);
+            }
+            // Nobody can run a removed task again, so waiting would not end.
+            _ => {
+                head(db, source).ok().context(
+                    "The result of a removed task is out of date. Edit this task and save it.",
+                )?;
+                return Ok(None);
+            }
+        }
+    }
+    let folder = canopy_orchestration::workspace_identity(&task.cwd)?;
+    // A task that just started has not claimed its folder in the store yet.
+    let (path, agent) = (Path::new(&folder), task.provider != "shell");
+    if work.live.values().any(|live| {
+        !(agent && live.agent) && (path.starts_with(&live.folder) || live.folder.starts_with(path))
+    }) {
+        return Ok(None);
+    }
+    Ok(db
+        .folder_free(&folder, agent)?
+        .then_some((selection, folder.into())))
+}
+fn head(db: &Store, task: Id) -> Result<Key> {
+    let board = db.board()?;
+    let key = board.into_iter().find(|key| key.task == task);
+    key.context("The task is no longer here")
+}
+
 fn execute(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     let mut db = Store::open(path)?;
     let run = db.attempt(id)?.run;
@@ -177,10 +186,6 @@ fn execute(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
 fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     let mut db = Store::open(path)?;
     let task = db.task(db.attempt(id)?.key)?;
-    #[cfg(debug_assertions)]
-    if crate::fixture::enabled() && task.provider != "shell" {
-        return crate::fixture::execute(&mut db, id, cancel);
-    }
     #[cfg(windows)]
     if task.provider == "codex" {
         return crate::managed::execute(&mut db, id, cancel);
@@ -218,8 +223,8 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
 }
 #[cfg(target_os = "macos")]
 fn execute_agent(db: &mut Store, id: Id, cancel: &AtomicBool, provider: &str) -> Result<()> {
-    let agent = crate::agents::find(provider)?;
-    let report = Dispatcher::with_clock(now).run_agent(db, id, now(), cancel, &agent, |step| {
+    let agent = crate::agents::find(provider);
+    let report = Dispatcher::with_clock(now).run_agent(db, id, now(), cancel, agent, |step| {
         crate::agents::set_doing(id, Some(step))
     });
     crate::agents::set_doing(id, None);
@@ -234,7 +239,6 @@ fn execute_agent(db: &mut Store, id: Id, cancel: &AtomicBool, provider: &str) ->
     Ok(())
 }
 fn drive(db: &mut Store, path: &Path, run: Id, cancel: &AtomicBool) -> Result<()> {
-    let _awake = crate::power::acquire(db.limits(run)?.is_some_and(|p| p.awake))?;
     thread::scope(|scope| -> Result<()> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let mut running = 0usize;
@@ -288,6 +292,119 @@ fn drive(db: &mut Store, path: &Path, run: Id, cancel: &AtomicBool) -> Result<()
         }
     })
 }
+type Shared = Arc<(Mutex<Work>, Condvar)>;
+
+/// Run one task, then make room for the next.
+fn work_on(shared: Shared, path: PathBuf, task: Id, selection: Selection, stop: Arc<AtomicBool>) {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
+        let mut db = Store::open(&path)?;
+        let run = db.start_selected(selection)?;
+        shared
+            .0
+            .lock()
+            .unwrap()
+            .live
+            .get_mut(&task)
+            .context("Task not listed")?
+            .run = Some(run);
+        let outcome = drive(&mut db, &path, run, &stop);
+        if stop.load(Ordering::Acquire) {
+            let _ = db.cancel(run, now());
+            return Ok(());
+        }
+        if outcome.is_err() {
+            let _ = db.pause(run, now());
+        }
+        outcome
+    }))
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("The task stopped without a result")));
+    let mut work = shared.0.lock().unwrap();
+    work.live.remove(&task);
+    if let Err(error) = result {
+        work.problems.insert(task, format!("{error:#}"));
+    }
+    shared.1.notify_all();
+}
+
+/// Starts waiting tasks until none can start by itself. A task that waits for
+/// one that failed stays in the queue, and the next request looks again.
+fn dispatch(shared: Shared, path: PathBuf) {
+    let mut work = shared.0.lock().unwrap();
+    // The computer stays awake while tasks run or wait for their time.
+    let _awake = crate::power::acquire(true);
+    loop {
+        if work.stopped {
+            work.waiting.clear();
+            for live in work.live.values() {
+                live.stop.store(true, Ordering::Release);
+            }
+            if work.live.is_empty() {
+                break;
+            }
+            work = shared.1.wait(work).unwrap();
+            continue;
+        }
+        // One time for the whole pass, so a task cannot become due unseen.
+        let time = now();
+        match Store::open(&path) {
+            Ok(db) => {
+                for (task, at) in work.waiting.clone() {
+                    if work.live.len() >= PLACES {
+                        break;
+                    }
+                    if at > time {
+                        continue;
+                    }
+                    let next = head(&db, task).and_then(|key| {
+                        let body = db.task(key)?;
+                        validate(&body)?;
+                        let next = ready(&db, key, &body, &work)?;
+                        Ok(next.map(|(selection, folder)| (selection, folder, body.provider)))
+                    });
+                    let (selection, folder, provider) = match next {
+                        Ok(None) => continue,
+                        Ok(Some(next)) => next,
+                        Err(error) => {
+                            work.waiting.retain(|(id, _)| *id != task);
+                            work.problems.insert(task, format!("{error:#}"));
+                            continue;
+                        }
+                    };
+                    work.waiting.retain(|(id, _)| *id != task);
+                    let stop = Arc::new(AtomicBool::new(false));
+                    work.live.insert(
+                        task,
+                        Live {
+                            run: None,
+                            stop: stop.clone(),
+                            folder,
+                            agent: provider != "shell",
+                        },
+                    );
+                    let (shared, path) = (shared.clone(), path.clone());
+                    thread::spawn(move || work_on(shared, path, task, selection, stop));
+                }
+            }
+            Err(error) => {
+                for (task, _) in std::mem::take(&mut work.waiting) {
+                    work.problems.insert(task, format!("{error:#}"));
+                }
+            }
+        }
+        // Finished work and new requests wake this up. Only a start time and
+        // a folder that another task holds need a look at the clock.
+        if work.live.is_empty() && work.waiting.iter().all(|(_, at)| *at <= time) {
+            break;
+        }
+        work = shared
+            .1
+            .wait_timeout(work, std::time::Duration::from_secs(1))
+            .unwrap()
+            .0;
+    }
+    work.driving = false;
+}
+
 impl Runner {
     pub(crate) fn open(&self, path: &Path) -> Result<Store> {
         let mut init = self.initialized.lock().unwrap();
@@ -298,149 +415,168 @@ impl Runner {
         }
         Ok(db)
     }
+    /// Take a task out of the queue, before it is removed.
+    pub(crate) fn idle(&self, task: Id) -> Result<()> {
+        let mut work = self.work.0.lock().unwrap();
+        ensure!(!work.live.contains_key(&task), "Stop the task first");
+        work.waiting.retain(|(id, _)| *id != task);
+        work.problems.remove(&task);
+        Ok(())
+    }
+    pub(crate) fn now(&self) -> Now {
+        let work = self.work.0.lock().unwrap();
+        Now {
+            waiting: work.waiting.iter().copied().collect(),
+            live: work.live.keys().copied().collect(),
+            runs: work.live.values().filter_map(|live| live.run).collect(),
+            problems: work.problems.clone(),
+        }
+    }
     pub fn progress(
         &self,
         path: PathBuf,
         action: crate::progress::ProgressActionV1,
     ) -> Result<crate::progress::ProgressV1> {
         let db = self.open(&path)?;
-        let active = self
-            .worker
-            .lock()
-            .unwrap()
-            .as_ref()
-            .and_then(|(id, w)| (!w.is_finished()).then_some(*id));
-        let notice = self.notice.lock().unwrap().clone();
-        crate::progress::read(&db, action, active, notice)
+        crate::progress::read(&db, action, || self.now())
     }
 
-    /// True while the queue runs tasks. Only Quit on macOS asks.
+    /// True while tasks run or wait for their time. Only Quit on macOS asks.
     #[cfg(target_os = "macos")]
     pub fn active(&self) -> bool {
-        self.worker
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|(_, worker)| !worker.is_finished())
+        self.work.0.lock().unwrap().driving
     }
 
     pub fn shutdown(&self) {
-        self.stopped.store(true, Ordering::Release);
-        if let Some((_, handle)) = self.worker.lock().unwrap().take() {
-            self.interrupt.store(true, Ordering::Release);
-            let _ = handle.join();
+        let driver = {
+            let mut work = self.work.0.lock().unwrap();
+            work.stopped = true;
+            self.work.1.notify_all();
+            work.driver.take()
+        };
+        if let Some(driver) = driver {
+            let _ = driver.join();
         }
     }
-    pub fn request(
+
+    /// Look at the queue again, also after a person settled a task.
+    pub(crate) fn wake(&self, path: &Path) {
+        let mut work = self.work.0.lock().unwrap();
+        if work.stopped || work.waiting.is_empty() {
+            return;
+        }
+        if !work.driving {
+            work.driving = true;
+            let (shared, path) = (self.work.clone(), path.to_owned());
+            work.driver = Some(thread::spawn(move || dispatch(shared, path)));
+        }
+        self.work.1.notify_all();
+    }
+
+    /// A saved or removed task can free the tasks that wait for it.
+    pub fn board(
         &self,
-        path: PathBuf,
-        action: QueueActionV1,
-        limits: Option<LimitsV1>,
-    ) -> Result<QueueV1> {
-        let mut db = self.open(&path)?;
-        let mut run = None;
-        let mut expected = None;
+        path: &Path,
+        action: crate::board::BoardActionV1,
+    ) -> Result<Vec<crate::board::CardV1>> {
+        let mut store = self.open(path)?;
+        if let crate::board::BoardActionV1::Remove { id } = action {
+            self.idle(id.into())?;
+        }
+        let cards = crate::board::apply(&mut store, action)?;
+        self.wake(path);
+        Ok(cards)
+    }
+
+    pub fn request(&self, path: PathBuf, action: QueueActionV1) -> Result<()> {
+        let db = self.open(&path)?;
         match action {
-            QueueActionV1::List => {}
-            QueueActionV1::Replace { version, ordered } => {
-                expected = Some(version.checked_add(1).context("Queue version exhausted")?);
-                db.replace_queue(version.into(), keys(ordered))?;
-            }
-            QueueActionV1::Start {
-                version,
-                ordered,
-                concurrency,
-                reuse,
-            } => {
-                let mut worker = self.worker.lock().unwrap();
-                ensure!(
-                    !self.stopped.load(Ordering::Acquire),
-                    "Application is closing"
-                );
-                ensure!(
-                    worker.as_ref().is_none_or(|(_, w)| w.is_finished()),
-                    "A run is still active"
-                );
-                let mut selection = Selection::new(keys(ordered));
-                selection.concurrency = concurrency;
-                validate(&db, &selection)?;
-                if let Some(pins) = reuse {
-                    reuse::apply(&db, &mut selection, pins)?;
+            QueueActionV1::Run { ids, at } => {
+                let at = at.map_or(Ok(0), |at| at.parse())?;
+                for &id in &ids {
+                    let task = db.task(head(&db, id.into())?)?;
+                    validate(&task).with_context(|| format!("“{}” cannot run", task.title))?;
                 }
-                let next_version = version.checked_add(1).context("Queue version exhausted")?;
-                let config = limits.unwrap_or(LimitsV1 {
-                    deadline: None,
-                    max_attempts: 10000,
-                    awake: false,
-                });
-                let policy = canopy_scheduler::Limits {
-                    deadline: config.deadline.map(|d| d.parse::<i64>()).transpose()?,
-                    max_attempts: config.max_attempts,
-                    awake: config.awake,
-                };
-                let id = db.start_limited(version.into(), selection, policy, now())?;
-                run = Some(id.try_into()?);
-                self.interrupt.store(false, Ordering::Release);
-                let stop = self.interrupt.clone();
-                let notice = self.notice.clone();
-                *notice.lock().unwrap() = format!("Run #{id} started");
-                let mut connection = db;
-                *worker = Some((
-                    id,
-                    thread::spawn(move || {
-                        let outcome = drive(&mut connection, &path, id, &stop);
-                        let result = if stop.load(Ordering::Acquire) {
-                            let _ = connection.cancel(id, now());
-                            "stopped"
-                        } else if outcome.is_err() {
-                            let _ = connection.pause(id, now());
-                            "requires review"
-                        } else {
-                            "has no more ready tasks"
-                        };
-                        *notice.lock().unwrap() = format!("Run #{id} {result}");
-                    }),
-                ));
-                return Ok(QueueV1 {
-                    version: next_version,
-                    ordered: vec![],
-                    reusable: None,
-                    run,
-                    notice: format!("Run #{id} started"),
-                });
+                let mut work = self.work.0.lock().unwrap();
+                ensure!(!work.stopped, "Canopy is closing");
+                for id in ids.iter().map(|id| Id::from(*id)) {
+                    // It still holds its folder, so the person decides first.
+                    let last = db.attempt_ids(id)?.first().copied();
+                    let open = last.map(|id| db.outcome(id)).transpose()?;
+                    ensure!(
+                        !matches!(open, Some(None)) || work.live.contains_key(&id),
+                        "Check how “{}” ended first",
+                        db.task(head(&db, id)?)?.title
+                    );
+                }
+                for id in ids.into_iter().map(Id::from) {
+                    if work.live.contains_key(&id) {
+                        continue;
+                    }
+                    work.problems.remove(&id);
+                    match work.waiting.iter_mut().find(|(task, _)| *task == id) {
+                        Some(waiting) => waiting.1 = at,
+                        None => work.waiting.push((id, at)),
+                    }
+                }
+                drop(work);
+                self.wake(&path);
+            }
+            QueueActionV1::Stop { ids } => {
+                let mut work = self.work.0.lock().unwrap();
+                for id in ids.into_iter().map(Id::from) {
+                    work.waiting.retain(|(task, _)| *task != id);
+                    if let Some(live) = work.live.get(&id) {
+                        live.stop.store(true, Ordering::Release);
+                    }
+                }
+                self.work.1.notify_all();
             }
         }
-        let (version, ordered) = db.queue()?;
-        ensure!(
-            expected.is_none_or(|v| i64::from(v) == version),
-            "Queue changed in another window. Reopen the preview."
-        );
-        Ok(QueueV1 {
-            version: version.try_into()?,
-            reusable: Some(reuse::candidates(&db, &ordered)?),
-            ordered: ordered
-                .into_iter()
-                .map(|k| card(&db, k))
-                .collect::<Result<_>>()?,
-            run,
-            notice: self.notice.lock().unwrap().clone(),
-        })
+        Ok(())
+    }
+
+    /// The person finished the work, or accepts it as it is. The tasks after
+    /// this one can start.
+    pub(crate) fn accept(&self, path: &Path, task: Id) -> Result<()> {
+        let mut db = self.open(path)?;
+        let work = self.work.0.lock().unwrap();
+        ensure!(!work.live.contains_key(&task), "The task still runs");
+        let key = head(&db, task)?;
+        let body = db.task(key)?;
+        let last = db.attempt_ids(task)?.first().copied();
+        let last = last.context("The task did not run yet")?;
+        let mut outcome = db.outcome(last)?.context("The task has no result yet")?;
+        let mut selection = Selection::new(vec![key]);
+        for source in body.prerequisites() {
+            let pin = db.latest_success(source)?;
+            let pin = pin.context("A task before this one is not done")?;
+            selection.reuse.insert(source, pin);
+        }
+        let run = db.start_selected(selection)?;
+        let (id, _) = db
+            .claim_next(run, now())?
+            .context("A task before this one changed")?;
+        ensure!(db.begin_send(id, now())?, "The task changed");
+        db.acknowledge(id, &format!("accepted/{id}"), now())?;
+        outcome.status = canopy_scheduler::Status::Succeeded;
+        outcome.finished_ms = now();
+        outcome.evidence = vec!["Marked as done by you".into()];
+        outcome.checks = body.checks.into_iter().map(|c| (c, true)).collect();
+        db.finish(id, outcome)?;
+        drop(work);
+        self.work.0.lock().unwrap().problems.remove(&task);
+        self.wake(path);
+        Ok(())
     }
 }
 
 #[test]
 fn queue_bindings_match() {
-    let mut source =
-        "// Generated from src/queue.rs\nimport type { CardV1 } from './board-api';\n".to_string();
-    for decl in [
-        PickV1::decl(),
-        ReuseV1::decl(),
-        QueueActionV1::decl(),
-        QueueV1::decl(),
-        LimitsV1::decl(),
-    ] {
-        source.push_str(&format!("export {decl}\n"));
-    }
+    let source = format!(
+        "// Generated from src/queue.rs\nexport {}\n",
+        QueueActionV1::decl()
+    );
     if std::env::var_os("UPDATE_BINDINGS").is_some() {
         std::fs::write("src/queue-api.ts", &source).unwrap();
     }
@@ -568,7 +704,7 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n'
         let mut db = Store::open(&path)?;
         let dispatcher = Dispatcher::with_clock(now);
         let report = dispatcher
-            .run_agent(&mut db, id, now(), &never, &agent, |_| {})?
+            .run_agent(&mut db, id, now(), &never, Ok(agent.clone()), |_| {})?
             .context("Not started")?;
         canopy_orchestration::complete_agent(&mut db, &report, now())?;
         Ok(())
@@ -613,7 +749,9 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
     }
     let mut selection = Selection::new(keys);
     selection.concurrency = 2;
-    validate(&db, &selection)?;
+    for key in &selection.ordered {
+        validate(&db.task(*key)?)?;
+    }
     let run = db.start_selected(selection)?;
     drive(&mut db, &path, run, &AtomicBool::new(false))?;
     for id in [1, 2] {
@@ -659,47 +797,257 @@ fn pause_after_claim_retains_single_unsent_attempt() -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+struct Page {
+    dir: PathBuf,
+    path: PathBuf,
+    runner: Runner,
+}
+#[cfg(test)]
+impl Page {
+    fn new(name: &str) -> Result<Self> {
+        let dir = queue_workspace(name)?;
+        let path = dir.join("tasks.sqlite");
+        let runner = Runner::default();
+        Ok(Self { dir, path, runner })
+    }
+    fn add(&self, command: &str, after: &[Id]) -> Result<Id> {
+        let mut task = canopy_scheduler::Task::new(command, command);
+        task.cwd = self.dir.to_string_lossy().into_owned();
+        task.dependencies = after.to_vec();
+        Ok(self.runner.open(&self.path)?.create(task)?.task)
+    }
+    /// What the page does when a person removes or saves a task.
+    fn board(&self, action: crate::board::BoardActionV1) -> Result<Vec<crate::board::CardV1>> {
+        self.runner.board(&self.path, action)
+    }
+    fn remove(&self, id: Id) -> Result<()> {
+        let id = id as u32;
+        self.board(crate::board::BoardActionV1::Remove { id })?;
+        Ok(())
+    }
+    /// Canopy ends while the task runs, and starts again.
+    #[cfg(unix)]
+    fn crash(&mut self, id: Id) -> Result<()> {
+        let mut db = self.runner.open(&self.path)?;
+        let key = head(&db, id)?;
+        let run = db.start_selected(Selection::new(vec![key]))?;
+        let folder = canopy_orchestration::workspace_identity(&db.task(key)?.cwd)?;
+        let paths = BTreeMap::from([(key, folder)]);
+        let attempt = db.claim_workspace(run, now(), &paths)?.context("claim")?;
+        db.begin_send(attempt, now())?;
+        db.acknowledge(attempt, "shell/1", now())?;
+        self.runner = Runner::default();
+        Ok(())
+    }
+    fn run(&self, ids: &[Id], at: Option<i64>) -> Result<()> {
+        let ids = ids.iter().map(|id| *id as u32).collect();
+        let at = at.map(|at| at.to_string());
+        self.runner
+            .request(self.path.clone(), QueueActionV1::Run { ids, at })
+    }
+    /// The status of each task, once nothing runs.
+    fn settle(&self) -> Result<BTreeMap<u64, String>> {
+        for _ in 0..200 {
+            if !self.runner.work.0.lock().unwrap().driving {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        self.states()
+    }
+    fn states(&self) -> Result<BTreeMap<u64, String>> {
+        let list = crate::progress::ProgressActionV1::List;
+        let list = serde_json::to_value(self.runner.progress(self.path.clone(), list)?)?;
+        let rows = list["activity"].as_array().unwrap().iter();
+        Ok(rows
+            .map(|row| {
+                (
+                    row["id"].as_u64().unwrap(),
+                    row["status"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect())
+    }
+}
+#[cfg(test)]
+impl Drop for Page {
+    fn drop(&mut self) {
+        self.runner.shutdown();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+#[cfg(test)]
+fn states(expected: &[(u64, &str)]) -> BTreeMap<u64, String> {
+    expected
+        .iter()
+        .map(|(id, s)| (*id, s.to_string()))
+        .collect()
+}
+
+// `cd ready` fails until the folder exists, in sh and in cmd.
 #[test]
-fn rejected_workspace_preserves_reviewed_queue() -> Result<()> {
-    let dir = queue_workspace("review")?;
-    let path = dir.join("tasks.sqlite");
-    let mut db = Store::open(&path)?;
-    let mut task = canopy_scheduler::Task::new("Bad path", "echo never");
-    let child = dir.join("child");
-    std::fs::create_dir(&child)?;
-    task.cwd = child.join("..").to_string_lossy().into_owned();
-    let key = db.create(task)?;
-    db.replace_queue(0, vec![key])?;
-    let runner = Runner::default();
-    let response = runner.request(
-        path,
-        QueueActionV1::Start {
-            version: 1,
-            ordered: vec![PickV1 {
-                id: key.task.try_into()?,
-                revision: key.revision.try_into()?,
-            }],
-            concurrency: 1,
-            reuse: None,
-        },
-        None,
-    );
-    let worker_created = runner.worker.lock().unwrap().is_some();
-    runner.shutdown();
-    let queue = db.queue()?;
-    let attempts = db.attempt_ids(key.task)?;
-    drop(db);
-    std::fs::remove_dir_all(dir)?;
-    assert!(
-        response.is_err(),
-        "unusable workspace consumed queue {queue:?}"
-    );
+fn a_chain_waits_for_a_failed_task_and_goes_on_after_a_retry() -> Result<()> {
+    let page = Page::new("chain")?;
+    let first = page.add("cd ready", &[])?;
+    let second = page.add("echo second>>trace", &[first])?;
+    let free = page.add("echo free", &[])?;
+    page.run(&[second, first, free], None)?;
     assert_eq!(
-        response.err().unwrap().to_string(),
-        format!("Task #{} has an unusable working directory", key.task)
+        page.settle()?,
+        states(&[(1, "failed"), (2, "queued"), (3, "done")])
     );
-    assert!(!worker_created);
-    assert_eq!(queue, (1, vec![key]));
-    assert!(attempts.is_empty());
+    assert!(!page.dir.join("trace").exists());
+
+    std::fs::create_dir(page.dir.join("ready"))?;
+    // A task can join the queue at any time.
+    let third = page.add("echo third>>trace", &[second])?;
+    page.run(&[third], None)?;
+    page.run(&[first], None)?;
+    let done = states(&[(1, "done"), (2, "done"), (3, "done"), (4, "done")]);
+    assert_eq!(page.settle()?, done);
+    let trace = std::fs::read_to_string(page.dir.join("trace"))?;
+    assert_eq!(
+        trace.lines().map(str::trim).collect::<Vec<_>>(),
+        ["second", "third"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_person_can_accept_a_result_and_the_chain_goes_on() -> Result<()> {
+    let page = Page::new("accept")?;
+    let first = page.add("cd ready", &[])?;
+    let second = page.add("echo second", &[first])?;
+    assert!(page.runner.accept(&page.path, first).is_err());
+    page.run(&[first, second], None)?;
+    page.settle()?;
+    assert!(page.runner.accept(&page.path, second).is_err());
+    page.runner.accept(&page.path, first)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (2, "done")]));
+    Ok(())
+}
+
+#[test]
+fn a_start_time_holds_a_task_until_it_is_stopped_or_due() -> Result<()> {
+    let page = Page::new("later")?;
+    let later = page.add("echo later", &[])?;
+    let now_task = page.add("echo now", &[])?;
+    page.run(&[later], Some(now() + 3_600_000))?;
+    page.run(&[now_task], None)?;
+    for _ in 0..100 {
+        if page.states()?.get(&2).is_some_and(|s| s == "done") {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(page.states()?, states(&[(1, "queued"), (2, "done")]));
+    let ids = vec![later as u32];
+    page.runner
+        .request(page.path.clone(), QueueActionV1::Stop { ids })?;
+    assert_eq!(page.settle()?, states(&[(2, "done")]));
+    page.run(&[later], Some(now() + 1))?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (2, "done")]));
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn one_task_can_stop_while_another_runs_on() -> Result<()> {
+    let page = Page::new("stop")?;
+    let slow = page.add("touch started; sleep 60", &[])?;
+    page.run(&[slow], None)?;
+    for _ in 0..100 {
+        if page.dir.join("started").exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // It waits for the folder that the first task holds.
+    let next = page.add("echo next", &[])?;
+    page.run(&[next], None)?;
+    assert_eq!(page.states()?, states(&[(1, "running"), (2, "queued")]));
+    assert!(page.runner.idle(slow).is_err());
+    let ids = vec![slow as u32];
+    page.runner
+        .request(page.path.clone(), QueueActionV1::Stop { ids })?;
+    assert_eq!(page.settle()?, states(&[(1, "cancelled"), (2, "done")]));
+    Ok(())
+}
+
+#[test]
+fn a_task_that_can_never_run_is_refused_by_name() -> Result<()> {
+    let page = Page::new("refuse")?;
+    let mut db = page.runner.open(&page.path)?;
+    let mut task = canopy_scheduler::Task::new("Lost", "echo never");
+    task.cwd = page.dir.join("missing").to_string_lossy().into_owned();
+    db.create(task)?;
+    let error = page.run(&[1], None).unwrap_err();
+    assert_eq!(
+        format!("{error:#}").split(": ").take(2).collect::<Vec<_>>(),
+        [
+            "“Lost” cannot run",
+            "Choose a folder that exists, by its full path"
+        ]
+    );
+    assert!(page.states()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn removing_or_editing_what_a_task_waits_for_lets_it_start() -> Result<()> {
+    let page = Page::new("free")?;
+    let failed = page.add("cd ready", &[])?;
+    let next = page.add("echo next", &[failed])?;
+    let last = page.add("echo last", &[failed])?;
+    page.run(&[failed, next, last], None)?;
+    page.settle()?;
+    let cards = page.board(crate::board::BoardActionV1::List)?;
+    let mut draft = serde_json::to_value(&cards[1])?["draft"].take();
+    draft["dependencies"] = serde_json::json!([]);
+    page.board(serde_json::from_value(serde_json::json!({
+        "kind": "save", "id": next, "revision": 1, "draft": draft
+    }))?)?;
+    let free = states(&[(1, "failed"), (2, "done"), (3, "queued")]);
+    assert_eq!(page.settle()?, free);
+    page.remove(failed)?;
+    // A removed task is not a reason to look at the page.
+    assert_eq!(page.settle()?, states(&[(2, "done"), (3, "done")]));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_cut_off_by_a_crash_waits_for_the_person_and_can_be_removed() -> Result<()> {
+    let mut page = Page::new("cut")?;
+    let cut = page.add("echo cut", &[])?;
+    let next = page.add("echo next", &[cut])?;
+    page.crash(cut)?;
+    assert_eq!(page.states()?, states(&[(1, "review")]));
+    let error = page.run(&[cut, next], None).unwrap_err();
+    assert_eq!(error.to_string(), "Check how “echo cut” ended first");
+    page.run(&[next], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "review"), (2, "queued")]));
+    // Its folder is free again, also for tasks that did not wait for it.
+    page.remove(cut)?;
+    assert_eq!(page.settle()?, states(&[(2, "done")]));
+    Ok(())
+}
+
+#[test]
+fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
+    let page = Page::new("old")?;
+    let first = page.add("echo first", &[])?;
+    let middle = page.add("echo middle", &[first])?;
+    let last = page.add("echo last", &[middle])?;
+    page.run(&[first, middle, last], None)?;
+    page.settle()?;
+    page.remove(middle)?;
+    page.run(&[last], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (3, "done")]));
+    page.run(&[first], None)?;
+    page.settle()?;
+    page.run(&[last], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (3, "failed")]));
     Ok(())
 }

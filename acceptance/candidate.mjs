@@ -242,60 +242,37 @@ async function checkCwd({ exe, cwd, env, port, output }) {
       const shellPid = Number(probe.exec(await grid.textContent())[1]);
       assert(shellPid > 0 && !gone(shellPid));
       const button = (name) => page.getByRole("button", { name, exact: true });
-      const field = (name) => page.getByLabel(name, { exact: true });
-      const edit = button("Edit " + title);
-      const command = page.getByRole("textbox", {
-        name: "Instruction",
-        exact: true,
-      });
-      await button("Board").click();
+      const tasks = page.getByRole("dialog", { name: "Tasks", exact: true });
+      const panel = (name) =>
+        tasks.getByRole("complementary", { name, exact: true });
+      const card = tasks.locator("[data-task]").filter({ hasText: title });
+      await page.keyboard.press("Control+Shift+b");
       if (!restored) {
         await button("New task").click();
-        await field("Title").fill(title);
-        await command.fill(instruction);
-        await field("Working directory").fill(directory);
-        await page
-          .getByRole("combobox", { name: "Provider", exact: true })
-          .selectOption("shell");
-        await button("Save draft").click();
-        id = Number(
-          await edit.evaluate((el) => el.closest("[data-task]").dataset.task),
-        );
+        const form = panel("New task");
+        await form.getByLabel("Which command should run?").fill(instruction);
+        await form.getByLabel("Folder").fill(directory);
+        await form.getByLabel("Name", { exact: true }).fill(title);
+        await button("Save task").click();
+        id = Number(await card.getAttribute("data-task"));
         assert(id > 0);
-        await field("Select " + title).check();
-        await button("Add to queue").click();
-      } else {
-        await edit.click();
-        assert.equal(await field("Working directory").inputValue(), directory);
-        assert.equal(await command.inputValue(), instruction);
-        await button("Cancel").click();
-        await button("Queue (1)").click();
-      }
-      const preview = page.getByRole("dialog", { name: "Queue preview" });
-      const row = preview.locator(`li[data-queued="${id}"]`);
-      assert.equal(await row.locator(".queue-cwd").textContent(), directory);
-      assert.equal(await row.locator("small").first().textContent(), "r1");
-      const start = button("Start selected (1)");
-      await start.click();
-      await preview
+      } else await card.locator(".step-card").click();
+      await panel(title).getByText(instruction, { exact: true }).waitFor();
+      const folder = panel(title).getByText(directory, { exact: true });
+      await folder.waitFor();
+      await button("Run 1 task").click();
+      await tasks
         .getByRole("alert")
-        .filter({
-          hasText: "Task #" + id + " has an unusable working directory",
-        })
+        .filter({ hasText: "Choose a folder that exists" })
         .waitFor();
-      assert(await start.isEnabled());
-      assert.equal(await preview.locator("li[data-queued]").count(), 1);
+      assert.equal(await card.getAttribute("data-status"), "idle");
       const screenshot = restored ? "cwd-restored.png" : "cwd-rejected.png";
-      await preview.screenshot({
-        mask: [preview.locator(".queue-cwd")],
+      await tasks.screenshot({
+        mask: [folder],
         maskColor: "#32363d",
         path: join(output, screenshot),
       });
       screenshots.push(screenshot);
-      await button("Close preview").click();
-      await button("Details " + title).click();
-      await page.getByText("No attempts recorded.", { exact: true }).waitFor();
-      await button("Close details").click();
       await button("Terminal").click();
       await button("Quit").click();
       await until(
@@ -324,8 +301,7 @@ async function checkCwd({ exe, cwd, env, port, output }) {
     revision: 1,
     rejectedBeforeDispatch: true,
     attempts: 0,
-    queueRestored: true,
-    draftRestored: true,
+    taskRestored: true,
     screenshots,
   };
 }

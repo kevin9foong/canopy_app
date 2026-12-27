@@ -61,6 +61,9 @@ SELECT a.id, 'unknown', json_extract(a.body, '$.started_ms')
 FROM attempts a WHERE NOT EXISTS (SELECT 1 FROM results WHERE attempt = a.id);
 PRAGMA user_version = 3;";
 
+const V8: &str = "
+CREATE TABLE removed(task INTEGER PRIMARY KEY REFERENCES tasks(id));
+PRAGMA user_version = 8;";
 const V7:&str="
 CREATE TABLE drafts(token TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL, changed_ms INTEGER NOT NULL);
 PRAGMA user_version = 7;";
@@ -110,11 +113,11 @@ pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     ensure!(
-        (0..=7).contains(&version),
+        (0..=8).contains(&version),
         "unknown scheduler schema version {version}"
     );
     let expected = Connection::open_in_memory()?;
-    let steps: [(&str, &[&str]); 7] = [
+    let steps: [(&str, &[&str]); 8] = [
         (V1, &["revisions"]),
         (V2, &["runs", "attempts", "results"]),
         (V3, &[]),
@@ -122,6 +125,7 @@ pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
         (V5, &[]),
         (V6, &["limits"]),
         (V7, &[]),
+        (V8, &["removed"]),
     ];
     let (installed, pending) = steps.split_at(version as usize);
     for &(sql, tables) in installed {
@@ -278,7 +282,7 @@ mod tests {
     #[test]
     fn rejects_unrecognized_databases_and_missing_guards() -> Result<()> {
         let mut db = Connection::open_in_memory()?;
-        db.execute_batch("PRAGMA user_version = 8")?;
+        db.execute_batch("PRAGMA user_version = 9")?;
         assert!(migrate(&mut db).is_err());
         db.execute_batch("PRAGMA user_version = 0; CREATE TABLE unrelated (id INTEGER)")?;
         assert!(migrate(&mut db).is_err());

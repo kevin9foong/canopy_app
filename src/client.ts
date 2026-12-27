@@ -14,14 +14,14 @@ import type { UpdateV1 } from "./update";
 import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
 import type { ManagedActionV1 } from "./managed-api";
-import type { QueueActionV1, QueueV1, LimitsV1 } from "./queue-api";
+import type { QueueActionV1 } from "./queue-api";
 import type { ProgressActionV1, ProgressV1 } from "./progress-api";
 import type { ControlActionV1, ControlV1 } from "./control-api";
 export interface SessionManager {
   managed?(action: ManagedActionV1): Promise<number | null>;
   control?(action: ControlActionV1): Promise<ControlV1>;
   progress?(action: ProgressActionV1): Promise<ProgressV1>;
-  queue?(action: QueueActionV1, limits?: LimitsV1): Promise<QueueV1>;
+  queue?(action: QueueActionV1): Promise<void>;
   board?(action: BoardActionV1): Promise<CardV1[]>;
   discard?(): Promise<void>;
   notice?(): Promise<string | null>;
@@ -91,8 +91,7 @@ export const sessions: SessionManager = {
   managed: (action) => invoke("managed_action", { action }),
   control: (action) => invoke("run_control_action", { action }),
   progress: (action) => invoke("progress_action", { action }),
-  queue: (action, limits) =>
-    invoke("queue_action", { action, limits: limits ?? null }),
+  queue: (action) => invoke("queue_action", { action }),
   board: (action) => invoke("board_action", { action }),
   discard: () => invoke("quit_unsaved"),
   notice: () => invoke("recovery_notice"),

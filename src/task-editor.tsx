@@ -1,460 +1,298 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import type { ProjectV1 } from "./projects";
-import "./task-editor.css";
+import { before, followers } from "./flow";
+import { AgentMark } from "./flow-chart";
+import { agentName } from "./task-panel";
 
-type Props = {
-  localCodex?: boolean;
+const HOUR = 3600;
+
+/** The agents that this computer can run. A saved task keeps its own. */
+export function agentsHere(localCodex: boolean, own?: string): string[] {
+  const here =
+    currentPlatform() === "mac"
+      ? ["claude", "codex", "shell"]
+      : localCodex
+        ? ["codex", "shell"]
+        : ["shell"];
+  return own && !here.includes(own) ? [...here, own] : here;
+}
+
+/** The first line of the prompt is a good name for most tasks. */
+export function nameOf(instruction: string) {
+  const line = instruction.trim().split("\n")[0].trim();
+  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line;
+}
+
+/** What the form saves. A task starts a fresh session, so the settings of an
+ * earlier version that say otherwise go. */
+export function draftFrom(
+  form: {
+    title: string;
+    instruction: string;
+    provider: string;
+    cwd: string;
+    after: number[];
+  },
+  project: string,
+  old?: DraftV1,
+): DraftV1 {
+  const agent = form.provider !== "shell";
+  return {
+    title: form.title.trim() || nameOf(form.instruction),
+    instruction: form.instruction,
+    project,
+    cwd: form.cwd.trim(),
+    provider: form.provider,
+    mode: "new",
+    session: "",
+    dependencies: form.after,
+    inputs: agent
+      ? (old?.inputs ?? []).filter((i) => form.after.includes(i.source))
+      : [],
+    workspace: null,
+    checks: agent ? [] : (old?.checks ?? []),
+    // An agent that fails again is for the person to look at.
+    retries: agent ? 0 : (old?.retries ?? 0),
+    // Long enough for real work. A person stops a task that hangs.
+    timeoutSeconds: Math.max(old?.timeoutSeconds ?? 0, (agent ? 4 : 1) * HOUR),
+  };
+}
+
+export type EditorProps = {
   card?: CardV1;
   restored?: DraftV1;
-  checkpoint?: (draft: DraftV1 | null) => void;
-  backupStatus?: string;
   initialText?: string;
+  /** The task that the new one follows. */
+  after?: number;
+  /** The tasks before it already run, so this one joins them when saved. */
+  joins: (after: number[]) => boolean;
   cards: CardV1[];
-  projects: ProjectV1[];
+  project: string;
+  folders: string[];
+  localCodex: boolean;
+  checkpoint?: (draft: DraftV1 | null) => void;
   save: (draft: DraftV1) => Promise<void>;
   cancel: () => void;
+  changed: (dirty: boolean) => void;
 };
 
 export function TaskEditor({
-  localCodex,
   card,
   restored,
-  checkpoint,
-  backupStatus,
   initialText,
+  after,
+  joins,
   cards,
-  projects,
+  project,
+  folders,
+  localCodex,
+  checkpoint,
   save,
   cancel,
-}: Props) {
-  const draft = restored ?? card?.draft;
-  const [privateSelection, setPrivateSelection] = useState(
-    !draft && Boolean(initialText),
+  changed,
+}: EditorProps) {
+  const old = restored ?? card?.draft;
+  const source = cards.find((c) => c.id === after)?.draft;
+  const agents = agentsHere(localCodex, old?.provider);
+  const form = useRef<HTMLFormElement>(null);
+  const prompt = useRef<HTMLTextAreaElement>(null);
+  const [provider, setProvider] = useState(
+    old?.provider ??
+      (source && agents.includes(source.provider)
+        ? source.provider
+        : agents[0]),
   );
-  const [edit, setEdit] = useState(0);
-  const captured = useRef(0);
-  const original = draft?.instruction ?? initialText ?? "";
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useRef<HTMLInputElement>(null);
-  const [mode, setMode] = useState(draft?.mode ?? "new");
-  const [project, setProject] = useState(draft?.project ?? "");
-  const [bindings, setBindings] = useState(() =>
-    (draft?.inputs ?? []).map((input, key) => ({ input, key })),
+  const [picked, setPicked] = useState<number[]>(() =>
+    old
+      ? before(old).filter((id) => cards.some((c) => c.id === id))
+      : after === undefined
+        ? []
+        : [after],
   );
-  const nextKey = useRef(bindings.length);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const sources = cards.filter((other) => other.id !== card?.id);
-  const options = sources.map(({ id, draft }) => (
-    <option key={id} value={id}>
-      #{id} {draft.title} · {draft.project}
-    </option>
-  ));
-  const folders =
-    projects.find((p) => p.name === project)?.folders ??
-    projects.flatMap((p) => p.folders);
+  const agent = provider !== "shell";
+  const late = card ? followers(card.id, cards) : new Set<number>();
+  const mine = cards.filter((c) => c.draft.project === project);
+  // A task saved by an earlier version can wait for one of another project.
+  const [kept] = useState(picked);
+  const others = cards.filter(
+    (c) =>
+      c.id !== card?.id &&
+      !late.has(c.id) &&
+      (c.draft.project === project || kept.includes(c.id)),
+  );
+  const places = [
+    ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
+  ].filter(Boolean);
 
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    title.current?.focus();
-    return () => element.close();
-  }, []);
+  useLayoutEffect(() => prompt.current?.focus(), []);
 
-  function readDraft(form: HTMLFormElement): DraftV1 {
-    const data = new FormData(form);
+  function read(next = { provider, picked }) {
+    const data = new FormData(form.current!);
     const get = (name: string) => String(data.get(name) ?? "");
-    // Textareas expose LF even when the original selection used CRLF.
-    const instruction = get("instruction");
-    return {
-      title: get("title"),
-      instruction:
-        instruction === original.replace(/\r\n?/g, "\n")
-          ? original
-          : instruction,
-      project: get("project"),
-      cwd: get("cwd"),
-      provider: get("provider"),
-      mode,
-      session: get("session"),
-      dependencies: data.getAll("dependency").map(Number),
-      inputs: bindings.map(({ key }) => ({
-        name: get("name" + key),
-        source: Number(get("source" + key)),
-        output: get("output" + key),
-      })),
-      workspace: Number(get("workspace")) || null,
-      checks: get("checks").split("\n"),
-      retries: Number(get("retries")),
-      timeoutSeconds: Number(get("timeoutSeconds")),
-    };
+    return draftFrom(
+      {
+        title: get("title"),
+        instruction: get("instruction"),
+        provider: next.provider,
+        cwd: get("cwd"),
+        after: next.picked,
+      },
+      project,
+      old,
+    );
   }
-
-  function markEdited() {
-    if (checkpoint && !busy) setEdit((count) => count + 1);
+  // Text from the terminal stays out of the backup until the person edits it.
+  const edited = useRef(!initialText);
+  function touch(next?: { provider: string; picked: number[] }) {
+    changed(true);
+    const draft = read(next);
+    checkpoint?.(edited.current ? draft : { ...draft, instruction: "" });
   }
-
-  // Wait for React to mount new bindings and reset the session field on policy changes.
-  useLayoutEffect(() => {
-    if (captured.current === edit) return;
-    captured.current = edit;
-    const form = title.current?.form;
-    if (!form || busy || !checkpoint) return;
-    const snapshot = readDraft(form);
-    if (privateSelection) snapshot.instruction = "";
-    // Partial numeric input must still fit the unsigned wire fields.
-    if (!form.querySelector('input[name="retries"]:valid'))
-      snapshot.retries = 0;
-    if (!form.querySelector('input[name="timeoutSeconds"]:valid'))
-      snapshot.timeoutSeconds = 0;
-    checkpoint(snapshot);
-  });
-
-  function discard() {
+  async function submit() {
     if (busy) return;
-    checkpoint?.(null);
-    cancel();
-  }
-
-  async function submit(form: HTMLFormElement) {
-    if (busy) return;
-    const next = readDraft(form);
-    if (!next.instruction.trim()) {
-      setError("Enter an instruction.");
-      form.querySelector("textarea")?.focus();
+    const draft = read();
+    if (!draft.instruction.trim()) {
+      setError(agent ? "Say what the agent should do." : "Enter a command.");
+      prompt.current?.focus();
       return;
     }
     setBusy(true);
     setError("");
     try {
-      await save({
-        ...next,
-        checks: next.checks.filter((line) => line.trim()),
-      });
+      await save(draft);
       checkpoint?.(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
       setBusy(false);
     }
   }
-
+  const title = card ? "Edit task" : "New task";
   return (
-    <dialog
-      ref={dialog}
-      className="task-editor"
-      aria-labelledby="task-heading"
-      onCancel={(event) => {
-        event.preventDefault();
-        discard();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          event.key === "Enter" &&
-          !event.nativeEvent.isComposing
-        ) {
-          event.preventDefault();
-          title.current?.form?.requestSubmit();
-        }
-      }}
-    >
+    <aside className="side" aria-label={title}>
+      <header className="side-head">
+        <h2>{title}</h2>
+      </header>
       <form
+        ref={form}
+        className="side-body"
         autoComplete="off"
-        onChange={markEdited}
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(event.currentTarget);
+          void submit();
+        }}
+        onKeyDown={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            void submit();
+          }
         }}
       >
-        <div className="te-bar dialog-header">
-          <h2 id="task-heading" className="dialog-title">
-            {card ? "Edit task" : "New task"}
-          </h2>
-          {card && (
-            <span>
-              #{card.id} · Revision {card.revision}
-            </span>
-          )}
-        </div>
-        <div className="te-scroll">
-          <fieldset disabled={busy}>
-            <div className="te-grid">
-              {restored && (
-                <span>
-                  Recovered unsaved edits · Cancel discards these changes.
-                </span>
-              )}
-              <label>
-                Title
+        <label>
+          {agent ? "What should the agent do?" : "Which command should run?"}
+          <textarea
+            ref={prompt}
+            name="instruction"
+            rows={agent ? 8 : 3}
+            spellCheck={false}
+            defaultValue={old?.instruction ?? initialText}
+            onChange={() => {
+              edited.current = true;
+              touch();
+            }}
+          />
+        </label>
+        {agents.length > 1 && (
+          <fieldset className="agents">
+            <legend>Runs with</legend>
+            {agents.map((name) => (
+              <label key={name}>
                 <input
-                  ref={title}
-                  name="title"
-                  defaultValue={draft?.title}
-                  required
-                  pattern=".*\S.*"
-                />
-              </label>
-              <label>
-                Instruction
-                <textarea
-                  required
-                  name="instruction"
-                  onChange={() => setPrivateSelection(false)}
-                  spellCheck={false}
-                  rows={4}
-                  defaultValue={original}
-                />
-              </label>
-              {checkpoint && privateSelection && (
-                <div className="te-selection">
-                  <span>
-                    Terminal selection stays out of backups until you edit the
-                    instruction or include it.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrivateSelection(false);
-                      markEdited();
-                    }}
-                  >
-                    Include in backup
-                  </button>
-                </div>
-              )}
-              <div className="te-row">
-                <label>
-                  Project
-                  <input
-                    name="project"
-                    list="te-projects"
-                    value={project}
-                    onChange={(e) => setProject(e.target.value)}
-                  />
-                </label>
-                <datalist id="te-projects">
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.name} />
-                  ))}
-                </datalist>
-                <label>
-                  Working directory
-                  <input
-                    name="cwd"
-                    list="te-folders"
-                    defaultValue={draft?.cwd}
-                    spellCheck={false}
-                  />
-                </label>
-                <datalist id="te-folders">
-                  {[...new Set(folders)].map((path) => (
-                    <option key={path} value={path} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="te-row">
-                <label>
-                  Provider
-                  <select
-                    name="provider"
-                    defaultValue={draft?.provider ?? "shell"}
-                  >
-                    <option value="shell">Shell</option>
-                    <option value="codex">Codex</option>
-                    <option value="claude">Claude Code</option>
-                  </select>
-                </label>
-                <label>
-                  Session policy
-                  <select
-                    name="mode"
-                    value={mode}
-                    onChange={(e) => setMode(e.target.value)}
-                  >
-                    <option value="new">New</option>
-                    <option value="existing">Existing</option>
-                    <option value="continue">Continue predecessor</option>
-                    <option value="resume">Resume by ID</option>
-                  </select>
-                </label>
-                <label>
-                  Session ID or predecessor
-                  <input
-                    key={mode}
-                    name="session"
-                    required={mode !== "new"}
-                    disabled={mode === "new"}
-                    defaultValue={mode === draft?.mode ? draft.session : ""}
-                    list={mode === "continue" ? "te-predecessors" : undefined}
-                  />
-                </label>
-                <datalist id="te-predecessors">{options}</datalist>
-              </div>
-              <h3>Dependencies</h3>
-              {sources.length ? (
-                <div className="te-links">
-                  {sources.map(({ id, draft: other }) => (
-                    <label key={id}>
-                      <input
-                        name="dependency"
-                        type="checkbox"
-                        value={id}
-                        aria-label={`Dependency #${id} ${other.title}`}
-                        defaultChecked={draft?.dependencies.includes(id)}
-                      />
-                      #{id} {other.title} · {other.project}
-                    </label>
-                  ))}
-                </div>
-              ) : (
-                <span>No other tasks available.</span>
-              )}
-              <div className="te-between">
-                <h3>Input bindings</h3>
-                <button
-                  type="button"
-                  disabled={!sources.length}
-                  onClick={() => {
-                    markEdited();
-                    setBindings([
-                      ...bindings,
-                      {
-                        key: nextKey.current++,
-                        input: { name: "", source: 0, output: "" },
-                      },
-                    ]);
+                  type="radio"
+                  name="provider"
+                  value={name}
+                  checked={provider === name}
+                  onChange={() => {
+                    setProvider(name);
+                    touch({ provider: name, picked });
                   }}
-                >
-                  Add input
-                </button>
-              </div>
-              {bindings.map(({ key, input }) => (
-                <div className="te-row" key={key}>
-                  <label>
-                    Input name
-                    <input
-                      required
-                      name={"name" + key}
-                      defaultValue={input.name}
-                    />
-                  </label>
-                  <label>
-                    Source task
-                    <select
-                      name={"source" + key}
-                      required
-                      defaultValue={input.source || ""}
-                    >
-                      <option value="">Choose task</option>
-                      {options}
-                    </select>
-                  </label>
-                  <label>
-                    Named output
-                    <input
-                      required
-                      name={"output" + key}
-                      list="te-outputs"
-                      defaultValue={input.output}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markEdited();
-                      setBindings(bindings.filter((row) => row.key !== key));
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <datalist id="te-outputs">
-                {[
-                  "output",
-                  "diff",
-                  "commit",
-                  "stdout",
-                  "stderr",
-                  "validation",
-                ].map((value) => (
-                  <option key={value} value={value} />
-                ))}
-              </datalist>
-              <label>
-                Workspace source
-                <select name="workspace" defaultValue={draft?.workspace ?? ""}>
-                  <option value="">Use working directory</option>
-                  {options}
-                </select>
+                />
+                <AgentMark provider={name} />
+                {agentName(name)}
               </label>
-              <div className="te-row">
-                <label>
-                  Success checks
-                  <textarea
-                    name="checks"
-                    rows={2}
-                    placeholder="One per line"
-                    defaultValue={draft?.checks.join("\n")}
-                  />
-                </label>
-                <label>
-                  Retries
-                  <input
-                    name="retries"
-                    type="number"
-                    min={0}
-                    max={255}
-                    required
-                    defaultValue={draft?.retries ?? 0}
-                  />
-                </label>
-                <label>
-                  Timeout (seconds)
-                  <input
-                    name="timeoutSeconds"
-                    type="number"
-                    min={1}
-                    max={4294967295}
-                    required
-                    defaultValue={
-                      restored?.timeoutSeconds === 0
-                        ? ""
-                        : (draft?.timeoutSeconds ?? 3600)
-                    }
-                  />
-                </label>
-              </div>
-            </div>
+            ))}
           </fieldset>
-        </div>
-        {error && <div role="alert">{error}</div>}
-        <div className="te-bar">
-          <span role="status">
-            {backupStatus ||
-              (localCodex
-                ? "Local Codex · New prompt or /goal objective"
-                : currentPlatform() === "mac"
-                  ? "Codex and Claude Code run in the working directory"
-                  : "Draft only · Live agents unavailable")}
-          </span>
-          <button disabled={busy} type="button" onClick={discard}>
-            Cancel
+        )}
+        <label>
+          Folder
+          <input
+            name="cwd"
+            placeholder="Full path of the folder to work in"
+            list="task-folders"
+            required
+            spellCheck={false}
+            defaultValue={old?.cwd ?? source?.cwd ?? places[0] ?? ""}
+            onChange={() => touch()}
+          />
+          <datalist id="task-folders">
+            {places.map((path) => (
+              <option key={path} value={path} />
+            ))}
+          </datalist>
+        </label>
+        {others.length > 0 && (
+          <fieldset className="after">
+            <legend>Start after</legend>
+            {others.map((other) => (
+              <label key={other.id}>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(other.id)}
+                  onChange={(event) => {
+                    const next = event.target.checked
+                      ? [...picked, other.id]
+                      : picked.filter((id) => id !== other.id);
+                    setPicked(next);
+                    touch({ provider, picked: next });
+                  }}
+                />
+                <span dir="auto">{other.draft.title}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <label>
+          Name
+          <input
+            name="title"
+            maxLength={200}
+            placeholder="From the first line"
+            defaultValue={old?.title}
+            onChange={() => touch()}
+          />
+        </label>
+        {agent && picked.length > 0 && (
+          <p className="panel-quiet">
+            It starts with a fresh context and gets the results of the tasks
+            before it.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="editor-bar">
+          <button type="submit" className="primary" disabled={busy}>
+            {!card && joins(picked) ? "Add and run" : "Save task"}
           </button>
-          <button
-            disabled={busy}
-            type="submit"
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-            title={currentPlatform() === "mac" ? "⌘↩" : "Ctrl+Enter"}
-          >
-            Save draft
+          <button type="button" disabled={busy} onClick={cancel}>
+            Cancel
           </button>
         </div>
       </form>
-    </dialog>
+    </aside>
   );
 }

@@ -61,7 +61,7 @@ export async function documentFind(page, origin, capture) {
     }
     assert.deepEqual(seen, [count, true, around]);
   };
-  const open = async (query, chord) => {
+  const open = async (query, chord, source = text) => {
     await page.goto(origin + "/index.html" + query + "#tabs");
     await page.reload();
     await page
@@ -70,8 +70,11 @@ export async function documentFind(page, origin, capture) {
     await page.evaluate((text) => {
       window.canopyFixture.reset(text);
       window.canopyFixture.advance(25);
-    }, text);
-    await page.locator(".xterm-rows").filter({ hasText: "Row 11." }).waitFor();
+    }, source);
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: source.trim().split("\r\n").at(-1) })
+      .waitFor();
     await press(query ? "Meta+a" : "Control+Shift+a");
     await press(chord);
     await dialog.waitFor();
@@ -81,7 +84,12 @@ export async function documentFind(page, origin, capture) {
   await page.setViewportSize({ width: 1120, height: 720 });
   await open("?platform=mac", "Meta+Shift+R");
   assert.equal(await field.isVisible(), false);
-  await press("Meta+f");
+  // A button shows that Find is there, and its key.
+  assert.equal(
+    await button("Find").getAttribute("title"),
+    "Find in this document (⌘F)",
+  );
+  await button("Find").click();
   await field.waitFor();
   await page.keyboard.type("needle");
   // A document is read down: Enter goes to the next match, and the last one
@@ -96,6 +104,10 @@ export async function documentFind(page, origin, capture) {
   await button("Next match").click();
   await at("4 of 5", "wide needle");
   await capture("document-find");
+  // Find opens again with the last word and its match.
+  await press("Escape");
+  await press("Meta+f");
+  await at("4 of 5", "wide needle");
   await press("Enter");
   await at("5 of 5", "Needle");
   await press("Enter");
@@ -160,7 +172,60 @@ export async function documentFind(page, origin, capture) {
   await press("Escape");
   await dialog.waitFor({ state: "detached" });
 
+  // The words of a drawing are found too. It is one match, with a frame, and
+  // the words of its source that it does not show are not found.
+  const drawing = [
+    "# Flow",
+    "",
+    ...fill,
+    ...fill,
+    "```mermaid",
+    "flowchart LR",
+    "  A[Gateway] --> B[Read the pages of the form] --> C[Gateway]",
+    "```",
+    "",
+    "After the gateway.",
+    "",
+    ...fill,
+  ].join("\r\n");
+  await open("?platform=mac", "Meta+Shift+R", drawing);
+  const drawn = body.locator("img");
+  await drawn.waitFor({ state: "attached" });
+  await press("Meta+f");
+  await page.keyboard.type("gateway");
+  await at("1 of 2");
+  assert.equal(await drawn.getAttribute("data-found"), "current");
+  assert.equal(
+    await page.evaluate(() => CSS.highlights.get("preview-current").size),
+    0,
+    "a highlight covers the drawing",
+  );
+  const [picture, view] = await Promise.all([
+    drawn.boundingBox(),
+    body.boundingBox(),
+  ]);
+  assert.ok(
+    picture.y >= view.y && picture.y + picture.height <= view.y + view.height,
+    "the drawing is out of view",
+  );
+  await press("Enter");
+  await at("2 of 2", "After the gateway.");
+  assert.equal(await drawn.getAttribute("data-found"), "");
+  // A label that folds in the drawing is whole for a search.
+  await field.fill("the pages of the form");
+  await at("1 of 1");
+  await field.fill("flowchart");
+  await at("No matches");
+  assert.equal(await drawn.getAttribute("data-found"), null);
+  await press("Escape");
+  await press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  // Ctrl+F is the key of every other app on Windows.
   await open("", "Control+Shift+R");
+  await press("Control+f");
+  await field.waitFor();
+  await press("Escape");
   await press("Control+Shift+f");
   await field.fill("needle");
   await at("1 of 5", "The first needle");

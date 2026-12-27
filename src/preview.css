@@ -340,6 +340,21 @@
     16px 16px;
 }
 
+/* A drawing with the word of Find in it. */
+.preview-body [data-found] {
+  outline: 2px solid rgb(255 199 80 / 45%);
+  outline-offset: -2px;
+}
+.preview-body [data-found="current"] {
+  outline: 3px solid #efcb82;
+  outline-offset: -3px;
+}
+:root[data-palette="light"] .preview-body [data-found] {
+  outline-color: rgb(178 123 0 / 45%);
+}
+:root[data-palette="light"] .preview-body [data-found="current"] {
+  outline-color: #b27b00;
+}
 /* Find, as over the terminal. */
 .preview .terminal-find {
   top: 57px;

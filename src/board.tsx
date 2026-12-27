@@ -29,13 +29,21 @@ import "./board.css";
 
 type BoardProps = Pick<
   SessionManager,
-  "managed" | "control" | "progress" | "queue"
+  | "managed"
+  | "control"
+  | "progress"
+  | "queue"
+  | "taskImages"
+  | "chooseFolders"
+  | "suggest"
 > & {
   request: (action: BoardActionV1) => Promise<CardV1[]>;
   visibleBoard: boolean;
   projects: ProjectV1[];
   /** The project of the terminal in use. */
   current: string;
+  /** The folder of that project that the terminal is in. */
+  folder?: string;
   initialText?: string;
   /** Run this line in a new terminal tab. */
   inTerminal?: (line: string) => void;
@@ -180,10 +188,14 @@ export function Board({
   control,
   progress,
   queue,
+  taskImages,
+  chooseFolders,
+  suggest,
   visibleBoard,
   request,
   projects,
   current,
+  folder,
   initialText,
   inTerminal,
   openLink,
@@ -758,6 +770,10 @@ export function Board({
             cards={cards}
             project={project}
             folders={folders}
+            here={project === current ? folder : undefined}
+            images={taskImages}
+            choose={chooseFolders}
+            suggest={suggest}
             localCodex={localCodex}
             checkpoint={control ? checkpoint : undefined}
             save={save}
@@ -775,6 +791,7 @@ export function Board({
               all={all}
               now={now}
               request={progress}
+              readImage={taskImages?.read}
               resume={
                 inTerminal && currentPlatform() === "mac" ? resume : undefined
               }

@@ -151,6 +151,10 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 **Treat every prompt and command as code that runs with your account's permissions.** Read text that you paste before you run it.
 
 1. Choose **New task**, or press N. Say what the agent should do, choose what runs it and in which folder. The name comes from the first line. Ctrl+Shift+N in a terminal, or ⇧⌘N on macOS, starts a task from the selected text.
+
+   On macOS, the prompt completes as the tool that runs it does. For Claude Code, type `/` at the start for a skill or command. For Codex, type `$` for a skill. For both, type `@` for a file. For a command, press Tab: Canopy asks your own zsh, with your startup files, and does not run the text. Another login shell has no completion here. Choose with the arrow keys and Enter or Tab, or press Escape to close the list.
+
+   On macOS, paste an image into the prompt to send it to Claude Code or Codex with the text. A marker such as `[Image #1]` shows where you pasted it, so you can write "make [Image #1] look like [Image #2]". You can move a marker like other text. The image shows under the prompt with its number, and removing it there also removes its marker. When you delete only the marker, the agent still gets the image. In a command, which can also take images on Windows, a pasted image is the path of its file, for example `sips -g pixelWidth /path/to/image.png`. When you change **Runs with**, the markers become paths and the paths become markers. Canopy makes an image larger than 2,000 pixels smaller. **Folder** starts with the folder of the terminal that you came from. The arrow in the field lists the folders of the project, **Choose…** opens the folder picker, and you can also type a path.
 2. To add the next step, choose **+** beside a task. Add two tasks after the same one to run them side by side. Under **Start after** you can choose more than one task, so a step can wait for both.
 3. Choose **Run tasks**. Every task of the project that has not started runs. Tasks run left to right, up to four at the same time. The clock beside the button starts them at a time that you choose. Canopy must stay open, and keeps the computer awake until the tasks end. The screen can turn off.
 
@@ -167,7 +171,7 @@ You don't need to watch. The footer shows how many tasks run and how many need y
 
 **Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
 
-A command runs in a separate shell with a limited environment, so use full paths for tools such as Node.js. On Windows it is one line of `cmd.exe`.
+On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it finds the tools that your terminal finds. It does not know the aliases and functions of your shell. On Windows it is one line of `cmd.exe` with a limited environment, so use full paths for tools such as Node.js.
 
 ## Run Claude Code and Codex tasks on macOS
 

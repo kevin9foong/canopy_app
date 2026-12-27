@@ -26,11 +26,22 @@ pub struct Input {
     pub output: String,
 }
 
+/// `[Image #1]` in the instruction is the place of image number 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Image {
+    pub number: u32,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Task {
     pub title: String,
     pub instruction: String,
+    /// Images that go to the agent with the instruction.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
     pub project: String,
     pub cwd: String,
     pub provider: String,
@@ -47,6 +58,7 @@ impl Task {
         Self {
             title: title.into(),
             instruction: instruction.into(),
+            images: vec![],
             project: String::new(),
             cwd: String::new(),
             provider: "shell".into(),

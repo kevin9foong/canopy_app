@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use canopy_scheduler::{Id, Input, Key, Store, Target, Task};
+use canopy_scheduler::{Id, Image, Input, Key, Store, Target, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use ts_rs::TS;
@@ -13,10 +13,21 @@ pub struct InputV1 {
 }
 
 #[derive(Serialize, Deserialize, TS, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct ImageV1 {
+    /// The number in the marker of the image, such as `[Image #1]`.
+    pub number: u32,
+    pub path: String,
+}
+
+#[derive(Serialize, Deserialize, TS, Debug, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DraftV1 {
     pub title: String,
     pub instruction: String,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub images: Vec<ImageV1>,
     pub project: String,
     pub cwd: String,
     pub provider: String,
@@ -51,6 +62,38 @@ pub enum BoardActionV1 {
     },
 }
 
+/// Something that can come next in the prompt of a task.
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
+pub struct SuggestionV1 {
+    /// What replaces the word.
+    pub text: String,
+    pub detail: String,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
+pub struct SuggestionsV1 {
+    /// The end of the text that a suggestion replaces.
+    pub word: String,
+    pub items: Vec<SuggestionV1>,
+}
+
+impl From<ImageV1> for Image {
+    fn from(ImageV1 { number, path }: ImageV1) -> Self {
+        Self { number, path }
+    }
+}
+impl From<Image> for ImageV1 {
+    fn from(Image { number, path }: Image) -> Self {
+        Self { number, path }
+    }
+}
+
 impl TryFrom<DraftV1> for Task {
     type Error = anyhow::Error;
     fn try_from(d: DraftV1) -> Result<Self> {
@@ -64,6 +107,7 @@ impl TryFrom<DraftV1> for Task {
                 && !d.instruction.contains('\0'),
             "Invalid draft size or content"
         );
+        ensure!(d.images.len() <= 20, "A task takes up to 20 images");
         let target = match d.mode.as_str() {
             "new" if d.session.is_empty() => Target::New,
             "existing" => Target::Existing(d.session),
@@ -89,6 +133,7 @@ impl TryFrom<DraftV1> for Task {
         let task = Task {
             title: d.title,
             instruction: d.instruction,
+            images: d.images.into_iter().map(Into::into).collect(),
             project: d.project,
             cwd: d.cwd,
             provider: d.provider,
@@ -128,6 +173,7 @@ impl TryFrom<Task> for DraftV1 {
         Ok(Self {
             title: t.title,
             instruction: t.instruction,
+            images: t.images.into_iter().map(Into::into).collect(),
             project: t.project,
             cwd: t.cwd,
             provider: t.provider,
@@ -240,9 +286,12 @@ fn board_bindings_match() {
     let mut source = "// Generated from src/board.rs\n".to_string();
     for decl in [
         InputV1::decl(),
+        ImageV1::decl(),
         DraftV1::decl(),
         CardV1::decl(),
         BoardActionV1::decl(),
+        SuggestionV1::decl(),
+        SuggestionsV1::decl(),
     ] {
         source.push_str(&format!("export {decl}\n"));
     }

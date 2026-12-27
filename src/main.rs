@@ -22,6 +22,9 @@ mod quit;
 mod recovery;
 mod run_control;
 mod storage;
+#[cfg(target_os = "macos")]
+mod suggest;
+mod task_images;
 mod titles;
 mod update;
 mod usage;
@@ -222,9 +225,57 @@ async fn assign_tab(
 }
 
 #[tauri::command]
-async fn choose_folders(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
+async fn choose_folders(window: tauri::WebviewWindow, one: bool) -> Result<Vec<String>, String> {
     authorize(&window)?;
-    picker::folders(window).await
+    picker::folders(window, one).await
+}
+
+/// What can come next in the prompt of a task, up to the cursor.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn suggest(
+    window: tauri::WebviewWindow,
+    provider: String,
+    cwd: PathBuf,
+    text: String,
+) -> Result<board::SuggestionsV1, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || suggest::suggest(&profile, &provider, &cwd, &text))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Keeps an image that the person pasted into a task. Returns its path.
+#[tauri::command]
+async fn save_task_image(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    authorize(&window)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected the bytes of an image".into());
+    };
+    let (profile, bytes) = (window.state::<PathBuf>().inner().clone(), bytes.clone());
+    tauri::async_runtime::spawn_blocking(move || task_images::save(&profile, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn read_task_image(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || task_images::read(&profile, &path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -866,6 +917,10 @@ fn run() -> anyhow::Result<()> {
             delete_project,
             assign_tab,
             choose_folders,
+            #[cfg(target_os = "macos")]
+            suggest,
+            save_task_image,
+            read_task_image,
             board_action,
             queue_action,
             managed::managed_action,

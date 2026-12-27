@@ -194,7 +194,10 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     if task.provider != "shell" {
         return execute_agent(&mut db, id, cancel, &task.provider);
     }
-    let report = Dispatcher::with_clock(now)
+    let dispatcher = Dispatcher::with_clock(now);
+    #[cfg(target_os = "macos")]
+    let dispatcher = dispatcher.with_path(crate::agents::path());
+    let report = dispatcher
         .run_shell(&mut db, id, now(), cancel)?
         .context("Command not issued")?;
     let checks: Vec<_> = task
@@ -412,6 +415,10 @@ impl Runner {
         if !*init {
             db.recover(now())?;
             *init = true;
+            // An image that stays by mistake does no harm.
+            if let Some(profile) = path.parent() {
+                let _ = crate::task_images::sweep(profile, &db);
+            }
         }
         Ok(db)
     }
@@ -738,11 +745,23 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
     let path = dir.join("tasks.sqlite");
     let mut db = Store::open(&path)?;
     let mut keys = vec![];
+    // As after the person removed the first image.
+    let red = include_bytes!("../tests/fixtures/red.png").as_slice();
+    let blue = include_bytes!("../tests/fixtures/blue.png").as_slice();
+    let mut images = vec![];
+    for (number, bytes) in [(2, red), (3, blue)] {
+        let path = crate::task_images::save(&dir, bytes)?;
+        images.push(canopy_scheduler::Image { number, path });
+    }
     for provider in ["claude", "codex"] {
         let mut task = canopy_scheduler::Task::new(
             provider,
-            &format!("Create {provider}.txt with the word hi. Then reply with only DONE."),
+            &format!(
+                "Create {provider}.txt with two lowercase English words and one space: the \
+                 colour of [Image #3], then the colour of [Image #2]. Then reply with only DONE."
+            ),
         );
+        task.images = images.clone();
         task.provider = provider.into();
         task.cwd = dir.to_string_lossy().into_owned();
         keys.push(db.create(task)?);
@@ -763,7 +782,38 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
         );
         assert_eq!(outcome.outputs["output"].trim(), "DONE");
     }
-    assert!(dir.join("claude.txt").exists() && dir.join("codex.txt").exists());
+    for file in ["claude.txt", "codex.txt"] {
+        assert_eq!(std::fs::read_to_string(dir.join(file))?.trim(), "blue red");
+    }
+    drop(db);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_command_opens_a_pasted_image_by_its_path() -> Result<()> {
+    let dir = queue_workspace("command image")?;
+    let path = dir.join("tasks.sqlite");
+    let mut db = Store::open(&path)?;
+    let image = crate::task_images::save(&dir, include_bytes!("../tests/fixtures/red.png"))?;
+    let list = if cfg!(windows) { "dir /b" } else { "ls" };
+    let mut task = canopy_scheduler::Task::new("List", &format!("{list} \"{image}\""));
+    task.cwd = dir.to_string_lossy().into_owned();
+    task.images = vec![canopy_scheduler::Image {
+        number: 1,
+        path: image.clone(),
+    }];
+    validate(&task)?;
+    let key = db.create(task)?;
+    let run = db.start_selected(Selection::new(vec![key]))?;
+    drive(&mut db, &path, run, &AtomicBool::new(false))?;
+    let outcome = db.outcome(1)?.context("No result")?;
+    assert_eq!(outcome.status, canopy_scheduler::Status::Succeeded);
+    let name = Path::new(&image).file_name().unwrap().to_str().unwrap();
+    assert!(
+        format!("{:?}", outcome.outputs).contains(name),
+        "{outcome:?}"
+    );
     drop(db);
     std::fs::remove_dir_all(dir)?;
     Ok(())

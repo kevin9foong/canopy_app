@@ -3,6 +3,7 @@ import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
 import { before, clock, phaseWord, span, type Step } from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
+import { Thumbnails, type TaskImages } from "./task-images";
 
 export const agentName = (provider: string) =>
   ({ claude: "Claude Code", codex: "Codex" })[provider] ?? "Command";
@@ -64,6 +65,7 @@ export function TaskPanel({
   all,
   now,
   request,
+  readImage,
   actions,
   resume,
   openLink,
@@ -73,6 +75,7 @@ export function TaskPanel({
   all: Map<number, Step>;
   now: number;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
+  readImage?: TaskImages["read"];
   actions: ReactNode;
   /** Continue the session of this agent in a terminal. */
   resume?: (attempt: AttemptV1) => void;
@@ -150,6 +153,9 @@ export function TaskPanel({
           <pre className="panel-prompt" dir="auto">
             {draft.instruction}
           </pre>
+          {readImage && (
+            <Thumbnails images={draft.images ?? []} read={readImage} />
+          )}
         </section>
         <dl>
           <dt>Runs with</dt>

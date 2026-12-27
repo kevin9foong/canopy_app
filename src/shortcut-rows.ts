@@ -41,6 +41,7 @@ export const rows: Record<string, Row[]> = {
     "terminal.find-next",
     "terminal.find-previous",
     "terminal.preview",
+    { label: "Back in Preview", mac: "⌘[", other: "Alt+←" },
     "terminal.prompt-previous",
     "terminal.prompt-next",
     "terminal.copy",

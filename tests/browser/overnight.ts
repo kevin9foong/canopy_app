@@ -138,7 +138,10 @@ export function overnight(client: Client): SessionManager {
       if (!one) throw Error("A task has one folder");
       return agents.picks;
     },
-    async suggest(provider, _cwd, text) {
+    async suggest(provider, cwd, text) {
+      // The same words as in src/suggest.rs.
+      if (cwd === "/gone")
+        throw "Cannot find the folder /gone. Choose another one.";
       const word = /\S*$/.exec(text)![0];
       const lists: Record<string, [string, string][]> = {
         claude: [
@@ -174,6 +177,7 @@ export function overnight(client: Client): SessionManager {
       return {
         projects: [
           { id: 1, name: "Canopy", folders: ["/work/canopy", "/work/site"] },
+          { id: 2, name: "Notes", folders: [] },
         ],
         bindings: [{ id: 1, project: 1, folder: 1 }],
       };

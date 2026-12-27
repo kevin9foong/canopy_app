@@ -380,7 +380,7 @@ export function TaskEditor({
               placeholder="Full path of the folder to work in"
               required
               spellCheck={false}
-              defaultValue={old?.cwd ?? source?.cwd ?? here ?? places[0] ?? ""}
+              defaultValue={old?.cwd || source?.cwd || here || places[0] || "~"}
               onChange={() => touch()}
             />
             {places.length > 0 && (

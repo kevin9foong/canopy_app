@@ -670,6 +670,7 @@
 }
 .prompt-field [role="status"] {
   margin: 6px 0 0;
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 .prompt-field [role="listbox"] {

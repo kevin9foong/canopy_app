@@ -34,6 +34,18 @@ pub fn resolve(path: &str, folder: Option<&Path>, home: Option<&Path>) -> Result
         .join(path))
 }
 
+/// The folder that a person typed for a task: `~` is the home folder.
+pub fn typed_folder(path: &str, home: Option<&Path>) -> PathBuf {
+    let rest = path
+        .strip_prefix('~')
+        .filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator));
+    match (rest, home) {
+        (Some(""), Some(home)) => home.into(),
+        (Some(rest), Some(home)) => home.join(&rest[1..]),
+        _ => path.into(),
+    }
+}
+
 pub fn read(path: &Path) -> Result<Vec<u8>> {
     let extension = path
         .extension()
@@ -61,6 +73,17 @@ pub fn read(path: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_folder_can_start_at_home() {
+        let home = Path::new("/home/me");
+        let at = |path| typed_folder(path, Some(home));
+        assert_eq!(at("~"), home);
+        assert_eq!(at("~/code/app"), home.join("code/app"));
+        for other in ["/work/~", "~other/app", "code", ""] {
+            assert_eq!(at(other), Path::new(other));
+        }
+    }
 
     #[test]
     fn paths_resolve_from_the_pane_folder_and_home() {

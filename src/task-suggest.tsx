@@ -143,7 +143,11 @@ export function useSuggestions(
       "aria-controls": open && id,
       "aria-activedescendant": open && `${id}-${open.at}`,
       onKeyDown,
-      onBlur: close,
+      onBlur() {
+        // The person can choose another folder, so the same text asks again.
+        empty.current = undefined;
+        close();
+      },
     },
     /** The person typed. */
     typed() {

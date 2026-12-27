@@ -27,10 +27,17 @@ const LIMIT: usize = 50;
 const PATIENCE: Duration = Duration::from_secs(15);
 
 /// `text` is the prompt up to the cursor.
-pub fn suggest(profile: &Path, provider: &str, cwd: &Path, text: &str) -> Result<SuggestionsV1> {
+pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<SuggestionsV1> {
+    ensure!(!cwd.is_empty(), "Fill in Folder to see suggestions.");
+    let cwd = &crate::files::typed_folder(cwd, env::home_dir().as_deref());
     ensure!(
-        cwd.is_absolute() && cwd.is_dir(),
-        "The folder does not exist"
+        cwd.is_absolute(),
+        "Folder needs a full path, such as ~/code/app."
+    );
+    ensure!(
+        cwd.is_dir(),
+        "Cannot find the folder {}. Choose another one.",
+        cwd.display()
     );
     ensure!(!text.contains('\0'), "Invalid text");
     if provider == "shell" {
@@ -384,7 +391,9 @@ mod tests {
     #[test]
     fn a_file_is_named_as_the_agent_names_it() {
         let dir = folder("files");
-        let ask = |provider: &str, text: &str| suggest(&dir, provider, &dir, text).unwrap();
+        let ask = |provider: &str, text: &str| {
+            suggest(&dir, provider, dir.to_str().unwrap(), text).unwrap()
+        };
         let found = ask("claude", "Read @notes");
         assert_eq!(found.word, "@notes");
         assert_eq!(texts(&found), ["@\"sub folder/my notes.txt\" "]);
@@ -395,6 +404,22 @@ mod tests {
             assert_eq!(ask("claude", text), SuggestionsV1::default());
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_is_explained() {
+        let ask = |cwd: &str| suggest(Path::new("/"), "claude", cwd, "plain");
+        let refused = |cwd: &str| ask(cwd).unwrap_err().to_string();
+        assert!(ask("~").is_ok());
+        assert_eq!(refused(""), "Fill in Folder to see suggestions.");
+        assert_eq!(
+            refused("code/app"),
+            "Folder needs a full path, such as ~/code/app."
+        );
+        assert_eq!(
+            refused("/no/such"),
+            "Cannot find the folder /no/such. Choose another one."
+        );
     }
 
     #[test]

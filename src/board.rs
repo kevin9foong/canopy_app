@@ -135,7 +135,10 @@ impl TryFrom<DraftV1> for Task {
             instruction: d.instruction,
             images: d.images.into_iter().map(Into::into).collect(),
             project: d.project,
-            cwd: d.cwd,
+            cwd: crate::files::typed_folder(&d.cwd, std::env::home_dir().as_deref())
+                .into_os_string()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("Invalid folder path"))?,
             provider: d.provider,
             target,
             dependencies: d.dependencies.into_iter().map(i64::from).collect(),
@@ -336,6 +339,15 @@ fn only_save_drafts_and_reject_stale_editor() -> Result<()> {
     for kind in ["start", "claim", "send", "quit"] {
         assert!(serde_json::from_value::<BoardActionV1>(serde_json::json!({"kind":kind})).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn a_task_in_the_home_folder_is_saved_with_its_full_path() -> Result<()> {
+    let mut draft = DraftV1::try_from(Task::new("First", "ls"))?;
+    draft.cwd = "~".into();
+    let home = std::env::home_dir().unwrap();
+    assert_eq!(std::path::Path::new(&Task::try_from(draft)?.cwd), home);
     Ok(())
 }
 

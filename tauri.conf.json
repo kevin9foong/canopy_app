@@ -1,7 +1,7 @@
 {
   "productName": "Canopy",
   "identifier": "local.canopy.terminal",
-  "build": { "frontendDist": "dist" },
+  "build": { "frontendDist": "dist", "devUrl": "http://localhost:1420" },
   "app": {
     "windows": [],
     "security": {

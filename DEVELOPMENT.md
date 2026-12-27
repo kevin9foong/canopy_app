@@ -6,6 +6,7 @@ Run these commands at the repository root on an interactive Windows desktop for 
 | --- | --- |
 | `node dev.mjs doctor` | Check Node, npm, Rust, formatting and lint tools, linker, PowerShell 7, WebView2 and direct packages. Failures stop bootstrap. Warnings identify missing dependencies or a missing debug build. |
 | `node dev.mjs bootstrap` | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies. |
+| `node dev.mjs dev` | Run Canopy from this checkout for daily use. A change to the page shows at once and keeps the terminals running. See [Use Canopy while you change it](#use-canopy-while-you-change-it). |
 | `node dev.mjs run-isolated` | Launch the debug build with disposable state and no browser debugging port. On Windows each terminal is a cmd session with a disposable home. On macOS each terminal is your own login shell in your home folder, and only Canopy's own state (tabs, panes, settings, the board) is disposable. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
 | `node dev.mjs scenario concurrent` | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`. |
 | `node dev.mjs check` | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies. |
@@ -15,6 +16,22 @@ Run these commands at the repository root on an interactive Windows desktop for 
 Use Node 24, npm, stable Rust with rustfmt and Clippy, a matching Windows linker, PowerShell 7 and WebView2. A local toolchain under .tools is selected when available. A linked Git worktree without one uses the toolchain in the main checkout. Its default build location is .tools/verify-target in the current worktree. A system Cargo installation uses its normal target directory. Keep any CARGO_TARGET_DIR override private to this worktree.
 
 The default checks exercise local fixtures. To include installed Codex checks set `$env:CANOPY_CODEX_EXE = (Get-Command codex.exe -ErrorAction Stop).Source` in the same PowerShell session. Those probes use disposable configuration and local model responses. They never exercise a paid provider. The local model fixture cannot verify authenticated calls.
+
+## Use Canopy while you change it
+
+`node dev.mjs dev` runs the app from this checkout. It reads the files on disk, so an edit, a `git pull` and a change of branch all count as changes. It never runs Git itself.
+
+- **A change to the page** (TypeScript or CSS) shows at once. The terminals belong to the Rust process, so Claude Code, Codex and every other program in them keep running. An open dialog closes when the page reloads.
+- **A change to Rust, `tauri.conf.json` or an icon** needs a restart. The launcher tells you, and waits. Type `r` and press Enter to rebuild and restart. If the build fails, the running app stays open. The restart ends the running terminals. Their panes come back in the same folders with new shells, where `claude --continue` or `codex resume` continues a conversation.
+- **A change to `package-lock.json` or to the launcher** needs a new start. Press Ctrl+C and run the command again. It installs the packages first.
+
+After you pull a commit that changes the page together with Rust or a package, the new page can fail until you restart.
+
+Press Enter to reopen a closed window. Press Ctrl+C, or quit the app, to stop.
+
+The app is named Canopy Dev and keeps its tabs, projects and board in its own `Canopy Dev` folder, beside the `Canopy` folder of the installed app. Both apps can run together. On macOS each terminal is your own login shell in your home folder. Only one checkout can run `dev` at a time, because the page always comes from port 1420.
+
+The page has no content security policy here. Check a change that loads something new with `node dev.mjs run-isolated`, which uses the built page.
 
 ## Isolation and recovery
 

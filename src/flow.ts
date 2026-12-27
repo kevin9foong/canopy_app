@@ -17,7 +17,6 @@ export type Step = {
   /** One line about the task now. */
   line: string;
   activity?: ActivityV1;
-  /** Done, and nobody has opened the result. */
   fresh: boolean;
   /** A person stopped it, so it started once. */
   stopped: boolean;
@@ -32,6 +31,16 @@ const phases: Record<string, Phase> = {
   queued: "next",
   done: "done",
 };
+
+export const phaseOf = (item?: ActivityV1): Phase =>
+  phases[item?.status ?? ""] ?? "idle";
+
+/** Done, and nobody has opened the result. */
+export const isNew = (
+  item: ActivityV1 | undefined,
+  seen: ReadonlySet<number>,
+): boolean =>
+  phaseOf(item) === "done" && !!item?.attempt && !seen.has(item.attempt);
 
 /** The tasks that must be done before this one. */
 export function before(draft: DraftV1): number[] {
@@ -79,7 +88,7 @@ export function steps(
   now: number,
 ): Map<number, Step> {
   const latest = new Map(activity.map((item) => [item.id, item]));
-  const phase = (id: number) => phases[latest.get(id)?.status ?? ""] ?? "idle";
+  const phase = (id: number) => phaseOf(latest.get(id));
   const titles = new Map(cards.map((card) => [card.id, card.draft.title]));
   function next(card: CardV1, item: ActivityV1) {
     const open = before(card.draft).filter(
@@ -111,7 +120,7 @@ export function steps(
               : [item!.status === "failed" && "Failed", plain(item!.summary)]
                   .filter(Boolean)
                   .join(" · ") || phaseWord[at];
-      const fresh = at === "done" && !!item?.attempt && !seen.has(item.attempt);
+      const fresh = isNew(item, seen);
       const stopped = at === "idle" && item?.status === "cancelled";
       return [
         card.id,

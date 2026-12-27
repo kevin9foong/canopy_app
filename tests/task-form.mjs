@@ -10,6 +10,12 @@ export async function taskForm(page, origin, capture) {
   const panel = (name) => tasks.getByRole("complementary", { name });
   const button = (name, inside = tasks) =>
     inside.getByRole("button", { name, exact: true });
+  // The key that opens the page closes it.
+  await page.getByRole("button", { name: /^Tasks/ }).waitFor();
+  await page.keyboard.press("Meta+Shift+b");
+  await tasks.locator('[data-task="1"]').waitFor();
+  await page.keyboard.press("Meta+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: /^Tasks/ }).click();
   await tasks.locator('[data-task="1"]').waitFor();
   await button("New task").click();

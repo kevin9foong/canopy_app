@@ -171,7 +171,9 @@ export async function candidate({
     for (const { id } of selected) await status(id, "done");
     const results = [];
     for (const { id, title, marker } of selected) {
-      await tasks().locator(`[data-task="${id}"] .step-card`).click();
+      // The page opens at the first new result.
+      if (id !== selected[0].id)
+        await tasks().locator(`[data-task="${id}"] .step-card`).click();
       const stdout = (
         await panel(title)
           .getByRole("region", { name: "Output" })

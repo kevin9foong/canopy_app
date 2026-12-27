@@ -241,6 +241,9 @@ async function exercise(root, scale) {
     await launch();
     await status(4, "review");
     await status(5, "idle");
+    // The page opens at the task that needs a person.
+    await panel("Wait").waitFor();
+    await list();
     await button("Continue").click();
     assert.equal(
       await panel("New task")

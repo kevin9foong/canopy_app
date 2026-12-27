@@ -36,14 +36,23 @@ export async function overnight(page, capture) {
   await tasks.getByLabel("Project").selectOption("FormSG");
   await step(6).waitFor();
   assert.equal(await tasks.locator("[data-task]").count(), 1);
-  // A task of another project that needs a person is one press away.
+  // What waits for a person in another project is one press away, from the
+  // page and from the terminal.
+  const form = panel("Draft the form");
   await button("Run 1 task").click();
+  await phase(6, "running");
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await finish(6, "done", "The form is ready.");
+  await button("FormSG has a new result").waitFor();
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await footer.getByText("1 new").click();
+  await button("Run again", form).click();
   await phase(6, "running");
   await tasks.getByLabel("Project").selectOption("Canopy");
   await finish(6, "failed", "No such form");
   await button("FormSG needs you").click();
-  await open(6);
-  await button("Mark as done", panel("Draft the form")).click();
+  await button("Mark as done", form).click();
   const settled = tasks.getByRole("region", { name: "Done", exact: true });
   await settled.getByText("Done (1)", { exact: true }).waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
@@ -94,9 +103,11 @@ export async function overnight(page, capture) {
   await phase(7, "next");
   await panel("Fix what the linter found").waitFor();
 
-  // The page closes, the work goes on, and the footer says who needs help.
+  // The page closes, the work goes on, and the footer says what waits.
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await open(3);
+  await panel("Build the page").waitFor();
+  await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   await terminal.waitFor({ state: "attached" });
   await footer
@@ -105,16 +116,19 @@ export async function overnight(page, capture) {
     .waitFor();
   await finish(2, "interrupted", "Running npm test");
   await finish(3, "done", "The page is ready.");
-  await footer.getByText("1 needs you").waitFor();
+  await footer.getByText("1 needs you · 2 new · 1 running").waitFor();
 
-  // A result is new until a person opens it. To leave the page is not enough.
+  // The footer goes to the task that needs a person. A result is new until
+  // they open it. To leave the page is not enough, also from the task that
+  // was open.
+  const stuck = panel("Build the client");
   await footer.click();
+  await stuck.waitFor();
   await button("Build the page, done, new").waitFor();
   await button("Research the schema, done, new").waitFor();
   await step(1).getByText("New", { exact: true }).waitFor();
   await step(4).getByText("Waits for “Build the client”").waitFor();
   await button("1 needs you").click();
-  const stuck = panel("Build the client");
   await stuck.getByText("Not allowed · Running npm test").waitFor();
   await capture("tasks-needs-you");
   await button("Mark as done", stuck).click();
@@ -208,19 +222,15 @@ export async function overnight(page, capture) {
   await phase(7, "done");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
-  await footer.click();
-  // The count opens each one in turn, also from the closed section.
-  await settled.getByText("Done (5) · 3 new", { exact: true }).click();
+  // With no task that needs a person, the footer goes to the first new
+  // result. The count opens the next one, also from the closed section.
+  await footer.getByText("2 new").click();
+  await panel("Review both").waitFor();
+  await settled.getByText("Done (5) · 1 new", { exact: true }).click();
   await step(7).waitFor({ state: "detached" });
-  for (const [left, name] of [
-    ["3 new results", "Build the page"],
-    ["2 new results", "Review both"],
-    ["1 new result", "Fix what the linter found"],
-  ]) {
-    await button(left).click();
-    await panel(name).waitFor();
-    await button(name + ", done").waitFor();
-  }
+  await button("1 new result").click();
+  await panel("Fix what the linter found").waitFor();
+  await button("Fix what the linter found, done").waitFor();
   await settled.getByText("Done (5)", { exact: true }).waitFor();
   await capture("tasks-done");
   await button("Remove all", settled).click();

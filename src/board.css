@@ -190,6 +190,9 @@
   padding-inline: 6px;
   color: var(--needs);
 }
+.task-board .elsewhere[data-phase="done"] {
+  color: var(--done);
+}
 .board-space {
   flex: 1;
 }
@@ -954,9 +957,18 @@
   }
 }
 /* The button that opens this page, in the footer of the window. */
-.workspace footer button[data-tasks="needs"] span {
+.workspace footer .tasks span {
+  margin: 0;
+}
+.workspace footer .tasks [data-phase="needs"] {
   color: #efcb82;
 }
-:root[data-palette="light"] .workspace footer button[data-tasks="needs"] span {
+.workspace footer .tasks [data-phase="done"] {
+  color: #83d4ac;
+}
+:root[data-palette="light"] .workspace footer .tasks [data-phase="needs"] {
   color: var(--warning);
+}
+:root[data-palette="light"] .workspace footer .tasks [data-phase="done"] {
+  color: var(--success);
 }

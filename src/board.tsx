@@ -12,6 +12,8 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  isNew,
+  phaseOf,
   phaseWord,
   steps,
   toRun,
@@ -25,7 +27,8 @@ import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
-import { currentPlatform } from "./commands";
+import { currentPlatform, matchCommand } from "./commands";
+import { defaults } from "./keymap";
 import "./board.css";
 
 type BoardProps = Pick<
@@ -138,6 +141,10 @@ function Summary({
     </div>
   );
 }
+
+/** The first task that needs a person, or else the first new result. */
+const firstWaiting = (steps: Step[]) =>
+  steps.find((s) => s.phase === "needs") ?? steps.find((s) => s.fresh);
 
 /** The next time that the clock shows this, in milliseconds. */
 export function nextTime(time: string, now: number) {
@@ -265,6 +272,11 @@ export function Board({
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
   const position = useRef(0);
+  // The page opens at what waits for a person, once it has read that.
+  const [arrival, setArrival] = useState<"reading" | "ready" | "done">(
+    "reading",
+  );
+  const looked = useRef<Promise<void>>(undefined);
 
   // The names of the projects, and of the tasks whose project has gone.
   const names = useMemo(() => {
@@ -308,9 +320,9 @@ export function Board({
   const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
   const list = mine.map((card) => all.get(card.id)!);
   // The footer counts every project, so the page names the other ones.
-  const elsewhere = [...all.values()].find(
-    (s) => s.phase === "needs" && s.card.draft.project !== project,
-  )?.card.draft.project;
+  const elsewhere = firstWaiting(
+    [...all.values()].filter((s) => s.card.draft.project !== project),
+  );
   const idle = list.filter((step) => step.phase === "idle");
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
@@ -333,7 +345,9 @@ export function Board({
 
   // A result is seen when the panel shows it, also when the task ends there.
   const shown =
-    visibleBoard && !edit && step?.fresh ? step.activity?.attempt : undefined;
+    visibleBoard && arrival === "done" && !edit && step?.fresh
+      ? step.activity?.attempt
+      : undefined;
   useLayoutEffect(() => {
     if (!shown) return;
     const next = loadSeen([]).add(shown);
@@ -366,7 +380,7 @@ export function Board({
       setNow((old) => (Date.now() - old > 15_000 ? Date.now() : old));
       timer = window.setTimeout(look, 750);
     }
-    void look();
+    looked.current = look();
     return () => {
       stop = true;
       window.clearTimeout(timer);
@@ -385,7 +399,7 @@ export function Board({
     if (!visibleBoard) return;
     let live = true;
     request({ kind: "list" }).then(
-      (result) => {
+      async (result) => {
         if (!live) return;
         setCards(result);
         setError("");
@@ -393,6 +407,8 @@ export function Board({
           setSelected(undefined);
           setEdit({ token: crypto.randomUUID(), initialText });
         }
+        await looked.current;
+        if (live) setArrival("ready");
       },
       (reason) => live && setError(String(reason)),
     );
@@ -408,6 +424,7 @@ export function Board({
     );
     return () => {
       live = false;
+      setArrival("reading");
     };
   }, [request, control, managed, initialText, attempt, visibleBoard]);
 
@@ -476,15 +493,31 @@ export function Board({
   );
   function show(id: number) {
     if (held()) return;
+    const home = all.get(id)!.card.draft.project;
     flushSync(() => {
+      if (home !== project) setChosen(home);
       setEdit(undefined);
       setSelected(id);
-      if (settledIds.includes(id)) setShowSettled(true);
+      if (home !== project || settledIds.includes(id)) setShowSettled(true);
     });
     dialog
       .current!.querySelector(`[data-task="${id}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
+  // The page opens at what waits for a person: the task that is open, one of
+  // this project, or one of another. A form that is open stays.
+  function arrive() {
+    const waiting = firstWaiting([
+      ...(step ? [step] : []),
+      ...list,
+      ...all.values(),
+    ]);
+    if (!edit && waiting && waiting !== step) show(waiting.card.id);
+    setArrival("done");
+  }
+  useLayoutEffect(() => {
+    if (arrival === "ready") queueMicrotask(arrive);
+  }, [arrival]);
   const add = useCallback(
     (after: number) => openEditor({ after }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -639,24 +672,22 @@ export function Board({
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||
           event.target instanceof HTMLSelectElement;
-        if (
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          event.altKey ||
-          event.metaKey
-        )
-          return;
-        if (
-          event.ctrlKey &&
-          event.shiftKey &&
-          event.key.toLowerCase() === "b"
-        ) {
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        // The key that opens the page closes it. It is always the same key.
+        const command = matchCommand(
+          event.nativeEvent,
+          currentPlatform(),
+          defaults,
+        );
+        if (command === "board.open") {
           event.preventDefault();
           event.stopPropagation();
           if (!event.repeat) close();
         } else if (
           cards &&
           !typing &&
+          !event.altKey &&
+          !event.metaKey &&
           !event.ctrlKey &&
           !event.shiftKey &&
           event.key.toLowerCase() === "n"
@@ -692,8 +723,13 @@ export function Board({
         )}
         <Summary all={list} selected={selected} show={show} />
         {elsewhere !== undefined && (
-          <button className="elsewhere" onClick={() => switchTo(elsewhere)}>
-            {elsewhere || "No project"} needs you
+          <button
+            className="elsewhere"
+            data-phase={elsewhere.phase}
+            onClick={() => show(elsewhere.card.id)}
+          >
+            {elsewhere.card.draft.project || "No project"}{" "}
+            {elsewhere.phase === "needs" ? "needs you" : "has a new result"}
           </button>
         )}
         {lost && <span role="alert">Live updates stopped</span>}
@@ -906,8 +942,8 @@ export function Board({
   );
 }
 
-/** The button in the footer. It says what the tasks do while the page is
- * closed, so a person only opens the page when there is a reason. */
+/** The button in the footer. It says what the tasks of every project do while
+ * the page is closed, so a person only opens the page when there is a reason. */
 export function TasksButton({
   progress,
   watching,
@@ -915,7 +951,7 @@ export function TasksButton({
 }: Pick<SessionManager, "progress"> & {
   watching: boolean;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const [activity, setActivity] = useState<ActivityV1[]>([]);
+  const [counts, setCounts] = useState({ needs: 0, fresh: 0, running: 0 });
   useLayoutEffect(() => {
     if (!progress || !watching) return;
     let stop = false;
@@ -923,12 +959,16 @@ export function TasksButton({
     async function look() {
       const next = await progress!({ kind: "list" }).catch(() => undefined);
       if (stop) return;
-      if (next)
-        setActivity((old) =>
-          JSON.stringify(old) === JSON.stringify(next.activity)
-            ? old
-            : next.activity,
-        );
+      if (next) {
+        const seen = loadSeen(next.activity);
+        const count = (test: (item: ActivityV1) => boolean) =>
+          next.activity.filter(test).length;
+        setCounts({
+          needs: count((item) => phaseOf(item) === "needs"),
+          fresh: count((item) => isNew(item, seen)),
+          running: count((item) => phaseOf(item) === "running"),
+        });
+      }
       timer = window.setTimeout(look, 3000);
     }
     void look();
@@ -937,18 +977,23 @@ export function TasksButton({
       window.clearTimeout(timer);
     };
   }, [progress, watching]);
-  const count = (list: string[]) =>
-    activity.filter((item) => list.includes(item.status)).length;
-  const needs = count(["waiting", "failed", "interrupted", "review"]);
-  const running = count(["running"]);
-  const note = needs
-    ? `${needs} ${needs === 1 ? "needs" : "need"} you`
-    : running
-      ? `${running} running`
-      : "";
+  const { needs, fresh, running } = counts;
+  const notes: [Phase, string][] = [];
+  if (needs)
+    notes.push(["needs", `${needs} ${needs > 1 ? "need" : "needs"} you`]);
+  if (fresh) notes.push(["done", `${fresh} new`]);
+  if (running) notes.push(["running", `${running} running`]);
   return (
-    <button {...button} data-tasks={needs ? "needs" : undefined}>
-      Tasks{note && <span> · {note}</span>}
+    <button {...button} className="tasks">
+      <span>
+        Tasks
+        {notes.map(([phase, words]) => (
+          <span key={phase} data-phase={phase}>
+            {" · "}
+            {words}
+          </span>
+        ))}
+      </span>
     </button>
   );
 }

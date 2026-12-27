@@ -148,7 +148,7 @@ Canopy sends no request and reads no credentials for these numbers. They are as 
 
 ## Run tasks
 
-A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘B on macOS, or choose **Tasks** in the footer. The page shows the tasks of one project. Each task starts with a fresh context.
+A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘B on macOS, or choose **Tasks** in the footer. The same keys close the page. It shows the tasks of one project. Each task starts with a fresh context.
 
 **Treat every prompt and command as code that runs with your account's permissions.** Read text that you paste before you run it.
 
@@ -162,7 +162,7 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 
 A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
 
-You don't need to watch. The footer shows how many tasks run and how many need you, and you can close the window. When every task of a chain is done, the chain moves to **Done** at the end of the page. The heading counts the new results in it. Each result says **New** until you open it. Choose **new results** at the top to open them one after the other.
+You don't need to watch. The footer counts the tasks that need you, the new results and the tasks that run, in every project. Choose it to open the task that needs you, or else the first new result. You can close the window. When every task of a chain is done, the chain moves to **Done** at the end of the page. The heading counts the new results in it. Each result says **New** until you open it. Choose **new results** at the top to open them one after the other.
 
 To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This also removes results that you have not opened, and cannot be undone. All other tasks stay.
 

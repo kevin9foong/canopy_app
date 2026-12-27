@@ -412,6 +412,20 @@ export async function tabs(page, origin) {
   await press("Meta+w");
   const one = page.getByRole("dialog", { name: "Close this pane?" });
   await one.waitFor();
+  await press("Escape");
+  await one.waitFor({ state: "detached" });
+  // An agent that says what it does is in the question, so that a person ends
+  // the right one.
+  const agent = (await desk()).active;
+  await page.evaluate(
+    (id) => window.canopyDesk.title(id, "claude: fix the export"),
+    agent,
+  );
+  await strip.getByRole("tab", { name: "claude: fix the export" }).waitFor();
+  await press("Meta+w");
+  await page
+    .getByRole("dialog", { name: "Close the pane “claude: fix the export”?" })
+    .waitFor();
   await press("Enter");
   await one.waitFor({ state: "detached" });
   await focused(only);

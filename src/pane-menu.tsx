@@ -344,11 +344,14 @@ export function PaneMenu({
 export function ClosePane({
   ids,
   tab,
+  pane,
   close,
 }: {
   ids: number[];
   // The label of the tab, when the whole tab closes.
   tab?: string;
+  // What runs in the pane, when it reports that and its tab stays.
+  pane?: string;
   close: (confirmed: boolean) => void;
 }) {
   const several = ids.length > 1;
@@ -374,7 +377,11 @@ export function ClosePane({
       onClose={() => close(false)}
     >
       <h2 id="close-title" className="dialog-title">
-        {tab === undefined ? "Close this pane?" : `Close ${tab}?`}
+        {tab !== undefined
+          ? `Close ${tab}?`
+          : pane
+            ? `Close the pane “${pane}”?`
+            : "Close this pane?"}
       </h2>
       <p id="close-note">
         {several

@@ -209,7 +209,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // The pane of a tab that hides the other panes of its tab.
   const [zoomed, setZoomed] = useState<number[]>([]);
   const [menu, setMenu] = useState<MenuPosition>();
-  const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
+  const [closing, setClosing] = useState<{
+    ids: number[];
+    tab?: string;
+    pane?: string;
+  }>();
   // The panes that had the keyboard, the latest last.
   const recent = useRef<number[]>([]);
   // The pane of a tab that had the keyboard last. The runtime knows it for
@@ -830,6 +834,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         close(
           [target],
           group.ids.length === 1 ? labelOf(group).label : undefined,
+          // A tab of several panes has one name, so the question takes what
+          // this pane reports.
+          tabLabel(
+            titles.find((title) => title.id === target),
+            "",
+          ).label,
         );
     } else if (action === "zoom") {
       if (group.ids.length < 2) return;
@@ -887,8 +897,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // with no question. A shell that runs a program asks first, and so does
   // one that the app cannot read. A second request waits for the first.
   const checking = useRef<Promise<void>>(undefined);
-  const close = (ids: number[], tab?: string) => {
-    const ask = () => setClosing({ ids, tab });
+  const close = (ids: number[], tab?: string, pane?: string) => {
+    const ask = () => setClosing({ ids, tab, pane });
     if (!manager.busy) return ask();
     if (checking.current) return;
     const check = manager
@@ -2097,6 +2107,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <ClosePane
           ids={closing.ids}
           tab={closing.tab}
+          pane={closing.pane}
           close={(confirmed) => {
             setClosing(undefined);
             if (confirmed) void closeAll(closing.ids);

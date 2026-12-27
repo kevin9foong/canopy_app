@@ -65,7 +65,9 @@ export function itemFor(
   if (key.length === 1 && !event.nativeEvent.isComposing) {
     const list = event.currentTarget;
     const going =
-      letters.list === list && event.timeStamp - letters.time < LETTERS_PAUSE;
+      letters.list === list &&
+      letters.text &&
+      event.timeStamp - letters.time < LETTERS_PAUSE;
     // Space opens an item. It is a letter only inside a name.
     if (key === " " && !going) return;
     const text = (going ? letters.text : "") + key;
@@ -77,12 +79,11 @@ export function itemFor(
           at,
         )
       ];
-    if (key === " " && !found) return;
     letters = { list, text, time: event.timeStamp };
     return found;
   }
   if (event.shiftKey) return;
-  letters.list = undefined;
+  letters.text = "";
   if (key === "Home") return all[0];
   if (key === "End") return all[all.length - 1];
   const step = key === back ? -1 : key === forward ? 1 : 0;
@@ -90,21 +91,57 @@ export function itemFor(
   return around ? all[(at + step + all.length) % all.length] : all[at + step];
 }
 
+/** Shows the letters beside the list, by a rule in workspace.css. */
+function showLetters(list: HTMLElement, text: string) {
+  const { style } = list.closest<HTMLElement>(".workspace")!;
+  if (text) style.setProperty("--typed", JSON.stringify(text));
+  else style.removeProperty("--typed");
+}
+
+/** The letters end when the keyboard leaves the list, but not when the person
+ * looks at another app. */
+function endLetters(event: FocusEvent) {
+  const list = event.currentTarget as HTMLElement;
+  if (
+    list.contains(event.relatedTarget as Node | null) ||
+    list.contains(document.activeElement)
+  )
+    return;
+  list.removeEventListener("focusout", endLetters);
+  showLetters(list, "");
+  letters.list = undefined;
+}
+
 /** The keys of a list of tabs, in the strip and in the sidebar. Escape leaves.
- * A tab opens only when the person asks for it, with Enter, Space or a click. */
+ * A tab opens only when the person asks for it, with Enter, Space or a click.
+ * After letters only Enter opens, or the rest of a name that has a space would
+ * go to the program in the tab. */
 export function listKeys(
   event: React.KeyboardEvent<HTMLElement>,
   items: string,
   arrows: [string, string],
   leave: () => void,
 ) {
-  const all = [...event.currentTarget.querySelectorAll<HTMLElement>(items)];
+  const list = event.currentTarget;
+  const all = [...list.querySelectorAll<HTMLElement>(items)];
+  const space =
+    event.key === " " &&
+    letters.list === list &&
+    all.includes(document.activeElement as HTMLElement);
+  // A space goes on with the name, however long the person looked at the list.
+  if (space && letters.text) letters.time = event.timeStamp;
   const next = itemFor(event, all, arrows);
+  if (letters.list === list) {
+    showLetters(list, letters.text);
+    list.addEventListener("focusout", endLetters);
+  }
   if (next) next.focus();
-  else if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-    return;
-  else if (event.key === "Escape") leave();
-  else if (!arrows.includes(event.key)) return;
+  else if (!space) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    if (event.key === "Escape") leave();
+    else if (!arrows.includes(event.key)) return;
+  }
   // The list itself does not scroll.
   event.preventDefault();
 }

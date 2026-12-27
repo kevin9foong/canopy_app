@@ -47,6 +47,28 @@
 .pane-area {
   grid-area: panes;
 }
+/* The letters that a person types to find a tab, beside the list, where they
+   cover no name. The list gives the keyboard to the tab, and a screen reader
+   says that one. */
+.workspace::after {
+  content: "Find: " var(--typed) / "";
+  grid-area: panes;
+  place-self: start;
+  z-index: 12;
+  max-width: calc(100% - 16px);
+  margin: 8px;
+  padding: 3px 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
 .workspace nav {
   grid-area: nav;
   overflow: auto;

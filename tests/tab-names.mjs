@@ -119,10 +119,50 @@ export async function tabNames(page, origin) {
   assert.equal(await at(), "claude· atlas");
   await press("c");
   assert.equal(await at(), "claude· beacon");
-  // Letters that fit nothing stay where they are, and Space opens then.
+  // Letters that fit nothing stay where they are.
   await pause();
   await type("xyz");
   assert.equal(await at(), "claude· beacon");
+  // After letters only Enter opens. A space is one of the letters after a
+  // pause too, when it fits no name, and after an arrow key, so no text goes
+  // to the program in a tab. The letters show beside the list.
+  const typed = () =>
+    page.evaluate(() =>
+      [1, 2, 3, 4, 5, 6].map((id) => window.canopyDesk.typed(id)).join("|"),
+    );
+  const shown = () =>
+    page.evaluate(
+      () =>
+        getComputedStyle(
+          document.querySelector(".workspace"),
+          "::after",
+        ).content.match(/^"Find: (.*?)"/)?.[1],
+    );
+  const quiet = await typed();
+  await pause();
+  await type("npm");
+  await pause();
+  await type(" run dev");
+  assert.match(await at(), /^npm run dev/);
+  assert.equal(await shown(), "npm run dev");
+  await pause();
+  await type("npm-run dev");
+  assert.match(await at(), /^npm run dev/);
+  await press("ArrowRight");
+  assert.equal(await shown(), undefined);
+  await type(" run");
+  assert.equal(await strip.locator(":focus").count(), 1);
+  assert.equal(await typed(), quiet);
+  // Enter opens the tab, and the next search starts with no letters. Space
+  // opens a tab then, as it presses any button.
+  await pause();
+  await type("claude");
+  await press("Enter");
+  await focused(1);
+  assert.equal(await shown(), undefined);
+  await press("Meta+Shift+s");
+  await press("ArrowRight");
+  await press("ArrowRight");
   await press("Space");
   await focused(3);
 

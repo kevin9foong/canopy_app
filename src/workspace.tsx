@@ -985,6 +985,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (action === "new") return void change();
     if (action === "reopen") return void apply({ kind: "reopen" });
     if (action === "rename") return renameGroup(groups[index]);
+    if (typeof action === "object")
+      return void apply({
+        kind: "assign",
+        id,
+        project: action.project,
+        folder: null,
+      });
     const targets =
       action === "close"
         ? [groups[index]]
@@ -1004,9 +1011,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
+  // A tab can go to another project, or to Scratch.
+  const canAssign = !!native && !!manager.assignTab;
   const { held, row: dragRow } = useTabDrag(
     groups.map((g) => g.id),
-    native && manager.assignTab && !switching
+    canAssign && !switching
       ? (id, { project = null, folder = null }) =>
           void apply({ kind: "assign", id, project, folder })
       : undefined,
@@ -1983,6 +1992,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           position={menu}
           reopen={!!manager.reopen && reopenable > 0}
           rename={!!manager.rename}
+          destinations={
+            canAssign
+              ? [
+                  { project: null, label: "Scratch" },
+                  ...projects.projects.map(({ id, name }) => ({
+                    project: id,
+                    label: `“${name}”`,
+                  })),
+                ].filter(
+                  ({ project }) =>
+                    project !==
+                    (bindings.get(menuTab?.id ?? menu.id)?.project ?? null),
+                )
+              : []
+          }
           others={groups.length > 1}
           after={groups.indexOf(menuTab!) < groups.length - 1}
           below={expanded}

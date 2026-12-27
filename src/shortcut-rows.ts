@@ -17,6 +17,7 @@ export const rows: Record<string, Row[]> = {
     "group.move-down",
     { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "" },
     "group.select-last",
+    "project.new",
     "sidebar.toggle",
     "tabs.focus",
     "app.quit",

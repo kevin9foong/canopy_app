@@ -71,8 +71,7 @@ const refreshError = "Could not refresh projects. Retrying…";
 // when it opened: the list refreshes each second, and must not change what
 // the person reads or types.
 type ProjectDialogState =
-  | { kind: "new" }
-  | { kind: "edit" | "delete"; project: ProjectV1; draft?: ProjectDraft };
+  { kind: "new" } | { kind: "edit" | "delete"; project: ProjectV1 };
 
 // The place of a pane in the layout. The pane's own element comes and goes
 // with its place, and the terminal inside it stays whole.
@@ -176,6 +175,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setError("");
     setProjectDialog(next);
   };
+  // What was typed for a project and not saved, by its id. A new project has
+  // no id yet.
+  const drafts = useRef(new Map<number | undefined, ProjectDraft>()).current;
+  const keepDraft = (id?: number, draft?: ProjectDraft) => {
+    if (draft) drafts.set(id, draft);
+    else drafts.delete(id);
+  };
+  // A project was just made, and the sidebar has to show it.
+  const made = useRef(false);
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
@@ -513,7 +521,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       (!group?.ids.includes(id) && groups.some((g) => g.ids.includes(id)));
     if (!zoomed.every(stays)) setZoomed((old) => old.filter(stays));
     if (calm) {
-      selected.current?.scrollIntoView({ block: "nearest" });
+      // The new project is the last one. It shows even when the tab in use
+      // then goes out of view.
+      (made.current
+        ? [...document.querySelectorAll(".project-section")].at(-1)
+        : selected.current
+      )?.scrollIntoView({ block: "nearest" });
+      made.current = false;
       focus();
     }
   }, [
@@ -633,8 +647,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       action.folder,
                     )
                   : await manager.apply(action as ActionV1);
-      if (["add", "edit", "delete"].includes(action.kind))
+      if (["add", "edit", "delete"].includes(action.kind)) {
         setProjectDialog(undefined);
+        keepDraft("id" in action ? action.id : undefined);
+      }
+      if (action.kind === "add") {
+        made.current = true;
+        if (active) setExpanded(true);
+        else setEmptySidebar(true);
+      }
       if (action.kind !== "select" && manager.projects) {
         try {
           setProjects(await manager.projects());
@@ -1148,6 +1169,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       return manager.reopen && reopenable
         ? () => void apply({ kind: "reopen" })
         : undefined;
+    if (id === "project.new")
+      return native && manager.project
+        ? () => showProjectDialog({ kind: "new" })
+        : undefined;
     // A window with no terminal can still open one, or another window, and
     // show or hide the projects.
     if (!active || !group)
@@ -1631,6 +1656,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             className="new-project"
             disabled={switching}
             aria-haspopup="dialog"
+            aria-keyshortcuts={ariaShortcut(
+              "project.new",
+              currentPlatform(),
+              keys,
+            )}
+            title={`New project (${shortcutLabel("project.new", currentPlatform(), keys)})`}
             onClick={() => showProjectDialog({ kind: "new" })}
           >
             <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1643,6 +1674,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       <SideEdge {...terminals} label="Resize sidebar" leave={leaveSidebar} />
     </>
   );
+  const edited =
+    projectDialog?.kind === "edit" ? projectDialog.project : undefined;
   const projectQuestion =
     projectDialog?.kind === "delete" ? (
       <DeleteProject
@@ -1657,12 +1690,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ) : (
       projectDialog && (
         <ProjectDialog
-          project={
-            projectDialog.kind === "edit" ? projectDialog.project : undefined
-          }
-          draft={
-            projectDialog.kind === "edit" ? projectDialog.draft : undefined
-          }
+          project={edited}
+          draft={drafts.get(edited?.id)}
           busy={switching}
           error={error}
           clear={() => setError("")}
@@ -1670,23 +1699,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             manager.chooseFolders && (() => manager.chooseFolders!(false))
           }
           listFolders={manager.listFolders}
-          close={() => showProjectDialog()}
+          close={(draft) => {
+            keepDraft(edited?.id, draft);
+            showProjectDialog();
+          }}
           save={(name, folders) =>
             void apply(
-              projectDialog.kind === "edit"
-                ? {
-                    kind: "edit",
-                    id: projectDialog.project.id,
-                    name,
-                    folders,
-                  }
+              edited
+                ? { kind: "edit", id: edited.id, name, folders }
                 : { kind: "add", name, folders },
             )
           }
-          remove={(draft) =>
-            projectDialog.kind === "edit" &&
-            showProjectDialog({ ...projectDialog, kind: "delete", draft })
-          }
+          remove={(draft) => {
+            if (!edited) return;
+            keepDraft(edited.id, draft);
+            showProjectDialog({ kind: "delete", project: edited });
+          }}
         />
       )
     );

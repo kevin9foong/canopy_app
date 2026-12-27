@@ -310,8 +310,84 @@ export async function projectsDialog(page, origin) {
   await onNow(named);
   await press("I");
   assert.equal(await dialog.getByRole("alert").count(), 0);
+  await button("Cancel").click();
+  await closed();
+
+  // Escape keeps what was typed for the next time, and says that it is not
+  // saved. Cancel drops it. The key opens the dialog, with no sidebar too.
+  const unsaved = dialog.getByText("Not saved yet.");
+  await press("Meta+b");
+  await sidebar.waitFor({ state: "detached" });
+  await press("Meta+Shift+o");
+  assert.equal(await named.inputValue(), "");
+  assert.equal(await unsaved.count(), 0);
+  await named.fill("India");
+  await type("/code/india");
+  await field.fill("/code/ha");
+  await press("Escape");
   await press("Escape");
   await closed();
+  await focused(2);
+  await press("Meta+Shift+o");
+  await unsaved.waitFor();
+  assert.equal(await named.inputValue(), "India");
+  assert.equal(await field.inputValue(), "/code/ha");
+  assert.deepEqual(await listed(), ["/code/india"]);
+  await button("Cancel").click();
+  await closed();
+  await press("Meta+Shift+o");
+  assert.equal(await named.inputValue(), "");
+  assert.deepEqual(await listed(), []);
+  assert.equal(await unsaved.count(), 0);
+  // Making the project opens the sidebar on it. The next one starts empty.
+  await press("Tab");
+  await type("/code/india");
+  await press("Enter");
+  await closed();
+  await heading("india").waitFor();
+  await press("Meta+Shift+o");
+  assert.equal(await named.inputValue(), "");
+  await press("Escape");
+  await closed();
+  // A change to a project is kept for that project only.
+  await edit("golf").click();
+  await named.fill("Juliet");
+  await press("Escape");
+  await closed();
+  await edit("india").click();
+  assert.equal(await named.inputValue(), "india");
+  await press("Escape");
+  await edit("golf").click();
+  await unsaved.waitFor();
+  assert.equal(await named.inputValue(), "Juliet");
+  await button("Save").click();
+  await closed();
+  await heading("Juliet").waitFor();
+  await edit("Juliet").click();
+  assert.equal(await unsaved.count(), 0);
+  await press("Escape");
+  await closed();
+
+  // A new project shows in a long list too, with its folder. The tab in use
+  // is at the other end.
+  const shown = (locator) =>
+    locator.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const list = node.closest("nav").getBoundingClientRect();
+      return box.top >= list.top && box.bottom <= list.bottom;
+    });
+  for (let n = 1; n <= 9; n++) {
+    await press("Meta+Shift+o");
+    await press("Tab");
+    await type("/code/repo" + n);
+    await press("Enter");
+    await closed();
+    await focused(2);
+    assert.ok(await shown(heading("repo" + n)), "repo" + n);
+    assert.ok(
+      await shown(sidebar.getByRole("button", { name: "New tab in repo" + n })),
+    );
+  }
 
   // A long name wraps beside its button.
   const long = "Public-services-and-infrastructure-development-workspace";

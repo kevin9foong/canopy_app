@@ -99,6 +99,7 @@ test("macOS adds the Cmd shortcuts people know from other terminals", () => {
     ["Cmd+Shift+S", "tabs.focus"],
     ["Cmd+Shift+B", "board.open"],
     ["Cmd+Slash", "help.shortcuts"],
+    ["Cmd+Shift+O", "project.new"],
   ];
   for (const [chord, id] of mac) {
     expect(match(chord, "mac"), chord).toBe(id);

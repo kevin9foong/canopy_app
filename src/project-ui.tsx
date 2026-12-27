@@ -76,7 +76,7 @@ export function ProjectDialog({
 }: {
   // The project as it was when the dialog opened.
   project?: ProjectV1;
-  // What was typed before the question to delete the project.
+  // What was typed the last time and not saved.
   draft?: ProjectDraft;
   busy: boolean;
   error: string;
@@ -84,9 +84,10 @@ export function ProjectDialog({
   clear: () => void;
   choose?: () => Promise<string[]>;
   listFolders?: ListFolders;
-  close: () => void;
+  /** Escape hands over what was typed, and Cancel drops it. */
+  close: (draft?: ProjectDraft) => void;
   save: (name: string, folders: string[]) => void;
-  remove: (draft: ProjectDraft) => void;
+  remove: (draft?: ProjectDraft) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
@@ -99,6 +100,15 @@ export function ProjectDialog({
   const [picking, setPicking] = useState(false);
   const [failure, setFailure] = useState("");
   const waiting = busy || picking;
+  /** What is typed, when it differs from what is saved. */
+  const unsaved = (): ProjectDraft | undefined => {
+    const name = nameField.current!.value;
+    const same =
+      name === (project?.name ?? "") &&
+      !typed &&
+      folders.join("\n") === (project?.folders ?? []).join("\n");
+    return same ? undefined : { name, folders, typed };
+  };
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -134,10 +144,11 @@ export function ProjectDialog({
     <dialog
       className="pane-confirm project-dialog"
       aria-labelledby="project-title"
+      aria-describedby={draft && "project-draft"}
       ref={dialog}
       onCancel={(event) => {
         event.preventDefault();
-        if (!waiting) close();
+        if (!waiting) close(unsaved());
       }}
     >
       <form
@@ -161,6 +172,9 @@ export function ProjectDialog({
         <h2 id="project-title" className="dialog-title">
           {project ? "Edit project" : "New project"}
         </h2>
+        {draft && (
+          <p id="project-draft">Not saved yet. Cancel discards the changes.</p>
+        )}
         <label htmlFor="project-name">Name</label>
         <input
           id="project-name"
@@ -249,14 +263,12 @@ export function ProjectDialog({
               type="button"
               className="plain delete-project"
               disabled={waiting}
-              onClick={() =>
-                remove({ name: nameField.current!.value, folders, typed })
-              }
+              onClick={() => remove(unsaved())}
             >
               Delete project…
             </button>
           )}
-          <button type="button" disabled={waiting} onClick={close}>
+          <button type="button" disabled={waiting} onClick={() => close()}>
             Cancel
           </button>
           <button type="submit" disabled={waiting}>

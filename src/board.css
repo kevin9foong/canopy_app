@@ -189,6 +189,7 @@
   border-color: transparent;
   padding-inline: 6px;
   color: var(--needs);
+  overflow-wrap: anywhere;
 }
 .board-space {
   flex: 1;
@@ -297,13 +298,24 @@
   padding: 24px;
   overscroll-behavior: contain;
 }
-.board-main .board-warning {
-  margin-bottom: 16px;
+/* A message is over the tasks and over the panel, so that it is in view
+   wherever the person scrolled and also when the panel takes the whole width. */
+.board-notice {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  max-height: 30vh;
+  overflow: auto;
+  padding: 8px var(--gutter);
+  border-bottom: 1px solid var(--edge);
+  background: var(--bar);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-.board-message {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
+.board-notice button {
+  color: var(--text);
 }
 .board-unsaved {
   display: flex;
@@ -930,6 +942,7 @@
   .step-after {
     display: block;
     margin: 6px 0 4px;
+    overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--muted);
   }

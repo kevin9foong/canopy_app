@@ -11,6 +11,8 @@ export type Agents = {
   tasks(): number[];
   /** Hold each save until it is let go. */
   save?: Promise<void>;
+  /** Refuse to give the tasks, as while another program holds the database. */
+  locked?: boolean;
   /** What the folder picker answers next. */
   picks: string[];
   /** The instruction and images of a saved task. */
@@ -120,6 +122,7 @@ export function overnight(client: Client): SessionManager {
       throw Error("Single terminal fixture");
     },
     async board(action) {
+      if (agents.locked) throw Error("The database is locked");
       if (action.kind === "remove")
         cards = cards
           .filter((c) => c.id !== action.id)
@@ -213,6 +216,16 @@ export function overnight(client: Client): SessionManager {
       return { backups: [] };
     },
     async queue(action) {
+      // The same words as in src/queue.rs.
+      for (const { id, draft } of cards)
+        if (
+          action.kind === "run" &&
+          action.ids.includes(id) &&
+          draft.cwd === "/work/gone"
+        )
+          throw Error(
+            `“${draft.title}” cannot run: Choose a folder that exists, by its full path`,
+          );
       waiting = waiting.filter((w) => !action.ids.includes(w.id));
       if (action.kind === "run")
         waiting.push(

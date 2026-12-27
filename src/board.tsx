@@ -384,6 +384,8 @@ export function Board({
   useLayoutEffect(() => {
     if (!visibleBoard) return;
     let live = true;
+    // What went wrong at the last visit is old news.
+    setWarning("");
     request({ kind: "list" }).then(
       (result) => {
         if (!live) return;
@@ -458,6 +460,7 @@ export function Board({
   }
   function switchTo(name: string) {
     if (held()) return;
+    setWarning("");
     setChosen(name);
     setSelected(undefined);
     setEdit(undefined);
@@ -476,6 +479,7 @@ export function Board({
   );
   function show(id: number) {
     if (held()) return;
+    setWarning("");
     flushSync(() => {
       setEdit(undefined);
       setSelected(id);
@@ -731,32 +735,31 @@ export function Board({
           New task
         </button>
       </header>
+      {error && (
+        <div className="board-notice" role="alert">
+          <p>Could not load the tasks. {error}</p>
+          <button
+            onClick={() => {
+              setError("");
+              setAttempt(attempt + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {warning && (
+        <p className="board-notice" role="alert">
+          {warning}
+        </p>
+      )}
       <div
         className="board-main"
         style={{ "--side-width": side.width + "px" } as React.CSSProperties}
       >
         <div className="board-body" tabIndex={-1}>
-          {warning && (
-            <p className="board-warning" role="alert">
-              {warning}
-            </p>
-          )}
-          {error ? (
-            <div className="board-message" role="alert">
-              <p>Could not load the tasks. {error}</p>
-              <button
-                onClick={() => {
-                  setError("");
-                  setAttempt(attempt + 1);
-                }}
-              >
-                Try again
-              </button>
-            </div>
-          ) : !cards ? (
-            <p className="board-message" role="status">
-              Loading tasks…
-            </p>
+          {!cards ? (
+            !error && <p role="status">Loading tasks…</p>
           ) : (
             <>
               {backup && !edit && (

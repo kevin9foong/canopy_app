@@ -337,6 +337,8 @@ async function scenario(browser, files) {
   await preview(page, origin);
   const { diagrams } = await import("./diagrams.mjs");
   await diagrams(page, origin);
+  const { inlineDiagrams } = await import("./inline-diagrams.mjs");
+  await inlineDiagrams(page, origin, capture);
   const { usage } = await import("./usage.mjs");
   await usage(page, origin, capture);
   const { update } = await import("./update.mjs");

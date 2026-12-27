@@ -45,6 +45,9 @@ export interface SessionManager {
   /** What each agent wrote last in its newest sessions in the folder of a
    * pane, newest first. */
   agentReplies?(id: number): Promise<AgentReplyV1[]>;
+  /** The replies with a Mermaid diagram that agents wrote in the folder of a
+   * pane, newest session first. */
+  diagramReplies?(id: number): Promise<string[]>;
   update?: {
     check(): Promise<UpdateV1 | null>;
     /** Restarts the app, so it resolves only in a fake. */
@@ -112,6 +115,7 @@ export const sessions: SessionManager = {
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
   agentReplies: (id) => invoke("agent_replies", { id }),
+  diagramReplies: (id) => invoke("diagram_replies", { id }),
   update: {
     check: () => invoke("update_check"),
     install: () => invoke("update_install"),

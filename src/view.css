@@ -191,6 +191,77 @@ footer button:hover {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+/* A diagram of an agent, drawn over the rows that show its text. */
+.terminal-diagrams {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Only the part of a diagram whose rows are on the screen. */
+.terminal-diagram {
+  position: absolute;
+  overflow: hidden;
+}
+.terminal-diagram[hidden] {
+  display: none;
+}
+.terminal-diagram figure {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  margin: 0;
+  padding: 6px;
+  overflow: hidden;
+  background: var(--graphite);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  pointer-events: auto;
+}
+.terminal-diagram img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.terminal-diagram[data-source] figure {
+  display: none;
+}
+.terminal-diagram-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+.terminal-diagram-actions button {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-control);
+  background: var(--box);
+  color: var(--muted);
+  font:
+    12px system-ui,
+    sans-serif;
+}
+.terminal-diagram-actions button:hover {
+  color: var(--accent);
+  border-color: var(--control);
+}
+.terminal-diagram[data-tight]:not([data-source], :hover)
+  .terminal-diagram-actions {
+  opacity: 0;
+}
+.terminal-diagram[data-source] [data-action="enlarge"] {
+  display: none;
+}
+
 /* The picture layer can hold more pixels than the screen has points. It is
    shown at the size of the screen, so a dense display gets them all. */
 .xterm .xterm-screen canvas.xterm-image-layer {

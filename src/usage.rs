@@ -128,13 +128,12 @@ impl Sources {
     /// terminal without its Markdown. Its session log has the reply as
     /// written.
     pub fn replies(&self, folder: &Path) -> Vec<AgentReplyV1> {
-        // The sessions of one folder that can be on a screen are few. Those
-        // of other folders are between them, and each costs a read.
-        const SESSIONS: usize = 4;
-        const LOGS: usize = 32;
+        // Every session of the folder that is among the newest counts. A
+        // person can have many at work, and the one on the screen can be
+        // the one that has waited longest.
         let folder = real(folder);
         let reply = |agent: &str, pick: Pick, (at, path): (u32, PathBuf)| {
-            let log = tail(&path);
+            let log = tail(&path, TAIL);
             let lines = || log.lines().rev().filter(|line| line.starts_with('{'));
             let (place, text) = lines()
                 .filter(|line| line.contains("\"assistant\""))
@@ -149,13 +148,53 @@ impl Sources {
         let newest = |agent: &str, pick: Pick, logs: Vec<(u32, PathBuf)>| -> Vec<_> {
             (logs.into_iter().rev().take(LOGS))
                 .filter_map(|log| reply(agent, pick, log))
-                .take(SESSIONS)
                 .collect()
         };
         let mut found = newest("claude", claude_reply, self.claude_logs());
         found.extend(newest("codex", codex_reply, self.codex_logs()));
         found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         found.into_iter().map(|(_, reply)| reply).collect()
+    }
+
+    /// The replies with a Mermaid diagram that the agents wrote in a folder,
+    /// or in a folder inside it, newest session first. The terminal shows
+    /// such a diagram as text, and an agent cuts its long lines there.
+    pub fn diagram_replies(&self, folder: &Path) -> Vec<String> {
+        // A session can go on for long after it wrote a diagram.
+        const DEEP: u64 = 4 * 1024 * 1024;
+        const REPLIES: usize = 64;
+        let folder = real(folder);
+        let mut logs: Vec<(u32, PathBuf, Pick)> = Vec::new();
+        for (found, pick) in [
+            (self.claude_logs(), claude_reply as Pick),
+            (self.codex_logs(), codex_reply as Pick),
+        ] {
+            let newest = found.into_iter().rev().take(LOGS);
+            logs.extend(newest.map(|(at, path)| (at, path, pick)));
+        }
+        logs.sort_by_key(|(at, ..)| std::cmp::Reverse(*at));
+        let written = |(_, path, pick): (u32, PathBuf, Pick)| {
+            let log = tail(&path, DEEP);
+            let lines = || log.lines().rev().filter(|line| line.starts_with('{'));
+            let mut session = None;
+            lines()
+                .filter(|line| line.contains("```mermaid") && line.contains("\"assistant\""))
+                .filter_map(|line| pick(&serde_json::from_str(line).ok()?))
+                .filter_map(|(place, text)| {
+                    let place = place.or_else(|| {
+                        session
+                            .get_or_insert_with(|| {
+                                lines()
+                                    .find_map(codex_folder)
+                                    .or_else(|| codex_folder(&first_line(&path)))
+                            })
+                            .clone()
+                    })?;
+                    real(&place).starts_with(&folder).then_some(text)
+                })
+                .collect::<Vec<_>>()
+        };
+        logs.into_iter().flat_map(written).take(REPLIES).collect()
     }
 
     /// Claude Code's session logs, oldest first:
@@ -192,7 +231,7 @@ impl Sources {
     fn codex_usage(&self) -> Option<AgentUsageV1> {
         let logs = self.codex_logs();
         logs.iter().rev().take(8).find_map(|(updated, path)| {
-            let limits = tail(path)
+            let limits = tail(path, TAIL)
                 .lines()
                 .rev()
                 .filter(|line| line.starts_with('{') && line.contains("\"rate_limits\""))
@@ -508,18 +547,24 @@ fn newest(dir: &Path, count: usize) -> Vec<PathBuf> {
     entries.into_iter().rev().take(count).collect()
 }
 
+/// How much of a session log holds its newest report and its last reply.
+const TAIL: u64 = 512 * 1024;
+
+/// The most session logs of one agent to read. Those of other folders are
+/// between those of a folder, and each costs a read.
+const LOGS: usize = 32;
+
 /// The end of a file as text. A session log can grow to many megabytes, and
 /// the newest report is near its end.
-fn tail(path: &Path) -> String {
-    const TAIL: u64 = 512 * 1024;
+fn tail(path: &Path, most: u64) -> String {
     let mut bytes = Vec::new();
     if let Ok(mut file) = fs::File::open(path) {
         let length = file.metadata().map_or(0, |m| m.len());
         if file
-            .seek(SeekFrom::Start(length.saturating_sub(TAIL)))
+            .seek(SeekFrom::Start(length.saturating_sub(most)))
             .is_ok()
         {
-            let _ = file.take(TAIL).read_to_end(&mut bytes);
+            let _ = file.take(most).read_to_end(&mut bytes);
         }
     }
     String::from_utf8_lossy(&bytes).into_owned()
@@ -807,6 +852,73 @@ mod tests {
             .unwrap();
     }
 
+    /// A line of a Claude Code session log with a reply.
+    fn said(folder: &Path, text: &str) -> String {
+        serde_json::json!({"type": "assistant", "isSidechain": false, "cwd": folder,
+            "message": {"content": [{"type": "text", "text": text}]}})
+        .to_string()
+    }
+
+    #[test]
+    fn many_busy_sessions_do_not_hide_the_reply_of_one_that_waits() {
+        let s = sources("busy");
+        let app = s.profile.join("app");
+        fs::create_dir_all(&app).unwrap();
+        for at in 0..12 {
+            log(
+                s.claude.join(format!("projects/-work-app/{at}.jsonl")),
+                &[&said(&app, &format!("Reply {at}"))],
+                at,
+            );
+        }
+        let replies = s.replies(&app);
+        assert_eq!(replies.len(), 12);
+        assert_eq!(replies.last().unwrap().text, "Reply 0");
+        done(s);
+    }
+
+    #[test]
+    fn diagram_replies_are_all_those_of_a_folder_with_a_diagram() {
+        let s = sources("diagrams");
+        let app = s.profile.join("app");
+        let other = s.profile.join("other");
+        for folder in [&app, &other] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        assert!(s.diagram_replies(&app).is_empty());
+        let drawing = |name: &str| format!("{name}\n\n```mermaid\ngraph TD\n  A --> B\n```");
+        log(
+            s.claude.join("projects/-work-app/one.jsonl"),
+            &[
+                &serde_json::json!({"type": "user", "cwd": app,
+                    "message": {"content": "an assistant wrote ```mermaid"}})
+                .to_string(),
+                &said(&app, &drawing("first")),
+                &said(&app, &drawing("second")),
+                &said(&app, "No drawing in this one"),
+                &said(&other, &drawing("from another folder")),
+            ],
+            10,
+        );
+        log(
+            s.codex.join("sessions/2026/12/25/rollout-a.jsonl"),
+            &[
+                &serde_json::json!({"type": "session_meta", "payload": {"cwd": app}}).to_string(),
+                &serde_json::json!({"type": "response_item", "payload": {"type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": drawing("codex")}]}})
+                .to_string(),
+            ],
+            20,
+        );
+        assert_eq!(
+            s.diagram_replies(&app),
+            [drawing("codex"), drawing("second"), drawing("first")]
+        );
+        assert_eq!(s.diagram_replies(&other), [drawing("from another folder")]);
+        done(s);
+    }
+
     #[test]
     fn replies_are_the_last_words_of_the_newest_sessions_of_a_folder() {
         let s = sources("replies");
@@ -818,11 +930,6 @@ mod tests {
         }
         assert_eq!(s.replies(&app), []);
         let plan = "## Plan  \nline\n\n```rust\nfn main() {}\n```";
-        let said = |folder: &Path, text: &str| {
-            serde_json::json!({"type": "assistant", "isSidechain": false, "cwd": folder,
-                "message": {"content": [{"type": "text", "text": text}]}})
-            .to_string()
-        };
         log(
             s.claude.join("projects/-work-app/one.jsonl"),
             &[

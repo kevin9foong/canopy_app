@@ -18,8 +18,24 @@ type Drawn =
 
 let count = 0;
 
-// A Mermaid diagram. The library loads on first use. The drawing is shown as
-// an image, so nothing inside it can run or reach into the page.
+/** Draws a Mermaid diagram in the palette of the window. The library loads on
+ * first use. */
+export async function drawMermaid(source: string) {
+  const { default: mermaid } = await import("mermaid");
+  const { svg, width, diagramType } = await mermaid.render(
+    "canopy-diagram-" + ++count,
+    source,
+    { config: { theme: isLightPalette() ? "default" : "dark" } },
+  );
+  return { svg, width, kind: diagramType.replace(/-v\d+$/, "") };
+}
+
+/** The address of a drawing as an image, in which nothing can run. */
+export const drawingUrl = (svg: string) =>
+  URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+
+// A Mermaid diagram. The drawing is shown as an image, so nothing inside it can
+// run or reach into the page.
 //
 // A bare diagram had no code fence, so where it ends was a guess. A shell
 // prompt often follows it directly. When such a diagram fails at a line, the
@@ -30,13 +46,8 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
     let url = "";
     let stale = false;
     const draw = async () => {
-      const { default: mermaid } = await import("mermaid");
-      const render = (text: string) =>
-        mermaid.render("canopy-diagram-" + ++count, text, {
-          config: { theme: isLightPalette() ? "default" : "dark" },
-        });
       try {
-        return { result: await render(source), source, rest: "" };
+        return { result: await drawMermaid(source), source, rest: "" };
       } catch (error) {
         const line = (error as { line?: unknown }).line;
         if (!bare || typeof line !== "number" || line < 3) throw error;
@@ -45,22 +56,20 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
           .slice(0, line - 1)
           .join("\n")
           .trimEnd();
-        const result = await render(head).catch(() => Promise.reject(error));
+        const result = await drawMermaid(head).catch(() =>
+          Promise.reject(error),
+        );
         return { result, source: head, rest: lines.slice(line - 1).join("\n") };
       }
     };
     void draw().then(
       ({ result, source, rest }) => {
         if (stale) return;
-        url = URL.createObjectURL(
-          new Blob([result.svg], { type: "image/svg+xml" }),
-        );
+        url = drawingUrl(result.svg);
         setDrawn({
           state: "drawn",
           url,
-          svg: result.svg,
-          width: result.width,
-          kind: result.diagramType.replace(/-v\d+$/, ""),
+          ...result,
           source,
           rest,
         });

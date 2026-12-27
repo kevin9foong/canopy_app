@@ -26,6 +26,7 @@ import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
 import { replyOnScreen, type ScreenText } from "./preview-text";
+import { diagramsIn, restoreDiagrams } from "./diagram-rows";
 import { fileKind, fileName } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
@@ -776,16 +777,30 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       pane,
     };
     setPreview(shown);
-    if (!("origin" in shown) || shown.origin !== "Screen") return;
+    if (!("origin" in shown)) return;
+    // The screen can hold a diagram with its long lines cut. Each one gets
+    // its source back, also in a selection and in an older reply.
+    const restore = () =>
+      void manager.diagramReplies?.(pane).then(
+        (replies) => {
+          const text = restoreDiagrams(shown.text, diagramsIn(replies));
+          if (text !== shown.text && Date.now() - asked < REPLY_WAIT)
+            setPreview((now) => (now === shown ? { ...shown, text } : now));
+        },
+        () => {},
+      );
+    const asked = Date.now();
+    if (shown.origin === "Selection") return restore();
+    if (shown.origin !== "Screen") return;
     // An agent draws its reply without the Markdown that it wrote. Its
     // session file has the reply as written: the code in its fences and
     // the diagram as a diagram. Preview is open by now, and takes the
     // reply if it still shows this screen.
-    const asked = Date.now();
     void manager.agentReplies?.(pane).then(
       (replies) => {
         const reply = replyOnScreen(replies, shown.text);
-        if (reply && Date.now() - asked < REPLY_WAIT)
+        if (!reply) restore();
+        else if (Date.now() - asked < REPLY_WAIT)
           setPreview((now) =>
             now === shown
               ? { pane, text: reply.text, origin: "Last reply" }
@@ -1877,6 +1892,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       void manager.open!(url).catch(() =>
                         setError("Could not open link"),
                       ))
+                  }
+                  diagramReplies={
+                    manager.diagramReplies &&
+                    (() => manager.diagramReplies!(id))
+                  }
+                  openDiagram={(text) =>
+                    setPreview({ pane: id, text, origin: "Diagram" })
                   }
                   openFile={
                     manager.readFile &&

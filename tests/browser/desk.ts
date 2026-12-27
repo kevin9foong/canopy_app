@@ -52,6 +52,8 @@ export function createDesk(shell: () => Fixture) {
   let report: Report = { claude: "missing", agents: [] };
   let replies: AgentReplyV1[] | undefined = [];
   let replyDelay = 0;
+  let diagramReplies: string[] = [];
+  let diagramAsks = 0;
   const usage = (): UsageV1 => {
     const now = Math.floor(Date.now() / 1000);
     return {
@@ -229,6 +231,10 @@ export function createDesk(shell: () => Fixture) {
       const now = replies;
       if (replyDelay) await new Promise((over) => setTimeout(over, replyDelay));
       return now;
+    },
+    async diagramReplies() {
+      diagramAsks++;
+      return diagramReplies;
     },
     drops(handler) {
       dropped = handler;
@@ -549,6 +555,12 @@ export function createDesk(shell: () => Fixture) {
       replies = next;
       replyDelay = delay;
     },
+    /** The replies with a diagram that the session files hold. */
+    diagrams(next: string[]) {
+      diagramReplies = next;
+      diagramAsks = 0;
+    },
+    diagramAsks: () => diagramAsks,
     release(version: string) {
       release = version;
     },

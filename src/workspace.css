@@ -106,12 +106,12 @@
   gap: 4px;
   padding-left: 8px;
 }
-.workspace footer button.new-output {
+.workspace footer button.tab-news {
   color: #83d4ac;
   font-weight: 600;
 }
-/* A program that waits for an answer: its bell, and the name of its tab. */
-.workspace footer button.new-output.bell {
+/* A tab that needs attention: its bell and its name. */
+.workspace footer button.tab-news.bell {
   min-width: 0;
   gap: 6px;
   color: #efcb82;

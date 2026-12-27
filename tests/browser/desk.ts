@@ -14,7 +14,7 @@ type Fixture = {
     inspect(): { requests: { kind: string; data?: string }[] };
   };
 };
-type Shell = Fixture & { ended: boolean; unread: boolean; bell: boolean };
+type Shell = Fixture & { ended: boolean; done: boolean; bell: boolean };
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -120,7 +120,7 @@ export function createDesk(shell: () => Fixture) {
     shells.set(++last, {
       ...shell(),
       ended: false,
-      unread: false,
+      done: false,
       bell: false,
     });
     return last;
@@ -197,10 +197,10 @@ export function createDesk(shell: () => Fixture) {
     groups: structuredClone(groups),
     sessions: [...shells]
       .filter(([id]) => !away.includes(id))
-      .map(([id, { ended, unread, bell }]) => ({
+      .map(([id, { ended, done, bell }]) => ({
         id,
         ended,
-        ...(unread && { unread }),
+        ...(done && { done }),
         ...(bell && { bell }),
       })),
   });
@@ -359,7 +359,7 @@ export function createDesk(shell: () => Fixture) {
         case "select":
           if (!shells.has(action.id)) throw Error("unknown pane");
           focus(action.id);
-          shells.get(active)!.unread = false;
+          shells.get(active)!.done = false;
           shells.get(active)!.bell = false;
           break;
         case "close":
@@ -548,10 +548,10 @@ export function createDesk(shell: () => Fixture) {
     },
     checks: () => checks,
     installs: () => [...installs],
-    unread(id: number) {
-      shells.get(id)!.unread = true;
+    done(id: number) {
+      shells.get(id)!.done = true;
     },
-    /** A program in a pane that is not in view rang the bell. */
+    /** A program in a pane that is not in view needs attention. */
     bell(id: number) {
       shells.get(id)!.bell = true;
     },

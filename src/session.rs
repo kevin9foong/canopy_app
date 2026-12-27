@@ -21,6 +21,7 @@ mod control_tests;
 mod mac;
 #[cfg(test)]
 mod resize_tests;
+mod status;
 #[cfg(test)]
 mod wrap_tests;
 
@@ -409,12 +410,8 @@ struct Grid {
     // The pane has not read a picture yet. The snapshot that a pane gets
     // when it falls behind has no pictures, so the output stays for it.
     held: bool,
-    unread: bool,
     // The program rang the bell and no view has read the output since.
     bell: bool,
-    // The shell has had input. Until then it prints only its own start,
-    // such as a prompt, and that is not news in a tab that is not in view.
-    used: bool,
     ended: bool,
 }
 
@@ -431,9 +428,7 @@ impl Grid {
             seen: false,
             pictures: Pictures::default(),
             held: false,
-            unread: false,
             bell: false,
-            used: false,
             ended: false,
         }
     }
@@ -461,7 +456,6 @@ impl Grid {
     }
 
     fn push(&mut self, data: &[u8]) {
-        self.unread |= !data.is_empty();
         // vte's partial UTF-8 decoder can consume a following ASCII byte
         // when its four-byte lookahead ends inside another character.
         let parser = &mut self.parser;
@@ -516,11 +510,11 @@ impl Grid {
             self.tail.shrink_to(2 * LIMIT);
         }
     }
-    fn has_unread(&self) -> bool {
-        self.unread && self.used && !self.ended
+    fn has_done(&self) -> bool {
+        self.control.status.done() && !self.ended
     }
     fn has_bell(&self) -> bool {
-        self.bell && !self.ended
+        (self.bell || self.control.status.blocked()) && !self.ended
     }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
@@ -554,7 +548,7 @@ impl Grid {
         self.held &= !all || self.pictures.inside;
         // The frames of a picture that waited are one piece of news.
         if all {
-            self.unread = false;
+            self.control.status.seen();
             self.bell = false;
         }
         ReplyV1::Frame {
@@ -899,12 +893,14 @@ impl Session {
         &self.started
     }
 
-    /// Output since the last frame read by any view of this live session.
-    pub fn has_unread(&self) -> bool {
-        self.grid.lock().unwrap().has_unread()
+    /// Work in this live session ended and no view has shown it since. Output
+    /// alone is not news: a program prints all the time while it works.
+    pub fn has_done(&self) -> bool {
+        self.grid.lock().unwrap().has_done()
     }
 
-    /// The program rang the bell and no view has read the output since.
+    /// A program waits for a person, or rang the bell and no view has read
+    /// the output since.
     pub fn has_bell(&self) -> bool {
         self.grid.lock().unwrap().has_bell()
     }
@@ -925,7 +921,6 @@ impl Session {
         match request {
             RequestV1::Read { after } => return Ok(self.grid.lock().unwrap().read(after)),
             RequestV1::Input { data } if data.len() <= LIMIT => {
-                self.grid.lock().unwrap().used = true;
                 let mut w = self.writer.lock().unwrap();
                 w.write_all(data.as_bytes())?;
                 w.flush()?;
@@ -953,7 +948,6 @@ fn output_wait_handles_changes_before_and_during_registration() {
     for exit in [false, true] {
         let watch = OutputWatch::default();
         let mut grid = Grid::new(5, 20);
-        grid.used = true;
         let (ready, registered) = std::sync::mpsc::channel();
         thread::scope(|scope| {
             let waiter = scope
@@ -977,7 +971,6 @@ fn output_wait_handles_changes_before_and_during_registration() {
                 .wait_for(3, Duration::ZERO, || {})
                 .unwrap()
                 .timed_out());
-            assert!(grid.has_unread());
             assert!(matches!(grid.read(Some(0)), ReplyV1::Frame { bytes, .. } if bytes == b"abc"));
         }
     }
@@ -1081,13 +1074,30 @@ fn a_bell_stays_until_a_view_reads_the_output() {
 }
 
 #[test]
-fn a_shell_with_no_input_yet_has_nothing_unread() {
+fn output_alone_is_not_done() {
     let mut g = Grid::new(10, 40);
-    g.push(b"prompt % ");
-    assert!(!g.has_unread());
-    // The output is not lost: it is unread from the first input.
-    g.used = true;
-    assert!(g.has_unread());
+    // An agent draws its spinner and changes its title while it works.
+    g.push(b"\x1b]7501;state=working\x1b\\prompt % \x1b]0;\xe2\x97\x90 agent\x07");
+    assert!(!g.has_done() && !g.has_bell());
+    // A report can arrive in pieces.
+    for chunk in [&b"\x1b]7501;state=do"[..], b"ne\x1b", b"\\"] {
+        assert!(!g.has_done());
+        g.push(chunk);
+    }
+    assert!(g.has_done() && !g.has_bell());
+}
+
+#[test]
+fn a_program_that_waits_is_marked_until_it_has_its_answer() {
+    let mut g = Grid::new(10, 40);
+    g.push(b"\x1b]7501;state=blocked:kind=permission\x07");
+    g.read(None);
+    assert!(g.has_bell());
+    g.push(b"\x1b]7501;state=working\x07");
+    assert!(!g.has_bell());
+    // A full reset takes the reports away.
+    g.push(b"\x1b]7501;state=blocked\x07\x1bc");
+    assert!(!g.has_bell());
 }
 
 // A real shell: it is busy while it runs a program, in front or behind the
@@ -1134,10 +1144,10 @@ fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
     Ok(())
 }
 
-// A real shell: its prompt is not unread, and the output of a command is.
+// A real shell: what a command prints is not news, and its end is.
 #[cfg(unix)]
 #[test]
-fn the_start_of_a_shell_is_not_unread_and_the_output_of_a_command_is() -> Result<()> {
+fn a_command_of_a_shell_is_done_at_the_next_prompt() -> Result<()> {
     let session = Session::start(&crate::launch::Launch {
         shell: "/bin/sh".into(),
         cwd: std::env::temp_dir(),
@@ -1149,14 +1159,18 @@ fn the_start_of_a_shell_is_not_unread_and_the_output_of_a_command_is() -> Result
             thread::sleep(Duration::from_millis(10));
         }
     };
-    wait("no prompt arrived", &|| {
-        session.grid.lock().unwrap().seq > 0
-    });
-    assert!(!session.has_unread());
+    let printed = |text: &str| {
+        let grid = session.grid.lock().unwrap();
+        grid.parser.screen().contents().contains(text)
+    };
+    // The marks that Canopy adds to zsh, sent by hand.
     session.handle(RequestV1::Input {
-        data: "echo used\n".into(),
+        data: "printf '\\033]133;C\\007out%s\\n' put; read x; printf '\\033]133;A\\007'\n".into(),
     })?;
-    wait("the command printed nothing", &|| session.has_unread());
+    wait("the command printed nothing", &|| printed("output"));
+    assert!(!session.has_done());
+    session.handle(RequestV1::Input { data: "\n".into() })?;
+    wait("the command did not end", &|| session.has_done());
     session.handle(RequestV1::Input {
         data: "exit\n".into(),
     })?;
@@ -1269,40 +1283,37 @@ fn a_pane_reads_a_whole_picture_from_a_real_shell() -> Result<()> {
 }
 
 #[test]
-fn unread_tracks_nonempty_output_until_a_frame_is_read() {
+fn done_stays_until_a_frame_is_read() {
+    let done = b"\x1b]7501;state=done\x07";
     let mut g = Grid::new(10, 40);
-    g.used = true;
-    g.push(b"");
-    assert!(!g.has_unread());
-    g.push(b"hello");
-    g.push(b"");
-    assert!(g.has_unread());
+    g.push(done);
+    assert!(g.has_done());
     assert!(matches!(
         g.read(Some(0)),
         ReplyV1::Frame { reset: false, .. }
     ));
-    assert!(!g.has_unread());
-    g.push(b"\x1b[2J");
-    assert!(g.has_unread());
+    assert!(!g.has_done());
+    g.push(done);
+    assert!(g.has_done());
     assert!(matches!(g.read(None), ReplyV1::Frame { reset: true, .. }));
-    assert!(!g.has_unread());
+    assert!(!g.has_done());
 }
 
 #[test]
-fn ended_grid_hides_unread_even_if_output_arrives_late() {
+fn ended_grid_is_not_marked_even_if_output_arrives_late() {
+    let reports = b"\x1b]7501;state=done\x07\x1b]7501;state=blocked:id=a\x07";
     let mut g = Grid::new(10, 40);
-    g.push(b"last");
+    g.push(reports);
     g.ended = true;
-    assert!(!g.has_unread());
-    g.push(b" bytes");
-    assert!(!g.has_unread());
+    assert!(!g.has_done() && !g.has_bell());
+    g.push(reports);
+    assert!(!g.has_done() && !g.has_bell());
     assert!(matches!(g.read(None), ReplyV1::Ended));
 }
 
 #[test]
 fn snapshot_then_deltas_and_overflow() {
     let mut g = Grid::new(10, 40);
-    g.used = true;
     g.push(b"one\r\ntwo");
     let ReplyV1::Frame { seq, bytes, .. } = g.read(None) else {
         panic!()
@@ -1317,12 +1328,10 @@ fn snapshot_then_deltas_and_overflow() {
         g.push(&[b'x'; 8192]);
     }
     assert_eq!(g.tail.len(), LIMIT);
-    assert!(g.has_unread());
     assert!(matches!(
         g.read(Some(seq)),
         ReplyV1::Frame { reset: true, .. }
     ));
-    assert!(!g.has_unread());
     g.ended = true;
     assert!(matches!(g.read(None), ReplyV1::Ended));
 }
@@ -1520,23 +1529,22 @@ fn a_picture_waits_no_longer_than_it_is_of_use() {
 }
 
 #[test]
-fn a_picture_in_frames_stays_unread_until_its_last_frame() {
+fn a_picture_in_frames_is_news_until_its_last_frame() {
     let mut g = Grid::new(10, 40);
-    g.used = true;
     let ReplyV1::Frame { seq, .. } = g.read(None) else {
         panic!()
     };
     g.push(b"\x1bPq");
     g.push(&vec![b'~'; FRAME]);
-    g.push(b"\x1b\\\x07");
-    assert!(g.has_unread() && g.has_bell());
+    g.push(b"\x1b\\\x07\x1b]7501;state=done\x07");
+    assert!(g.has_done() && g.has_bell());
     let ReplyV1::Frame { seq, bytes, .. } = g.read(Some(seq)) else {
         panic!()
     };
     assert_eq!(bytes.len(), FRAME);
-    assert!(g.has_unread() && g.has_bell());
+    assert!(g.has_done() && g.has_bell());
     g.read(Some(seq));
-    assert!(!g.has_unread() && !g.has_bell());
+    assert!(!g.has_done() && !g.has_bell());
 }
 
 #[test]

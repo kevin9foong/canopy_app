@@ -98,7 +98,9 @@ export async function tabs(page, origin) {
   // A bell in the pane in view does nothing while the window is in front.
   // While another app is in front, it marks the tab and asks for attention.
   // The mark goes when the window is in front again.
-  const belled = strip.locator('[role="tab"][aria-description*="Bell"]');
+  const belled = strip.locator(
+    '[role="tab"][aria-description*="Needs attention"]',
+  );
   const asked = () =>
     page.evaluate(
       () =>
@@ -120,6 +122,26 @@ export async function tabs(page, origin) {
   await belled.waitFor();
   assert.equal(await belled.getAttribute("aria-selected"), "true");
   assert.equal(await asked(), 1);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await belled.waitFor({ state: "detached" });
+  // So does a program that says that it waits for an answer. Canopy first
+  // told it that it can say so.
+  const say = (report) =>
+    page.evaluate((report) => {
+      window.canopyFixture.output("\x1b]7501;" + report + "\x1b\\");
+      window.canopyFixture.advance(25);
+    }, report);
+  await say("?");
+  await page.waitForFunction(() =>
+    window.canopyDesk
+      .typed(1)
+      .includes("\x1b]7501;?:states=idle,working,done,blocked,error:"),
+  );
+  await page.evaluate(() => window.canopyFixture.output("\x18"));
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await say("state=blocked:kind=permission");
+  await belled.waitFor();
+  assert.equal(await asked(), 2);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await belled.waitFor({ state: "detached" });
 
@@ -171,33 +193,38 @@ export async function tabs(page, origin) {
   await press("Meta+b");
   await strip.waitFor();
 
-  // Output in a background tab marks it. Selecting the tab clears the mark.
-  await page.evaluate(() => window.canopyDesk.unread(2));
-  await strip.locator('[role="tab"][aria-description*="New output"]').waitFor();
+  // Work that is done in a background tab marks it. Selecting the tab clears the mark.
+  await page.evaluate(() => window.canopyDesk.done(2));
+  await strip.locator('[role="tab"][aria-description*="Done"]').waitFor();
   await tab("vim notes.md").click();
   await focused(2);
   await strip
-    .locator('[role="tab"][aria-description*="New output"]')
+    .locator('[role="tab"][aria-description*="Done"]')
     .waitFor({ state: "detached" });
 
   // A bell in a background tab marks it with a bell in place of the dot.
   // Selecting the tab clears the mark.
   await page.evaluate(() => {
-    window.canopyDesk.unread(3);
+    window.canopyDesk.done(3);
     window.canopyDesk.bell(3);
   });
   await belled.waitFor();
   assert.equal(await belled.locator(".tab-bell").count(), 1);
-  assert.equal(await belled.locator(".tab-activity").count(), 0);
-  assert.equal(await asked(), 1);
-  // The footer names the tab that rang and leads to its pane. The new
-  // output of that pane is not counted beside it.
+  assert.equal(await belled.locator(".tab-done").count(), 0);
+  assert.equal(await asked(), 2);
+  // The footer names the tab that rang and leads to its pane. Work
+  // that is done in that pane is not counted beside it.
   const footer = page.locator("footer");
-  assert.equal(await footer.getByText(/^New \(/).count(), 0);
-  await footer.getByRole("button", { name: "Show bell in Terminal 1" }).click();
+  assert.equal(await footer.getByText(/^Done \(/).count(), 0);
+  await footer
+    .getByRole("button", { name: "Needs attention: Terminal 1" })
+    .click();
   await focused(3);
   await belled.waitFor({ state: "detached" });
-  assert.equal(await footer.getByRole("button", { name: /bell/ }).count(), 0);
+  assert.equal(
+    await footer.getByRole("button", { name: /^Needs attention/ }).count(),
+    0,
+  );
   await tab("vim notes.md").click();
   await focused(2);
   // Two panes of one tab are one tab that rang. A new title in that tab does
@@ -207,15 +234,17 @@ export async function tabs(page, origin) {
     window.canopyDesk.bell(1);
     window.canopyDesk.bell(3);
   });
-  await said.getByText("Bell in Terminal 1", { exact: true }).waitFor();
-  const rung = footer.getByRole("button", { name: /^Show bell in/ });
+  await said
+    .getByText("Needs attention: Terminal 1", { exact: true })
+    .waitFor();
+  const rung = footer.getByRole("button", { name: /^Needs attention/ });
   assert.equal(await rung.textContent(), "Terminal 1");
   await page.evaluate(() => {
     window.canopyDesk.title(1, "build 2%");
     window.canopyDesk.title(3, "build 2%");
   });
   await rung.getByText("build 2%").waitFor();
-  assert.equal(await said.textContent(), "Bell in Terminal 1");
+  assert.equal(await said.textContent(), "Needs attention: Terminal 1");
   await page.evaluate(() => {
     window.canopyDesk.title(1, "");
     window.canopyDesk.title(3, "");

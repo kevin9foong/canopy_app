@@ -348,16 +348,14 @@ export async function panes(page, origin) {
         "needles",
       );
     },
-    async "a double-click on a zoomed tab with new output behind it keeps the zoom"() {
+    async "a double-click on a zoomed tab with work done behind it keeps the zoom"() {
       await two();
       await press("Meta+1");
       await focused(2);
       await press("Meta+Shift+Enter");
       await zoomed(true);
-      await page.evaluate(() => window.canopyDesk.unread(1));
-      await page
-        .locator('[role="tab"][aria-description*="New output"]')
-        .waitFor();
+      await page.evaluate(() => window.canopyDesk.done(1));
+      await page.locator('[role="tab"][aria-description*="Done"]').waitFor();
       await tab(0).dblclick();
       await page.getByRole("dialog", { name: "Rename tab" }).waitFor();
       await press("Escape");

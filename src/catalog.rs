@@ -7,7 +7,7 @@ pub struct SessionInfoV1 {
     pub ended: bool,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub unread: Option<bool>,
+    pub done: Option<bool>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bell: Option<bool>,

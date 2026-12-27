@@ -263,13 +263,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ...sections.flatMap(({ folders }) => folders.flatMap(({ tabs }) => tabs)),
   ];
   const group = groups.find((g) => g.ids.includes(active!));
-  const unread = new Set(
-    catalog?.sessions.filter((s) => s.unread && !s.ended).map((s) => s.id),
+  const done = new Set(
+    catalog?.sessions.filter((s) => s.done && !s.ended).map((s) => s.id),
   );
-  const pending = groups.flatMap((g) =>
+  const finished = groups.flatMap((g) =>
     g === group && !zoom
       ? []
-      : g.ids.filter((id) => id !== active && unread.has(id)),
+      : g.ids.filter((id) => id !== active && done.has(id)),
   );
   // A bell in a pane that is not in view, as the runtime reports it, and a
   // bell in any pane while this window was behind another app.
@@ -306,8 +306,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         ),
   );
   const bells = new Set([...hiddenBells, ...rang]);
-  // A bell says more than new output, so a pane that rang counts one time.
-  const printed = pending.filter((id) => !hiddenBells.includes(id));
+  // A pane that needs attention says that alone.
+  const onlyDone = finished.filter((id) => !hiddenBells.includes(id));
   const heard = hiddenBells.join();
   const ringing = groups.filter((g) =>
     g.ids.some((id) => hiddenBells.includes(id)),
@@ -1074,22 +1074,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         binding!.folder
       ],
       current: g === group,
-      activity: g.ids.some((pane) => pending.includes(pane)),
+      done: g.ids.some((pane) => finished.includes(pane)),
       bell: g.ids.some((pane) => bells.has(pane)),
       ended: !!g.ended,
       panes: g.ids.length,
       section: placeOf(g.id),
     };
   };
-  // A tab opens at the pane that rang, or else at the one with new output.
+  // A tab opens at the pane that rang, or else at the one that is done.
   const showTab = (id: number) => {
     // The tab in view stays as it is: a click on it can be the first of a
-    // double-click, and its footer shows new output.
+    // double-click, and its footer shows what is done.
     if (id === group?.id) return focus();
     const panes = groups.find((g) => g.id === id)?.ids;
     const waiting =
       panes?.find((pane) => hiddenBells.includes(pane)) ??
-      panes?.find((pane) => pending.includes(pane));
+      panes?.find((pane) => finished.includes(pane));
     if (waiting) void change(waiting);
     else showGroup(id);
   };
@@ -1712,9 +1712,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-atomic="true"
       >
         {[
-          bells.size && "Bell in " + told.current.names,
-          pending.length &&
-            "New output in " + pending.map((id) => "pane " + id).join(", "),
+          bells.size && "Needs attention: " + told.current.names,
+          onlyDone.length &&
+            "Done: " + onlyDone.map((id) => "pane " + id).join(", "),
         ]
           .filter(Boolean)
           .join(". ")}
@@ -1982,11 +1982,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       )}{" "}
                       {hiddenBells.length > 0 && (
                         <button
-                          className="new-output bell"
+                          className="tab-news bell"
                           aria-label={
-                            "Show bell in " + tabNameOf(hiddenBells[0])
+                            "Needs attention: " + tabNameOf(hiddenBells[0])
                           }
-                          title={"Bell in " + tabNameOf(hiddenBells[0])}
+                          title={
+                            "Needs attention: " + tabNameOf(hiddenBells[0])
+                          }
                           disabled={switching}
                           onClick={() => void change(hiddenBells[0])}
                         >
@@ -1995,14 +1997,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           {ringing.length > 1 && `(${ringing.length})`}
                         </button>
                       )}
-                      {printed.length > 0 && (
+                      {onlyDone.length > 0 && (
                         <button
-                          className="new-output"
-                          aria-label={"Show new output in pane " + printed[0]}
+                          className="tab-news"
+                          aria-label={"Done: pane " + onlyDone[0]}
                           disabled={switching}
-                          onClick={() => void change(printed[0])}
+                          onClick={() => void change(onlyDone[0])}
                         >
-                          New ({printed.length})
+                          Done ({onlyDone.length})
                         </button>
                       )}
                       {multiple && zoom && (

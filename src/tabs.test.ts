@@ -6,7 +6,7 @@ const tab = (id: number, section?: string): Tab => ({
   id,
   label: "Terminal " + id,
   current: false,
-  activity: false,
+  done: false,
   bell: false,
   ended: false,
   panes: 1,

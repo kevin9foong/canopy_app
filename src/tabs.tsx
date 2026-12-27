@@ -10,8 +10,9 @@ export type Tab = {
   /** The folder of its project. */
   path?: string;
   current: boolean;
-  activity: boolean;
-  /** A program in the tab rang the bell and waits to be seen. */
+  /** Work in the tab is done and waits to be seen. */
+  done: boolean;
+  /** A program in the tab waits for a person, or rang the bell. */
   bell: boolean;
   ended: boolean;
   panes: number;
@@ -20,7 +21,7 @@ export type Tab = {
   section: string | undefined;
 };
 
-/** The sign of a tab whose program rang the bell. */
+/** The sign of a tab that needs attention. */
 export function TabBell() {
   return (
     <svg className="tab-bell" aria-hidden="true" viewBox="0 0 16 16">
@@ -37,7 +38,7 @@ export const tabHint = ({ label, detail, path }: Tab) =>
 /** What the signs of a tab say, for a screen reader. */
 export const tabDescription = (tab: Tab) =>
   [
-    tab.bell ? "Bell" : tab.activity && "New output",
+    tab.bell ? "Needs attention" : tab.done && "Done",
     tab.ended && "Session ended",
     tab.panes > 1 && tab.panes + " panes",
     tab.path,
@@ -45,10 +46,11 @@ export const tabDescription = (tab: Tab) =>
     .filter(Boolean)
     .join(", ") || undefined;
 
-/** The sign of a tab that wants a look: a bell, or a dot for new output. */
-export function TabSign({ bell, activity }: Pick<Tab, "bell" | "activity">) {
+/** The sign of a tab that wants a look: a bell when it needs attention, or a
+ * dot when it is done. A tab that works shows no sign. */
+export function TabSign({ bell, done }: Pick<Tab, "bell" | "done">) {
   if (bell) return <TabBell />;
-  return activity && <span className="tab-activity" />;
+  return done && <span className="tab-done" />;
 }
 
 /** How many panes a tab has, when it has more than one. */

@@ -83,8 +83,8 @@ async function exercise(root, scale) {
     const terminal = (id) => page.locator(`nav [data-tab="${id}"]`);
     const dialog = page.getByRole("dialog");
     const nav = page.getByRole("navigation");
-    const flagged = nav.locator('button[aria-description*="New output"]');
-    const badge = terminal(1).locator(".tab-activity");
+    const flagged = nav.locator('button[aria-description*="Done"]');
+    const badge = terminal(1).locator(".tab-done");
     async function capture(name) {
       const visible = (await page.locator("body").innerText()).replace(
         /\s/g,
@@ -190,28 +190,26 @@ async function exercise(root, scale) {
       await nav.evaluate((el) => (el.scrollTop = el.scrollHeight));
     await delay(1500);
     assert.equal(await flagged.count(), 0);
-    assert.equal(await nav.locator(".tab-activity").count(), 0);
+    assert.equal(await nav.locator(".tab-done").count(), 0);
     assert.equal(await page.locator('[data-pane="1"]').count(), 0);
     const start = Date.now();
     fs.writeFileSync(join(profile.cwd, "goactivity"), "");
     await until("background activity", async () =>
-      (await terminal(1).getAttribute("aria-description"))?.includes(
-        "New output",
-      ),
+      (await terminal(1).getAttribute("aria-description"))?.includes("Done"),
     );
     await badge.waitFor();
     const detectedMs = Date.now() - start;
     assert(alive(helper));
     assert.equal(
       await page.locator(".activity-announcement").textContent(),
-      "New output in pane 1",
+      "Done: pane 1",
     );
     if (scale === 1.5) {
       assert((await badge.boundingBox()).y < 0);
       await capture("offscreen");
     }
     assert.equal(await flagged.count(), 1);
-    assert.equal(await nav.locator(".tab-activity").count(), 1);
+    assert.equal(await nav.locator(".tab-done").count(), 1);
     await badge.scrollIntoViewIfNeeded();
     assert(
       await badge.evaluate((el) => {
@@ -225,10 +223,10 @@ async function exercise(root, scale) {
     assert(
       !(await page.locator(".xterm-rows").textContent()).includes("DETACHED-"),
     );
-    await capture("unread");
+    await capture("done");
     if (scale === 1.5) {
       await nav.evaluate((el) => (el.scrollTop = el.scrollHeight));
-      await button("Show new output in pane 1").click();
+      await button("Done: pane 1").click();
     } else await terminal(1).click();
     await page
       .locator('[data-pane="1"] .xterm-helper-textarea:focus')
@@ -377,7 +375,7 @@ async function exercise(root, scale) {
       pids,
       helper,
       detectedMs,
-      unread: [1],
+      done: [1],
       markers,
       cleared: true,
       focusAfterEscape: 1,

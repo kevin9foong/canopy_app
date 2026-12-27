@@ -557,7 +557,7 @@ export function Board({
       return true;
     } catch (reason) {
       setWarning(
-        `The new task is saved, but “${later.draft.title}” does not wait for it. ${reason}`,
+        `The new task is saved, but “${later.draft.title}” does not wait for it. Edit that task to choose the new one under Start after.`,
       );
       return false;
     }

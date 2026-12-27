@@ -246,10 +246,12 @@ export async function overnight(page, capture) {
     "Publish the changelog",
     "Check the links",
   ];
+  // Another change gives this button a shorter name.
+  const join = editor.getByRole("button", { name: /^Add (and|to) run$/ });
   await step(8).hover();
   await button("Add a task after " + draft).click();
   await prompt.or(command).fill(publish);
-  await button("Add and run", editor).click();
+  await join.click();
   await phase(9, "next");
   const between = button(`Add a task between “${draft}” and “${publish}”`);
   await between.focus();
@@ -260,7 +262,7 @@ export async function overnight(page, capture) {
   assert.equal(await after.getByLabel(publish).count(), 0);
   await capture("tasks-between");
   await prompt.or(command).fill(links);
-  await button("Add and run", editor).click();
+  await join.click();
   await phase(10, "next");
   await between.waitFor({ state: "detached" });
   const [start, middle, end] = await Promise.all([8, 10, 9].map(place));
@@ -274,6 +276,29 @@ export async function overnight(page, capture) {
   await button(`Add a task between “${links}” and “${publish}”`).waitFor({
     state: "detached",
   });
+
+  // When only the new task could be saved, the page says how to end the work.
+  await step(9).hover();
+  await button("Add a task after " + publish).click();
+  await prompt.or(command).fill("Read the report");
+  await join.click();
+  await panel("Read the report").waitFor();
+  await page.evaluate(() => {
+    let saves = 0;
+    Object.defineProperty(window.agents, "save", {
+      get: () =>
+        saves++ ? Promise.reject(Error("database is locked")) : undefined,
+    });
+  });
+  await tasks
+    .getByRole("button", { name: /^Add a task between .*“Read the report”$/ })
+    .click();
+  await prompt.or(command).fill("Write the report");
+  await join.click();
+  await tasks
+    .getByRole("alert")
+    .getByText(/ does not wait for it\. Edit that task to choose the new one/)
+    .waitFor();
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log(

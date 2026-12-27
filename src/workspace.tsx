@@ -269,6 +269,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ...sections.flatMap(({ folders }) => folders.flatMap(({ tabs }) => tabs)),
   ];
   const group = groups.find((g) => g.ids.includes(active!));
+  const inView = zoom ? [active] : (group?.ids ?? []);
   const done = new Set(
     catalog?.sessions.filter((s) => s.done && !s.ended).map((s) => s.id),
   );
@@ -277,8 +278,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? []
       : g.ids.filter((id) => id !== active && done.has(id)),
   );
-  // A bell in a pane that is not in view, as the runtime reports it, and a
-  // bell in any pane while this window was behind another app.
+  // A pane without the keyboard that needs attention, as the runtime reports
+  // it, and a bell in any pane while this window was behind another app.
   const [rang, setRang] = useState<ReadonlySet<number>>(new Set());
   const away = useRef(!document.hasFocus());
   useEffect(() => {
@@ -302,25 +303,28 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setRang((current) => new Set(current).add(id));
     attention();
   };
-  const hiddenBells = groups.flatMap((g) =>
-    g === group && !zoom
-      ? []
-      : g.ids.filter(
-          (id) =>
-            id !== active &&
-            catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended),
-        ),
+  const order = groups.flatMap((g) => g.ids);
+  const waiting = order.filter(
+    (id) =>
+      id !== active &&
+      catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended),
   );
-  const bells = new Set([...hiddenBells, ...rang]);
+  // The first one after the pane in use, so that a person who goes from one
+  // to the next reaches them all.
+  const nextWaiting =
+    order
+      .slice(order.indexOf(active!) + 1)
+      .find((id) => waiting.includes(id)) ?? waiting[0];
+  const bells = [...new Set([...waiting, ...rang])];
   // A pane that needs attention says that alone.
-  const onlyDone = finished.filter((id) => !hiddenBells.includes(id));
-  const heard = hiddenBells.join();
-  const ringing = groups.filter((g) =>
-    g.ids.some((id) => hiddenBells.includes(id)),
-  );
-  // A screen reader hears a bell one time, with the name that the tab had
+  const onlyDone = finished.filter((id) => !waiting.includes(id));
+  // A pane in view asks for attention itself, in `ring`.
+  const heard = waiting.filter((id) => !inView.includes(id)).join();
+  const countTabs = (ids: number[]) =>
+    groups.filter((g) => g.ids.some((id) => ids.includes(id))).length;
+  // A screen reader hears a sign one time, with the names that the tabs had
   // then. A program can change its title each second.
-  const told = useRef({ bells: "", names: "" });
+  const told = useRef<Record<string, { ids: string; names: string }>>({});
   useEffect(() => {
     if (heard) attention();
     // Only a change of the panes with a bell asks again.
@@ -981,25 +985,35 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       (ran) => ran && done(),
     );
   }, [exited, switching]);
-  // The pane a group last had in focus speaks for the whole group.
-  const reportOf = (g: { id: number; ids: number[] }) => {
-    const pane = g.ids.find((id) => id === active) ?? lastOf(g.ids) ?? g.id;
-    return titles.find((t) => t.id === pane);
-  };
+  // The pane a group last had in focus speaks for the whole group. In a tab
+  // that is not in view, a pane that needs attention comes before it.
+  const reportOf = (
+    g: { id: number; ids: number[] },
+    pane = g.ids.find((id) => id === active) ??
+      g.ids.find((id) => waiting.includes(id)) ??
+      lastOf(g.ids) ??
+      g.id,
+  ) => titles.find((t) => t.id === pane);
   // Every pane of a named tab holds the name.
   const nameOf = (g: { ids: number[] }) =>
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
-  const labelOf = (g: { id: number; ids: number[] }) =>
-    tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
+  const labelOf = (g: { id: number; ids: number[] }, pane?: number) =>
+    tabLabel(reportOf(g, pane), "Terminal " + g.id, nameOf(g));
+  // The tab in view says which of its panes it is about.
   const tabNameOf = (pane: number) => {
     const tab = groups.find((g) => g.ids.includes(pane));
-    return tab ? labelOf(tab).label : "Terminal " + pane;
+    return tab
+      ? labelOf(tab, tab === group ? pane : undefined).label
+      : "Terminal " + pane;
   };
-  if (told.current.bells !== [...bells].join())
-    told.current = {
-      bells: [...bells].join(),
-      names: [...new Set([...bells].map(tabNameOf))].join(", "),
-    };
+  const tabNames = (panes: number[]) =>
+    [...new Set(panes.map(tabNameOf))].join(", ");
+  const tell = (sign: string, panes: number[]) => {
+    const ids = panes.join();
+    if (told.current[sign]?.ids !== ids)
+      told.current[sign] = { ids, names: tabNames(panes) };
+    return ids && sign + ": " + told.current[sign].names;
+  };
   const renameGroup = (g: { id: number; ids: number[] }) =>
     setRenaming({
       // The tab is the one that still has one of these panes: its first
@@ -1080,10 +1094,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? (id, steps) => void moveGroup(id, steps)
       : undefined,
   );
-  const showGroup = (id: number) => {
-    const tab = groups.find((g) => g.id === id);
-    void change((tab && lastOf(tab.ids)) ?? id);
-  };
   // The sidebar and the strip show the same tabs in the same words.
   const tabOf = (g: (typeof groups)[number]): Tab => {
     const binding = bindings.get(g.id);
@@ -1095,7 +1105,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ],
       current: g === group,
       done: g.ids.some((pane) => finished.includes(pane)),
-      bell: g.ids.some((pane) => bells.has(pane)),
+      bell: g.ids.some((pane) => bells.includes(pane)),
       ended: !!g.ended,
       panes: g.ids.length,
       section: placeOf(g.id),
@@ -1106,12 +1116,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     // The tab in view stays as it is: a click on it can be the first of a
     // double-click, and its footer shows what is done.
     if (id === group?.id) return focus();
-    const panes = groups.find((g) => g.id === id)?.ids;
-    const waiting =
-      panes?.find((pane) => hiddenBells.includes(pane)) ??
-      panes?.find((pane) => finished.includes(pane));
-    if (waiting) void change(waiting);
-    else showGroup(id);
+    const panes = groups.find((g) => g.id === id)?.ids ?? [id];
+    void change(
+      panes.find((pane) => waiting.includes(pane)) ??
+        panes.find((pane) => finished.includes(pane)) ??
+        lastOf(panes) ??
+        id,
+    );
   };
   // A document or an image, read through the pane that named it.
   // It shows only if no other file was asked for, and the preview did not
@@ -1180,7 +1191,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (index)
       return () => {
         const target = groups[Number(index) - 1];
-        if (target) showGroup(target.id);
+        if (target) showTab(target.id);
       };
     switch (id) {
       case "help.shortcuts":
@@ -1219,11 +1230,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ?.focus();
         };
       case "group.previous":
-        return () => showGroup(cycle(groups, group, -1).id);
+        return () => showTab(cycle(groups, group, -1).id);
       case "group.next":
-        return () => showGroup(cycle(groups, group, 1).id);
+        return () => showTab(cycle(groups, group, 1).id);
       case "group.select-last":
-        return () => showGroup(groups[groups.length - 1].id);
+        return () => showTab(groups[groups.length - 1].id);
+      // The key is taken also when nothing waits: on Windows the shell would
+      // read it as Ctrl+U and delete the line that the person types.
+      case "pane.attention":
+        return () => {
+          if (nextWaiting) void change(nextWaiting);
+        };
       case "group.move-up":
       case "group.move-down":
         return (
@@ -1723,7 +1740,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // A pane keeps its terminal after its first time in view, until its
   // session goes away: its scroll position, selection and pictures stay
   // when the person visits another tab or zooms another pane.
-  const inView = zoom ? [active] : group.ids;
   for (const id of inView) kept.add(id);
   for (const id of kept)
     if (!rawGroups.some((g) => g.ids.includes(id))) kept.delete(id);
@@ -1739,11 +1755,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-live="polite"
         aria-atomic="true"
       >
-        {[
-          bells.size && "Needs attention: " + told.current.names,
-          onlyDone.length &&
-            "Done: " + onlyDone.map((id) => "pane " + id).join(", "),
-        ]
+        {[tell("Needs attention", bells), tell("Done", onlyDone)]
           .filter(Boolean)
           .join(". ")}
       </div>
@@ -1853,7 +1865,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               <section
                 data-pane={id}
                 data-focused={id === active}
+                data-waiting={waiting.includes(id) || undefined}
                 aria-label={"Pane " + id}
+                aria-description={
+                  waiting.includes(id) ? "Needs you" : undefined
+                }
                 onFocusCapture={(event) => {
                   if (
                     event.target instanceof HTMLTextAreaElement &&
@@ -2027,31 +2043,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           onClick={() => setBoard({})}
                         />
                       )}{" "}
-                      {hiddenBells.length > 0 && (
+                      {nextWaiting && (
                         <button
                           className="tab-news bell"
                           aria-label={
-                            "Needs attention: " + tabNameOf(hiddenBells[0])
+                            "Needs attention: " + tabNameOf(nextWaiting)
                           }
-                          title={
-                            "Needs attention: " + tabNameOf(hiddenBells[0])
-                          }
+                          aria-keyshortcuts={aria("pane.attention")}
+                          title={`Needs attention: ${tabNameOf(nextWaiting)} (${hint("pane.attention")})`}
                           disabled={switching}
-                          onClick={() => void change(hiddenBells[0])}
+                          onClick={() => void change(nextWaiting)}
                         >
                           <TabBell />
-                          <span>{tabNameOf(hiddenBells[0])}</span>
-                          {ringing.length > 1 && `(${ringing.length})`}
+                          <span>{tabNameOf(nextWaiting)}</span>
+                          {countTabs(waiting) > 1 && `(${countTabs(waiting)})`}
                         </button>
                       )}
                       {onlyDone.length > 0 && (
                         <button
                           className="tab-news"
-                          aria-label={"Done: pane " + onlyDone[0]}
+                          aria-label={"Done: " + tabNames(onlyDone)}
+                          title={"Done: " + tabNames(onlyDone)}
                           disabled={switching}
                           onClick={() => void change(onlyDone[0])}
                         >
-                          Done ({onlyDone.length})
+                          Done ({countTabs(onlyDone)})
                         </button>
                       )}
                       {multiple && zoom && (

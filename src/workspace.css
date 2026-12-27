@@ -182,12 +182,17 @@
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-/* The pane with the keys is at full strength, and the others step back. */
+/* The pane with the keys is at full strength, and the others step back. A
+   pane that needs attention does not, and has a line inside its edge. */
 [data-multiple="true"] [data-pane] {
   transition: opacity 120ms ease-out;
 }
-[data-multiple="true"] [data-pane]:not([data-focused="true"]) {
+[data-multiple="true"] [data-pane]:not([data-focused="true"], [data-waiting]) {
   opacity: 0.72;
+}
+[data-pane][data-waiting] {
+  outline: 2px solid var(--warning);
+  outline-offset: -2px;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {

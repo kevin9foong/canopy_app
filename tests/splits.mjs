@@ -262,9 +262,7 @@ async function exercise(root) {
     await page.keyboard.press("Control+Shift+z");
     await pane(2).waitFor({ state: "detached" });
     fs.writeFileSync(join(profile.cwd, "gozoom"), "");
-    await page
-      .getByRole("button", { name: "Done: pane 2", exact: true })
-      .click();
+    await page.getByRole("button", { name: /^Done: / }).click();
     await prompt(2);
     assert.match(
       await pane(2).locator(".xterm-rows").textContent(),

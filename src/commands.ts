@@ -78,6 +78,12 @@ const specs = {
     mac: ["Cmd+Shift+BracketRight"],
     shared: ["Ctrl+PageDown", "Ctrl+Tab"],
   },
+  "pane.attention": {
+    label: "Next pane that needs you",
+    group: "Workspace",
+    mac: ["Cmd+Shift+U"],
+    other: ["Ctrl+Shift+U"],
+  },
   "group.move-up": {
     label: "Move tab back",
     group: "Workspace",

@@ -227,29 +227,32 @@ export async function tabs(page, origin) {
   );
   await tab("vim notes.md").click();
   await focused(2);
-  // Two panes of one tab are one tab that rang. A new title in that tab does
-  // not make a screen reader say the bell again.
+  // Two panes of one tab are one tab that rang, with the name of the first
+  // one. A new title in that tab does not make a screen reader say the bell
+  // again.
   const said = page.locator(".activity-announcement");
   await page.evaluate(() => {
     window.canopyDesk.bell(1);
     window.canopyDesk.bell(3);
   });
-  await said
-    .getByText("Needs attention: Terminal 1", { exact: true })
-    .waitFor();
+  await said.getByText("Needs attention: app", { exact: true }).waitFor();
   const rung = footer.getByRole("button", { name: /^Needs attention/ });
-  assert.equal(await rung.textContent(), "Terminal 1");
+  assert.equal(await rung.textContent(), "app");
   await page.evaluate(() => {
     window.canopyDesk.title(1, "build 2%");
     window.canopyDesk.title(3, "build 2%");
   });
   await rung.getByText("build 2%").waitFor();
-  assert.equal(await said.textContent(), "Needs attention: Terminal 1");
+  assert.equal(await said.textContent(), "Needs attention: app");
   await page.evaluate(() => {
     window.canopyDesk.title(1, "");
     window.canopyDesk.title(3, "");
   });
+  // The tab opens at the first of the two. The other one still waits, in view.
   await tab("Terminal 1").click();
+  await focused(1);
+  await rung.click();
+  await focused(3);
   await rung.waitFor({ state: "detached" });
   await tab("vim notes.md").click();
   await focused(2);

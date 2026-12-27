@@ -13,6 +13,7 @@ export const rows: Record<string, Row[]> = {
     "window.close",
     "group.previous",
     "group.next",
+    "pane.attention",
     "group.move-up",
     "group.move-down",
     { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "" },

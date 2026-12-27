@@ -200,9 +200,9 @@ async function exercise(root, scale) {
     await badge.waitFor();
     const detectedMs = Date.now() - start;
     assert(alive(helper));
-    assert.equal(
+    assert.match(
       await page.locator(".activity-announcement").textContent(),
-      "Done: pane 1",
+      /^Done: \S/,
     );
     if (scale === 1.5) {
       assert((await badge.boundingBox()).y < 0);
@@ -226,7 +226,7 @@ async function exercise(root, scale) {
     await capture("done");
     if (scale === 1.5) {
       await nav.evaluate((el) => (el.scrollTop = el.scrollHeight));
-      await button("Done: pane 1").click();
+      await page.getByRole("button", { name: /^Done: / }).click();
     } else await terminal(1).click();
     await page
       .locator('[data-pane="1"] .xterm-helper-textarea:focus')

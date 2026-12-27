@@ -243,6 +243,19 @@ async fn check_folder(window: tauri::WebviewWindow, path: String) -> Result<&'st
     .map_err(|e| e.to_string())
 }
 
+/// The folders inside a folder that the person types.
+#[tauri::command]
+async fn list_folders(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<Vec<projects::FolderV1>, String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || projects::folders_in(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// What can come next in the prompt of a task, up to the cursor.
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -976,6 +989,7 @@ fn run() -> anyhow::Result<()> {
             assign_tab,
             choose_folders,
             check_folder,
+            list_folders,
             #[cfg(target_os = "macos")]
             suggest,
             save_task_image,

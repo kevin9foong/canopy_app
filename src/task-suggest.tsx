@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { SuggestionV1, SuggestionsV1 } from "./board-api";
 import { typeAt } from "./task-images";
+import "./suggestions.css";
 
 /** What can come next. The text is the prompt up to the cursor. */
 export type Suggest = (
@@ -27,10 +28,13 @@ export const starts: Record<string, { skill: string; hint: string }> = {
 
 /** The start that all of the texts have in common. */
 export function commonStart(texts: string[]) {
-  let end = 0;
-  while (texts[0][end] && texts.every((text) => text[end] === texts[0][end]))
-    end++;
-  return texts[0].slice(0, end).trimEnd();
+  let start = "";
+  // By character, because half of an emoji is not text.
+  for (const next of texts[0]) {
+    if (!texts.every((text) => text.startsWith(start + next))) break;
+    start += next;
+  }
+  return start.trimEnd();
 }
 
 /** The list under the prompt. An agent's opens while the person types, as in
@@ -158,7 +162,12 @@ export function useSuggestions(
       else close();
     },
     list: open ? (
-      <ul id={id} role="listbox" aria-label="Suggestions">
+      <ul
+        id={id}
+        className="suggestions"
+        role="listbox"
+        aria-label="Suggestions"
+      >
         {open.items.map((item, index) => (
           <li
             key={item.text}

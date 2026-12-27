@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { FolderField, type ListFolders } from "./folder-field";
 import type { ProjectV1 } from "./projects";
 
 export function folderLabel(paths: string[], index: number) {
@@ -24,7 +25,8 @@ export function folderLabel(paths: string[], index: number) {
 const lines = (text: string) =>
   text
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    // A completed path ends with a separator. `/` and `C:\` keep theirs.
+    .map((line) => line.trim().replace(/([^\\/:])[\\/]+$/, "$1"))
     .filter(Boolean);
 
 /** Asks for the name and folders of a project: a new one, or `project`. */
@@ -33,6 +35,7 @@ export function ProjectDialog({
   busy,
   error,
   choose,
+  listFolders,
   close,
   save,
   remove,
@@ -42,6 +45,7 @@ export function ProjectDialog({
   busy: boolean;
   error: string;
   choose?: () => Promise<string[]>;
+  listFolders?: ListFolders;
   close: () => void;
   save: (name: string, folders: string[]) => void;
   remove: () => void;
@@ -151,12 +155,11 @@ export function ProjectDialog({
           </ul>
         )}
         <div className="add-folder">
-          <input
+          <FolderField
             id="project-folders"
-            ref={field}
-            placeholder="Paste a folder path"
-            spellCheck={false}
-            autoComplete="off"
+            field={field}
+            folders={listFolders}
+            placeholder="Type or paste a folder path"
             readOnly={busy}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}

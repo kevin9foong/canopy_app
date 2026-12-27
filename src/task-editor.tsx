@@ -3,6 +3,7 @@ import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
 import { before, followers } from "./flow";
 import { pathWord } from "./drop-paths";
+import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
 import { agentName } from "./task-panel";
 import {
@@ -109,6 +110,7 @@ export type EditorProps = {
   /** What is wrong with a folder, or "" when it can be used. */
   check?: (path: string) => Promise<string>;
   suggest?: Suggest;
+  listFolders?: ListFolders;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
   save: (draft: DraftV1) => Promise<void>;
@@ -130,6 +132,7 @@ export function TaskEditor({
   choose,
   check,
   suggest,
+  listFolders,
   localCodex,
   checkpoint,
   save,
@@ -397,13 +400,13 @@ export function TaskEditor({
         <div className="task-folder">
           <label htmlFor="task-cwd">Folder</label>
           <div>
-            <input
+            <FolderField
               id="task-cwd"
-              ref={cwd}
+              field={cwd}
+              folders={listFolders}
               name="cwd"
               placeholder="Full path of the folder to work in"
               required
-              spellCheck={false}
               defaultValue={old?.cwd || source?.cwd || here || places[0] || "~"}
               aria-invalid={!!folderError}
               aria-describedby={folderError ? "task-cwd-error" : undefined}

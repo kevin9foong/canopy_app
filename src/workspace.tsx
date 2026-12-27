@@ -1640,6 +1640,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           choose={
             manager.chooseFolders && (() => manager.chooseFolders!(false))
           }
+          listFolders={manager.listFolders}
           close={() => showProjectDialog()}
           save={(name, folders) =>
             void apply(
@@ -1760,6 +1761,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             chooseFolders={manager.chooseFolders}
             checkFolder={manager.checkFolder}
             suggest={manager.suggest}
+            listFolders={manager.listFolders}
             projects={projects.projects}
             current={here?.name ?? ""}
             folder={at && here?.folders[at.folder]}

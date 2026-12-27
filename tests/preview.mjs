@@ -590,7 +590,8 @@ export async function preview(page, origin) {
   await close();
 
   // Beside a wide table, code and diagrams have the whole width too, and the
-  // text keeps its own. They do not make the dialog wider.
+  // text keeps its own. A drawing makes the dialog wider as a table does, and
+  // code does not.
   await page.setViewportSize({ width: 1120, height: 720 });
   const parts = [
     prose,
@@ -623,7 +624,12 @@ export async function preview(page, origin) {
       drawing: await width(body.locator(".md-diagram")),
     };
   };
-  const without = await widths(parts, "After the parts.");
+  const chart = await widths(parts, "After the parts.");
+  assert.ok(chart.drawing > 800, `a drawing ${chart.drawing} px wide`);
+  assert.ok(chart.text <= 668, `a line ${chart.text} px wide`);
+  await close();
+  const small = [...parts.slice(0, 8), "  A[Read] --> B[Write]", "```"];
+  const without = await widths(small, "After the small one.");
   assert.ok(without.dialog < 720, `a dialog ${without.dialog} px wide`);
   await close();
   const beside = await widths([...wide, "", ...parts], "After the table.");
@@ -737,6 +743,23 @@ export async function preview(page, origin) {
     ],
     "After the regions.",
   );
+  // Its last row in view fades while there are more rows under it. The line
+  // at its left is as clear at the end as it is in the middle, or not.
+  const ends = async () => {
+    await dialog.evaluate((dialog) =>
+      Promise.all(dialog.getAnimations().map(({ finished }) => finished)),
+    );
+    const { x, y, high } = await table.evaluate((table) => {
+      const { x, y } = table.getBoundingClientRect();
+      return { x, y, high: table.clientHeight };
+    });
+    return !same(await colour(x, y + high - 3), await colour(x, y + high / 2));
+  };
+  assert.equal(await ends(), true, "a table with more rows has no fade");
+  await table.evaluate((table) => (table.scrollTop = table.scrollHeight));
+  await table.locator("xpath=self::*[not(@data-below)]").waitFor();
+  assert.equal(await ends(), false, "a table at its last row fades");
+  await table.evaluate((table) => (table.scrollTop = 0));
   await table.hover();
   await page.mouse.wheel(4000, 0);
   await page.waitForFunction(() => {

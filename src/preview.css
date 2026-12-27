@@ -3,7 +3,7 @@
   --raised: var(--box);
   --line: #3a414d;
   /* The text of a document keeps this width. The dialog is wider only for a
-     table that needs it. */
+     table or a drawing that needs it. */
   --text: 668px;
   box-sizing: border-box;
   width: fit-content;
@@ -166,9 +166,9 @@
 .preview-body > :not(.md-table-block, .md-code, .md-diagram) {
   max-width: var(--text);
 }
-/* Code and diagrams take the width that a table gave to the dialog. They do
-   not make it wider. */
-.preview-body > :is(.md-code, .md-diagram) {
+/* Code takes the width that a table or a drawing gave to the dialog. It does
+   not make it wider, and nor does the text of a diagram before it is drawn. */
+.preview-body > .md-code:not(:has(> img)) {
   width: 0;
   min-width: 100%;
   box-sizing: border-box;
@@ -327,6 +327,7 @@
 :is(.md-table, .md-code pre) {
   --before: 0px;
   --after: 0px;
+  --below: 0px;
 }
 .md-table {
   isolation: isolate;
@@ -351,18 +352,29 @@
 :is(.md-table, .md-code pre)[data-after] {
   --after: 48px;
 }
-:is(.md-table, .md-code pre):is([data-before], [data-after]):not(
+.md-table[data-below] {
+  --below: 48px;
+}
+:is(.md-table, .md-code pre):is([data-before], [data-after], [data-below]):not(
     :focus-visible
   ) {
-  mask-image: linear-gradient(
-    to right,
-    #000 var(--first, 0px),
-    transparent var(--first, 0px),
-    #000 calc(var(--first, 0px) + var(--before)),
-    #000 calc(100% - var(--bar, 0px) - var(--after)),
-    transparent calc(100% - var(--bar, 0px)),
-    #000 calc(100% - var(--bar, 0px))
-  );
+  mask-image:
+    linear-gradient(
+      to right,
+      #000 var(--first, 0px),
+      transparent var(--first, 0px),
+      #000 calc(var(--first, 0px) + var(--before)),
+      #000 calc(100% - var(--bar, 0px) - var(--after)),
+      transparent calc(100% - var(--bar, 0px)),
+      #000 calc(100% - var(--bar, 0px))
+    ),
+    linear-gradient(
+      to top,
+      #000 var(--foot, 0px),
+      transparent var(--foot, 0px),
+      #000 calc(var(--foot, 0px) + var(--below))
+    );
+  mask-composite: intersect;
 }
 /* A cell that stays in view takes its lines with it only when they are its
    own. */

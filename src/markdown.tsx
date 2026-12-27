@@ -386,6 +386,7 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
       size("--first", kept ? name.offsetWidth : 0);
       size("--head", name.offsetHeight);
       size("--bar", box.offsetWidth - box.clientWidth);
+      size("--foot", box.offsetHeight - box.clientHeight);
       box.scrollTo(scrollLeft, scrollTop);
       look(box);
     };

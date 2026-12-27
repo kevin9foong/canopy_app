@@ -31,7 +31,6 @@
   .pane-menu hr {
     border-color: var(--divider);
   }
-  .workspace nav button:hover,
   .workspace footer button:hover,
   .empty-window button:hover,
   .pane-confirm button:not(.plain):hover,
@@ -42,8 +41,6 @@
   }
   /* The current row has the look of the current tab in the strip. */
   .workspace nav button[aria-current] {
-    background: #fff;
-    color: var(--ink);
     box-shadow: inset 0 0 0 1px var(--divider);
   }
   footer button:hover,
@@ -58,17 +55,14 @@
   main.ended::after {
     color: var(--muted);
   }
-  .workspace nav span,
   footer [data-state="Connection lost"],
   footer [data-state="Session ended"] {
     color: var(--warning);
   }
-  .workspace footer button.new-output,
-  .workspace nav .new-output {
+  .workspace footer button.new-output {
     color: var(--success);
   }
-  .workspace footer button.new-output.bell,
-  .workspace nav .new-output.bell {
+  .workspace footer button.new-output.bell {
     color: var(--warning);
   }
   .workspace footer button.zoom[aria-pressed="true"] {

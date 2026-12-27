@@ -78,6 +78,7 @@ async function exercise(root) {
   }
 
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const terminal = (id) => page.locator(`nav [data-tab="${id}"]`);
   const capture = (name) =>
     page.screenshot({ path: join(evidence, "multiplex-" + name + ".png") });
   const send = async (command) => {
@@ -168,8 +169,8 @@ async function exercise(root) {
       () => fs.existsSync(ready) && Number(fs.readFileSync(ready, "utf8")),
     );
     await button("New tab").click();
-    await button("Terminal 1").waitFor();
-    await button("Terminal 2").waitFor();
+    await terminal(1).waitFor();
+    await terminal(2).waitFor();
     await probe(second);
     assert.equal(new Set([app.pid, first.pid, second.pid]).size, 3);
     fs.writeFileSync(join(profile.cwd, "gohidden"), "");
@@ -177,7 +178,7 @@ async function exercise(root) {
     await prompt(second);
     await capture("sidebar");
 
-    await button("Terminal 1").click();
+    await terminal(1).click();
     await prompt(first);
     const grid = await page.locator(".xterm-rows").textContent();
     assert.match(
@@ -186,7 +187,7 @@ async function exercise(root) {
     );
     await probe(first);
     await button("Toggle sidebar").click();
-    await button("Terminal 1").waitFor({ state: "hidden" });
+    await terminal(1).waitFor({ state: "hidden" });
     await prompt(first);
     await capture("collapsed");
     await page.keyboard.press("Control+PageDown");
@@ -194,7 +195,7 @@ async function exercise(root) {
     await page.keyboard.press("Control+PageUp");
     await probe(first);
     await button("Toggle sidebar").click();
-    await button("Terminal 2").click();
+    await terminal(2).click();
     await probe(second);
 
     execFileSync(
@@ -212,17 +213,14 @@ async function exercise(root) {
     assert.equal(reopen.exitCode, 0);
     await connect(app);
     await probe(second);
-    assert.equal(
-      await button("Terminal 2").getAttribute("aria-current"),
-      "true",
-    );
+    assert.equal(await terminal(2).getAttribute("aria-current"), "true");
     await capture("reopened");
-    await button("Terminal 1").click();
+    await terminal(1).click();
     await probe(first);
     await send("exit");
     await until("first shell exit", () => !alive(first.pid));
     await page.locator('[role="status"][data-state="Session ended"]').waitFor();
-    await button("Terminal 2").click();
+    await terminal(2).click();
     await probe(second);
     const original = await page.evaluate(() =>
       window.__TAURI_INTERNALS__.invoke("terminal", {
@@ -231,7 +229,7 @@ async function exercise(root) {
     );
     assert.deepEqual(original, { kind: "ended" });
     await page.keyboard.press("Control+Shift+t");
-    await button("Terminal 3").waitFor();
+    await terminal(3).waitFor();
     await probe(third);
     assert.notEqual(third.pid, second.pid);
     assert(alive(second.pid));

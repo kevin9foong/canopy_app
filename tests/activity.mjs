@@ -80,11 +80,11 @@ async function exercise(root, scale) {
     assert(display.reducedMotion);
 
     const button = (name) => page.getByRole("button", { name, exact: true });
-    const terminal = (id) => button("Terminal " + id);
+    const terminal = (id) => page.locator(`nav [data-tab="${id}"]`);
     const dialog = page.getByRole("dialog");
     const nav = page.getByRole("navigation");
     const flagged = nav.locator('button[aria-description*="New output"]');
-    const badge = terminal(1).getByText("New", { exact: true });
+    const badge = terminal(1).locator(".tab-activity");
     async function capture(name) {
       const visible = (await page.locator("body").innerText()).replace(
         /\s/g,
@@ -167,10 +167,7 @@ async function exercise(root, scale) {
     await addProject("Backlog", "");
     await nav.getByText("No folders", { exact: true }).scrollIntoViewIfNeeded();
     await button("Open " + folder).waitFor();
-    assert.equal(
-      await nav.getByRole("button", { name: /^Terminal \d+$/ }).count(),
-      1,
-    );
+    assert.equal(await nav.locator("[data-tab]").count(), 1);
     await capture("projects");
 
     await terminal(1).click();
@@ -187,16 +184,13 @@ async function exercise(root, scale) {
     }
     assert.equal(new Set(pids).size, 20);
     assert(pids.every(alive) && alive(helper));
-    assert.equal(
-      await nav.getByRole("button", { name: /^Terminal \d+$/ }).count(),
-      20,
-    );
+    assert.equal(await nav.locator("[data-tab]").count(), 20);
     assert.equal(await terminal(20).getAttribute("aria-current"), "true");
     if (scale === 1.5)
       await nav.evaluate((el) => (el.scrollTop = el.scrollHeight));
     await delay(1500);
     assert.equal(await flagged.count(), 0);
-    assert.equal(await nav.getByText("New", { exact: true }).count(), 0);
+    assert.equal(await nav.locator(".tab-activity").count(), 0);
     assert.equal(await page.locator('[data-pane="1"]').count(), 0);
     const start = Date.now();
     fs.writeFileSync(join(profile.cwd, "goactivity"), "");
@@ -217,7 +211,7 @@ async function exercise(root, scale) {
       await capture("offscreen");
     }
     assert.equal(await flagged.count(), 1);
-    assert.equal(await nav.getByText("New", { exact: true }).count(), 1);
+    assert.equal(await nav.locator(".tab-activity").count(), 1);
     await badge.scrollIntoViewIfNeeded();
     assert(
       await badge.evaluate((el) => {

@@ -201,6 +201,26 @@ async fn delete_project(window: tauri::WebviewWindow, id: u32) -> Result<WindowS
     .map_err(|e| e.to_string())
 }
 
+/// Puts the tab of a pane in a project, or in none.
+#[tauri::command]
+async fn assign_tab(
+    window: tauri::WebviewWindow,
+    id: u32,
+    project: Option<u32>,
+    folder: Option<u32>,
+) -> Result<WindowStateV1, String> {
+    let owner = authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let to = project.map(|project| (project, folder));
+        let result = window.state::<Registry>().assign(owner, id, to);
+        window.state::<Recovery>().changed();
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn choose_folders(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
     authorize(&window)?;
@@ -835,6 +855,7 @@ fn run() -> anyhow::Result<()> {
             project_action,
             edit_project,
             delete_project,
+            assign_tab,
             choose_folders,
             board_action,
             queue_action,

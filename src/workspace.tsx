@@ -21,6 +21,7 @@ import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
 import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
 import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
+import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
@@ -526,6 +527,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       | ProjectActionV1
       | { kind: "edit"; id: number; name: string; folders: string[] }
       | { kind: "delete"; id: number }
+      | {
+          kind: "assign";
+          id: number;
+          project: number | null;
+          folder: number | null;
+        }
       | { kind: "reorder"; id: number; step: number }
       | { kind: "reopen" },
     maximize = false,
@@ -579,7 +586,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 )
               : action.kind === "delete"
                 ? await manager.deleteProject!(action.id)
-                : await manager.apply(action as ActionV1);
+                : action.kind === "assign"
+                  ? await manager.assignTab!(
+                      action.id,
+                      action.project,
+                      action.folder,
+                    )
+                  : await manager.apply(action as ActionV1);
       if (["add", "edit", "delete"].includes(action.kind))
         setProjectDialog(undefined);
       if (action.kind !== "select" && manager.projects) {
@@ -610,7 +623,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void refreshTitles();
     } catch (reason) {
       setError(
-        ["add", "open", "edit", "delete"].includes(action.kind)
+        ["add", "open", "edit", "delete", "assign"].includes(action.kind)
           ? String(reason)
           : String(reason).includes("window unavailable")
             ? "Pane moved. Reopen Canopy to recover its window."
@@ -991,6 +1004,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
+  const { held, row: dragRow } = useTabDrag(
+    groups.map((g) => g.id),
+    native && manager.assignTab && !switching
+      ? (id, { project = null, folder = null }) =>
+          void apply({ kind: "assign", id, project, folder })
+      : undefined,
+  );
+  const over = held?.over;
   const showGroup = (id: number) => {
     const tab = groups.find((g) => g.id === id);
     void change((tab && lastOf(tab.ids)) ?? id);
@@ -1273,6 +1294,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     <nav
       aria-label="Terminals"
       aria-keyshortcuts="Control+PageUp Control+PageDown"
+      data-dragging={!!held || undefined}
     >
       {manager.project && (
         <button
@@ -1288,7 +1310,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         </button>
       )}
       {listed.map(({ project, groups }) => (
-        <div key={project?.id ?? "scratch"} className="project-section">
+        <div
+          key={project?.id ?? "scratch"}
+          className="project-section"
+          data-project={project?.id ?? ""}
+          data-drop={
+            (over &&
+              over.project === project?.id &&
+              over.folder === undefined) ||
+            undefined
+          }
+        >
           <div className="project-heading">
             <h2 title={project?.name}>
               {project?.name ??
@@ -1324,6 +1356,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 title={path}
                 aria-label={"Open " + label}
                 className="open-folder"
+                data-folder={folder}
+                data-drop={
+                  (over?.project === project.id && over.folder === folder) ||
+                  undefined
+                }
                 disabled={switching}
                 onClick={() =>
                   void apply({ kind: "open", project: project.id, folder })
@@ -1352,9 +1389,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 ? project.folders[folder]
                 : undefined;
             return (
-              <div key={id} className="terminal-row">
+              <div
+                key={id}
+                className="terminal-row"
+                data-held={held?.id === id || undefined}
+              >
                 <button
                   ref={id === group?.id ? selected : null}
+                  {...dragRow(id, label, {
+                    project: project?.id,
+                    folder: bindings.get(id)?.folder,
+                  })}
                   aria-current={id === group?.id ? "true" : undefined}
                   aria-label={`Terminal ${id}`}
                   aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
@@ -1674,6 +1719,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         />
       )}
       {expanded && sidebar}
+      {held && (
+        <div
+          className="dragged-tab"
+          aria-hidden="true"
+          style={{ translate: `${held.x + 12}px ${held.y + 8}px` }}
+        >
+          {held.label}
+        </div>
+      )}
       {projectQuestion}
       <div className="pane-area" data-multiple={multiple && !zoom}>
         {footer && (

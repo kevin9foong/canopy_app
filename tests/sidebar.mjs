@@ -97,10 +97,10 @@ export async function sidebar(page, origin) {
   // A project dialog has the keys while it is open.
   const dialog = page.getByRole("dialog");
   await nav.getByRole("button", { name: "New project…" }).click();
-  await dialog.getByLabel("Project name").fill("Borealis");
+  await dialog.getByLabel("Name", { exact: true }).fill("Borealis");
   await press("Meta+t");
   assert.equal((await desk("state")).groups.length, 0);
-  await dialog.getByRole("button", { name: "Create project" }).click();
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await nav.getByRole("button", { name: "Edit project Borealis" }).click();
   await dialog.getByRole("button", { name: "Delete project…" }).click();
@@ -121,9 +121,104 @@ export async function sidebar(page, origin) {
       .isVisible(),
   );
 
+  // A tab goes to a project when its row is dragged there. The place where it
+  // would go has a line, and the click at the end does not select the tab.
+  await desk("addProject", "Borealis", ["/code/api", "/code/docs"]);
+  await desk("addProject", "Bare", []);
+  await press("Meta+t");
+  await focused(5);
+  const section = (name) =>
+    nav
+      .locator(".project-section")
+      .filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const within = (name) =>
+    section(name)
+      .getByRole("button", { name: /^Terminal \d+$/ })
+      .evaluateAll((nodes) => nodes.map((node) => node.ariaLabel));
+  const folder = (name) => nav.getByRole("button", { name: "Open " + name });
+  const binding = async (id) =>
+    page.evaluate(
+      async (id) =>
+        (await window.canopyDesk.bindings()).find((b) => b.id === id)?.folder,
+      id,
+    );
+  const drag = async (id, target) => {
+    const from = await row(id).boundingBox();
+    const to = await target.boundingBox();
+    await page.mouse.move(from.x + 20, from.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 24, from.y + 24);
+    await page.mouse.move(to.x + 30, to.y + 10, { steps: 4 });
+  };
+  const marked = () =>
+    nav.locator("[data-drop]").evaluateAll((nodes) => nodes.length);
+  const ghost = page.locator(".dragged-tab");
+
+  await row(4).click();
+  await focused(4);
+  await drag(5, folder("docs"));
+  assert.equal(await ghost.textContent(), "Terminal 5");
+  assert.match(
+    await ghost.evaluate((node) => getComputedStyle(node).backgroundColor),
+    /^rgb\(/,
+  );
+  assert.equal(await folder("docs").getAttribute("data-drop"), "true");
+  assert.equal(await marked(), 1);
+  await page.mouse.up();
+  await section("Borealis").getByLabel("Terminal 5", { exact: true }).waitFor();
+  assert.equal(await binding(5), 1);
+  assert.equal(await ghost.count(), 0);
+  assert.equal(await row(4).getAttribute("aria-current"), "true");
+  await focused(4);
+
+  // Escape and a release outside the sidebar leave it where it is. So does
+  // the project that it is in.
+  await drag(5, section("Atlas").getByRole("heading"));
+  assert.equal(await marked(), 1);
+  await press("Escape");
+  assert.equal(await ghost.count(), 0);
+  await page.mouse.up();
+  await drag(5, page.locator(".pane-area"));
+  assert.equal(await marked(), 0);
+  await page.mouse.up();
+  await drag(5, section("Borealis").getByRole("heading"));
+  assert.equal(await marked(), 0);
+  await page.mouse.up();
+  assert.deepEqual(await within("Borealis"), ["Terminal 5"]);
+  assert.equal(await binding(5), 1);
+
+  // A project with no folder takes the tab, with the folder of its shell.
+  // It is below the end of the list here: the list scrolls to it while the
+  // tab is held at the edge.
+  await page.setViewportSize({ width: 1120, height: 330 });
+  await row(5).evaluate((node) => node.scrollIntoView({ block: "end" }));
+  const bare = section("Bare").getByRole("heading");
+  const edge = await nav.boundingBox();
+  const bottom = edge.y + edge.height;
+  assert.ok((await bare.boundingBox()).y > bottom);
+  const held = await row(5).boundingBox();
+  await page.mouse.move(held.x + 20, held.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(held.x + 24, bottom - 12, { steps: 4 });
+  await section("Bare").and(page.locator("[data-drop]")).waitFor();
+  assert.ok((await bare.boundingBox()).y < bottom);
+  await page.mouse.up();
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await section("Bare").getByLabel("Terminal 5", { exact: true }).waitFor();
+  await section("Bare").getByRole("button", { name: "Open here" }).waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+
+  // Scratch takes it out of its project, and a plain click still selects.
+  await drag(5, section("Scratch").getByRole("heading"));
+  await page.mouse.up();
+  await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
+  assert.deepEqual(await within("Borealis"), []);
+  await row(5).click();
+  await focused(5);
+
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);
   console.log(
-    "Browser passed closing a tab from the sidebar, and the sidebar with no tab",
+    "Browser passed closing a tab from the sidebar, the sidebar with no tab, and dragging a tab to a project",
   );
 }

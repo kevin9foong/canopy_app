@@ -145,12 +145,10 @@ async function exercise(root, scale) {
     }
     async function addProject(name, path) {
       await button("New project…").click();
-      await dialog.getByRole("textbox", { name: "Project name" }).fill(name);
+      await dialog.getByRole("textbox", { name: "Name" }).fill(name);
       if (path)
-        await dialog
-          .getByRole("textbox", { name: "Repository folders" })
-          .fill(path);
-      await button("Create project").click();
+        await dialog.getByRole("textbox", { name: "Folders" }).fill(path);
+      await button("Create").click();
       await dialog.waitFor({ state: "hidden" });
       await nav.getByRole("heading", { name, exact: true }).waitFor();
     }

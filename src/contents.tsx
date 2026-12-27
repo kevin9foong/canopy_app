@@ -8,9 +8,10 @@ const headingsIn = (body: HTMLElement | null) => [
   ...(body?.querySelectorAll<HTMLElement>("[data-depth]") ?? []),
 ];
 
-/** The heading of the part that is at the top of a document. */
+/** The heading of the part at the top of a document. One line of the part before it
+ * can still be in view. */
 const reading = (body: HTMLElement, headings: HTMLElement[]) => {
-  const top = body.getBoundingClientRect().top + 24;
+  const top = body.getBoundingClientRect().top + 48;
   return headings
     .filter((heading) => heading.getBoundingClientRect().top <= top)
     .at(-1);

@@ -173,8 +173,7 @@ export async function enlarge(page, origin, capture) {
   await terminal.waitFor({ state: "attached" });
 
   // A drawing that is higher than the window opens larger than it is in the
-  // document, at the middle of its top. The percentage then goes to the whole
-  // of it.
+  // document, at its top. The percentage then goes to the whole of it.
   await page.setViewportSize({ width: 640, height: 480 });
   await show([
     "# Steps",
@@ -198,21 +197,34 @@ export async function enlarge(page, origin, capture) {
   );
   const around = await room();
   near(larger.y, around.y, 1, "top of the drawing");
-  const [middle] = await scroll();
-  near(
-    middle,
-    Math.max(0, larger.width - around.width) / 2,
-    8,
-    "middle of the drawing",
-  );
   await zoom.click();
   await fills();
   assert.ok((await box()).width < inDocument);
   await shut();
-  await page.setViewportSize(size);
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });
+  // A wide one opens where it starts: a chart that runs down at the middle,
+  // and one that runs to the right at its left side.
+  const tree = ["flowchart TD", "  A[Start] --> B & C & D & E & F & G & H & I"];
+  for (const [chart, start] of [
+    [tree, 0.5],
+    [wide, 0],
+  ]) {
+    await show(["# Chart", "", "```mermaid", ...chart, "```", "", "The end"]);
+    await drawing.waitFor();
+    await drawing.click();
+    await viewer.waitFor();
+    await ready();
+    const hidden = (await box()).width - (await room()).width;
+    assert.ok(hidden > 100, `${hidden} px out of view`);
+    near((await scroll())[0], hidden * start, 8, `start of ${chart[0]}`);
+    await shut();
+    await page.keyboard.press("Escape");
+    await preview.waitFor({ state: "detached" });
+    await terminal.waitFor({ state: "attached" });
+  }
+  await page.setViewportSize(size);
 
   // An image of a document is a button. One in a link opens the link.
   await page.evaluate(

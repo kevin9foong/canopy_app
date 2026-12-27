@@ -13,6 +13,7 @@ mod launch;
 mod layout;
 mod links;
 mod managed;
+mod picker;
 mod power;
 mod progress;
 mod projects;
@@ -203,6 +204,12 @@ async fn delete_project(window: tauri::WebviewWindow, id: u32) -> Result<WindowS
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn choose_folders(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
+    authorize(&window)?;
+    picker::folders(window).await
 }
 
 #[tauri::command]
@@ -833,6 +840,7 @@ fn run() -> anyhow::Result<()> {
             project_action,
             edit_project,
             delete_project,
+            choose_folders,
             board_action,
             queue_action,
             managed::managed_action,

@@ -665,8 +665,13 @@ export function App({
     node.addEventListener("keydown", onShortcut, true);
     // A program that finds its old size again draws nothing, and the rows that
     // the terminal dropped in between stay wrong. Let a size settle first.
+    // A pane that comes into view takes its size at once.
     let settling: number | undefined;
+    let visible = false;
     const observer = new ResizeObserver(() => {
+      const wasVisible = visible;
+      visible = node.clientWidth > 0;
+      if (!wasVisible) return resize();
       settling ??= window.setTimeout(() => {
         settling = undefined;
         resize();

@@ -252,6 +252,31 @@ export async function panes(page, origin) {
         before,
       );
     },
+    // A size that comes later moves the text under a person who scrolls first.
+    async "a pane that comes back takes its new size at once"() {
+      await open();
+      const count = () =>
+        page.locator('[data-pane="1"] .xterm-rows > div').count();
+      const before = await count();
+      await press("Meta+t");
+      await focused(2);
+      const size = page.viewportSize();
+      try {
+        await page.setViewportSize({ ...size, height: size.height - 90 });
+        await settle();
+        const back = await tab(0).evaluate(async (node) => {
+          node.click();
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+          return document.querySelector('[data-pane="1"] .xterm-rows')
+            .childElementCount;
+        });
+        await settle();
+        assert.ok(back < before, `${back} rows, ${before} before`);
+        assert.equal(back, await count());
+      } finally {
+        await page.setViewportSize(size);
+      }
+    },
     // A click on a part of the window that takes no keyboard gives it back
     // to the terminal, so that typing is not lost.
     async "a pane that comes back with a new size on a busy page follows its output"() {

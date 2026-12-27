@@ -568,7 +568,6 @@ impl Grid {
         self.held &= !all || self.pictures.inside;
         // The frames of a picture that waited are one piece of news.
         if all {
-            self.control.status.seen();
             self.bell = false;
         }
         ReplyV1::Frame {
@@ -577,6 +576,13 @@ impl Grid {
             cols,
             reset: pending.is_none(),
             bytes,
+        }
+    }
+
+    /// The pane has the keyboard, so a person sees what it has read.
+    fn look(&mut self) {
+        if self.seen && self.read == self.seq {
+            self.control.status.seen();
         }
     }
 
@@ -920,10 +926,16 @@ impl Session {
         &self.started
     }
 
-    /// Work in this live session ended and no view has shown it since. Output
-    /// alone is not news: a program prints all the time while it works.
+    /// Work in this live session ended, and its pane did not have the keyboard
+    /// since. Output alone is not news: a program prints all the time while it
+    /// works.
     pub fn has_done(&self) -> bool {
         self.grid.lock().unwrap().has_done()
+    }
+
+    /// The pane of this session has the keyboard.
+    pub fn look(&self) {
+        self.grid.lock().unwrap().look();
     }
 
     /// A program waits for a person, or rang the bell and no view has read
@@ -1310,19 +1322,25 @@ fn a_pane_reads_a_whole_picture_from_a_real_shell() -> Result<()> {
 }
 
 #[test]
-fn done_stays_until_a_frame_is_read() {
+fn done_stays_until_its_pane_has_read_it_and_has_the_keyboard() {
     let done = b"\x1b]7501;state=done\x07";
     let mut g = Grid::new(10, 40);
     g.push(done);
+    // The pane has the keyboard, but did not draw the news yet.
+    g.look();
     assert!(g.has_done());
-    assert!(matches!(
-        g.read(Some(0)),
-        ReplyV1::Frame { reset: false, .. }
-    ));
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    // A pane beside the keyboard draws it, and a person can miss it there.
+    assert!(g.has_done());
+    g.look();
     assert!(!g.has_done());
     g.push(done);
+    g.look();
     assert!(g.has_done());
-    assert!(matches!(g.read(None), ReplyV1::Frame { reset: true, .. }));
+    g.read(Some(seq));
+    g.look();
     assert!(!g.has_done());
 }
 
@@ -1571,6 +1589,7 @@ fn a_picture_in_frames_is_news_until_its_last_frame() {
     assert_eq!(bytes.len(), FRAME);
     assert!(g.has_done() && g.has_bell());
     g.read(Some(seq));
+    g.look();
     assert!(!g.has_done() && !g.has_bell());
 }
 

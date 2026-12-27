@@ -54,7 +54,10 @@ export async function waiting(page, origin) {
   );
   assert.deepEqual(await look(1), { opacity: "1", line: "solid" });
   assert.equal((await look(2)).line, "none");
-  assert.equal(await pane(1).getAttribute("aria-description"), "Needs you");
+  assert.equal(
+    await pane(1).getAttribute("aria-description"),
+    "Needs attention",
+  );
   assert.equal(await said.textContent(), needs + "Fix the refund webhook");
   assert.equal(await strip.locator(".tab-bell").count(), 1);
   assert.equal(await tab("Add idempotency keys").count(), 1);
@@ -95,7 +98,11 @@ export async function waiting(page, origin) {
     await desk("title", id, name);
   }
   for (const id of [1, 3, 4]) await desk("bell", id);
-  await bell.getByText("(3)").waitFor();
+  await bell.getByText("+2").waitFor();
+  assert.equal(
+    await bell.getAttribute("aria-label"),
+    needs + "Fix the refund webhook and 2 more",
+  );
   const visit = async (go, id) => {
     await go();
     await focused(id);
@@ -156,6 +163,39 @@ export async function waiting(page, origin) {
   assert.equal(await said.textContent(), "Done: API, Port Button to tokens");
   await done.click();
   await focused(1);
+
+  // Agents side by side: each one that is done has a dot in its pane, and the
+  // footer counts them. A visit takes the dot away. One that waits says that
+  // alone.
+  const dot = (id) =>
+    pane(id).evaluate((node) => {
+      const { content, borderColor } = getComputedStyle(node, "::after");
+      return content === "none" ? "none" : borderColor;
+    });
+  await start("?platform=mac&titlebar#tabs");
+  for (const [id, keys] of [
+    [2, "Meta+d"],
+    [3, "Meta+Shift+d"],
+    [4, "Meta+d"],
+  ]) {
+    await press(keys);
+    await focused(id);
+  }
+  assert.equal(await dot(1), "none");
+  await desk("done", 1);
+  await done.getByText("Done (1)", { exact: true }).waitFor();
+  assert.equal(await dot(1), "rgb(131, 212, 172)");
+  assert.equal(await dot(2), "none");
+  assert.equal(await pane(1).getAttribute("aria-description"), "Done");
+  await desk("done", 3);
+  await done.getByText("Done (2)", { exact: true }).waitFor();
+  await desk("bell", 3);
+  await done.getByText("Done (1)", { exact: true }).waitFor();
+  assert.equal(await dot(3), "none");
+  await done.click();
+  await focused(1);
+  await done.waitFor({ state: "detached" });
+  assert.equal(await dot(1), "none");
 
   // With no agent that waits, the key does nothing. It never reaches the
   // shell, where Ctrl+U deletes the line that the person typed.

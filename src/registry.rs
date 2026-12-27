@@ -447,6 +447,11 @@ impl State {
     fn snapshot(mut self, window: u32) -> Result<WindowStateV1> {
         let windows = self.windows.keys().copied().collect();
         let local = self.windows.remove(&window).context("unknown window")?;
+        // The pane that gets the keyboard can have read its news before.
+        let typed_in = self.sessions.get(&local.active);
+        if let Some(session) = typed_in.and_then(|entry| entry.session.as_ref()) {
+            session.look();
+        }
         let sessions = self
             .sessions
             .into_iter()
@@ -846,11 +851,21 @@ impl Registry {
         } else {
             None
         };
-        match (&entry.session, request) {
-            (Some(session), request) => session.handle(request),
-            (None, RequestV1::Read { .. }) => Ok(ReplyV1::Ended),
+        let reads = matches!(request, RequestV1::Read { .. });
+        let reply = match (&entry.session, request) {
+            (Some(session), request) => session.handle(request)?,
+            (None, RequestV1::Read { .. }) => ReplyV1::Ended,
             (None, _) => anyhow::bail!("session ended"),
+        };
+        // Work that ends is news in each pane without the keyboard, also when
+        // that pane is in view.
+        let state = self.state.lock().unwrap();
+        let typed_in = state.window(window).is_ok_and(|w| w.active == id);
+        drop(state);
+        if let Some(session) = entry.session.as_ref().filter(|_| reads && typed_in) {
+            session.look();
         }
+        Ok(reply)
     }
 
     pub(crate) fn output_watch(
@@ -2409,6 +2424,57 @@ fn restored_panes_return_to_their_folders() -> Result<()> {
     assert_eq!(folder(&restored, tab), Some(root.clone()));
     restored.shutdown();
     std::fs::remove_dir(&root)?;
+    Ok(())
+}
+
+// Two agents side by side: the end of the work of one is news until its pane
+// has the keyboard, also when the pane is in view and draws it.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn done_in_a_pane_beside_the_keyboard_is_news_until_a_person_goes_there() -> Result<()> {
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    registry.apply(
+        1,
+        ActionV1::Create {
+            target: Some(1),
+            axis: Some("x".into()),
+        },
+    )?;
+    // The pane reads all of its output, as a pane in view does.
+    let finish = |id: u32, turn: &str| -> Result<()> {
+        let data = format!("printf '\\033]7501;state=done\\007%s-%s\\n' over {turn}\n");
+        registry.route(1, id, RequestV1::Input { data })?;
+        let start = Instant::now();
+        loop {
+            let read = RequestV1::Read { after: None };
+            let ReplyV1::Frame { bytes, .. } = registry.route(1, id, read)? else {
+                anyhow::bail!("the shell ended");
+            };
+            if String::from_utf8_lossy(&bytes).contains(&format!("over-{turn}")) {
+                return Ok(());
+            }
+            ensure!(start.elapsed().as_secs() < 10, "the shell printed nothing");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let done = || -> Result<Vec<u32>> {
+        let sessions = registry.list(1)?.sessions.into_iter();
+        Ok(sessions
+            .filter(|s| s.done.is_some())
+            .map(|s| s.id)
+            .collect())
+    };
+    finish(1, "one")?;
+    assert_eq!(done()?, [1]);
+    registry.apply(1, ActionV1::Select { id: 1 })?;
+    assert!(done()?.is_empty());
+    // Work that ends under the keyboard is no news later.
+    finish(1, "two")?;
+    registry.apply(1, ActionV1::Select { id: 2 })?;
+    assert!(done()?.is_empty());
     Ok(())
 }
 

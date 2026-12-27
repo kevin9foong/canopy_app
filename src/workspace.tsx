@@ -273,11 +273,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const done = new Set(
     catalog?.sessions.filter((s) => s.done && !s.ended).map((s) => s.id),
   );
-  const finished = groups.flatMap((g) =>
-    g === group && !zoom
-      ? []
-      : g.ids.filter((id) => id !== active && done.has(id)),
-  );
+  const order = groups.flatMap((g) => g.ids);
+  const finished = order.filter((id) => id !== active && done.has(id));
   // A pane without the keyboard that needs attention, as the runtime reports
   // it, and a bell in any pane while this window was behind another app.
   const [rang, setRang] = useState<ReadonlySet<number>>(new Set());
@@ -303,7 +300,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setRang((current) => new Set(current).add(id));
     attention();
   };
-  const order = groups.flatMap((g) => g.ids);
   const waiting = order.filter(
     (id) =>
       id !== active &&
@@ -320,8 +316,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const onlyDone = finished.filter((id) => !waiting.includes(id));
   // A pane in view asks for attention itself, in `ring`.
   const heard = waiting.filter((id) => !inView.includes(id)).join();
-  const countTabs = (ids: number[]) =>
-    groups.filter((g) => g.ids.some((id) => ids.includes(id))).length;
+  // A tab counts one time. In the tab in view, each pane counts.
+  const count = (ids: number[]) =>
+    groups
+      .flatMap((g) => (g === group ? g.ids.map((id) => [id]) : [g.ids]))
+      .filter((panes) => panes.some((id) => ids.includes(id))).length;
   // A screen reader hears a sign one time, with the names that the tabs had
   // then. A program can change its title each second.
   const told = useRef<Record<string, { ids: string; names: string }>>({});
@@ -1006,6 +1005,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? labelOf(tab, tab === group ? pane : undefined).label
       : "Terminal " + pane;
   };
+  // How many more need attention than the one that the footer names.
+  const others = count(waiting) - 1;
+  const more = others > 0 ? ` and ${others} more` : "";
   const tabNames = (panes: number[]) =>
     [...new Set(panes.map(tabNameOf))].join(", ");
   const tell = (sign: string, panes: number[]) => {
@@ -1866,9 +1868,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 data-pane={id}
                 data-focused={id === active}
                 data-waiting={waiting.includes(id) || undefined}
+                data-done={onlyDone.includes(id) || undefined}
                 aria-label={"Pane " + id}
                 aria-description={
-                  waiting.includes(id) ? "Needs you" : undefined
+                  waiting.includes(id)
+                    ? "Needs attention"
+                    : onlyDone.includes(id)
+                      ? "Done"
+                      : undefined
                 }
                 onFocusCapture={(event) => {
                   if (
@@ -2047,16 +2054,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         <button
                           className="tab-news bell"
                           aria-label={
-                            "Needs attention: " + tabNameOf(nextWaiting)
+                            "Needs attention: " + tabNameOf(nextWaiting) + more
                           }
                           aria-keyshortcuts={aria("pane.attention")}
-                          title={`Needs attention: ${tabNameOf(nextWaiting)} (${hint("pane.attention")})`}
+                          title={`Needs attention: ${tabNameOf(nextWaiting)}${more} (${hint("pane.attention")})`}
                           disabled={switching}
                           onClick={() => void change(nextWaiting)}
                         >
                           <TabBell />
                           <span>{tabNameOf(nextWaiting)}</span>
-                          {countTabs(waiting) > 1 && `(${countTabs(waiting)})`}
+                          {others > 0 && "+" + others}
                         </button>
                       )}
                       {onlyDone.length > 0 && (
@@ -2067,7 +2074,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           disabled={switching}
                           onClick={() => void change(onlyDone[0])}
                         >
-                          Done ({countTabs(onlyDone)})
+                          Done ({count(onlyDone)})
                         </button>
                       )}
                       {multiple && zoom && (

@@ -4,6 +4,7 @@
   --accent: #a6d4ff;
   --danger: #ffa9a3;
   --warning: #efcb82;
+  --success: #83d4ac;
   /* One radius for controls and one for boxes that float. */
   --r-control: 6px;
   --r-pop: 8px;

@@ -194,6 +194,20 @@
   outline: 2px solid var(--warning);
   outline-offset: -2px;
 }
+/* Work in the pane is done and waits to be seen: the dot of a tab, in the
+   margin above the text. */
+[data-pane][data-done] {
+  position: relative;
+}
+[data-pane][data-done]::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  /* All border, which forced colours keep. */
+  border: 4px solid var(--success);
+  border-radius: 50%;
+}
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {
     transition: none;

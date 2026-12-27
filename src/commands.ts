@@ -79,7 +79,7 @@ const specs = {
     shared: ["Ctrl+PageDown", "Ctrl+Tab"],
   },
   "pane.attention": {
-    label: "Next pane that needs you",
+    label: "Next pane that needs attention",
     group: "Workspace",
     mac: ["Cmd+Shift+U"],
     other: ["Ctrl+Shift+U"],

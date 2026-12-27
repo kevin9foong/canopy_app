@@ -335,8 +335,9 @@ export function TaskEditor({
   }
   const title = card ? "Edit task" : "New task";
   const runs = !card && joins(picked);
-  const saveLabel = runs ? "Add and run" : taskKeys.save.label;
-  const nextLabel = runs ? "Run and add next" : taskKeys.next.label;
+  // That run can start later, so the button does not say that the task runs.
+  const saveLabel = runs ? "Add to run" : taskKeys.save.label;
+  const nextLabel = taskKeys.next.label;
   const platform = currentPlatform();
   const wait = busy || adding > 0 || picking;
   return (

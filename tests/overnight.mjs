@@ -90,7 +90,7 @@ export async function overnight(page, capture) {
     await prompt.or(command).inputValue(),
     "Fix what the linter found\nKeep it small",
   );
-  await button("Add and run", editor).click();
+  await button("Add to run", editor).click();
   await phase(7, "next");
   await panel("Fix what the linter found").waitFor();
 

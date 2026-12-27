@@ -198,7 +198,7 @@ async function exercise(root, scale) {
     const pid = Number(await until("process", () => lines()[3]));
     assert(alive(pid));
     await after("Wait");
-    await write("Last", "echo last>>log.txt", "Add and run");
+    await write("Last", "echo last>>log.txt", "Add to run");
     await status(5, "queued");
     execFileSync(
       "pwsh.exe",

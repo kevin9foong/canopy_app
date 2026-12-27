@@ -346,9 +346,13 @@ export async function taskForm(page, origin, capture) {
   // The buttons do the same, and say so when the task joins a run.
   await button("Run 5 tasks", tasks.locator(".board-tools")).click();
   await button("Add a task after " + goals.at(-1)).click();
-  await button("Add and run", form).waitFor();
+  await button("Add to run", form).waitFor();
+  const row = await form
+    .locator(".editor-bar button")
+    .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top));
+  assert.equal(new Set(row).size, 1, "The buttons are in one row");
   await prompt.fill("Send the notes");
-  await button("Run and add next", form).click();
+  await button("Save and add next", form).click();
   await button("Send the notes, up next").waitFor();
   await empty();
   await page.keyboard.press("Escape");

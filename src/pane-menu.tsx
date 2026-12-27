@@ -27,7 +27,14 @@ export interface MenuPosition {
   above?: boolean;
 }
 export type TabAction =
-  "new" | "reopen" | "rename" | "close" | "others" | "right";
+  | "new"
+  | "reopen"
+  | "rename"
+  | "close"
+  | "others"
+  | "after"
+  // The project to move the tab to, or null to take it out of its project.
+  | { project: number | null };
 
 /** A menu at a point of the window. The arrow keys move through its items,
  * and Escape, Tab or a press outside it closes it. */
@@ -106,8 +113,10 @@ export function TabMenu({
   position,
   reopen,
   rename,
+  destinations,
   others,
-  right,
+  after,
+  below,
   choose,
   close,
 }: {
@@ -117,9 +126,13 @@ export function TabMenu({
   reopen: boolean;
   // A tab can take a name.
   rename: boolean;
-  // There are other tabs, and tabs to the right of this one.
+  // The other places in the sidebar that can take the tab.
+  destinations: { project: number | null; label: string }[];
+  // There are other tabs, and tabs after this one.
   others: boolean;
-  right: boolean;
+  after: boolean;
+  // The tabs are a list from top to bottom, as in the sidebar.
+  below: boolean;
   choose: (action: TabAction) => void;
   close: (focus: boolean) => void;
 }) {
@@ -161,6 +174,16 @@ export function TabMenu({
           <hr />
         </>
       )}
+      {destinations.map(({ project, label }) => (
+        <button
+          key={project}
+          role="menuitem"
+          onClick={() => choose({ project })}
+        >
+          Move to {label}
+        </button>
+      ))}
+      {destinations.length > 0 && <hr />}
       <button
         role="menuitem"
         aria-label="Close tab"
@@ -179,8 +202,8 @@ export function TabMenu({
       >
         Close other tabs
       </button>
-      <button role="menuitem" disabled={!right} onClick={() => choose("right")}>
-        Close tabs to the right
+      <button role="menuitem" disabled={!after} onClick={() => choose("after")}>
+        {below ? "Close tabs below" : "Close tabs to the right"}
       </button>
     </Menu>
   );

@@ -283,6 +283,43 @@ export async function sidebar(page, origin) {
   await page.mouse.up();
   await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
   assert.deepEqual(await within("Borealis"), []);
+
+  // The menu of a tab moves it as a drag does, and the keys reach the menu. It
+  // names each place but the one that the tab is in.
+  const menu = page.getByRole("menu", { name: "Tab actions" });
+  const moves = async () =>
+    (await menu.getByRole("menuitem").allTextContents()).filter((text) =>
+      text.startsWith("Move to"),
+    );
+  await row(5).focus();
+  await press("Shift+F10");
+  await menu.waitFor();
+  assert.deepEqual(await moves(), [
+    "Move to “Atlas”",
+    "Move to “Borealis”",
+    "Move to “Bare”",
+  ]);
+  const target = menu.getByRole("menuitem", { name: "Move to “Borealis”" });
+  while (!(await target.evaluate((node) => node === document.activeElement)))
+    await press("ArrowDown");
+  await press("Enter");
+  await section("Borealis").getByLabel("Terminal 5", { exact: true }).waitFor();
+  await focused(4);
+  // The tab strip has the same menu.
+  await press("Meta+b");
+  await page
+    .getByRole("tablist", { name: "Terminal tabs" })
+    .getByRole("tab", { name: "Terminal 5" })
+    .click({ button: "right" });
+  assert.deepEqual(await moves(), [
+    "Move to Scratch",
+    "Move to “Atlas”",
+    "Move to “Bare”",
+  ]);
+  await menu.getByRole("menuitem", { name: "Move to Scratch" }).click();
+  await focused(4);
+  await press("Meta+b");
+  await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
   await row(5).click();
   await focused(5);
 

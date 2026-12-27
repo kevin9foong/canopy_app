@@ -139,7 +139,11 @@ export async function enlarge(page, origin, capture) {
   await terminal.waitFor({ state: "attached" });
 
   // A diagram in a document opens from its button and from the drawing.
-  await show(["# Plan", "", "```mermaid", ...wide, "```", "", "The end"]);
+  const steps = [
+    "flowchart TD",
+    "  A[Collect] --> B[Check] --> C[Store] --> D[Report] --> E[Close]",
+  ];
+  await show(["# Plan", "", "```mermaid", ...steps, "```", "", "The end"]);
   const drawing = preview.locator(".md-diagram img");
   await drawing.waitFor();
   await preview.getByRole("button", { name: "Enlarge" }).click();
@@ -175,16 +179,7 @@ export async function enlarge(page, origin, capture) {
   // A drawing that is higher than the window opens larger than it is in the
   // document, at its top. The percentage then goes to the whole of it.
   await page.setViewportSize({ width: 640, height: 480 });
-  await show([
-    "# Steps",
-    "",
-    "```mermaid",
-    "flowchart TD",
-    "  A[Collect] --> B[Check] --> C[Store] --> D[Report] --> E[Close]",
-    "```",
-    "",
-    "The end",
-  ]);
+  await show(["# Steps", "", "```mermaid", ...steps, "```", "", "The end"]);
   await drawing.waitFor();
   const inDocument = (await drawing.boundingBox()).width;
   await drawing.click();
@@ -226,6 +221,61 @@ export async function enlarge(page, origin, capture) {
   }
   await page.setViewportSize(size);
 
+  // Parts of unequal size put the first box away from the middle.
+  await show([
+    "# Chart",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "  A[Start here] --> B[Read the plan]",
+    ...Array.from(
+      { length: 28 },
+      (_, at) => `  C[Then] --> D${at}[Part ${at}]`,
+    ),
+    "```",
+    "",
+    "The end",
+  ]);
+  await drawing.waitFor();
+  await preview.getByRole("button", { name: "Enlarge" }).click();
+  await viewer.waitFor();
+  await ready();
+  const from = await page.evaluate(async () => {
+    const stage = document.querySelector(".picture-viewer .picture-stage");
+    const image = stage.querySelector("img");
+    // The box is where the first row of the drawing is not see-through first.
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = 40;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, image.width, image.height);
+    const { data } = context.getImageData(0, 30, image.width, 1);
+    const drawn = (x) => data[4 * x + 3] > 0;
+    let start = 0;
+    while (!drawn(start)) start++;
+    let end = start;
+    while (drawn(end)) end++;
+    const { scrollLeft, clientWidth, scrollWidth } = stage;
+    return {
+      box: [start, end],
+      seen: [scrollLeft, scrollLeft + clientWidth],
+      middle: scrollWidth / 2,
+      room: clientWidth,
+    };
+  });
+  assert.ok(
+    from.box[0] >= from.seen[0] && from.box[1] <= from.seen[1],
+    `the first box is at ${from.box}, and ${from.seen} is in view`,
+  );
+  assert.ok(
+    Math.abs(from.box[0] - from.middle) > from.room / 2,
+    "the first box is in the middle, which proves nothing",
+  );
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
   // All of a long chart in the window has words too small to read. It opens at
   // its actual size, where it starts, on its own and from a document. The
   // percentage goes to the whole of it.
@@ -260,6 +310,59 @@ export async function enlarge(page, origin, capture) {
   await drawing.click();
   await viewer.waitFor();
   await starts();
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // A chart that is whole in the document, at almost its actual size, is whole
+  // in the window too.
+  await show([
+    "# Chart",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "  A[Collect the input] --> B[Check each record of it]",
+    "  B --> C[Store the result] --> D[Write the report]",
+    "  D --> E[Send it to the owner] --> F[Close the job]",
+    "```",
+    "",
+    "The end",
+  ]);
+  await drawing.click();
+  await viewer.waitFor();
+  await ready();
+  await fills();
+  const whole = await percent();
+  assert.ok(whole >= 100 && whole < 125, `${whole}% shows all of it`);
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // A vector image that states no width, or a part of its room, has a size in
+  // the document and in the window.
+  await page.evaluate(() => {
+    for (const [name, width] of [
+      ["none", ""],
+      ["part", 'width="100%"'],
+    ])
+      window.canopyDesk.file(
+        `art/${name}.svg`,
+        `<svg xmlns="http://www.w3.org/2000/svg" ${width} viewBox="0 0 500 300"><rect width="500" height="300" fill="#d5573b"/></svg>`,
+      );
+  });
+  await show(["![No width](art/none.svg)", "", "![All of it](art/part.svg)"]);
+  for (const name of ["No width", "All of it"]) {
+    const image = preview.getByRole("img", { name });
+    await image.waitFor();
+    const { width, height } = await image.boundingBox();
+    assert.deepEqual([width, height], [500, 300], name);
+  }
+  await preview.getByRole("button", { name: "Enlarge No width" }).click();
+  await viewer.waitFor();
+  await ready();
+  await fills();
   await shut();
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "detached" });

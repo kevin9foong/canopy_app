@@ -8,7 +8,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CodeFrame, Diagram } from "./diagram";
 import { fileBeside, fileName } from "./file-links";
-import { Enlarge } from "./picture-viewer";
+import { drawnWidth, Enlarge } from "./picture-viewer";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -94,6 +94,8 @@ function Picture({
 }) {
   const load = useContext(Images);
   const [url, setUrl] = useState<string>();
+  // The button around it is as wide as the image, so the image needs a width.
+  const [width, setWidth] = useState<number>();
   const [lost, setLost] = useState(false);
   const enlarge = useContext(Enlarge);
   // An image in a link opens the link, and nothing else.
@@ -102,8 +104,13 @@ function Picture({
     let made: string | undefined;
     let gone = false;
     void load?.(href)?.then(
-      (blob) => {
+      async (blob) => {
+        const width =
+          blob.type === "image/svg+xml"
+            ? drawnWidth(await blob.text())
+            : undefined;
         if (gone) return;
+        setWidth(width);
         made = URL.createObjectURL(blob);
         setUrl(made);
       },
@@ -121,6 +128,7 @@ function Picture({
       <img
         className="md-image"
         src={url}
+        width={width}
         alt={alt}
         title={href}
         onError={() => setLost(true)}
@@ -135,6 +143,7 @@ function Picture({
         onClick={(event) =>
           enlarge({
             url,
+            width,
             pressed: event.currentTarget.querySelector("img")!.width,
             name: alt || fileName(fileBeside(undefined, href) ?? href),
           })

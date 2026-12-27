@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  drawnWidth,
   fitScale,
   margin,
   openScale,
@@ -19,6 +20,19 @@ test("a picture takes its stated width, else its own", () => {
     width: 800,
     height: 400,
   });
+});
+
+test("a vector image that states no width gets one", () => {
+  const svg = (attributes: string) =>
+    `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" ${attributes}><rect width="9"/></svg>`;
+  expect(drawnWidth(svg('width="40" height="20"'))).toBeUndefined();
+  expect(drawnWidth(svg("width='4.5cm' viewBox='0 0 9 9'"))).toBeUndefined();
+  // A percentage is a part of a room that the image does not have.
+  expect(drawnWidth(svg('width="100%" viewBox="0 0 1067.5 640"'))).toBe(1067.5);
+  expect(drawnWidth(svg('viewBox="-8,-8,520,90" stroke-width="2"'))).toBe(520);
+  // An icon has a drawing of a few units.
+  expect(drawnWidth(svg('viewBox="0 0 24 24"'))).toBe(300);
+  expect(drawnWidth(svg(""))).toBe(800);
 });
 
 test("fit fills the stage on one axis but for a margin, up to twice", () => {
@@ -45,6 +59,12 @@ test("a diagram that would be too small to read opens at its actual size", () =>
   expect(openScale(0.5, 1.2, true)).toBe(1.5);
   // Its words can be read with all of it in view.
   expect(openScale(0.6, 0, true)).toBe("fit");
+  // Not one step larger with its end cut off.
+  expect(openScale(0.95, 0.91, true)).toBe("fit");
+  // Words that are small there get larger.
+  expect(openScale(0.72, 0.7, true)).toBe(1);
+  // Enlarge makes nothing smaller.
+  expect(openScale(0.8, 1, true)).toBe(1.25);
   // An image has no words that must be read.
   expect(openScale(0.27, 0)).toBe("fit");
 });

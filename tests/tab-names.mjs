@@ -55,6 +55,21 @@ export async function tabNames(page, origin) {
     "triage flaky test",
   ]);
   assert.equal(await cut(strip.locator(".tab-place")), 0);
+  // The footer names the one that needs attention in full too, and so does
+  // what a screen reader hears.
+  const needs = "Needs attention: claude · atlas";
+  const bell = page.locator("footer button.bell");
+  await desk("bell", 1);
+  await bell.getByText("claude · atlas", { exact: true }).waitFor();
+  assert.equal(await bell.getAttribute("aria-label"), needs);
+  assert.equal(
+    await page.locator(".activity-announcement").textContent(),
+    needs,
+  );
+  await bell.click();
+  await focused(1);
+  await press("Meta+5");
+  await focused(5);
   // Two tabs of one name in one folder have nothing to tell them apart.
   await press("Meta+t");
   await focused(6);

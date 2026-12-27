@@ -1017,9 +1017,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
   const labelOf = (g: { id: number; ids: number[] }) =>
     tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
+  // The folder of a project that a tab is in.
+  const pathOf = (g: { id: number }) => {
+    const binding = bindings.get(g.id);
+    return projects.projects.find((p) => p.id === binding?.project)?.folders[
+      binding!.folder
+    ];
+  };
+  // Two tabs of one name in a list show what differs in their folders.
+  const placesOf = (list: typeof groups) =>
+    tellApart(
+      list.map((g) => ({
+        label: labelOf(g).label,
+        folder: reportOf(g)?.cwd ?? pathOf(g),
+      })),
+    );
+  // The footer names a tab in full, as the strip does.
   const tabNameOf = (pane: number) => {
-    const tab = groups.find((g) => g.ids.includes(pane));
-    return tab ? labelOf(tab).label : "Terminal " + pane;
+    const at = groups.findIndex((g) => g.ids.includes(pane));
+    return at < 0
+      ? "Terminal " + pane
+      : fullName(labelOf(groups[at]).label, placesOf(groups)[at]);
   };
   if (told.current.bells !== [...bells].join())
     told.current = {
@@ -1112,13 +1130,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // The sidebar and the strip show the same tabs in the same words.
   const tabOf = (g: (typeof groups)[number]): Tab => {
-    const binding = bindings.get(g.id);
     return {
       id: g.id,
       ...labelOf(g),
-      path: projects.projects.find((p) => p.id === binding?.project)?.folders[
-        binding!.folder
-      ],
+      path: pathOf(g),
       current: g === group,
       done: g.ids.some((pane) => finished.includes(pane)),
       bell: g.ids.some((pane) => bells.has(pane)),
@@ -1127,16 +1142,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       section: placeOf(g.id),
     };
   };
-  // The tabs of one list. Two of one name show what differs in their folders.
   const tabsOf = (list: typeof groups): Tab[] => {
-    const tabs = list.map(tabOf);
-    const places = tellApart(
-      tabs.map(({ label, path }, i) => ({
-        label,
-        folder: reportOf(list[i])?.cwd ?? path,
-      })),
-    );
-    return tabs.map((tab, i) => ({ ...tab, place: places[i] }));
+    const places = placesOf(list);
+    return list.map((g, i) => ({ ...tabOf(g), place: places[i] }));
   };
   // A tab opens at the pane that rang, or else at the one that is done.
   const showTab = (id: number) => {

@@ -685,18 +685,27 @@ export function App({
     node.addEventListener("keydown", onShortcut, true);
     const observer = new ResizeObserver(resize);
     observer.observe(node);
-    seen.current = () => {
-      if (!inView.current) return gpu.hide();
-      // A pane that comes in view can get the GPU, and its cells change.
-      if (gpu.update()) resize();
-      // Its canvas is empty, and xterm draws nothing until the page tells it
-      // that the pane is in view. That is a frame late, or more.
-      if (!gpu.active) return;
+    // xterm learns from the page that its pane went out of view or came back,
+    // a frame late or more.
+    const sight = (isIntersecting: boolean) =>
       (
         term as unknown as Internals
-      )._core?._renderService?._handleIntersectionChange?.({
-        isIntersecting: true,
-      });
+      )._core?._renderService?._handleIntersectionChange?.({ isIntersecting });
+    seen.current = () => {
+      if (!inView.current) {
+        if (!gpu.active) return;
+        sight(false);
+        // A frame that xterm asked for before still draws.
+        requestAnimationFrame(() => {
+          if (!inView.current) gpu.hide();
+        });
+        return;
+      }
+      // A pane that comes in view can get the GPU, and its cells change.
+      if (gpu.update()) resize();
+      if (!gpu.active) return;
+      // Its canvas is empty until xterm draws.
+      sight(true);
       term.refresh(0, term.rows - 1);
     };
     const utf8 = new TerminalUtf8();

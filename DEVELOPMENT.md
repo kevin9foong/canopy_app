@@ -40,7 +40,7 @@ The Mac test uses a fresh profile, Bash with startup files disabled, a working d
 
 ### Terminal drawing and output on macOS
 
-`src/gpu.ts` draws the terminals with WebGL, which WebKit runs on Metal. A page can have 16 WebGL contexts, so at most 12 panes hold one, and the others use the DOM renderer. Of the panes out of view, only the last two keep a context, without its pictures. Each context has its own copy of the glyphs drawn so far, which can take 60 MB. The DOM renderer also takes over when WebGL fails. Windows always uses the DOM renderer, which its desktop scenarios read. For the same reason the browser scenarios use it, unless the fixture URL has `?gpu`.
+`src/gpu.ts` draws the terminals with WebGL, which WebKit runs on Metal. A page can have 16 WebGL contexts, so at most 12 panes hold one. A pane in view takes it from the pane that has been out of view for longest, and uses the DOM renderer when all 12 are in view. A pane out of view keeps its context, because a new one is slow to make, but drops its pictures and its copy of the glyphs. The DOM renderer also takes over when WebGL fails. Windows always uses the DOM renderer, which its desktop scenarios read. For the same reason the browser scenarios use it, unless the fixture URL has `?gpu`.
 
 `src/webkit.rs` turns off the WebKit preference that holds a page near 60 frames a second. The preference is private, so the code looks for it by name and does nothing when it is absent.
 

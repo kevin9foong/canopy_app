@@ -4,31 +4,34 @@ import type { Terminal } from "@xterm/xterm";
 // A page can have 16 drawing contexts. The next one takes the oldest away,
 // so the panes share fewer than that among them.
 export const contextLimit = 12;
-// A context has its own copy of each glyph drawn so far, up to about 60 MB
-// after a program with many colours. Only the panes that went out of view
-// last keep theirs, so that a visit back to them is quick.
-export const spareLimit = 2;
+// What the add-on keeps to itself. Without it a pane out of view only takes
+// more memory.
+type Internals = {
+  _renderer?: {
+    _glyphRenderer?: {
+      value?: { _atlasTextures?: { texture: WebGLTexture; version: number }[] };
+    };
+  };
+};
+
 export type Holder = {
   inView(): boolean;
   /** The pane gives its context up and draws with the DOM. */
   release(): void;
 };
 
-/** Shares the drawing contexts of a page. Panes in view come first. Of the
- * others, `spares` keep their context, the ones that asked for it last. */
-export function contextPool(limit: number, spares: number) {
+/** Shares the drawing contexts of a page. A pane that is not in view gives
+ * its context to one that is, the one that asked longest ago first. */
+export function contextPool(limit: number) {
   const holders = new Set<Holder>();
   return {
     claim(holder: Holder) {
-      holders.delete(holder);
-      const hidden = [...holders].filter((other) => !other.inView());
-      const room = Math.max(0, limit - 1 - (holders.size - hidden.length));
-      const kept = Math.min(spares, room);
-      for (const other of hidden.slice(0, Math.max(0, hidden.length - kept))) {
-        holders.delete(other);
-        other.release();
+      if (!holders.delete(holder) && holders.size >= limit) {
+        const spare = [...holders].find((other) => !other.inView());
+        if (!spare) return false;
+        holders.delete(spare);
+        spare.release();
       }
-      if (holders.size >= limit) return false;
       holders.add(holder);
       return true;
     },
@@ -36,7 +39,7 @@ export function contextPool(limit: number, spares: number) {
   };
 }
 
-const pool = contextPool(contextLimit, spareLimit);
+const pool = contextPool(contextLimit);
 
 /** The extra device pixels for each cell. The GPU draws a cell in whole
  * device pixels and drops the rest of a wider glyph. Text keeps the width
@@ -116,12 +119,22 @@ export function gpuRenderer(
   }
 
   /** Call when the pane goes out of view. The context stays, so that a visit
-   * back is quick, but not its pictures: they are the size of the pane and
-   * take about 70 MB for a full window on a dense display. */
+   * back is quick, but not what fills it: the pictures, about 70 MB for a
+   * full window on a dense display, and its copy of the glyphs drawn so far,
+   * about 60 MB after a program with many colours. */
   function hide() {
     if (!canvas || canvas.width === 1) return;
     full = { width: canvas.width, height: canvas.height };
     canvas.width = canvas.height = 1;
+    const gl = canvas.getContext("webgl2");
+    const glyphs = (addon as Internals)._renderer?._glyphRenderer?.value;
+    if (!gl) return;
+    for (const copy of glyphs?._atlasTextures ?? []) {
+      gl.deleteTexture(copy.texture);
+      copy.texture = gl.createTexture();
+      // The next time that the pane draws, it copies the glyphs again.
+      copy.version = -1;
+    }
   }
 
   return {

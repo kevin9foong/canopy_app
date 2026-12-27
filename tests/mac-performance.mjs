@@ -120,6 +120,8 @@ async function run(exe, index) {
       );
       await delay(100);
     }
+    // WebKit gives memory back some seconds after the last drawing.
+    await delay(6000);
     memory = Math.round(megabytes());
   } finally {
     app.kill("SIGKILL");

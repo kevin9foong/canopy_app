@@ -9,34 +9,22 @@ function pane(shown: boolean) {
   return holder;
 }
 
-test("only the panes that were in view last keep a context", () => {
-  const pool = contextPool(12, 2);
-  const panes = [1, 2, 3, 4].map(() => pane(false));
-  for (const holder of panes) {
-    holder.shown = true;
-    pool.claim(holder);
-    holder.shown = false;
-  }
-  expect(panes[0].release).toHaveBeenCalledOnce();
-  for (const holder of panes.slice(1))
-    expect(holder.release).not.toHaveBeenCalled();
-  // The second pane comes in view again, so the third one is the older.
-  panes[1].shown = true;
-  pool.claim(panes[1]);
-  pool.claim(pane(true));
-  for (const holder of panes.slice(1))
-    expect(holder.release).not.toHaveBeenCalled();
+test("a pane in view takes the context of the one out of view for longest", () => {
+  const pool = contextPool(3);
+  const [first, second, third] = [pane(true), pane(false), pane(false)];
+  for (const holder of [first, second, third]) pool.claim(holder);
+  // The second pane was in view again, so the third one is the older.
+  pool.claim(second);
+  expect(pool.claim(pane(true))).toBe(true);
+  expect(third.release).toHaveBeenCalledOnce();
+  expect(first.release).not.toHaveBeenCalled();
+  expect(second.release).not.toHaveBeenCalled();
 });
 
 test("panes in view keep their contexts when there is none to spare", () => {
-  const pool = contextPool(3, 2);
-  const hidden = pane(false);
+  const pool = contextPool(2);
   const panes = [pane(true), pane(true)];
-  for (const holder of [hidden, ...panes])
-    expect(pool.claim(holder)).toBe(true);
-  const third = pane(true);
-  expect(pool.claim(third)).toBe(true);
-  expect(hidden.release).toHaveBeenCalledOnce();
+  for (const holder of panes) expect(pool.claim(holder)).toBe(true);
   const late = pane(true);
   expect(pool.claim(late)).toBe(false);
   for (const holder of panes) expect(holder.release).not.toHaveBeenCalled();

@@ -111,8 +111,7 @@ export async function gpu(page, origin) {
   await rows(1).filter({ hasText: "CANOPY> drawn!" }).waitFor();
   assert.equal(await canvas(1).count(), 0);
 
-  // More tabs than a page can have contexts. The one in view has one, and
-  // so do the two that were in view before it.
+  // More tabs than the page may have contexts. The one in view has one.
   const pictures = {};
   for (let id = 2; id <= 15; id++) {
     await press("Meta+t");
@@ -122,7 +121,7 @@ export async function gpu(page, origin) {
     await page.keyboard.type("tab " + id);
     pictures[id] = await still(id, empty);
   }
-  assert.equal(await contexts(), 3);
+  assert.equal(await contexts(), 12);
   // A pane that gave its context away and one that kept it both show their
   // text again, with no new output. They do not wait until the page tells
   // xterm that they are in view, which a busy page does late.
@@ -138,7 +137,7 @@ export async function gpu(page, origin) {
     await page.evaluate(() => window.canopyPage.letGo());
     await full(id);
   }
-  assert.equal(await contexts(), 3);
+  assert.equal(await contexts(), 12);
 
   // The setting changes the panes that are open.
   await press("Meta+,");

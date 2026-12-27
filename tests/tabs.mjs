@@ -200,6 +200,30 @@ export async function tabs(page, origin) {
   assert.equal(await footer.getByRole("button", { name: /bell/ }).count(), 0);
   await tab("vim notes.md").click();
   await focused(2);
+  // Two panes of one tab are one tab that rang. A new title in that tab does
+  // not make a screen reader say the bell again.
+  const said = page.locator(".activity-announcement");
+  await page.evaluate(() => {
+    window.canopyDesk.bell(1);
+    window.canopyDesk.bell(3);
+  });
+  await said.getByText("Bell in Terminal 1", { exact: true }).waitFor();
+  const rung = footer.getByRole("button", { name: /^Show bell in/ });
+  assert.equal(await rung.textContent(), "Terminal 1");
+  await page.evaluate(() => {
+    window.canopyDesk.title(1, "build 2%");
+    window.canopyDesk.title(3, "build 2%");
+  });
+  await rung.getByText("build 2%").waitFor();
+  assert.equal(await said.textContent(), "Bell in Terminal 1");
+  await page.evaluate(() => {
+    window.canopyDesk.title(1, "");
+    window.canopyDesk.title(3, "");
+  });
+  await tab("Terminal 1").click();
+  await rung.waitFor({ state: "detached" });
+  await tab("vim notes.md").click();
+  await focused(2);
 
   // The plus button opens a tab at the end.
   await page.getByRole("button", { name: "New tab", exact: true }).click();

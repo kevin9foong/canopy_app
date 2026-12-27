@@ -18,6 +18,8 @@
 
 </div>
 
+<br>
+
 Claude Code is in one repo, Codex is in another, and a dev server is running somewhere. Canopy keeps them in one window, grouped by project, and tells you which one is waiting for you.
 
 ## See which agent needs you

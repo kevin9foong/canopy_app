@@ -166,7 +166,7 @@ export function isDiagram(text: string): boolean {
 // so the Markdown reader sees a mermaid block and not a paragraph. Where the
 // diagram ends is a guess, so the fence says "bare" and the drawing may stop
 // sooner.
-export function fenceDiagrams(text: string): string {
+export function fenceDiagrams(text: string, info = "mermaid bare"): string {
   const lines = text.split(/\r\n?|\n/);
   const out: string[] = [];
   let fence: Fence | undefined;
@@ -177,7 +177,7 @@ export function fenceDiagrams(text: string): string {
       out.push(lines[i]);
       continue;
     }
-    out.push("```mermaid bare", ...lines.slice(i, end + 1), "```");
+    out.push("```" + info, ...lines.slice(i, end + 1), "```");
     i = end;
   }
   return out.join("\n");

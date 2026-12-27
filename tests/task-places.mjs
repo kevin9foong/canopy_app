@@ -134,5 +134,20 @@ export async function taskPlaces(page, origin, capture) {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
+
+  // When all is done, that starts at the top of the page.
+  await footer.click();
+  await tasks.getByLabel("Project").selectOption("FormSG");
+  await button("Run 1 task").click();
+  await phase(6, "running");
+  await finish(6, "done", "The form works.");
+  await phase(6, "done");
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await tasks.getByLabel("Project").selectOption("FormSG");
+  const done = tasks.getByRole("region", { name: "Done", exact: true });
+  await done.waitFor();
+  const from = (await tasks.locator(".board-body").boundingBox()).y;
+  assert((await done.boundingBox()).y - from <= 24, "No empty band above Done");
+  await capture("task-all-done");
   console.log("Browser passed tasks that keep their place, and double presses");
 }

@@ -367,6 +367,10 @@
 .settled {
   margin-top: 36px;
 }
+/* The body has its own room above what comes first. */
+.settled:first-child {
+  margin-top: 0;
+}
 .settled-head {
   display: flex;
   flex-wrap: wrap;

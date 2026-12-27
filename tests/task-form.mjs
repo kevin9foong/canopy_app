@@ -220,6 +220,36 @@ export async function taskForm(page, origin, capture) {
   assert.equal(await focused(), true);
   await page.keyboard.press("Tab");
   assert.equal(await focused(), false);
+
+  // A folder that is gone is marked at its own field, and the same text
+  // completes after the person chooses another one.
+  await prompt.fill("git ch");
+  await folder.fill("/work/gone");
+  await prompt.focus();
+  await page.keyboard.press("Tab");
+  const problem = form.locator(".task-folder").getByRole("alert");
+  await problem.waitFor();
+  assert.equal(await folder.getAttribute("aria-invalid"), "true");
+  assert.equal(
+    await folder.getAttribute("aria-describedby"),
+    await problem.getAttribute("id"),
+  );
+  assert.equal(await focused(), true);
+  await capture("task-folder-gone");
+  await folder.fill("/work/canopy");
+  await problem.waitFor({ state: "detached" });
+  assert.equal(await folder.getAttribute("aria-invalid"), "false");
+  await prompt.focus();
+  await page.keyboard.press("Tab");
+  await list.waitFor();
+  await page.keyboard.press("Escape");
+  await button("Cancel", form).click();
+
+  // With no terminal and no folder in the project, a task starts at home.
+  await tasks.getByLabel("Project").selectOption("Notes");
+  await button("New task").click();
+  assert.equal(await folder.inputValue(), "~");
+  await capture("task-folder-home");
   await button("Cancel", form).click();
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

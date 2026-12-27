@@ -236,7 +236,7 @@ async fn choose_folders(window: tauri::WebviewWindow, one: bool) -> Result<Vec<S
 async fn suggest(
     window: tauri::WebviewWindow,
     provider: String,
-    cwd: PathBuf,
+    cwd: String,
     text: String,
 ) -> Result<board::SuggestionsV1, String> {
     authorize(&window)?;

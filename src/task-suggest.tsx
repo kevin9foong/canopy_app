@@ -16,7 +16,7 @@ export type Suggest = (
   text: string,
 ) => Promise<SuggestionsV1>;
 
-type Open = SuggestionsV1 & { at: number };
+type Open = Omit<SuggestionsV1, "folder"> & { at: number };
 
 /** What starts a list of skills or files, by agent. */
 export const starts: Record<string, { skill: string; hint: string }> = {
@@ -39,11 +39,14 @@ export function useSuggestions(
   field: RefObject<HTMLTextAreaElement | null>,
   provider: string,
   folder: () => string,
+  /** Tells what is wrong with the folder, or "" when it can be used. */
+  refused: (problem: string) => void,
   suggest?: Suggest,
 ) {
   const id = useId();
   const [open, setOpen] = useState<Open>();
   const [note, setNote] = useState("");
+  const [error, setError] = useState("");
   const asked = useRef(0);
   // Tab with no match says so once. The next Tab leaves the field.
   const empty = useRef<string>(undefined);
@@ -54,6 +57,7 @@ export function useSuggestions(
     asked.current++;
     setOpen(undefined);
     setNote("");
+    setError("");
   }
   // Starting an agent to read its list takes a second or two.
   useEffect(() => {
@@ -83,8 +87,14 @@ export function useSuggestions(
     const text = before();
     if (!shell && !/(^|\s)[/$@]\S*$/.test(text)) return;
     try {
-      const { word, items } = await suggest!(provider, folder(), text);
+      const found = await suggest!(provider, folder(), text);
       if (turn !== asked.current || before() !== text) return;
+      const { word, items } = found;
+      refused(found.folder);
+      if (found.folder) {
+        empty.current = text;
+        return;
+      }
       if (!shell) {
         if (items.length) setOpen({ word, items, at: 0 });
         return;
@@ -104,7 +114,7 @@ export function useSuggestions(
     } catch (reason) {
       if (turn !== asked.current) return;
       empty.current = text;
-      setNote(reason instanceof Error ? reason.message : String(reason));
+      setError(reason instanceof Error ? reason.message : String(reason));
     }
   }
   function onKeyDown(event: KeyboardEvent) {
@@ -143,7 +153,11 @@ export function useSuggestions(
       "aria-controls": open && id,
       "aria-activedescendant": open && `${id}-${open.at}`,
       onKeyDown,
-      onBlur: close,
+      onBlur() {
+        // The person can choose another folder, so the same text asks again.
+        empty.current = undefined;
+        close();
+      },
     },
     /** The person typed. */
     typed() {
@@ -173,6 +187,8 @@ export function useSuggestions(
           </li>
         ))}
       </ul>
+    ) : error ? (
+      <p role="alert">{error}</p>
     ) : (
       note && <p role="status">{note}</p>
     ),

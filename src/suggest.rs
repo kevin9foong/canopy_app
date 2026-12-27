@@ -27,11 +27,23 @@ const LIMIT: usize = 50;
 const PATIENCE: Duration = Duration::from_secs(15);
 
 /// `text` is the prompt up to the cursor.
-pub fn suggest(profile: &Path, provider: &str, cwd: &Path, text: &str) -> Result<SuggestionsV1> {
-    ensure!(
-        cwd.is_absolute() && cwd.is_dir(),
-        "The folder does not exist"
-    );
+pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<SuggestionsV1> {
+    let cwd = &crate::files::typed_folder(cwd, env::home_dir().as_deref());
+    let refused = if cwd.as_os_str().is_empty() {
+        "Choose a folder."
+    } else if !cwd.is_absolute() {
+        "Use the full path, such as ~/code/app."
+    } else if !cwd.is_dir() {
+        "This folder does not exist. Choose another one."
+    } else {
+        ""
+    };
+    if !refused.is_empty() {
+        return Ok(SuggestionsV1 {
+            folder: refused.into(),
+            ..Default::default()
+        });
+    }
     ensure!(!text.contains('\0'), "Invalid text");
     if provider == "shell" {
         let shell = env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), PathBuf::from);
@@ -64,6 +76,7 @@ pub fn suggest(profile: &Path, provider: &str, cwd: &Path, text: &str) -> Result
     Ok(SuggestionsV1 {
         word: word.into(),
         items,
+        folder: String::new(),
     })
 }
 
@@ -290,7 +303,11 @@ fn command(shell: &Path, profile: &Path, cwd: &Path, text: &str) -> Result<Sugge
             });
         }
     }
-    Ok(SuggestionsV1 { word, items })
+    Ok(SuggestionsV1 {
+        word,
+        items,
+        folder: String::new(),
+    })
 }
 
 /// Runs a shell that needs a terminal until it exits.
@@ -384,7 +401,9 @@ mod tests {
     #[test]
     fn a_file_is_named_as_the_agent_names_it() {
         let dir = folder("files");
-        let ask = |provider: &str, text: &str| suggest(&dir, provider, &dir, text).unwrap();
+        let ask = |provider: &str, text: &str| {
+            suggest(&dir, provider, dir.to_str().unwrap(), text).unwrap()
+        };
         let found = ask("claude", "Read @notes");
         assert_eq!(found.word, "@notes");
         assert_eq!(texts(&found), ["@\"sub folder/my notes.txt\" "]);
@@ -395,6 +414,25 @@ mod tests {
             assert_eq!(ask("claude", text), SuggestionsV1::default());
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_is_explained() {
+        let refused = |cwd: &str| {
+            suggest(Path::new("/"), "claude", cwd, "plain")
+                .unwrap()
+                .folder
+        };
+        assert_eq!(refused("~"), "");
+        assert_eq!(refused(""), "Choose a folder.");
+        assert_eq!(
+            refused("code/app"),
+            "Use the full path, such as ~/code/app."
+        );
+        assert_eq!(
+            refused("/no/such"),
+            "This folder does not exist. Choose another one."
+        );
     }
 
     #[test]

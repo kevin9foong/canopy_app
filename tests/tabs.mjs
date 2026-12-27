@@ -879,7 +879,7 @@ export async function tabs(page, origin) {
     await press("Escape");
     await renaming.waitFor({ state: "detached" });
   }
-  // The tab in view is wider than the rest. Dragged 400px, it passes the
+  // The tab in view is wider than the rest. Dragged 600px, it passes the
   // four tabs whose middles it crossed.
   await press("Meta+1");
   await more("end");
@@ -890,7 +890,7 @@ export async function tabs(page, origin) {
     wideTab.y + wideTab.height / 2,
   );
   await page.mouse.down();
-  await page.mouse.move(wideTab.x + wideTab.width / 2 + 400, wideTab.y + 10, {
+  await page.mouse.move(wideTab.x + wideTab.width / 2 + 600, wideTab.y + 10, {
     steps: 8,
   });
   await page.mouse.up();

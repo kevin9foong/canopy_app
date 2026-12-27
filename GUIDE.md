@@ -98,7 +98,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Go to tab 1 to 8 | ⌘1 – ⌘8 |
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |
-| Go to the list of tabs | ⇧⌘S |
+| Find a tab by name | ⇧⌘S |
 | Settings | ⌘, |
 | Keyboard shortcuts | ⌘/ |
 | Pane actions | ⌃⇧P |

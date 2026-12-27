@@ -107,7 +107,7 @@ const specs = {
     mac: ["Cmd+B"],
   },
   "tabs.focus": {
-    label: "Go to the list of tabs",
+    label: "Find a tab by name",
     group: "Workspace",
     mac: ["Cmd+Shift+S"],
     shared: ["Ctrl+Shift+S"],

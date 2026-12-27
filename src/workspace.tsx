@@ -1764,6 +1764,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   for (const id of inView) kept.add(id);
   for (const id of kept)
     if (!rawGroups.some((g) => g.ids.includes(id))) kept.delete(id);
+  // The title of the window says what the row of the tab says.
+  const own = bindings.get(group.id);
+  const row = tabsOf(tabsIn(own?.project, own?.folder)).find(
+    (tab) => tab.id === group.id,
+  )!;
+  const windowTitle = fullName(row.label, row.place);
   // One navigator at a time: the tab strip stands in for the sidebar.
   const strip = !expanded && (overlay || groups.length > 1);
   const platform = currentPlatform();
@@ -1838,7 +1844,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       {overlay && expanded && (
-        <header className="window-title">{labelOf(group).label}</header>
+        <header className="window-title">{windowTitle}</header>
       )}
       {strip && (
         <TabStrip

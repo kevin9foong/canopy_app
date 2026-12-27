@@ -60,7 +60,7 @@
   display: flex;
   flex: 0 1 auto;
   width: 190px;
-  min-width: 96px;
+  min-width: 140px;
   border-radius: var(--r-control);
   color: var(--tab-text);
   transition:
@@ -96,16 +96,9 @@
    wider than the others, as in a browser, and its name stays whole. */
 .tab-strip .tab[data-current] {
   --tab-fill: var(--tab-current);
-  min-width: 116px;
+  min-width: 160px;
   background: var(--tab-fill);
   color: var(--tab-text-current);
-}
-/* A tab with two names has room for both, also in a full strip. */
-.tab-strip .tab:has(.tab-place) {
-  min-width: 128px;
-}
-.tab-strip .tab[data-current]:has(.tab-place) {
-  min-width: 148px;
 }
 .tab-strip .tab[data-moving] {
   z-index: 1;

@@ -123,6 +123,14 @@ export async function tabNames(page, origin) {
     .locator('.project-folder [data-tab="7"]', { hasText: "claude" })
     .waitFor();
   assert.equal(await nav.locator('[data-tab="7"]').innerText(), "claude");
+  // The title of the window has the words of the row.
+  const title = page.locator(".window-title");
+  assert.equal(await title.innerText(), "claude");
+  await nav.locator('[data-tab="3"]').click();
+  await focused(3);
+  assert.equal(await title.innerText(), "claude · beacon");
+  await nav.locator('[data-tab="7"]').click();
+  await focused(7);
   assert.equal(
     await nav.locator('[data-tab="3"]').innerText(),
     "claude\n· beacon",
@@ -212,13 +220,33 @@ export async function tabNames(page, origin) {
   await press("Meta+b");
   await nav.waitFor({ state: "detached" });
   await page.setViewportSize({ width: 1920, height: 1080 });
-  // The strip has seen its new width when no tab is out of view.
+  // The strip has seen its new width when it fades only at its other end.
   await page.waitForFunction(
-    () => !document.querySelector("[role=tablist]").dataset.more,
+    () => document.querySelector("[role=tablist]").dataset.more === "start",
   );
   await within("[role=tablist]", ".tab[data-current]");
   await page.setViewportSize({ width: 700, height: 420 });
   await within("[role=tablist]", ".tab[data-current]");
+  // A full strip leaves room for the words that tell two long names apart.
+  await desk("title", 14, "claude: fix login redirect");
+  await desk("title", 15, "claude: fix flaky test");
+  const words = (name) =>
+    tab(name).evaluate((node) => {
+      const label = node.querySelector(".tab-label");
+      const text = document.createRange();
+      const { left, width } = label.getBoundingClientRect();
+      const letters = label.firstChild;
+      for (let end = letters.length; end; end--) {
+        text.setEnd(letters, end);
+        text.setStart(letters, 0);
+        // The dots at the end need room too.
+        if (text.getBoundingClientRect().right <= left + width - 10)
+          return letters.data.slice(0, end);
+      }
+    });
+  await tab("claude: fix flaky test").waitFor();
+  assert.match(await words("claude: fix login redirect"), /login/);
+  assert.match(await words("claude: fix flaky test"), /flaky/);
   await page.evaluate((key) => localStorage.removeItem(key), key);
   await page.setViewportSize(size);
   console.log(

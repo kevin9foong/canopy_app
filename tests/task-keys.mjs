@@ -157,5 +157,18 @@ export async function taskKeys(page, origin, capture) {
   await card(6).waitFor();
   await press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
+
+  // On macOS it is the key of macOS, in the count and on the page.
+  await page.goto(origin + "/index.html?platform=mac#overnight");
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  await button("Run 5 tasks").click();
+  await phase(5, "running");
+  await finish(5, "failed", "3 problems");
+  const count = button("1 needs you");
+  await count.waitFor();
+  assert.match(await count.getAttribute("title"), /\(⇧⌘U\)$/);
+  assert.equal(await count.getAttribute("aria-keyshortcuts"), "Meta+Shift+U");
+  await press("Tab", "Meta+Shift+u");
+  await at(heading("Run the linter"), "the task that needs a person on macOS");
   console.log("Browser passed the tasks page with the keyboard alone");
 }

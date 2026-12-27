@@ -87,8 +87,9 @@ const ranks: Record<Phase, number> = {
   done: 5,
 };
 /** The key to the next task that needs a person, and how people read it. It is
- * the one that goes to a terminal that needs them. */
-const nextKey =
+ * the one that goes to a terminal that needs them. The platform is not set yet
+ * when this file loads. */
+const nextKey = () =>
   currentPlatform() === "mac"
     ? { chord: "Cmd+Shift+U", aria: "Meta+Shift+U", label: "⇧⌘U" }
     : {
@@ -137,8 +138,8 @@ function Summary({
       {jump(
         needs,
         needs.length === 1 ? "needs you" : "need you",
-        `Show the next task that needs you (${nextKey.label})`,
-        nextKey.aria,
+        `Show the next task that needs you (${nextKey().label})`,
+        nextKey().aria,
       )}
       {jump(
         fresh,
@@ -680,7 +681,7 @@ export function Board({
         else close();
       }}
       onKeyDown={(event) => {
-        if (pressed(nextKey.chord, event.nativeEvent)) {
+        if (pressed(nextKey().chord, event.nativeEvent)) {
           event.preventDefault();
           event.stopPropagation();
           // It presses the button in the header, for this project or else for

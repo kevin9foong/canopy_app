@@ -235,3 +235,19 @@ export function followers(id: number, cards: CardV1[]): Set<number> {
   found.delete(id);
   return found;
 }
+
+/** The tasks that wait only for this one. They can start when it is removed. */
+export function freed(id: number, all: Map<number, Step>): Step[] {
+  const gone = all.get(id)!;
+  // A task that is done holds nothing back.
+  if (gone.phase === "done") return [];
+  const open = (step: Step) =>
+    before(step.card.draft).filter(
+      (source) => all.has(source) && all.get(source)!.phase !== "done",
+    );
+  // The tasks after it then wait for those that it waits for.
+  if (open(gone).length) return [];
+  return [...all.values()].filter(
+    (step) => step.phase === "next" && open(step).join() === `${id}`,
+  );
+}

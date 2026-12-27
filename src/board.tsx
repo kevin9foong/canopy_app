@@ -12,6 +12,7 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  freed,
   phaseWord,
   steps,
   toRun,
@@ -202,9 +203,11 @@ function RunLater({ start }: { start: (at: number) => void }) {
 
 function RemoveButton({
   count = 1,
+  note,
   remove,
 }: {
   count?: number;
+  note?: string;
   remove: () => void;
 }) {
   const what = count > 1 ? "Remove all" : "Remove";
@@ -212,8 +215,20 @@ function RemoveButton({
     <SureButton
       label={what}
       sureLabel={`${what}${count > 1 ? ` ${count}` : ""} for good`}
+      note={note}
       act={remove}
     />
+  );
+}
+
+/** What the second press of Remove does, also to the tasks after this one. */
+function removal(id: number, all: Map<number, Step>) {
+  const names = freed(id, all).map((s) => `“${s.card.draft.title}”`);
+  const which =
+    names.length > 2 ? `${names.length} tasks` : names.join(" and ");
+  return (
+    "Press again to remove this task and its results for good." +
+    (which && ` ${which} can then start without it.`)
   );
 }
 
@@ -903,7 +918,10 @@ export function Board({
                     </button>
                   )}
                   {step.phase !== "running" && (
-                    <RemoveButton remove={() => remove(step.card.id)} />
+                    <RemoveButton
+                      note={removal(step.card.id, all)}
+                      remove={() => remove(step.card.id)}
+                    />
                   )}
                 </>
               }

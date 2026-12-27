@@ -171,6 +171,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 - **Run again** starts it over with a fresh context.
 - **Mark as done** accepts the work as it is, and the next tasks start.
 - **Edit** changes the prompt first.
+- **Remove** takes the task off the page. It first says which tasks can then start without it, and a second press removes it.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
 **Stop** ends one task. **Stop all** ends every task of the project: it first says how many run and how many are up next, and a second press stops them. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.

@@ -595,9 +595,25 @@
   color: var(--muted);
 }
 .panel-actions {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* It lies over what is under the buttons, so that nothing moves. */
+.sure-note {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-control);
+  background: var(--box);
+  box-shadow: 0 8px 24px #0006;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .side h3 {
   margin-bottom: 6px;

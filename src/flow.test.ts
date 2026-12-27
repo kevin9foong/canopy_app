@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  flows,
+  followers,
+  freed,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+  type Step,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +128,24 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+test("what can start without a task waits for that task alone", () => {
+  const cards = [card(1), card(2, [1]), card(3, [1, 2]), card(4, [1])];
+  const all = (one: string, two = "queued") =>
+    steps(
+      cards,
+      [did(1, one), did(2, two), did(3, "queued"), did(4, "queued")],
+      new Set(),
+      0,
+    );
+  const ids = (id: number, at: Map<number, Step>) =>
+    freed(id, at).map((step) => step.card.id);
+  expect(ids(1, all("failed"))).toEqual([2, 4]);
+  // A task takes over what the removed one waits for.
+  expect(ids(2, all("failed", "failed"))).toEqual([]);
+  expect(ids(2, all("done", "failed"))).toEqual([3]);
+  // One that is done holds nothing back, and one that nobody ran stays so.
+  expect(ids(1, all("done"))).toEqual([]);
+  expect(ids(1, all("failed", "cancelled"))).toEqual([4]);
 });

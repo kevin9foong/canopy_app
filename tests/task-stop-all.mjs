@@ -110,7 +110,33 @@ export async function taskStopAll(page, origin, capture) {
   await tasks.getByText("No tasks in FormSG yet").waitFor();
   assert.deepEqual(await filled(), ["Create the first task"]);
   await capture("task-first");
+
+  // Remove asks in its place, and says which tasks start without this one.
+  const remove = (name) =>
+    panel(name).getByRole("button", { name: /^Remove( for good)?$/ });
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await button("Run the linter, stopped").click();
+  await remove("Run the linter").click();
+  const note = tasks.getByText("Press again to remove this task");
+  await note.waitFor();
+  assert.doesNotMatch(await note.innerText(), /can then start/);
+  await finish(1, "failed", "No connection");
+  await phase(1, "needs");
+  await button("Research the schema, needs you").click();
+  assert.equal(await note.count(), 0);
+  const first = await remove("Research the schema").boundingBox();
+  await remove("Research the schema").click();
+  await panel("Research the schema")
+    .getByText("“Build the client” and “Build the page” can then start")
+    .waitFor();
+  assert.deepEqual(await remove("Research the schema").boundingBox(), first);
+  await capture("task-remove");
+  await button("Remove for good").click();
+  await phase(2, "running");
+  await phase(3, "running");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
-  console.log("Browser passed Stop all, one filled button and a still Stop");
+  console.log(
+    "Browser passed Stop all, Remove, the filled button, a still Stop",
+  );
 }

@@ -147,6 +147,7 @@ export function overnight(client: Client): SessionManager {
             { id: Math.max(...cards.map((c) => c.id)) + 1, revision: 1, draft },
           ];
       }
+      if (action.kind === "remove") start();
       return cards;
     },
     async chooseFolders(one) {

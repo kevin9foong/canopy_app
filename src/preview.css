@@ -339,3 +339,22 @@
   background: repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% /
     16px 16px;
 }
+
+/* Find, as over the terminal. */
+.preview .terminal-find {
+  top: 57px;
+  right: 12px;
+}
+.preview ::highlight(preview-match) {
+  background-color: rgb(255 199 80 / 32%);
+}
+.preview ::highlight(preview-current) {
+  background-color: #efcb82;
+  color: #16181d;
+}
+:root[data-palette="light"] .preview ::highlight(preview-match) {
+  background-color: rgb(255 189 26 / 32%);
+}
+:root[data-palette="light"] .preview ::highlight(preview-current) {
+  background-color: #ffc42e;
+}

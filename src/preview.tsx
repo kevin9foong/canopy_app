@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
+import { DocumentFind } from "./document-find";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
   Files,
@@ -226,6 +227,7 @@ export function Preview({
           </button>
         </div>
       </header>
+      {text && !diagram && <DocumentFind body={body} />}
       {lost && (
         <p role="alert" className="preview-lost">
           Could not open {lost}

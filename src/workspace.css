@@ -344,6 +344,34 @@
 .workspace nav .open-folder {
   color: #c2cad6;
 }
+/* A terminal and the button that closes it, in the place where a folder has
+   its plus. The place is kept, so no name moves when the button shows. */
+.terminal-row {
+  position: relative;
+}
+.workspace nav .terminal-row > button:first-child {
+  padding-right: 32px;
+}
+.workspace nav .close-terminal {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  translate: 0 -50%;
+  justify-content: center;
+  width: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+}
+.terminal-row:hover .close-terminal,
+.terminal-row > [aria-current] + .close-terminal,
+.close-terminal:focus-visible {
+  opacity: 0.75;
+}
+.workspace nav .close-terminal:hover {
+  opacity: 1;
+}
 .folder-name {
   min-width: 0;
   flex: 1;

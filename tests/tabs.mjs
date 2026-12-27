@@ -164,7 +164,7 @@ export async function tabs(page, origin) {
   await palette(dark);
   assert.equal(
     await sidebar
-      .getByRole("button", { name: "Terminal 1" })
+      .getByRole("button", { name: "Terminal 1", exact: true })
       .getAttribute("aria-description"),
     "2 panes",
   );

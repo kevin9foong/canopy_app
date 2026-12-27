@@ -1503,83 +1503,98 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     ? project.folders[folder]
                     : undefined;
                 return (
-                  <button
-                    key={id}
-                    ref={id === group.id ? selected : null}
-                    aria-current={id === group.id ? "true" : undefined}
-                    aria-label={`Terminal ${id}`}
-                    aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
-                    title={path ?? detail}
-                    aria-description={
-                      [
-                        label !== `Terminal ${id}` && label,
-                        bell ? "Bell" : activity && "New output",
-                        ended && "Session ended",
-                        ids.length > 1 && ids.length + " panes",
-                        path,
-                      ]
-                        .filter(Boolean)
-                        .join(", ") || undefined
-                    }
-                    disabled={switching}
-                    onClick={() =>
-                      id === group?.id
-                        ? focus()
-                        : activity
-                          ? void change(activity)
-                          : showGroup(id)
-                    }
-                    // A row does what a tab does: a middle click closes
-                    // it, a double-click asks for its name, and a
-                    // right-click or the menu key opens its menu.
-                    onAuxClick={(event) => {
-                      if (event.button === 1 && native) closeGroup(id);
-                    }}
-                    onDoubleClick={() => {
-                      const target = groups.find((g) => g.id === id);
-                      if (manager.rename && target) renameGroup(target);
-                    }}
-                    onContextMenu={(event) => {
-                      if (!native || event.shiftKey) return;
-                      event.preventDefault();
-                      tabMenu(id, event.clientX, event.clientY);
-                    }}
-                    onKeyDown={(event) => {
-                      if (
-                        !native ||
-                        !(
-                          event.key === "ContextMenu" ||
-                          (event.key === "F10" && event.shiftKey)
+                  <div key={id} className="terminal-row">
+                    <button
+                      ref={id === group.id ? selected : null}
+                      aria-current={id === group.id ? "true" : undefined}
+                      aria-label={`Terminal ${id}`}
+                      aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
+                      title={path ?? detail}
+                      aria-description={
+                        [
+                          label !== `Terminal ${id}` && label,
+                          bell ? "Bell" : activity && "New output",
+                          ended && "Session ended",
+                          ids.length > 1 && ids.length + " panes",
+                          path,
+                        ]
+                          .filter(Boolean)
+                          .join(", ") || undefined
+                      }
+                      disabled={switching}
+                      onClick={() =>
+                        id === group?.id
+                          ? focus()
+                          : activity
+                            ? void change(activity)
+                            : showGroup(id)
+                      }
+                      // A row does what a tab does: a middle click closes
+                      // it, a double-click asks for its name, and a
+                      // right-click or the menu key opens its menu.
+                      onAuxClick={(event) => {
+                        if (event.button === 1 && native) closeGroup(id);
+                      }}
+                      onDoubleClick={() => {
+                        const target = groups.find((g) => g.id === id);
+                        if (manager.rename && target) renameGroup(target);
+                      }}
+                      onContextMenu={(event) => {
+                        if (!native || event.shiftKey) return;
+                        event.preventDefault();
+                        tabMenu(id, event.clientX, event.clientY);
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          !native ||
+                          !(
+                            event.key === "ContextMenu" ||
+                            (event.key === "F10" && event.shiftKey)
+                          )
                         )
-                      )
-                        return;
-                      event.preventDefault();
-                      const box = event.currentTarget.getBoundingClientRect();
-                      tabMenu(id, box.right, box.top);
-                    }}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 16 16">
-                      <path d="m2 4 4 4-4 4m6 0h6" />
-                    </svg>
-                    <div className="folder-name">
-                      {label}
-                      {project && folder !== undefined && (
-                        <small>{folderLabel(project.folders, folder)}</small>
+                          return;
+                        event.preventDefault();
+                        const box = event.currentTarget.getBoundingClientRect();
+                        tabMenu(id, box.right, box.top);
+                      }}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 16 16">
+                        <path d="m2 4 4 4-4 4m6 0h6" />
+                      </svg>
+                      <div className="folder-name">
+                        {label}
+                        {project && folder !== undefined && (
+                          <small>{folderLabel(project.folders, folder)}</small>
+                        )}
+                      </div>
+                      {bell ? (
+                        <span className="new-output bell">Bell</span>
+                      ) : activity ? (
+                        <span className="new-output">New</span>
+                      ) : (
+                        ended && <span>Ended</span>
                       )}
-                    </div>
-                    {bell ? (
-                      <span className="new-output bell">Bell</span>
-                    ) : activity ? (
-                      <span className="new-output">New</span>
-                    ) : (
-                      ended && <span>Ended</span>
+                      {ids.length > 1 && (
+                        <span className="tab-panes" aria-hidden="true">
+                          {ids.length}
+                        </span>
+                      )}
+                    </button>
+                    {native && (
+                      <button
+                        className="close-terminal"
+                        aria-label={"Close " + label}
+                        title="Close tab"
+                        tabIndex={-1}
+                        disabled={switching}
+                        onClick={() => closeGroup(id)}
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 16 16">
+                          <path d="m4.5 4.5 7 7m0-7-7 7" />
+                        </svg>
+                      </button>
                     )}
-                    {ids.length > 1 && (
-                      <span className="tab-panes" aria-hidden="true">
-                        {ids.length}
-                      </span>
-                    )}
-                  </button>
+                  </div>
                 );
               })}
             </div>

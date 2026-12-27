@@ -165,7 +165,7 @@ export function createDesk(shell: () => Fixture) {
   };
   // Takes a pane out of the window by the rules of registry.rs. The strip
   // shows the tabs in the order of `groups` only with no project, and no
-  // scenario closes a pane with one.
+  // scenario closes the tab in view while it is in one.
   const leave = (id: number) => {
     const at = index(id);
     const near = beside(groups[at], id);

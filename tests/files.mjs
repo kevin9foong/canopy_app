@@ -73,6 +73,82 @@ export async function files(page, origin, capture) {
     await dialog.waitFor({ state: "detached" });
     await focused();
   };
+  const hover = async () => {
+    // The pointer on a path to an image shows the image over the terminal.
+    const card = page.locator(".hover-picture");
+    const point = async (needle) => {
+      const { x, y } = await centre(needle);
+      await page.mouse.move(x - 4, y);
+      await page.mouse.move(x, y);
+      return { x, y };
+    };
+    const away = async () => {
+      await page.mouse.move(600, 500);
+      await card.waitFor({ state: "detached" });
+    };
+    const text = () => page.locator(".xterm-rows").first().innerText();
+    const before = await text();
+    const readBefore = (await read()).length;
+    const at = await point("report/trend.svg");
+    await card.locator("img").waitFor();
+    assert.match(await card.innerText(), /-click to open link$/);
+    assert.equal(await text(), before);
+    assert.deepEqual((await read()).slice(readBefore), ["1 report/trend.svg"]);
+    const box = await card.boundingBox();
+    assert(box.y > at.y && box.y < at.y + 30, "the card is below the path");
+    if (capture) await capture("hover-picture");
+    // The program draws its screen again. The card stays, and the file is
+    // read once.
+    await page.evaluate(() => {
+      window.card = document.querySelector(".hover-picture");
+    });
+    for (let n = 0; n < 10; n++) {
+      // Every row is drawn again, as when a program changes its screen.
+      await page.evaluate((n) => {
+        window.canopyFixture.output(
+          `\x1b7\x1b[1;1HC\x1b[24;60H${n}\x1b[1;30H\x1b8`,
+        );
+        window.canopyFixture.advance(25);
+      }, n);
+      await page.waitForTimeout(40);
+    }
+    await page.waitForTimeout(200);
+    assert(await page.evaluate(() => window.card.isConnected));
+    assert.equal((await read()).length, readBefore + 1);
+    // It goes when the pointer leaves, and at a key for the program. The key
+    // that a click needs keeps it.
+    await away();
+    await point("report/trend.svg");
+    await card.waitFor();
+    await page.keyboard.down("Meta");
+    assert.equal(await card.count(), 1);
+    await page.keyboard.up("Meta");
+    await page.keyboard.press("ArrowLeft");
+    await card.waitFor({ state: "detached" });
+    // A pointer on its way over a path reads nothing, and neither does one
+    // on a document.
+    const passing = (await read()).length;
+    await point("out/chart.png");
+    await page.mouse.move(600, 500);
+    await point("docs/plan.md");
+    await page.waitForTimeout(450);
+    assert.equal(await card.count(), 0);
+    assert.equal((await read()).length, passing);
+    // A missing image says why, and a mention is found without its "@".
+    await page.evaluate(() => {
+      window.canopyFixture.output("see out/gone.png and @out/chart.png\r\n");
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "gone.png" }).waitFor();
+    await point("out/gone.png");
+    await card.waitFor();
+    assert.equal(await card.innerText(), "not found");
+    assert.equal(await card.locator("img").count(), 0);
+    await away();
+    await point("@out/chart.png");
+    await card.locator("img").waitFor();
+    await away();
+  };
   // One red pixel.
   const png =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -161,6 +237,8 @@ export async function files(page, origin, capture) {
     await page.keyboard.up(modifier);
     await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
     await close();
+
+    await hover();
 
     // A Mermaid file shows as a drawing, with its source to copy.
     await click("flow.mmd", modifier);

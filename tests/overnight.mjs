@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 // needs them. The agents of this page are simulated.
 export async function overnight(page, capture) {
   await page.setViewportSize({ width: 1440, height: 960 });
-  await page.evaluate(() => localStorage.removeItem("canopy.tasks.seen"));
+  await page.evaluate(() => {
+    localStorage.removeItem("canopy.tasks.seen");
+    localStorage.removeItem("canopy.tasks.turns");
+  });
   // Changing just the hash keeps the previous fixture's Workspace mounted.
   await page.reload();
   const terminal = page.locator(
@@ -238,6 +241,82 @@ export async function overnight(page, capture) {
     ["8"],
   );
   assert.deepEqual(await page.evaluate(() => window.agents.tasks()), [6, 8]);
+
+  // Chains can take turns, so that agents of two never change one folder at
+  // the same time. The choice is there only when there are two to run.
+  await page.reload();
+  await terminal.waitFor({ state: "attached" });
+  await footer.click();
+  const turns = tasks.getByLabel("One chain at a time");
+  await turns.waitFor();
+  await open(5);
+  await button("Run", panel("Run the linter")).click();
+  await button("Run 4 tasks").waitFor();
+  assert.equal(await turns.count(), 0);
+  await button("Stop all").click();
+  for (const [name, after] of [["Import"], ["Check the import", 7]]) {
+    if (after) await step(after).hover();
+    await button(after ? "Add a task after Import" : "New task").click();
+    await prompt.or(command).fill(name);
+    await button("Save task", editor).click();
+    await editor.waitFor({ state: "detached" });
+  }
+  assert.equal(await turns.isChecked(), false);
+  await turns.check();
+  await capture("tasks-turns-choice");
+  await button("Run 7 tasks").click();
+  await phase(1, "running");
+  const waits = (id, text) =>
+    step(id).getByText(text, { exact: true }).waitFor();
+  await waits(2, "After “Research the schema”");
+  await waits(7, "After the chain “Research the schema”");
+  await waits(8, "After “Import”");
+  await waits(5, "After the chain “Import”");
+  // One failure does not end the night.
+  await finish(1, "failed", "No such file");
+  await phase(7, "running");
+  await phase(5, "next");
+  await capture("tasks-turns");
+  // Once the person settles it, its chain has the turn after the one that runs.
+  await open(1);
+  await button("Mark as done", panel("Research the schema")).click();
+  await waits(2, "After the chain “Import”");
+  await waits(5, "After the chain “Research the schema”");
+  await finish(7, "done", "Imported.");
+  await phase(8, "running");
+  await phase(2, "next");
+  // The tasks side by side in one chain still run together.
+  await finish(8, "done", "It works.");
+  await phase(2, "running");
+  await phase(3, "running");
+  await phase(5, "next");
+  // A person who runs one task from its panel does not wait for a turn.
+  await open(8);
+  await button("Run again", panel("Check the import")).click();
+  await phase(8, "running");
+  await finish(2, "done", "Built.");
+  await finish(3, "done", "Built.");
+  await phase(4, "running");
+  await finish(4, "done", "Both are good.");
+  await phase(5, "running");
+
+  // The choice stays, and holds for a start time too.
+  await page.reload();
+  await terminal.waitFor({ state: "attached" });
+  await footer.click();
+  assert(await turns.isChecked());
+  await button("Run later").click();
+  await tasks.getByLabel("Start at").fill("00:00");
+  await button("Schedule").click();
+  await step(1)
+    .getByText(/^Starts at /)
+    .waitFor();
+  await waits(5, "After the chain “Research the schema”");
+  await button("Stop all").click();
+  await turns.uncheck();
+  await button("Run 5 tasks").click();
+  await phase(1, "running");
+  await phase(5, "running");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log(

@@ -62,6 +62,7 @@ type Edit = {
   after?: number;
 };
 
+const turnsKey = "canopy.tasks.turns";
 const seenKey = "canopy.tasks.seen";
 function saveSeen(attempts: Set<number>) {
   localStorage.setItem(seenKey, JSON.stringify([...attempts].slice(-2000)));
@@ -264,6 +265,10 @@ export function Board({
   const side = useSide(taskSide);
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
+  /** The chains run one after the other. */
+  const [turns, setTurns] = useState(
+    () => localStorage.getItem(turnsKey) === "true",
+  );
   const position = useRef(0);
 
   // The names of the projects, and of the tasks whose project has gone.
@@ -312,6 +317,11 @@ export function Board({
     (s) => s.phase === "needs" && s.card.draft.project !== project,
   )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
+  // The tasks to run, chain by chain in the order of the page.
+  const chains = [...open, ...singles, ...settled]
+    .map((flow) => flow.places.map((p) => p.id))
+    .map((ids) => ids.filter((id) => all.get(id)!.phase === "idle"))
+    .filter((ids) => ids.length > 0);
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -500,8 +510,11 @@ export function Board({
       setWarning(String(reason));
     }
   }
-  const run = (ids: number[], at?: number) =>
-    act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  // Without `turns`, a task does what its chain does.
+  const run = (ids: number[], turns?: boolean, at?: number) =>
+    act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null, turns }));
+  const runAll = (at?: number) =>
+    void run(turns ? chains.flat() : idle.map((s) => s.card.id), turns, at);
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
   const joins = (after: number[]) =>
     after.some((id) =>
@@ -535,7 +548,15 @@ export function Board({
           void act(async () => {
             if (item?.status === "review" && attemptId)
               await control?.({ kind: "confirm", attempt: attemptId });
-            await queue?.({ kind: "run", ids: toRun(id, all), at: null });
+            const ids = toRun(id, all);
+            // A task that needed the person keeps the place of its chain.
+            const back = ids.some((id) => all.get(id)!.phase === "needs");
+            await queue?.({
+              kind: "run",
+              ids,
+              at: null,
+              turns: back ? undefined : false,
+            });
           })
         }
       >
@@ -705,20 +726,23 @@ export function Board({
         )}
         {idle.length > 0 && queue && (
           <div className="run-group">
-            <button
-              className="primary"
-              onClick={() => void run(idle.map((s) => s.card.id))}
-            >
+            {chains.length > 1 && (
+              <label className="run-turns">
+                <input
+                  type="checkbox"
+                  checked={turns}
+                  onChange={(event) => {
+                    setTurns(event.target.checked);
+                    localStorage.setItem(turnsKey, `${event.target.checked}`);
+                  }}
+                />
+                One chain at a time
+              </label>
+            )}
+            <button className="primary" onClick={() => runAll()}>
               {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
             </button>
-            <RunLater
-              start={(at) =>
-                void run(
-                  idle.map((s) => s.card.id),
-                  at,
-                )
-              }
-            />
+            <RunLater start={runAll} />
           </div>
         )}
         <button
@@ -889,7 +913,7 @@ export function Board({
                     Edit
                   </button>
                   {step.phase === "done" && (
-                    <button onClick={() => void run([step.card.id])}>
+                    <button onClick={() => void run([step.card.id], false)}>
                       Run again
                     </button>
                   )}

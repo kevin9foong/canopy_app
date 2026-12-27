@@ -197,6 +197,13 @@
   position: relative;
   display: flex;
 }
+.run-turns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+  white-space: nowrap;
+}
 .task-board .run-group > .primary {
   border-radius: var(--r-control) 0 0 var(--r-control);
 }

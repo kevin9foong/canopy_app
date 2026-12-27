@@ -71,7 +71,12 @@ export type BoardActionV1 =
     }
   | { kind: "remove"; id: number };
 export type QueueActionV1 =
-  | { kind: "run"; ids: Array<number>; at: string | null }
+  | {
+      kind: "run";
+      ids: Array<number>;
+      at: string | null;
+      turns?: boolean;
+    }
   | { kind: "stop"; ids: Array<number> };
 export type ProgressActionV1 =
   { kind: "list" } | { kind: "details"; id: number };
@@ -98,6 +103,7 @@ export type ActivityV1 = {
   status: string;
   summary: string;
   attempt: number | null;
+  behind?: number;
   started: string;
   finished: string;
 };

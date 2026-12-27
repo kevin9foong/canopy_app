@@ -1,6 +1,7 @@
 import type { CardV1, DraftV1 } from "../../src/board-api";
 import type { Client, SessionManager } from "../../src/client";
 import type { AttemptV1 } from "../../src/progress-api";
+import { flows, type Flow } from "../../src/flow";
 import { createFolders } from "./folders";
 
 /** What a check can do to the simulated agents. */
@@ -56,16 +57,53 @@ export function overnight(client: Client): SessionManager {
   const attempts: (AttemptV1 & { task: number })[] = [];
   const backups = new Map<string, { claimed: boolean; data: unknown }>();
   let waiting: { id: number; at: number }[] = [];
+  // The chains that take turns, and the last task that had one, by project.
+  let line: number[][] = [];
+  const turns = new Map<string, number>();
 
+  const draftOf = (id: number) => agents.saved(id);
   const last = (id: number) => attempts.filter((a) => a.task === id).at(-1);
   const running = (id: number) => last(id)?.status === "running";
+  const coming = (id: number) =>
+    running(id) || waiting.some((w) => w.id === id);
+  const ready = (id: number) =>
+    draftOf(id).dependencies.every(
+      (d) => last(d)?.status === "done" && !coming(d),
+    );
+  /** A task of the chain that goes before the one of this task. */
+  function behind(id: number, at: number) {
+    const { project } = draftOf(id);
+    const mine = line.filter((c) => draftOf(c[0]).project === project);
+    const turn = mine.find((chain) => chain.includes(turns.get(project)!));
+    const order = [turn ?? [], ...mine.filter((chain) => chain !== turn)];
+    const by = Math.max(at, Date.now());
+    const goes = (other: number) =>
+      running(other) ||
+      (ready(other) && waiting.some((w) => w.id === other && w.at <= by));
+    const place = order.findIndex((chain) => chain.includes(id));
+    if (place < 0 || !ready(id)) return;
+    return order.slice(0, place).reverse().flat().find(goes);
+  }
+  /** With `join`, only for a chain that is in line. */
+  function lineUp(ids: number[], join: boolean) {
+    const at = ({ places }: Flow) =>
+      ids.findIndex((id) => places.some((place) => place.id === id));
+    for (const flow of flows(cards).sort((a, b) => at(a) - at(b))) {
+      if (at(flow) < 0) continue;
+      const chain = flow.places.map((place) => place.id);
+      const mine = (other: number[]) => other.some((id) => chain.includes(id));
+      const old = line.find((c) => mine(c) && (join || c.some(coming)));
+      if (old) old.push(...chain.filter((id) => !old.includes(id)));
+      else if (!join) line = [...line.filter((c) => !mine(c)), chain];
+    }
+  }
   function start() {
     for (const { id, at } of [...waiting]) {
-      const { draft } = cards.find((c) => c.id === id)!;
-      const { provider, cwd } = draft;
-      const ready = draft.dependencies.every((d) => last(d)?.status === "done");
-      if (at > Date.now() || !ready) continue;
+      const { provider, cwd, project } = draftOf(id);
+      if (cards.filter((c) => running(c.id)).length >= 4) break;
+      if (at > Date.now() || !ready(id) || behind(id, at)) continue;
       waiting = waiting.filter((w) => w.id !== id);
+      if (line.some((chain) => chain.includes(id))) turns.set(project, id);
       attempts.push({
         task: id,
         id: attempts.length + 1,
@@ -120,7 +158,10 @@ export function overnight(client: Client): SessionManager {
       throw Error("Single terminal fixture");
     },
     async board(action) {
-      if (action.kind === "remove")
+      if (action.kind === "remove") {
+        line = line
+          .map((chain) => chain.filter((id) => id !== action.id))
+          .filter((chain) => chain.length > 0);
         cards = cards
           .filter((c) => c.id !== action.id)
           .map((card) => {
@@ -129,6 +170,7 @@ export function overnight(client: Client): SessionManager {
             );
             return { ...card, draft: { ...card.draft, dependencies } };
           });
+      }
       if (action.kind === "save") {
         await agents.save;
         const { id, draft } = action;
@@ -214,6 +256,11 @@ export function overnight(client: Client): SessionManager {
     },
     async queue(action) {
       waiting = waiting.filter((w) => !action.ids.includes(w.id));
+      if (action.kind === "run" && action.turns === false)
+        line = line
+          .map((chain) => chain.filter((id) => !action.ids.includes(id)))
+          .filter((chain) => chain.length > 0);
+      else if (action.kind === "run") lineUp(action.ids, !action.turns);
       if (action.kind === "run")
         waiting.push(
           ...action.ids
@@ -240,6 +287,7 @@ export function overnight(client: Client): SessionManager {
             status: "queued",
             summary: "",
             attempt: attempt?.id ?? null,
+            behind: behind(id, queued.at),
             started: String(queued.at),
             finished: "",
           };

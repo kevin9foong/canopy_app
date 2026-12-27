@@ -42,6 +42,10 @@ pub struct ActivityV1 {
     /// One line: what the agent does now, its answer, or what went wrong.
     summary: String,
     attempt: Option<u32>,
+    /// It waits for the turn of its chain. This task is in the chain before it.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    behind: Option<u32>,
     /// When it started, or when it may start. Milliseconds since 1970.
     started: String,
     finished: String,
@@ -163,6 +167,8 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
     // Before the results, so a run that ends meanwhile never looks lost.
     let latest = &now;
     let mut now = now();
+    let line = std::mem::take(&mut now.behind);
+    let behind = |id| line.get(&id).map(|id| u32::try_from(*id)).transpose();
     for item in db.activity()? {
         let task = item.task;
         let mut live = now.runs.contains(&item.run);
@@ -194,6 +200,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             status: state.into(),
             summary,
             attempt: Some(item.attempt.try_into()?),
+            behind: behind(task)?,
             started: started.to_string(),
             finished: item.finished_ms.map_or(String::new(), |ms| ms.to_string()),
         });
@@ -217,6 +224,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             status: state.into(),
             summary,
             attempt: None,
+            behind: behind(id)?,
             started: at.to_string(),
             finished: String::new(),
         });

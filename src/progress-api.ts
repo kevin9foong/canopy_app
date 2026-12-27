@@ -12,6 +12,10 @@ export type ActivityV1 = { id: number, status: string,
  */
 summary: string, attempt: number | null, 
 /**
+ * It waits for the turn of its chain. This task is in the chain before it.
+ */
+behind?: number, 
+/**
  * When it started, or when it may start. Milliseconds since 1970.
  */
 started: string, finished: string, };

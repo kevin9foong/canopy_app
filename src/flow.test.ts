@@ -91,6 +91,24 @@ test("only a task that a person must act on needs them", () => {
   expect(later.get(1)!.line).toBe("Not started");
 });
 
+test("a task that waits for a turn names the chain before its own", () => {
+  const cards = [card(1), card(2, [1]), card(3), card(4), card(5, [4])];
+  const behind = (id: number, chain: number, started = "0") => ({
+    ...did(id, "queued", started),
+    behind: chain,
+  });
+  const all = steps(
+    cards,
+    // Also when the first task of that chain is done, and before the time.
+    [behind(3, 2), behind(4, 3, "9000"), did(1, "done"), did(5, "queued")],
+    new Set(),
+    0,
+  );
+  expect(all.get(3)!.line).toBe("After the chain “T1”");
+  expect(all.get(4)!.line).toBe("After “T3”");
+  expect(all.get(5)!.line).toBe("After “T4”");
+});
+
 test("running a task brings the tasks before it that are not done", () => {
   const cards = [card(1), card(2, [1]), card(3, [2]), card(4, [3])];
   const all = steps(cards, [did(1, "done")], new Set(), 0);

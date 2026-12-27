@@ -21,8 +21,15 @@ const PLACES: usize = 4;
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum QueueActionV1 {
     /// Each task starts when the tasks before it are done, and not before
-    /// `at`, in milliseconds since 1970.
-    Run { ids: Vec<u32>, at: Option<String> },
+    /// `at`, in milliseconds since 1970. With `turns`, their chains go in line,
+    /// in the order of `ids`, and run one after the other. Without a value, a
+    /// task does what its chain does.
+    Run {
+        ids: Vec<u32>,
+        at: Option<String>,
+        #[ts(optional)]
+        turns: Option<bool>,
+    },
     /// Take tasks out of the queue and stop the ones that run.
     Stop { ids: Vec<u32> },
 }
@@ -33,10 +40,19 @@ struct Live {
     folder: PathBuf,
     agent: bool,
 }
+/// Tasks that wait for each other, near or far, as the page shows them.
+struct Chain {
+    project: String,
+    tasks: BTreeSet<Id>,
+    /// It had the last turn in its project.
+    turn: bool,
+}
 #[derive(Default)]
 struct Work {
     waiting: Vec<(Id, i64)>,
     live: BTreeMap<Id, Live>,
+    /// The chains that take turns, in order. A task is in one of them at most.
+    line: Vec<Chain>,
     /// Why a task could not start, until it is asked to run again.
     problems: BTreeMap<Id, String>,
     driver: Option<JoinHandle<()>>,
@@ -47,6 +63,9 @@ struct Work {
 #[derive(Default)]
 pub struct Now {
     pub waiting: BTreeMap<Id, i64>,
+    /// The tasks that wait for the turn of their chain, each with a task of
+    /// the chain before it.
+    pub behind: BTreeMap<Id, Id>,
     pub live: BTreeSet<Id>,
     pub runs: BTreeSet<Id>,
     pub problems: BTreeMap<Id, String>,
@@ -115,14 +134,15 @@ fn validate(task: &canopy_scheduler::Task) -> Result<()> {
     Ok(())
 }
 
-/// The pins for a task whose earlier tasks are all done and whose folder is
-/// free. Nothing yet for a task that has to wait.
+/// The pins for a task whose earlier tasks are all done, and its folder once no
+/// task that runs uses it. Nothing for a task that waits for another task or
+/// for the person.
 fn ready(
     db: &Store,
     key: Key,
     task: &canopy_scheduler::Task,
     work: &Work,
-) -> Result<Option<(Selection, PathBuf)>> {
+) -> Result<Option<(Selection, Option<PathBuf>)>> {
     let mut selection = Selection::new(vec![key]);
     for source in task.prerequisites() {
         if work.live.contains_key(&source) || work.waiting.iter().any(|(id, _)| *id == source) {
@@ -148,11 +168,97 @@ fn ready(
     if work.live.values().any(|live| {
         !(agent && live.agent) && (path.starts_with(&live.folder) || live.folder.starts_with(path))
     }) {
-        return Ok(None);
+        return Ok(Some((selection, None)));
     }
     Ok(db
         .folder_free(&folder, agent)?
-        .then_some((selection, folder.into())))
+        .then_some((selection, Some(folder.into()))))
+}
+/// The tasks that could start but for the turn of another chain, each with a
+/// task of the chain before theirs. In each project, the chain with the turn
+/// keeps it until it cannot go on by itself. The first one in line that can is
+/// next.
+fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
+    let mut found = BTreeMap::new();
+    if work.line.is_empty() {
+        return found;
+    }
+    let keys = db.board().into_iter().flatten();
+    let keys: BTreeMap<_, _> = keys.map(|key| (key.task, key)).collect();
+    let waiting: BTreeMap<_, _> = work.waiting.iter().copied().collect();
+    let mut line: Vec<_> = work.line.iter().collect();
+    line.sort_by_key(|chain| !chain.turn);
+    let mut ahead: Vec<(&str, i64, Id)> = vec![];
+    for chain in line {
+        // When this chain goes on by itself, and with which task.
+        let mut next = None;
+        for &id in &chain.tasks {
+            let mut start = 0;
+            if !work.live.contains_key(&id) {
+                let (Some(at), Some(&key)) = (waiting.get(&id), keys.get(&id)) else {
+                    continue;
+                };
+                let can = db.task(key).and_then(|task| ready(db, key, &task, work));
+                if !matches!(can, Ok(Some(_))) {
+                    continue;
+                }
+                start = time.max(*at);
+                let before = ahead
+                    .iter()
+                    .rev()
+                    .find(|(project, first, _)| *project == chain.project && *first <= start);
+                found.extend(before.map(|(.., other)| (id, *other)));
+            }
+            next = Some(next.map_or((start, id), |first| (start, id).min(first)));
+        }
+        ahead.extend(next.map(|(start, id)| (chain.project.as_str(), start, id)));
+    }
+    found
+}
+/// Put the chains of these tasks in line, in this order. A chain that waits or
+/// runs in line keeps its place. With `join`, a chain that was never in line
+/// stays out of it.
+fn line_up(db: &Store, work: &mut Work, ids: &[u32], join: bool) -> Result<()> {
+    let board = db.board_tasks()?;
+    let mut chains: Vec<BTreeSet<Id>> = vec![];
+    for (key, task) in &board {
+        let mut tasks = task.prerequisites();
+        tasks.retain(|id| board.iter().any(|(key, _)| key.task == *id));
+        tasks.insert(key.task);
+        chains.retain(|other| {
+            let apart = other.is_disjoint(&tasks);
+            if !apart {
+                tasks.extend(other);
+            }
+            apart
+        });
+        chains.push(tasks);
+    }
+    for id in ids.iter().map(|id| Id::from(*id)) {
+        let Some(found) = chains.iter().position(|tasks| tasks.contains(&id)) else {
+            continue; // Another task put its chain in line.
+        };
+        let tasks = chains.swap_remove(found);
+        let goes = |id| work.live.contains_key(id) || work.waiting.iter().any(|(w, _)| w == id);
+        let place = work.line.iter().position(|chain| {
+            !chain.tasks.is_disjoint(&tasks) && (join || chain.tasks.iter().any(goes))
+        });
+        for chain in &mut work.line {
+            chain.tasks.retain(|id| !tasks.contains(id));
+        }
+        if let Some(place) = place {
+            work.line[place].tasks.extend(tasks);
+        } else if !join {
+            let project = db.task(head(db, id)?)?.project;
+            work.line.push(Chain {
+                project,
+                tasks,
+                turn: false,
+            });
+        }
+    }
+    work.line.retain(|chain| !chain.tasks.is_empty());
+    Ok(())
 }
 fn head(db: &Store, task: Id) -> Result<Key> {
     let board = db.board()?;
@@ -335,7 +441,7 @@ fn dispatch(shared: Shared, path: PathBuf) {
     let mut work = shared.0.lock().unwrap();
     // The computer stays awake while tasks run or wait for their time.
     let _awake = crate::power::acquire(true);
-    loop {
+    'pass: loop {
         if work.stopped {
             work.waiting.clear();
             for live in work.live.values() {
@@ -351,11 +457,12 @@ fn dispatch(shared: Shared, path: PathBuf) {
         let time = now();
         match Store::open(&path) {
             Ok(db) => {
+                let behind = behind(&db, &work, time);
                 for (task, at) in work.waiting.clone() {
                     if work.live.len() >= PLACES {
                         break;
                     }
-                    if at > time {
+                    if at > time || behind.contains_key(&task) {
                         continue;
                     }
                     let next = head(&db, task).and_then(|key| {
@@ -365,15 +472,24 @@ fn dispatch(shared: Shared, path: PathBuf) {
                         Ok(next.map(|(selection, folder)| (selection, folder, body.provider)))
                     });
                     let (selection, folder, provider) = match next {
-                        Ok(None) => continue,
-                        Ok(Some(next)) => next,
+                        Ok(Some((selection, Some(folder), provider))) => {
+                            (selection, folder, provider)
+                        }
+                        Ok(_) => continue,
                         Err(error) => {
                             work.waiting.retain(|(id, _)| *id != task);
                             work.problems.insert(task, format!("{error:#}"));
-                            continue;
+                            // The next chain can have the turn now.
+                            continue 'pass;
                         }
                     };
                     work.waiting.retain(|(id, _)| *id != task);
+                    let mine = |chain: &&Chain| chain.tasks.contains(&task);
+                    if let Some(project) = work.line.iter().find(mine).map(|c| c.project.clone()) {
+                        for chain in work.line.iter_mut().filter(|c| c.project == project) {
+                            chain.turn = chain.tasks.contains(&task);
+                        }
+                    }
                     let stop = Arc::new(AtomicBool::new(false));
                     work.live.insert(
                         task,
@@ -430,9 +546,10 @@ impl Runner {
         work.problems.remove(&task);
         Ok(())
     }
-    pub(crate) fn now(&self) -> Now {
+    pub(crate) fn now(&self, db: &Store) -> Now {
         let work = self.work.0.lock().unwrap();
         Now {
+            behind: behind(db, &work, now()),
             waiting: work.waiting.iter().copied().collect(),
             live: work.live.keys().copied().collect(),
             runs: work.live.values().filter_map(|live| live.run).collect(),
@@ -445,7 +562,7 @@ impl Runner {
         action: crate::progress::ProgressActionV1,
     ) -> Result<crate::progress::ProgressV1> {
         let db = self.open(&path)?;
-        crate::progress::read(&db, action, || self.now())
+        crate::progress::read(&db, action, || self.now(&db))
     }
 
     /// True while tasks run or wait for their time. Only Quit on macOS asks.
@@ -498,7 +615,7 @@ impl Runner {
     pub fn request(&self, path: PathBuf, action: QueueActionV1) -> Result<()> {
         let db = self.open(&path)?;
         match action {
-            QueueActionV1::Run { ids, at } => {
+            QueueActionV1::Run { ids, at, turns } => {
                 let at = at.map_or(Ok(0), |at| at.parse())?;
                 for &id in &ids {
                     let task = db.task(head(&db, id.into())?)?;
@@ -515,6 +632,15 @@ impl Runner {
                         "Check how “{}” ended first",
                         db.task(head(&db, id)?)?.title
                     );
+                }
+                if turns == Some(false) {
+                    for chain in &mut work.line {
+                        for id in &ids {
+                            chain.tasks.remove(&Id::from(*id));
+                        }
+                    }
+                } else {
+                    line_up(&db, &mut work, &ids, turns.is_none())?;
                 }
                 for id in ids.into_iter().map(Id::from) {
                     if work.live.contains_key(&id) {
@@ -867,6 +993,52 @@ impl Page {
         task.dependencies = after.to_vec();
         Ok(self.runner.open(&self.path)?.create(task)?.task)
     }
+    /// Tasks that wait for each other, in a folder of their own, so that only
+    /// the turn of their chain can hold them. Each one writes its name down.
+    fn chain(&self, folder: &str, commands: &[&str]) -> Result<Vec<Id>> {
+        self.chain_of("", folder, commands)
+    }
+    fn chain_of(&self, project: &str, folder: &str, commands: &[&str]) -> Result<Vec<Id>> {
+        let cwd = self.dir.join(folder);
+        std::fs::create_dir(&cwd)?;
+        let mut ids: Vec<Id> = vec![];
+        for command in commands {
+            let mut task = canopy_scheduler::Task::new(command, command);
+            task.cwd = cwd.to_string_lossy().into_owned();
+            task.project = project.into();
+            task.dependencies = ids.last().copied().into_iter().collect();
+            ids.push(self.runner.open(&self.path)?.create(task)?.task);
+        }
+        Ok(ids)
+    }
+    fn trace(&self) -> String {
+        let trace = std::fs::read_to_string(self.dir.join("trace")).unwrap_or_default();
+        trace.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+    /// The tasks that wait for a turn, each with a task of the chain before.
+    #[cfg(unix)]
+    fn behind(&self) -> Result<BTreeMap<Id, Id>> {
+        let list = crate::progress::ProgressActionV1::List;
+        let list = serde_json::to_value(self.runner.progress(self.path.clone(), list)?)?;
+        let rows = list["activity"].as_array().unwrap().iter();
+        Ok(rows
+            .filter_map(|row| Some((row["id"].as_i64()?, row["behind"].as_i64()?)))
+            .collect())
+    }
+    #[cfg(unix)]
+    fn until(&self, id: Id, status: &str) -> Result<()> {
+        for _ in 0..200 {
+            if self
+                .states()?
+                .get(&(id as u64))
+                .is_some_and(|s| s == status)
+            {
+                return Ok(());
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        anyhow::bail!("Task {id} is not {status}: {:?}", self.states()?)
+    }
     /// What the page does when a person removes or saves a task.
     fn board(&self, action: crate::board::BoardActionV1) -> Result<Vec<crate::board::CardV1>> {
         self.runner.board(&self.path, action)
@@ -891,10 +1063,13 @@ impl Page {
         Ok(())
     }
     fn run(&self, ids: &[Id], at: Option<i64>) -> Result<()> {
+        self.start(ids, at, None)
+    }
+    fn start(&self, ids: &[Id], at: Option<i64>, turns: Option<bool>) -> Result<()> {
         let ids = ids.iter().map(|id| *id as u32).collect();
         let at = at.map(|at| at.to_string());
         self.runner
-            .request(self.path.clone(), QueueActionV1::Run { ids, at })
+            .request(self.path.clone(), QueueActionV1::Run { ids, at, turns })
     }
     /// The status of each task, once nothing runs.
     fn settle(&self) -> Result<BTreeMap<u64, String>> {
@@ -1099,5 +1274,167 @@ fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
     page.settle()?;
     page.run(&[last], None)?;
     assert_eq!(page.settle()?, states(&[(1, "done"), (3, "failed")]));
+    Ok(())
+}
+
+// Each command writes down that it ran. `cd ..` and `&&` work in sh and in cmd.
+#[test]
+fn chains_run_one_after_the_other_in_the_order_of_the_request() -> Result<()> {
+    let page = Page::new("turns")?;
+    let a = page.chain("a", &["cd ..&&echo a1 >>trace", "cd ..&&echo a2 >>trace"])?;
+    let b = page.chain("b", &["cd ..&&echo b1 >>trace", "cd ..&&echo b2 >>trace"])?;
+    let c = page.chain("c", &["cd ..&&echo c1 >>trace"])?;
+    page.start(&[b[0], a[0], c[0], a[1], b[1]], None, Some(true))?;
+    page.settle()?;
+    assert_eq!(page.trace(), "b1 b2 a1 a2 c1");
+    // The next run has its own order.
+    page.start(&[a[0], c[0], b[0]], None, Some(true))?;
+    page.settle()?;
+    assert_eq!(page.trace(), "b1 b2 a1 a2 c1 a1 c1 b1");
+    Ok(())
+}
+
+#[test]
+fn a_chain_that_fails_gives_its_turn_to_the_next_one() -> Result<()> {
+    let page = Page::new("give")?;
+    let a = page.chain("a", &["cd ready&&echo a1", "cd ..&&echo a2 >>trace"])?;
+    let b = page.chain("b", &["cd ..&&echo b1 >>trace", "cd ..&&echo b2 >>trace"])?;
+    let c = page.chain("c", &["cd ..&&echo c1 >>trace"])?;
+    page.start(&[a, b, c].concat(), None, Some(true))?;
+    let left = [(1, "failed"), (2, "queued"), (3, "done"), (4, "done")];
+    let left = states(&[&left[..], &[(5, "done")]].concat());
+    assert_eq!(page.settle()?, left);
+    assert_eq!(page.trace(), "b1 b2 c1");
+    Ok(())
+}
+
+#[test]
+fn chains_take_turns_from_a_start_time_also_after_one_that_cannot_start() -> Result<()> {
+    let page = Page::new("evening")?;
+    let a = page.chain("a", &["cd ..&&echo a1 >>trace"])?;
+    let b = page.chain("b", &["cd ..&&echo b1 >>trace", "cd ..&&echo b2 >>trace"])?;
+    let c = page.chain("c", &["cd ..&&echo c1 >>trace"])?;
+    let d = page.chain("d", &["cd ..&&echo d1 >>trace"])?;
+    let ids = [a[0], b[0], c[0], b[1]];
+    page.start(&ids, Some(now() + 2_000), Some(true))?;
+    // Saved after the request, so only the start finds that it cannot run.
+    let cards = page.board(crate::board::BoardActionV1::List)?;
+    let mut draft = serde_json::to_value(&cards[0])?["draft"].take();
+    draft["checks"] = serde_json::json!(["unknown"]);
+    page.board(serde_json::from_value(serde_json::json!({
+        "kind": "save", "id": a[0], "revision": 1, "draft": draft
+    }))?)?;
+    // A chain that is not due does not hold one that is.
+    page.start(&d, None, Some(true))?;
+    let ended = page.settle()?;
+    assert_eq!(ended[&1], "failed", "{ended:?}");
+    assert_eq!(page.trace(), "d1 b1 b2 c1");
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+const WAIT: &str = "until [ -e ../go ]; do sleep 0.02; done; echo wait >>../trace";
+
+#[cfg(unix)]
+#[test]
+fn a_chain_that_needed_the_person_gets_the_turn_after_the_one_that_runs() -> Result<()> {
+    let page = Page::new("accepted")?;
+    let a = page.chain("a", &["cd ready", "echo a2 >>../trace"])?;
+    let b = page.chain("b", &["cd ready", "echo b2 >>../trace"])?;
+    let c = page.chain("c", &["cd ready && echo c1 >>../../trace"])?;
+    let d = page.chain("d", &[WAIT, "echo d2 >>../trace"])?;
+    let e = page.chain("e", &["echo e1 >>../trace"])?;
+    page.start(&[&a[..], &b, &c, &d, &e].concat(), None, Some(true))?;
+    page.until(d[0], "running")?;
+    // Only a task that could start says that it waits for a turn.
+    assert_eq!(page.behind()?, BTreeMap::from([(e[0], d[0])]));
+    page.runner.accept(&page.path, a[0])?;
+    assert_eq!(page.behind()?, BTreeMap::from([(a[1], d[0]), (e[0], a[1])]));
+    // Another project has its own line, and a task alone is in none.
+    let other = page.chain_of("Other", "other", &["echo other"])?;
+    page.start(&other, None, Some(true))?;
+    page.until(other[0], "done")?;
+    let alone = page.chain("alone", &["echo alone"])?;
+    page.start(&alone, None, Some(false))?;
+    page.until(alone[0], "done")?;
+    assert_eq!(page.states()?[&(a[1] as u64)], "queued");
+    // To run it again is like to accept it, also when it is the last task.
+    std::fs::create_dir(page.dir.join("c/ready"))?;
+    page.run(&c, None)?;
+    assert_eq!(
+        page.behind()?,
+        BTreeMap::from([(a[1], d[0]), (c[0], a[1]), (e[0], c[0])])
+    );
+    std::fs::write(page.dir.join("go"), "")?;
+    page.settle()?;
+    assert_eq!(page.trace(), "wait d2 a2 c1 e1");
+    assert_eq!(page.states()?[&(b[1] as u64)], "queued");
+    assert_eq!(page.behind()?, BTreeMap::new());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chain_that_is_stopped_gives_its_turn_to_the_next_one() -> Result<()> {
+    let page = Page::new("stopped")?;
+    let a = page.chain("a", &["sleep 60", "echo a2 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let c = page.chain("c", &["echo c1 >>../trace"])?;
+    page.start(&[&a[..], &b, &c].concat(), None, Some(true))?;
+    page.until(a[0], "running")?;
+    let stop = |ids: &[Id]| {
+        let ids = ids.iter().map(|id| *id as u32).collect();
+        let stop = QueueActionV1::Stop { ids };
+        page.runner.request(page.path.clone(), stop)
+    };
+    stop(&b)?;
+    assert_eq!(page.behind()?, BTreeMap::from([(c[0], a[0])]));
+    stop(&a)?;
+    let ended = states(&[(1, "cancelled"), (4, "done")]);
+    assert_eq!(page.settle()?, ended);
+    assert_eq!(page.trace(), "c1");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chain_keeps_its_turn_while_another_task_uses_its_folder() -> Result<()> {
+    let page = Page::new("folder")?;
+    let a = page.chain("a", &["echo a1 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let mut task = canopy_scheduler::Task::new("Other", WAIT);
+    task.cwd = page.dir.join("a").to_string_lossy().into_owned();
+    let other = page.runner.open(&page.path)?.create(task)?.task;
+    page.start(&[other], None, Some(false))?;
+    page.until(other, "running")?;
+    page.start(&[&a[..], &b].concat(), None, Some(true))?;
+    assert_eq!(page.behind()?, BTreeMap::from([(b[0], a[0])]));
+    std::fs::write(page.dir.join("go"), "")?;
+    page.settle()?;
+    assert_eq!(page.trace(), "wait a1 b1");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_can_join_the_chain_that_runs_or_start_by_itself() -> Result<()> {
+    let page = Page::new("join")?;
+    let a = page.chain("a", &[WAIT])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let alone = page.chain("alone", &["echo alone >>../trace"])?;
+    page.start(&[&a[..], &b].concat(), None, Some(true))?;
+    page.until(a[0], "running")?;
+    // The page asks for this when a person runs one task from its panel.
+    page.start(&alone, None, Some(false))?;
+    page.until(alone[0], "done")?;
+    // A new task after one that runs, and one after a task that waits.
+    let next = page.add("echo next >>trace", &a)?;
+    let last = page.add("echo last >>trace", &b)?;
+    page.run(&[next], None)?;
+    page.run(&[last], None)?;
+    assert_eq!(page.behind()?, BTreeMap::from([(b[0], a[0])]));
+    std::fs::write(page.dir.join("go"), "")?;
+    page.settle()?;
+    assert_eq!(page.trace(), "alone wait next b1 last");
     Ok(())
 }

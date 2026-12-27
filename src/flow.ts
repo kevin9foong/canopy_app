@@ -81,6 +81,18 @@ export function steps(
   const latest = new Map(activity.map((item) => [item.id, item]));
   const phase = (id: number) => phases[latest.get(id)?.status ?? ""] ?? "idle";
   const titles = new Map(cards.map((card) => [card.id, card.draft.title]));
+  /** The chain of each task, by the name of its first task. */
+  let chains: Map<number, string> | undefined;
+  function chain(id: number) {
+    chains ??= new Map(
+      flows(cards).flatMap(({ places }) => {
+        const first = quote(titles.get(places[0].id)!);
+        const name = places.length > 1 ? `the chain ${first}` : first;
+        return places.map((place): [number, string] => [place.id, name]);
+      }),
+    );
+    return chains.get(id);
+  }
   function next(card: CardV1, item: ActivityV1) {
     const open = before(card.draft).filter(
       (id) => titles.has(id) && phase(id) !== "done",
@@ -88,6 +100,8 @@ export function steps(
     // A task that nobody runs holds the chain, so it is named first.
     const held = open.find((id) => ["needs", "idle"].includes(phase(id)));
     if (held !== undefined) return `Waits for ${quote(titles.get(held)!)}`;
+    const first = item.behind && chain(item.behind);
+    if (first) return `After ${first}`;
     if (Number(item.started) > now)
       return `Starts at ${clock(Number(item.started))}`;
     if (open.length) return `After ${quote(titles.get(open[0])!)}`;

@@ -29,7 +29,8 @@ export const taskSide: Side = {
   grows: -1,
   min: 320,
   rest: 320,
-  first: () => 400,
+  // A result has tables and code. A wide window has room for them.
+  first: (window) => clamp(window / 3, 400, 640),
 };
 
 const widest = ({ min, rest }: Side, window: number) =>

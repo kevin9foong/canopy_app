@@ -113,9 +113,10 @@
   color: #83d4ac;
   font-weight: 600;
 }
-/* A tab that needs attention: its bell and its name. */
+/* A tab that needs attention: its bell and its name. The least width has room
+   for the bell and for the number of tabs. */
 .workspace footer button.tab-news.bell {
-  flex: 1 0 30px;
+  flex: 1 0 58px;
   min-width: 0;
   max-width: max-content;
   gap: 6px;

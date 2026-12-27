@@ -138,14 +138,14 @@ export async function messages(page, origin) {
     await says(text);
     assert.equal(await alert.getAttribute("title"), text);
     assert.equal(await height(), before);
-    // The bell keeps only its icon before the message is cut.
+    // The bell has its least width before the message is cut.
     const cut = await alert.evaluate(
       (node) => node.scrollWidth > node.clientWidth,
     );
     const bell = await footer
       .locator("button.bell")
       .evaluate((node) => node.offsetWidth);
-    assert.ok(!cut || bell === 30, `${width}: ${bell} px of bell`);
+    assert.ok(!cut || bell === 58, `${width}: ${bell} px of bell`);
     // Nothing in the footer is over the edge of the window.
     assert.deepEqual(
       await footer.evaluate(
@@ -164,6 +164,20 @@ export async function messages(page, origin) {
     await press("Escape");
     await focused(3);
   }
+  // Two tabs need attention. Their number stays inside its button.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await desk("bell", 2);
+  await footer.getByText("Done (1)").waitFor({ state: "detached" });
+  await open("docs/missing.md");
+  await alert.waitFor();
+  const outside = await footer.locator("button.bell").evaluate((node) => {
+    const number = document.createRange();
+    number.selectNode(node.lastChild);
+    return (
+      number.getBoundingClientRect().right - node.getBoundingClientRect().right
+    );
+  });
+  assert.ok(outside < 0, `the number is ${outside} px outside its button`);
   await page.setViewportSize(size);
 
   // A copy that fails says what to do, for long enough to read it. The next

@@ -3,6 +3,8 @@
 mod agents;
 mod board;
 mod catalog;
+#[cfg(target_os = "macos")]
+mod claude_images;
 #[cfg(windows)]
 mod codex_process;
 #[cfg(windows)]
@@ -22,6 +24,9 @@ mod quit;
 mod recovery;
 mod run_control;
 mod storage;
+#[cfg(target_os = "macos")]
+mod suggest;
+mod task_images;
 mod titles;
 mod update;
 mod usage;
@@ -222,9 +227,81 @@ async fn assign_tab(
 }
 
 #[tauri::command]
-async fn choose_folders(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
+async fn choose_folders(window: tauri::WebviewWindow, one: bool) -> Result<Vec<String>, String> {
     authorize(&window)?;
-    picker::folders(window).await
+    picker::folders(window, one).await
+}
+
+/// What is wrong with the folder that a person gave a task, or nothing.
+#[tauri::command]
+async fn check_folder(window: tauri::WebviewWindow, path: String) -> Result<&'static str, String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files::folder_problem(&files::typed_folder(&path, std::env::home_dir().as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The folders inside a folder that the person types.
+#[tauri::command]
+async fn list_folders(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<Vec<projects::FolderV1>, String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || projects::folders_in(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// What can come next in the prompt of a task, up to the cursor.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn suggest(
+    window: tauri::WebviewWindow,
+    provider: String,
+    cwd: String,
+    text: String,
+) -> Result<board::SuggestionsV1, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || suggest::suggest(&profile, &provider, &cwd, &text))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Keeps an image that the person pasted into a task. Returns its path.
+#[tauri::command]
+async fn save_task_image(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    authorize(&window)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected the bytes of an image".into());
+    };
+    let (profile, bytes) = (window.state::<PathBuf>().inner().clone(), bytes.clone());
+    tauri::async_runtime::spawn_blocking(move || task_images::save(&profile, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn read_task_image(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || task_images::read(&profile, &path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -400,13 +477,12 @@ async fn usage_read(window: tauri::WebviewWindow) -> Result<usage::UsageV1, Stri
     .map_err(|e| e.to_string())?
 }
 
-// Preview asks for this when a pane shows the screen of a program. The
-// replies are those of the sessions in the folder of that pane.
-#[tauri::command]
-async fn agent_replies(
+/// Reads the session logs of agents for the folder that a pane is in.
+async fn from_sessions<T: Send + 'static>(
     window: tauri::WebviewWindow,
     id: u32,
-) -> Result<Vec<usage::AgentReplyV1>, String> {
+    read: fn(&usage::Sources, &std::path::Path) -> Vec<T>,
+) -> Result<Vec<T>, String> {
     let owner = authorize(&window)?;
     let folder = window
         .state::<Registry>()
@@ -415,10 +491,26 @@ async fn agent_replies(
     let profile = window.state::<PathBuf>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
-        Ok(folder.map_or_else(Vec::new, |folder| sources.replies(&folder)))
+        Ok(folder.map_or_else(Vec::new, |folder| read(&sources, &folder)))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// Preview asks for this when a pane shows the screen of a program. The
+// replies are those of the sessions in the folder of that pane.
+#[tauri::command]
+async fn agent_replies(
+    window: tauri::WebviewWindow,
+    id: u32,
+) -> Result<Vec<usage::AgentReplyV1>, String> {
+    from_sessions(window, id, usage::Sources::replies).await
+}
+
+// A pane asks for this when its screen shows the text of a diagram.
+#[tauri::command]
+async fn diagram_replies(window: tauri::WebviewWindow, id: u32) -> Result<Vec<String>, String> {
+    from_sessions(window, id, usage::Sources::diagram_replies).await
 }
 
 // The person chose this in the usage popover. It adds or removes one
@@ -457,6 +549,33 @@ async fn preview_file(
         files::resolve(&path, folder.as_deref(), home.as_deref())
             .and_then(|path| files::read(&path))
             .map(tauri::ipc::Response::new)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// The person clicked the marker of a pasted image, such as `[Image #2]`, with
+// the command key. Returns the path of the image.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn pasted_image(
+    window: tauri::WebviewWindow,
+    id: u32,
+    number: u32,
+) -> Result<String, String> {
+    let owner = authorize(&window)?;
+    let group = window
+        .state::<Registry>()
+        .foreground(owner, id)
+        .map_err(|e| e.to_string())?
+        .ok_or("no program runs in this pane")?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use anyhow::Context;
+        let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
+        claude_images::find(&sources.claude, &claude_images::folder(), group, number)
+            .and_then(|path| Ok(path.to_str().context("not a readable path")?.to_owned()))
             .map_err(|e| e.to_string())
     })
     .await
@@ -792,16 +911,24 @@ fn report_error(message: &str) {
 }
 
 fn run() -> anyhow::Result<()> {
+    // The app of `node dev.mjs dev` runs beside the installed one, so it keeps
+    // its own state. tools/dev.mjs has the same name.
+    let folder = if tauri::is_dev() {
+        "Canopy Dev"
+    } else {
+        "Canopy"
+    };
     #[cfg(windows)]
     let profile = PathBuf::from(
         std::env::var_os("LOCALAPPDATA")
             .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA unavailable"))?,
     )
-    .join("Canopy");
+    .join(folder);
     #[cfg(target_os = "macos")]
     let profile = std::env::home_dir()
         .ok_or_else(|| anyhow::anyhow!("Home unavailable"))?
-        .join("Library/Application Support/Canopy");
+        .join("Library/Application Support")
+        .join(folder);
     #[cfg(debug_assertions)]
     let profile = std::env::var_os("CANOPY_TEST")
         .map(PathBuf::from)
@@ -813,6 +940,7 @@ fn run() -> anyhow::Result<()> {
         .write(true)
         .open(profile.join("owner"))?;
     let wake = profile.join("open");
+    let quit = profile.join("quit");
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {
@@ -847,16 +975,25 @@ fn run() -> anyhow::Result<()> {
             open_link,
             usage_read,
             agent_replies,
+            diagram_replies,
             usage_connect_claude,
             window_drag,
             window_zoom,
             window_attention,
             preview_file,
+            #[cfg(target_os = "macos")]
+            pasted_image,
             project_action,
             edit_project,
             delete_project,
             assign_tab,
             choose_folders,
+            check_folder,
+            list_folders,
+            #[cfg(target_os = "macos")]
+            suggest,
+            save_task_image,
+            read_task_image,
             board_action,
             queue_action,
             managed::managed_action,
@@ -894,6 +1031,12 @@ fn run() -> anyhow::Result<()> {
                 if fs::remove_file(&wake).is_ok() {
                     if let Err(e) = show(&handle) {
                         eprintln!("reopen failed: {e}")
+                    }
+                }
+                if tauri::is_dev() && fs::remove_file(&quit).is_ok() {
+                    match save_workspace(&handle) {
+                        Ok(()) => handle.exit(0),
+                        Err(e) => eprintln!("{e}. Quit from the window to continue."),
                     }
                 }
             });

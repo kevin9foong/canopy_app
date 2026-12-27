@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
@@ -29,7 +29,14 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
-import { linkedFile, pathRanges, webAddress, type Cell } from "./file-links";
+import { freshLinks } from "./fresh-links";
+import {
+  linkedFile,
+  markerRanges,
+  pathRanges,
+  webAddress,
+  type Cell,
+} from "./file-links";
 import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
@@ -40,6 +47,7 @@ import { cursorKey, macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
+import { inlineDiagrams } from "./inline-diagrams";
 import { programStatus } from "./program-status";
 import { promptMarks } from "./prompt-marks";
 import type { Typing } from "./type-ahead";
@@ -70,6 +78,9 @@ export function App({
   keys = defaults,
   openLink,
   openFile,
+  openPasted,
+  diagramReplies,
+  openDiagram,
   ended,
   bell,
 }: {
@@ -94,6 +105,13 @@ export function App({
   openLink?: (url: string) => void;
   /** Show a document or image at a path from the terminal. */
   openFile?: (path: string) => void;
+  /** Show the image that a marker such as `[Image #2]` stands for. */
+  openPasted?: (number: number) => void;
+  /** The replies of agents that have a diagram, which this terminal may
+   * show as text. */
+  diagramReplies?: () => Promise<string[]>;
+  /** Show a diagram at its full size. */
+  openDiagram?: (source: string) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
@@ -105,6 +123,11 @@ export function App({
   follow.current = openLink;
   const show = useRef(openFile);
   show.current = openFile;
+  const showPasted = useRef(openPasted);
+  showPasted.current = openPasted;
+  const drawings = useRef({ diagramReplies, openDiagram });
+  drawings.current = { diagramReplies, openDiagram };
+  const hideDrawings = useRef<((hidden: boolean) => void) | null>(null);
   const exited = useRef(ended);
   exited.current = ended;
   const rings = useRef(bell);
@@ -138,6 +161,8 @@ export function App({
       find.current?.select();
     }
   }, [finding, focused, switching]);
+  // Find marks its matches in the text, which a drawing covers.
+  useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
   const [notice, setNotice] = useState("");
   useLayoutEffect(() => {
@@ -206,52 +231,84 @@ export function App({
         leave: () => hint(false),
       }),
     );
-    // A path to a document or an image opens in Preview the same way.
+    // The line of output that holds a row, whole: a long line folds over
+    // several rows, and a path that folds is one link.
+    const lineAt = (row: number) => {
+      const buffer = term.buffer.active;
+      let first = row;
+      while (
+        first > 1 &&
+        row - first < 64 &&
+        buffer.getLine(first - 1)?.isWrapped
+      )
+        first--;
+      const rows: Cell[][] = [];
+      for (let y = first; rows.length < 128; y++) {
+        const line = buffer.getLine(y - 1);
+        if (!line || (y > first && !line.isWrapped)) break;
+        const cells: Cell[] = [];
+        for (let x = 0; x < line.length; x++) {
+          const cell = line.getCell(x);
+          cells.push({
+            chars: cell?.getChars() ?? "",
+            width: cell?.getWidth() ?? 1,
+          });
+        }
+        rows.push(cells);
+      }
+      return { first, rows };
+    };
+    // A path to a document or an image opens in Preview the same way, and so
+    // does the marker of an image that you pasted into Claude Code.
     term.registerLinkProvider({
       provideLinks(row, done) {
-        const buffer = term.buffer.active;
-        if (!buffer.getLine(row - 1) || !show.current) return done(undefined);
-        // A long line folds over several rows. Read the whole line, so
-        // that a path that folds is one link.
-        let first = row;
-        while (
-          first > 1 &&
-          row - first < 64 &&
-          buffer.getLine(first - 1)?.isWrapped
-        )
-          first--;
-        const rows: Cell[][] = [];
-        for (let y = first; rows.length < 128; y++) {
-          const line = buffer.getLine(y - 1);
-          if (!line || (y > first && !line.isWrapped)) break;
-          const cells: Cell[] = [];
-          for (let x = 0; x < line.length; x++) {
-            const cell = line.getCell(x);
-            cells.push({
-              chars: cell?.getChars() ?? "",
-              width: cell?.getWidth() ?? 1,
-            });
-          }
-          rows.push(cells);
+        if (!term.buffer.active.getLine(row - 1)) return done(undefined);
+        const line = lineAt(row);
+        const link = (
+          { start, end }: Pick<ILink["range"], "start" | "end">,
+          first: number,
+          text: string,
+          open: () => void,
+        ): ILink => ({
+          text,
+          range: {
+            start: { x: start.x, y: start.y + first - 1 },
+            end: { x: end.x, y: end.y + first - 1 },
+          },
+          activate(event) {
+            if (mac ? event.metaKey : event.ctrlKey) open();
+          },
+          hover: () => hint(true),
+          leave: () => hint(false),
+        });
+        const links: ILink[] = [];
+        if (show.current)
+          for (const { path, ...range } of pathRanges(line.rows))
+            links.push(
+              link(range, line.first, path, () => show.current?.(path)),
+            );
+        if (showPasted.current) {
+          const above = line.first > 1 ? lineAt(line.first - 1) : undefined;
+          const below = lineAt(line.first + line.rows.length);
+          for (const { number, ...range } of markerRanges([
+            ...(above ? [above.rows] : []),
+            line.rows,
+            below.rows,
+          ]))
+            links.push(
+              link(range, (above ?? line).first, `[Image #${number}]`, () =>
+                showPasted.current?.(number),
+              ),
+            );
         }
-        const links = pathRanges(rows)
-          .map(({ path, start, end }) => ({
-            text: path,
-            range: {
-              start: { x: start.x, y: start.y + first - 1 },
-              end: { x: end.x, y: end.y + first - 1 },
-            },
-            activate(event: MouseEvent) {
-              if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
-            },
-            hover: () => hint(true),
-            leave: () => hint(false),
-          }))
-          .filter(({ range }) => range.start.y <= row && row <= range.end.y);
-        done(links.length ? links : undefined);
+        const here = links.filter(
+          ({ range }) => range.start.y <= row && row <= range.end.y,
+        );
+        done(here.length ? here : undefined);
       },
     });
     term.open(node);
+    freshLinks(term);
     const field = find.current!;
     // In the find field a copy takes the text selected there, or else the
     // match. Select All takes every row of the screen, and the rows after
@@ -289,6 +346,12 @@ export function App({
     screen?.addEventListener("mouseleave", onLeave);
     node.addEventListener("mousemove", onReturn, true);
     node.addEventListener("mousedown", onReturn, true);
+    const diagrams = inlineDiagrams(term, {
+      mac,
+      replies: async () => (await drawings.current.diagramReplies?.()) ?? [],
+      open: (source) => drawings.current.openDiagram?.(source),
+    });
+    hideDrawings.current = diagrams.hide;
     const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
@@ -782,6 +845,8 @@ export function App({
       window.removeEventListener("canopy-palette", applyPalette);
       window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
+      hideDrawings.current = null;
+      diagrams.dispose();
       applyReader.current = null;
       term.dispose();
     };

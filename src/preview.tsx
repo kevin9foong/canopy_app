@@ -85,13 +85,15 @@ export function Preview({
         ? source.file.kind === "image"
           ? ""
           : fileText(source.file.data)
-        : source.origin === "Last reply"
+        : source.origin === "Last reply" || source.origin === "Diagram"
           ? source.text
           : tidy(source.text),
     [source],
   );
   // A text that is only a diagram needs no Markdown around it.
-  const diagram = file ? file.kind === "diagram" : isDiagram(text);
+  const diagram = file
+    ? file.kind === "diagram"
+    : (source as ScreenText).origin === "Diagram" || isDiagram(text);
   // The copies are for apps that do not know a bare diagram.
   const markdown = diagram ? fenced(text, "mermaid") : text;
   const drawn = useDiagram(diagram ? text : undefined, !file);

@@ -173,6 +173,16 @@ impl vt100::Callbacks for History {
     }
 }
 
+// The character before the cursor, with its combining marks.
+fn printed_character(screen: &vt100::Screen) -> Option<&str> {
+    let (row, col) = screen.cursor_position();
+    let mut cell = screen.cell(row, col.checked_sub(1)?)?;
+    if cell.is_wide_continuation() {
+        cell = screen.cell(row, col.checked_sub(2)?)?;
+    }
+    cell.has_contents().then(|| cell.contents())
+}
+
 // vt100 stores a wrap on the preceding row, xterm on the next one.
 // Erasing the first visible row breaks that link in xterm even when the
 // predecessor is immutable history. Track offsets from the newest row.
@@ -180,6 +190,32 @@ impl vt100::Callbacks for History {
 struct WrapBreaks(VecDeque<usize>);
 
 impl WrapBreaks {
+    fn process(&mut self, parser: &mut vt100::Parser<History>, data: &[u8]) {
+        // A single CSI S scrolls at most 200 rows. Process ordinary
+        // output in bounded blocks so the offset cannot saturate.
+        let limit = if self.0.is_empty() {
+            usize::MAX
+        } else {
+            HISTORY_ROWS / 2
+        };
+        for mut rest in data.chunks(limit) {
+            if !self.0.is_empty() {
+                parser.screen_mut().set_scrollback(1);
+            }
+            while let Some((byte, next)) = rest.split_first() {
+                if byte & 0xc0 != 0x80 {
+                    break;
+                }
+                parser.process(std::slice::from_ref(byte));
+                rest = next;
+            }
+            parser.process(rest);
+            if !self.0.is_empty() {
+                self.advance(parser.screen_mut());
+            }
+        }
+    }
+
     fn advance(&mut self, screen: &mut vt100::Screen) {
         // While scrolled back one row, vt100 increments the offset with
         // each scroll even at capacity. No row content or hashes needed.
@@ -195,7 +231,7 @@ impl WrapBreaks {
         }
     }
 
-    fn erase(&mut self, screen: &mut vt100::Screen, command: u8, mode: u8) {
+    fn erase(&mut self, screen: &mut vt100::Screen, command: u8, mode: u16) {
         if command == b'c' {
             self.0.clear();
             return;
@@ -459,31 +495,15 @@ impl Grid {
         // vte's partial UTF-8 decoder can consume a following ASCII byte
         // when its four-byte lookahead ends inside another character.
         let parser = &mut self.parser;
-        self.control.feed(data, |data, erase| {
-            // A single CSI S scrolls at most 200 rows. Process ordinary
-            // output in bounded blocks so the offset cannot saturate.
-            let limit = if self.breaks.0.is_empty() {
-                usize::MAX
-            } else {
-                HISTORY_ROWS / 2
-            };
-            for mut rest in data.chunks(limit) {
-                if !self.breaks.0.is_empty() {
-                    parser.screen_mut().set_scrollback(1);
+        self.control.feed(data, |data, command| {
+            self.breaks.process(parser, data);
+            if let Some((b'b', count)) = command {
+                // vt100 ignores this command, but xterm repeats the character.
+                if let Some(text) = printed_character(parser.screen()) {
+                    let text = text.repeat(count.max(1).into());
+                    self.breaks.process(parser, text.as_bytes());
                 }
-                while let Some((byte, next)) = rest.split_first() {
-                    if byte & 0xc0 != 0x80 {
-                        break;
-                    }
-                    parser.process(std::slice::from_ref(byte));
-                    rest = next;
-                }
-                parser.process(rest);
-                if !self.breaks.0.is_empty() {
-                    self.breaks.advance(parser.screen_mut());
-                }
-            }
-            if let Some((command, mode)) = erase {
+            } else if let Some((command, mode)) = command {
                 self.breaks.erase(parser.screen_mut(), command, mode);
                 // RIS creates a fresh vt100 screen with empty scrollback.
                 // A prior ED3 marker could otherwise hide new, identical rows.
@@ -886,6 +906,13 @@ impl Session {
             return Some(process);
         }
         self.title().1.map(std::path::PathBuf::from).filter(is_dir)
+    }
+
+    /// The process group that has the terminal: the program that runs in the
+    /// shell, or the shell at its prompt.
+    #[cfg(target_os = "macos")]
+    pub fn foreground(&self) -> Option<i32> {
+        self.master.lock().unwrap().process_group_leader()
     }
 
     /// The folder that the shell started in.

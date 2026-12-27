@@ -157,7 +157,7 @@ async function exercise(root) {
   }
 
   async function drag(axis, destination) {
-    const bars = page.getByRole("separator");
+    const bars = page.getByRole("separator", { name: /^Resize split/ });
     assert.equal(await bars.count(), 2);
     const bounds = await Promise.all(
       [0, 1].map((i) => bars.nth(i).boundingBox()),

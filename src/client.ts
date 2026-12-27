@@ -7,9 +7,11 @@ export const desktop: Client = (request) => invoke("terminal", { request });
 import type { CatalogV1 } from "./catalog";
 
 import type { ActionV1, WindowStateV1 } from "./layout";
-import type { ProjectsV1, ProjectActionV1 } from "./projects";
+import type { FolderV1, ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { AgentReplyV1, UsageV1 } from "./usage";
+import type { TaskImages } from "./task-images";
+import type { Suggest } from "./task-suggest";
 import type { UpdateV1 } from "./update";
 import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
@@ -43,6 +45,9 @@ export interface SessionManager {
   /** What each agent wrote last in its newest sessions in the folder of a
    * pane, newest first. */
   agentReplies?(id: number): Promise<AgentReplyV1[]>;
+  /** The replies with a Mermaid diagram that agents wrote in the folder of a
+   * pane, newest session first. */
+  diagramReplies?(id: number): Promise<string[]>;
   update?: {
     check(): Promise<UpdateV1 | null>;
     /** Restarts the app, so it resolves only in a fake. */
@@ -59,6 +64,9 @@ export interface SessionManager {
   quits?(asked: () => void): void;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
+  /** The path of the image that `[Image #number]` stands for in the Claude
+   * Code that runs in a pane. */
+  pastedImage?(id: number, number: number): Promise<string>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
   editProject?(
@@ -75,9 +83,15 @@ export interface SessionManager {
     project: number | null,
     folder: number | null,
   ): Promise<WindowStateV1>;
-  /** Opens the folder picker of the system. Resolves to the chosen folders,
-   * or to none when the person cancels. */
-  chooseFolders?(): Promise<string[]>;
+  /** Opens the folder picker of the system, for `one` folder or for more.
+   * Resolves to the chosen folders, or to none when the person cancels. */
+  chooseFolders?(one: boolean): Promise<string[]>;
+  /** What is wrong with the folder of a task, or "" when it can be used. */
+  checkFolder?(path: string): Promise<string>;
+  /** The folders inside one that the person types, such as `~/code/`. */
+  listFolders?(path: string): Promise<FolderV1[]>;
+  taskImages?: TaskImages;
+  suggest?: Suggest;
   ready?(id: number): Promise<void>;
   apply?(action: ActionV1): Promise<WindowStateV1>;
   list(): Promise<CatalogV1 | WindowStateV1>;
@@ -105,6 +119,7 @@ export const sessions: SessionManager = {
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
   agentReplies: (id) => invoke("agent_replies", { id }),
+  diagramReplies: (id) => invoke("diagram_replies", { id }),
   update: {
     check: () => invoke("update_check"),
     install: () => invoke("update_install"),
@@ -113,6 +128,7 @@ export const sessions: SessionManager = {
   zoom: () => invoke("window_zoom"),
   attention: () => invoke("window_attention"),
   readFile: (id, path) => invoke("preview_file", { id, path }),
+  pastedImage: (id, number) => invoke("pasted_image", { id, number }),
   drops: (dropped) =>
     void invoke("watch_drops", { sink: new Channel<DropV1>(dropped) }).catch(
       () => {},
@@ -128,7 +144,15 @@ export const sessions: SessionManager = {
   deleteProject: (id) => invoke("delete_project", { id }),
   assignTab: (id, project, folder) =>
     invoke("assign_tab", { id, project, folder }),
-  chooseFolders: () => invoke("choose_folders"),
+  chooseFolders: (one) => invoke("choose_folders", { one }),
+  checkFolder: (path) => invoke("check_folder", { path }),
+  listFolders: (path) => invoke("list_folders", { path }),
+  suggest: (provider, cwd, text) => invoke("suggest", { provider, cwd, text }),
+  taskImages: {
+    save: async (image) =>
+      invoke("save_task_image", new Uint8Array(await image.arrayBuffer())),
+    read: (path) => invoke("read_task_image", { path }),
+  },
   ready: (id) => invoke("pane_ready", { id }),
   list: () => invoke("window_state"),
   apply: (action) => invoke("pane_action", { action }),

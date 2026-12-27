@@ -1,13 +1,15 @@
 import type { Platform } from "./commands";
 
+/** A path as one word of a command line. */
+export const pathWord = (path: string, platform: Platform) =>
+  platform === "mac" ? escaped(path) : quoted(path);
+
 /**
  * The text a terminal types for dropped files: each path as one word for
  * the shell, with a space after it so that the next word can follow.
  */
 export function dropText(paths: readonly string[], platform: Platform) {
-  return paths
-    .map((path) => (platform === "mac" ? escaped(path) : quoted(path)) + " ")
-    .join("");
+  return paths.map((path) => pathWord(path, platform) + " ").join("");
 }
 
 // As Terminal and iTerm2 do: a backslash before each character that a

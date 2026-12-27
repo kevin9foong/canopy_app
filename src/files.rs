@@ -34,6 +34,33 @@ pub fn resolve(path: &str, folder: Option<&Path>, home: Option<&Path>) -> Result
         .join(path))
 }
 
+/// The folder that a person typed: `~` is the home folder. One folder has one
+/// path, so the separator that a completion leaves at the end goes.
+pub fn typed_folder(path: &str, home: Option<&Path>) -> PathBuf {
+    let rest = path
+        .strip_prefix('~')
+        .filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator));
+    let path = match (rest, home) {
+        (Some(""), Some(home)) => home.into(),
+        (Some(rest), Some(home)) => home.join(&rest[1..]),
+        _ => PathBuf::from(path),
+    };
+    path.components().collect()
+}
+
+/// What the form says about the folder of a task. Empty when it can be used.
+pub fn folder_problem(folder: &Path) -> &'static str {
+    if folder.as_os_str().is_empty() {
+        "Choose a folder."
+    } else if !folder.is_absolute() {
+        "Use the full path, such as ~/code/app."
+    } else if !folder.is_dir() {
+        "This folder does not exist. Choose another one."
+    } else {
+        ""
+    }
+}
+
 pub fn read(path: &Path) -> Result<Vec<u8>> {
     let extension = path
         .extension()
@@ -61,6 +88,48 @@ pub fn read(path: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_folder_can_start_at_home() {
+        let home = Path::new("/home/me");
+        let at = |path| typed_folder(path, Some(home));
+        assert_eq!(at("~"), home);
+        assert_eq!(at("~/code/app"), home.join("code/app"));
+        for other in ["/work/~", "~other/app", "code", ""] {
+            assert_eq!(at(other), Path::new(other));
+        }
+        // As text, because paths that differ only at the end are equal.
+        let text = |path| at(path).into_os_string().into_string().unwrap();
+        #[cfg(not(windows))]
+        for (typed, folder) in [("~/", "/home/me"), ("/work/app/", "/work/app"), ("/", "/")] {
+            assert_eq!(text(typed), folder);
+        }
+        #[cfg(windows)]
+        for (typed, folder) in [
+            (r"C:\work\app\", r"C:\work\app"),
+            ("C:/work/app/", r"C:\work\app"),
+            (r"C:\", r"C:\"),
+            (r"~\app\", r"\home\me\app"),
+        ] {
+            assert_eq!(text(typed), folder);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_is_explained() {
+        let here = std::env::temp_dir();
+        assert_eq!(folder_problem(&here), "");
+        for (folder, problem) in [
+            (PathBuf::new(), "Choose a folder."),
+            ("code/app".into(), "Use the full path, such as ~/code/app."),
+            (
+                here.join("canopy-no-such-folder"),
+                "This folder does not exist. Choose another one.",
+            ),
+        ] {
+            assert_eq!(folder_problem(&folder), problem);
+        }
+    }
 
     #[test]
     fn paths_resolve_from_the_pane_folder_and_home() {

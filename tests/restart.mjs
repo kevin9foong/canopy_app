@@ -212,7 +212,7 @@ public class CheckWindow {
   }
   async function split() {
     await page.locator('[data-pane="3"][data-focused=true]').waitFor();
-    await page.getByRole("separator").waitFor();
+    await page.getByRole("separator", { name: /^Resize split/ }).waitFor();
     assert.equal(await terminal(2).getAttribute("aria-current"), "true");
     const left = await pane(2).boundingBox(),
       right = await pane(3).boundingBox();

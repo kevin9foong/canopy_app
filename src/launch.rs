@@ -178,6 +178,12 @@ fn mark_zsh_prompts(cmd: &mut CommandBuilder, dir: &Path, own: Option<OsString>)
     cmd.env("ZDOTDIR", dir);
 }
 
+/// Starts a zsh that reads the startup files in `dir` before the person's.
+#[cfg(target_os = "macos")]
+pub fn zsh_reads(cmd: &mut CommandBuilder, dir: &Path) {
+    mark_zsh_prompts(cmd, dir, env::var_os("ZDOTDIR"));
+}
+
 fn directory(request: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf> {
     let dir = match request {
         Some(dir) => path::absolute(dir)?,

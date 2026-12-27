@@ -17,8 +17,10 @@ export type Step = {
   /** One line about the task now. */
   line: string;
   activity?: ActivityV1;
-  /** Done, and not yet looked at. */
+  /** Done, and nobody has opened the result. */
   fresh: boolean;
+  /** A person stopped it, so it started once. */
+  stopped: boolean;
 };
 
 const phases: Record<string, Phase> = {
@@ -38,6 +40,9 @@ export function before(draft: DraftV1): number[] {
   if (draft.mode === "continue") ids.push(Number(draft.session));
   return [...new Set(ids)];
 }
+
+export const stateWord = ({ phase, fresh, stopped }: Step) =>
+  fresh ? "Done, new" : stopped ? "Stopped" : phaseWord[phase];
 
 export function clock(ms: number) {
   return new Date(ms).toLocaleTimeString([], {
@@ -103,9 +108,15 @@ export function steps(
                 : item?.status === "stale"
                   ? "Changed since it ran"
                   : phaseWord.idle
-              : plain(item!.summary) || phaseWord[at];
+              : [item!.status === "failed" && "Failed", plain(item!.summary)]
+                  .filter(Boolean)
+                  .join(" · ") || phaseWord[at];
       const fresh = at === "done" && !!item?.attempt && !seen.has(item.attempt);
-      return [card.id, { card, phase: at, line, activity: item, fresh }];
+      const stopped = at === "idle" && item?.status === "cancelled";
+      return [
+        card.id,
+        { card, phase: at, line, activity: item, fresh, stopped },
+      ];
     }),
   );
 }

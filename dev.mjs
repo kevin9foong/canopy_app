@@ -14,6 +14,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { configure, doctor, npmCommand } from "./tools/toolchain.mjs";
+import { dev } from "./tools/dev.mjs";
 import { createProfile, ownShellEnvironment } from "./tools/profile.mjs";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
@@ -72,13 +73,14 @@ function collect(name) {
 async function main() {
   if (command === "doctor") return report();
   if (command === "collect-evidence") return collect(arg);
+  if (command === "dev" && (mac || process.platform === "win32")) return dev();
   if (
     !["bootstrap", "check", "run-isolated", "scenario", "benchmark"].includes(
       command,
     )
   )
     throw Error(
-      "Use doctor, bootstrap, check, run-isolated, scenario, benchmark or collect-evidence",
+      "Use doctor, bootstrap, dev, check, run-isolated, scenario, benchmark or collect-evidence",
     );
   if (!mac && process.platform !== "win32")
     throw Error("Native checks need Windows or macOS");

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, steps, toRun } from "./flow";
+import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -96,6 +96,16 @@ test("running a task brings the tasks before it that are not done", () => {
   const all = steps(cards, [did(1, "done")], new Set(), 0);
   expect(toRun(3, all)).toEqual([2, 3]);
   expect([...followers(2, cards)]).toEqual([3, 4]);
+});
+
+test("a task says that it failed, or that a person stopped it", () => {
+  const cards = [card(1), card(2), card(3)];
+  const failed = { ...did(1, "failed"), summary: "3 problems" };
+  const all = steps(cards, [failed, did(2, "cancelled")], new Set(), 0);
+  expect(all.get(1)!.line).toBe("Failed · 3 problems");
+  expect(stateWord(all.get(1)!)).toBe("Needs you");
+  expect(stateWord(all.get(2)!)).toBe("Stopped");
+  expect(stateWord(all.get(3)!)).toBe("Not started");
 });
 
 test("a task that Canopy lost is not run again by the one after it", () => {

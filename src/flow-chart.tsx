@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
-import { phaseWord, type Flow, type Phase, type Step } from "./flow";
+import { phaseWord, stateWord, type Flow, type Phase, type Step } from "./flow";
 
 // The page places each task itself, so there is nothing to arrange.
 const WIDTH = 240;
@@ -8,7 +8,16 @@ const HEIGHT = 68;
 const ACROSS = 60;
 const DOWN = 18;
 
-export function PhaseIcon({ phase }: { phase: Phase }) {
+/** A filled circle asks a person to look. The others only inform. */
+export function PhaseIcon({
+  phase,
+  fresh,
+  stopped,
+}: {
+  phase: Phase;
+  fresh?: boolean;
+  stopped?: boolean;
+}) {
   return (
     <svg
       className="phase"
@@ -20,6 +29,11 @@ export function PhaseIcon({ phase }: { phase: Phase }) {
         <>
           <circle cx="8" cy="8" r="7" className="phase-fill" />
           <path d="M8 4.4v4.4M8 11.4v.1" className="phase-mark" />
+        </>
+      ) : fresh ? (
+        <>
+          <circle cx="8" cy="8" r="7" className="phase-fill" />
+          <path d="m5.1 8.2 2 2 3.8-4.2" className="phase-mark" />
         </>
       ) : phase === "done" ? (
         <>
@@ -35,6 +49,11 @@ export function PhaseIcon({ phase }: { phase: Phase }) {
         <>
           <circle cx="8" cy="8" r="6.25" />
           <path d="M8 4.8V8l2.1 1.5" />
+        </>
+      ) : stopped ? (
+        <>
+          <circle cx="8" cy="8" r="6.25" />
+          <path d="M5.75 5.75h4.5v4.5h-4.5z" className="phase-fill" />
         </>
       ) : (
         <circle cx="8" cy="8" r="6.25" strokeDasharray="2.4 2.5" />
@@ -64,24 +83,25 @@ function StepCard({
   select: (id: number) => void;
   add: (after: number) => void;
 }) {
-  const { card, phase, line, fresh } = step;
+  const { card, phase, line, fresh, stopped } = step;
   const { title, provider } = card.draft;
   return (
     <>
       <button
         className="step-card"
-        aria-label={`${title}, ${fresh ? "done, new" : phaseWord[phase].toLowerCase()}`}
+        aria-label={`${title}, ${stateWord(step).toLowerCase()}`}
         aria-description={line}
         aria-pressed={selected}
         onClick={() => select(card.id)}
       >
-        <PhaseIcon phase={phase} />
+        <PhaseIcon phase={phase} fresh={fresh} stopped={stopped} />
         <strong dir="auto">{title}</strong>
         <AgentMark provider={provider} />
         <span className="step-line" dir="auto">
-          {line}
+          {fresh && <b>New</b>}
+          {fresh && line !== phaseWord.done && " · "}
+          {!(fresh && line === phaseWord.done) && line}
         </span>
-        {fresh && <span className="step-fresh" />}
       </button>
       <button
         className="step-add"

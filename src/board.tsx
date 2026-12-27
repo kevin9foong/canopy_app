@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
@@ -29,13 +30,23 @@ import "./board.css";
 
 type BoardProps = Pick<
   SessionManager,
-  "managed" | "control" | "progress" | "queue"
+  | "managed"
+  | "control"
+  | "progress"
+  | "queue"
+  | "taskImages"
+  | "chooseFolders"
+  | "checkFolder"
+  | "suggest"
+  | "listFolders"
 > & {
   request: (action: BoardActionV1) => Promise<CardV1[]>;
   visibleBoard: boolean;
   projects: ProjectV1[];
   /** The project of the terminal in use. */
   current: string;
+  /** The folder of that project that the terminal is in. */
+  folder?: string;
   initialText?: string;
   /** Run this line in a new terminal tab. */
   inTerminal?: (line: string) => void;
@@ -52,7 +63,10 @@ type Edit = {
 };
 
 const seenKey = "canopy.tasks.seen";
-/** The results that a person has seen. None is new at the first use. */
+function saveSeen(attempts: Set<number>) {
+  localStorage.setItem(seenKey, JSON.stringify([...attempts].slice(-2000)));
+}
+/** The results that a person has opened. None is new at the first use. */
 function loadSeen(activity: ActivityV1[]): Set<number> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "");
@@ -60,7 +74,9 @@ function loadSeen(activity: ActivityV1[]): Set<number> {
   } catch {
     // Nothing saved yet.
   }
-  return new Set(activity.flatMap((item) => item.attempt ?? []));
+  const first = new Set(activity.flatMap((item) => item.attempt ?? []));
+  saveSeen(first);
+  return first;
 }
 
 const ranks: Record<Phase, number> = {
@@ -70,33 +86,55 @@ const ranks: Record<Phase, number> = {
   idle: 4,
   done: 5,
 };
-const order: Phase[] = ["needs", "running", "next", "done"];
-
-function Summary({ all, show }: { all: Step[]; show: (id: number) => void }) {
-  const next = useRef(0);
-  const counts = order
-    .map((phase) => [phase, all.filter((s) => s.phase === phase)] as const)
-    .filter(([, steps]) => steps.length);
+function Summary({
+  all,
+  selected,
+  show,
+}: {
+  all: Step[];
+  selected?: number;
+  show: (id: number) => void;
+}) {
+  const at = (phase: Phase) => all.filter((s) => s.phase === phase);
+  const needs = at("needs");
+  const fresh = all.filter((s) => s.fresh);
+  // What waits for a person is a button that goes to the one after the task
+  // that is open, or to the first.
+  const jump = (steps: Step[], words: string, title: string) =>
+    steps.length > 0 && (
+      <button
+        data-phase={steps[0].phase}
+        title={title}
+        onClick={() => {
+          const open = steps.findIndex((s) => s.card.id === selected);
+          show(steps[(open + 1) % steps.length].card.id);
+        }}
+      >
+        <PhaseIcon phase={steps[0].phase} fresh={steps[0].fresh} />
+        {steps.length} {words}
+      </button>
+    );
+  const count = (phase: Phase) =>
+    at(phase).length > 0 && (
+      <span>
+        <PhaseIcon phase={phase} />
+        {at(phase).length} {phaseWord[phase].toLowerCase()}
+      </span>
+    );
   return (
     <div className="board-summary" role="status">
-      {counts.map(([phase, steps]) =>
-        phase === "needs" ? (
-          <button
-            key={phase}
-            data-phase={phase}
-            title="Show the next task that needs you"
-            onClick={() => show(steps[next.current++ % steps.length].card.id)}
-          >
-            <PhaseIcon phase={phase} />
-            {steps.length} {steps.length === 1 ? "needs you" : "need you"}
-          </button>
-        ) : (
-          <span key={phase}>
-            <PhaseIcon phase={phase} />
-            {steps.length} {phaseWord[phase].toLowerCase()}
-          </span>
-        ),
+      {jump(
+        needs,
+        needs.length === 1 ? "needs you" : "need you",
+        "Show the next task that needs you",
       )}
+      {jump(
+        fresh,
+        fresh.length === 1 ? "new result" : "new results",
+        "Show the next new result",
+      )}
+      {count("running")}
+      {count("next")}
     </div>
   );
 }
@@ -162,15 +200,29 @@ function RunLater({ start }: { start: (at: number) => void }) {
 }
 
 /** It cannot be undone, so it takes two presses. */
-function RemoveButton({ remove }: { remove: () => void }) {
+function RemoveButton({
+  count = 1,
+  remove,
+}: {
+  count?: number;
+  remove: () => void;
+}) {
   const [sure, setSure] = useState(false);
+  const what = count > 1 ? "Remove all" : "Remove";
   return (
     <button
       className={sure ? "danger" : undefined}
       onBlur={() => setSure(false)}
-      onClick={() => (sure ? remove() : setSure(true))}
+      // WebKit does not focus a pressed button, and takes the focus from one
+      // that has it. So a press leaves the focus alone, and a click sets it.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (sure) return remove();
+        event.currentTarget.focus();
+        setSure(true);
+      }}
     >
-      {sure ? "Remove for good" : "Remove"}
+      {sure ? `${what}${count > 1 ? ` ${count}` : ""} for good` : what}
     </button>
   );
 }
@@ -180,10 +232,16 @@ export function Board({
   control,
   progress,
   queue,
+  taskImages,
+  chooseFolders,
+  checkFolder,
+  suggest,
+  listFolders,
   visibleBoard,
   request,
   projects,
   current,
+  folder,
   initialText,
   inTerminal,
   openLink,
@@ -201,11 +259,11 @@ export function Board({
   const [localCodex, setLocalCodex] = useState(false);
   const [chosen, setChosen] = useState<string>();
   const [selected, setSelected] = useState<number>();
+  const [showSettled, setShowSettled] = useState(true);
   const [edit, setEdit] = useState<Edit>();
   const side = useSide(taskSide);
   const dirty = useRef(false);
-  const seen = useRef<Set<number>>(undefined);
-  const [seenAt, setSeenAt] = useState(0);
+  const [seen, setSeen] = useState<Set<number>>();
   const position = useRef(0);
 
   // The names of the projects, and of the tasks whose project has gone.
@@ -224,14 +282,15 @@ export function Board({
     [cards, project],
   );
   const all = useMemo(
-    () => steps(cards ?? [], activity, seen.current ?? new Set(), now),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cards, activity, now, seenAt],
+    () => steps(cards ?? [], activity, seen ?? new Set(), now),
+    [cards, activity, now, seen],
   );
-  const { open, singles, finished } = useMemo(() => {
+  const { open, singles, settled } = useMemo(() => {
     const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
-    const over = (flow: Flow) =>
-      phases(flow).every((s) => s.phase === "done" && !s.fresh);
+    // A done task stays with its chain while the rest of the chain goes on.
+    const over = (flow: Flow) => phases(flow).every((s) => s.phase === "done");
+    const ended = (flow: Flow) =>
+      Math.max(...phases(flow).map((s) => Number(s.activity?.finished)));
     // What needs a person comes first, then what goes on by itself.
     const rank = (flow: Flow) =>
       Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
@@ -242,9 +301,11 @@ export function Board({
     return {
       open: left.filter((flow) => flow.places.length > 1),
       singles: left.filter((flow) => flow.places.length === 1),
-      finished: found.filter(over),
+      settled: found.filter(over).sort((a, b) => ended(b) - ended(a)),
     };
   }, [mine, all]);
+  const settledIds = settled.flatMap((flow) => flow.places.map((p) => p.id));
+  const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
   const list = mine.map((card) => all.get(card.id)!);
   // The footer counts every project, so the page names the other ones.
   const elsewhere = [...all.values()].find(
@@ -258,7 +319,9 @@ export function Board({
     if (!progress) return;
     try {
       const { activity } = await progress({ kind: "list" });
-      seen.current ??= loadSeen(activity);
+      // A person can have seen some in another window.
+      const saved = loadSeen(activity);
+      setSeen((old) => (old?.size === saved.size ? old : saved));
       setActivity((old) =>
         JSON.stringify(old) === JSON.stringify(activity) ? old : activity,
       );
@@ -268,34 +331,30 @@ export function Board({
     }
   }, [progress]);
 
-  /** What this page showed as done is no longer new. */
-  const markSeen = useCallback((items: ActivityV1[]) => {
-    if (!seen.current) return;
-    for (const item of items) if (item.attempt) seen.current.add(item.attempt);
-    localStorage.setItem(
-      seenKey,
-      JSON.stringify([...seen.current].slice(-2000)),
-    );
-    setSeenAt((n) => n + 1);
-  }, []);
-  const shown = useRef<ActivityV1[]>([]);
-  shown.current = list.flatMap((s) =>
-    s.phase === "done" && s.activity ? [s.activity] : [],
-  );
+  // A result is seen when the panel shows it, also when the task ends there.
+  const shown =
+    visibleBoard && !edit && step?.fresh ? step.activity?.attempt : undefined;
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const next = loadSeen([]).add(shown);
+    saveSeen(next);
+    setSeen(next);
+  }, [shown]);
 
   useLayoutEffect(() => {
     const node = dialog.current!;
     if (!visibleBoard) return;
     const from = document.activeElement;
     node.showModal();
+    // The dialog gives the keyboard to its first button, which then looks chosen.
+    node.focus();
     node.querySelector(".board-body")!.scrollTop = position.current;
     return () => {
       position.current = node.querySelector(".board-body")?.scrollTop ?? 0;
-      markSeen(shown.current);
       node.close();
       if (from instanceof HTMLElement && from.isConnected) from.focus();
     };
-  }, [visibleBoard, markSeen]);
+  }, [visibleBoard]);
 
   useLayoutEffect(() => {
     if (!visibleBoard) return;
@@ -412,15 +471,16 @@ export function Board({
       setEdit(undefined);
       setWarning("");
       setSelected((old) => (old === id && !edit ? undefined : id));
-      const item = activity.find((a) => a.id === id && a.status === "done");
-      if (item) markSeen([item]);
     },
-    [edit, activity, markSeen],
+    [edit],
   );
   function show(id: number) {
     if (held()) return;
-    setEdit(undefined);
-    setSelected(id);
+    flushSync(() => {
+      setEdit(undefined);
+      setSelected(id);
+      if (settledIds.includes(id)) setShowSettled(true);
+    });
     dialog
       .current!.querySelector(`[data-task="${id}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -526,6 +586,22 @@ export function Board({
       setSelected(undefined);
     });
   }
+  function removeAll(ids: number[]) {
+    if (held()) return;
+    const gone = new Set(ids);
+    closeEditor();
+    setSelected((old) => (old && gone.has(old) ? undefined : old));
+    setCards((old) => old?.filter((card) => !gone.has(card.id)));
+    void act(async () => {
+      try {
+        // Another window can have removed some of them.
+        for (const { id } of await request({ kind: "list" }))
+          if (gone.has(id)) await request({ kind: "remove", id });
+      } finally {
+        setCards(await request({ kind: "list" }));
+      }
+    });
+  }
 
   function resume({ cwd, provider, session }: AttemptV1) {
     const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -614,7 +690,7 @@ export function Board({
         ) : (
           <h1>{names[0] || "Tasks"}</h1>
         )}
-        <Summary all={list} show={show} />
+        <Summary all={list} selected={selected} show={show} />
         {elsewhere !== undefined && (
           <button className="elsewhere" onClick={() => switchTo(elsewhere)}>
             {elsewhere || "No project"} needs you
@@ -717,17 +793,38 @@ export function Board({
               {singles.length > 0 && (
                 <div className="singles">{singles.map(chart)}</div>
               )}
-              {finished.length > 0 && (
-                <details className="finished">
-                  <summary>
-                    Finished (
-                    {finished.reduce((n, flow) => n + flow.places.length, 0)})
-                  </summary>
-                  {finished.filter((f) => f.places.length > 1).map(chart)}
-                  <div className="singles">
-                    {finished.filter((f) => f.places.length === 1).map(chart)}
+              {settled.length > 0 && (
+                <section className="settled" aria-label="Done">
+                  <div className="settled-head">
+                    {/* A button inside a summary is hard to reach with a
+                        screen reader, so the tasks are beside it. */}
+                    <details
+                      open={showSettled}
+                      onToggle={(event) =>
+                        setShowSettled(event.currentTarget.open)
+                      }
+                    >
+                      <summary>
+                        Done ({settledIds.length})
+                        {settledNew > 0 && <b> · {settledNew} new</b>}
+                      </summary>
+                    </details>
+                    <RemoveButton
+                      count={settledIds.length}
+                      remove={() => removeAll(settledIds)}
+                    />
                   </div>
-                </details>
+                  {showSettled && (
+                    <>
+                      {settled.filter((f) => f.places.length > 1).map(chart)}
+                      <div className="singles">
+                        {settled
+                          .filter((f) => f.places.length === 1)
+                          .map(chart)}
+                      </div>
+                    </>
+                  )}
+                </section>
               )}
               {mine.length === 0 && (
                 <div className="board-empty">
@@ -756,6 +853,12 @@ export function Board({
             cards={cards}
             project={project}
             folders={folders}
+            here={project === current ? folder : undefined}
+            images={taskImages}
+            choose={chooseFolders}
+            check={checkFolder}
+            suggest={suggest}
+            listFolders={listFolders}
             localCodex={localCodex}
             checkpoint={control ? checkpoint : undefined}
             save={save}
@@ -773,6 +876,7 @@ export function Board({
               all={all}
               now={now}
               request={progress}
+              readImage={taskImages?.read}
               resume={
                 inTerminal && currentPlatform() === "mac" ? resume : undefined
               }

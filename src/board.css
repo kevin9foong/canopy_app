@@ -13,6 +13,7 @@
   --needs-fill: #2c2920;
   --on-needs: #2b2108;
   --done: #83d4ac;
+  --on-done: #0f2a1d;
   --on-accent: #132335;
   box-sizing: border-box;
   margin: 0;
@@ -39,6 +40,7 @@
   --needs-fill: #fff6e3;
   --on-needs: #fff;
   --done: #10603c;
+  --on-done: #fff;
   --on-accent: #fff;
 }
 .task-board[open] {
@@ -180,6 +182,9 @@
   color: var(--needs);
   font-weight: 600;
 }
+.board-summary button[data-phase="done"] {
+  color: var(--done);
+}
 .task-board .elsewhere {
   border-color: transparent;
   padding-inline: 6px;
@@ -264,6 +269,9 @@
   stroke: var(--on-needs);
   stroke-width: 1.8;
 }
+.phase[data-phase="done"] .phase-mark {
+  stroke: var(--on-done);
+}
 .phase-turn {
   transform-origin: 8px 8px;
   animation: phase-turn 1.1s linear infinite;
@@ -323,6 +331,7 @@
   color: var(--muted);
 }
 
+.task-board:focus-visible,
 .board-body:focus-visible {
   outline: none;
 }
@@ -342,7 +351,7 @@
   flex: none;
 }
 .board-body > .flow-scroll + .flow-scroll,
-.finished > .flow-scroll {
+.settled > .flow-scroll {
   margin-top: 20px;
 }
 .singles {
@@ -352,13 +361,26 @@
 .flow-scroll + .singles {
   margin-top: 36px;
 }
-.finished {
+.settled {
   margin-top: 36px;
 }
-.finished .singles {
+.settled-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.settled-head button:not(.danger) {
+  border-color: transparent;
+  color: var(--muted);
+}
+.settled-head button:not(.danger):hover {
+  color: var(--ink);
+}
+.settled .singles {
   margin-top: 16px;
 }
-.finished > .flow-scroll + .singles {
+.settled > .flow-scroll + .singles {
   margin-top: 36px;
 }
 .task-board summary {
@@ -442,6 +464,11 @@
   border-color: var(--needs);
   background: var(--needs-fill);
 }
+.settled summary b,
+.step-line b {
+  font-weight: 600;
+  color: var(--done);
+}
 .step[data-phase="idle"] .step-card {
   border-style: dashed;
   background: transparent;
@@ -452,16 +479,6 @@
 .step-card[aria-pressed="true"] {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-.step-fresh {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--page);
-  border-radius: 50%;
-  background: var(--done);
 }
 /* The way to add the next task. It waits at the end of each chain, and
    shows on the others under the pointer. */
@@ -664,9 +681,131 @@
   resize: vertical;
   line-height: 1.5;
 }
+.prompt-field {
+  position: relative;
+}
+.prompt-field > p {
+  margin: 6px 0 0;
+}
+.prompt-field [role="status"] {
+  color: var(--muted);
+}
 .side ::placeholder {
   color: var(--muted);
   opacity: 1;
+}
+.task-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.side-body section .task-images {
+  margin-top: 8px;
+}
+.task-images li {
+  position: relative;
+  display: grid;
+  min-width: 56px;
+  height: 56px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page);
+}
+.task-images img {
+  height: 100%;
+  max-width: 120px;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.task-images small {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bar);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.task-images [role="alert"] {
+  align-self: center;
+  padding: 0 8px;
+}
+.task-board .task-images button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bar);
+}
+.task-images svg {
+  width: 10px;
+  height: 10px;
+}
+.task-images path,
+.folder-list path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.task-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
+}
+.side form .task-folder label {
+  grid-column: 1 / -1;
+}
+.task-folder > div {
+  position: relative;
+}
+.side .task-folder input {
+  height: 100%;
+}
+.side .task-folder input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.task-folder > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.task-folder > div:has(.folder-list) input {
+  padding-right: 32px;
+}
+/* The list looks like the arrow of the field, and opens as a menu. */
+.folder-list {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 28px;
+  color: var(--muted);
+}
+.folder-list svg {
+  position: absolute;
+  inset: 0;
+  width: 14px;
+  height: 14px;
+  margin: auto;
+  pointer-events: none;
+}
+.task-board .folder-list select {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  color: transparent;
+  cursor: pointer;
+}
+.folder-list option {
+  color: var(--ink);
+  background: var(--page);
 }
 .agents {
   display: flex;

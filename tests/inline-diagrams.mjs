@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+
+const source = [
+  "flowchart LR",
+  "  A[Agent writes a reply] --> B[The terminal shows its text] --> C{Drawn here}",
+  "  C -- Yes --> D[Read it]",
+  "  C -- No --> E[Enlarge it]",
+].join("\n");
+const reply =
+  "Look at this:\n\n```mermaid\n" + source + "\n```\n\nThen tell me.";
+const block = [
+  "    mermaid",
+  "    flowchart LR",
+  "      A[Agent writes a reply] --> B[The terminal shows its …",
+  "      C -- Yes --> D[Read it]",
+  "      C -- No --> E[Enlarge it]",
+  "     ← ━━━━━━━━━━━━━━━━━━━━━━━━━━━━────── →",
+];
+const screen = [
+  "⏺ Look at this:",
+  "",
+  ...block,
+  "",
+  "  Then tell me.",
+  "",
+  "❯ ",
+];
+
+// A diagram that an agent wrote is drawn over its text in the terminal.
+export async function inlineDiagrams(page, origin, capture) {
+  const dialog = page.getByRole("dialog", { name: "Preview" });
+  const drawing = page.locator(".terminal-diagram");
+  const picture = drawing.getByRole("img", { name: "flowchart diagram" });
+  const button = (name) => drawing.getByRole("button", { name, exact: true });
+  const rows = page.locator('[data-pane="1"] .xterm-rows');
+  const asks = () => page.evaluate(() => window.canopyDesk.diagramAsks());
+  const print = async (text, wait) => {
+    await page.evaluate((text) => {
+      window.canopyFixture.reset(text);
+      window.canopyFixture.advance(25);
+    }, text);
+    await rows.filter({ hasText: wait }).waitFor();
+  };
+  const show = (lines, wait) => print(lines.join("\r\n"), wait);
+  const box = (locator) => locator.boundingBox();
+  const row = async (text) =>
+    box(rows.locator(":scope > div", { hasText: text }).first());
+
+  const before = page.viewportSize();
+  // Few rows, so that the terminal scrolls.
+  await page.setViewportSize({ width: 740, height: 440 });
+  await page.goto(origin + "/index.html?platform=mac#tabs");
+  await page.reload();
+  await page
+    .locator('[data-pane="1"][data-focused=true] textarea:focus')
+    .waitFor({ state: "attached" });
+
+  // The session file gets the reply only after the screen shows it.
+  await show(screen, "Then tell me");
+  await page.waitForTimeout(700);
+  assert.equal(await drawing.count(), 0);
+  await page.evaluate((text) => window.canopyDesk.diagrams([text]), reply);
+  await picture.waitFor();
+  assert.ok(await picture.evaluate((img) => img.src.startsWith("blob:")));
+  // It covers its own rows, with the label and the scroll bar, and no other.
+  const placed = await box(drawing);
+  const label = await row("mermaid");
+  const bar = await row("←");
+  assert.ok(Math.abs(placed.y - label.y) < 2, `${placed.y} ${label.y}`);
+  assert.ok(Math.abs(placed.y + placed.height - bar.y - bar.height) < 2);
+  // A line can take the last column, and none of it shows beside the box.
+  const width = (await box(page.locator('[data-pane="1"] .xterm-screen')))
+    .width;
+  assert.ok(Math.abs(placed.x + placed.width - label.x - width) < 1);
+  await capture?.("inline-diagram");
+
+  // With no room beside the drawing, Source still shows without the pointer.
+  const seen = (name) =>
+    button(name).evaluate((node) => getComputedStyle(node).opacity === "1");
+  await page.mouse.move(0, 0);
+  assert.ok(await drawing.evaluate((item) => "tight" in item.dataset));
+  assert.equal(await seen("Source"), true);
+  assert.equal(await seen("Enlarge"), false);
+  await picture.hover();
+  assert.equal(await seen("Enlarge"), true);
+
+  // Once it is known, nothing asks again.
+  const asked = await asks();
+  await page.waitForTimeout(1300);
+  assert.equal(await asks(), asked);
+
+  // A plain click does nothing. With the command key it opens in Preview.
+  await picture.click({ position: { x: 60, y: 30 } });
+  assert.equal(await dialog.count(), 0);
+  await picture.click({ position: { x: 60, y: 30 }, modifiers: ["Meta"] });
+  await dialog.locator(".md-diagram img").waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Diagram");
+  await capture?.("inline-diagram-enlarged");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await button("Enlarge").click();
+  await dialog.locator(".md-diagram img").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  // The text is one click away, and the terminal keeps the keys.
+  await page.locator('[data-pane="1"] textarea').focus();
+  await button("Source").click();
+  await picture.waitFor({ state: "hidden" });
+  assert.ok(
+    await page
+      .locator('[data-pane="1"] textarea')
+      .evaluate((area) => area === document.activeElement),
+  );
+  await capture?.("inline-diagram-source");
+  await button("Diagram").click();
+  await picture.waitFor();
+
+  // A selection shows the text that it takes.
+  await page.keyboard.press("Meta+a");
+  await picture.waitFor({ state: "hidden" });
+  // Preview of that selection has the diagram whole, without the cut.
+  await page.keyboard.press("Meta+Shift+R");
+  await dialog.locator(".md-diagram img").waitFor();
+  assert.equal(await dialog.getByText("…").count(), 0);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await page
+    .locator('[data-pane="1"] .xterm-screen')
+    .click({ position: { x: 5, y: 5 } });
+  await picture.waitFor();
+
+  // So does Find.
+  await page.keyboard.press("Meta+f");
+  await picture.waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
+  await picture.waitFor();
+
+  // It follows its rows out of the screen and back.
+  const top = () => drawing.evaluate((item) => item.getBoundingClientRect().y);
+  const above = await top();
+  await page.evaluate(() => {
+    window.canopyFixture.output("\r\n".repeat(20) + "more");
+    window.canopyFixture.advance(25);
+  });
+  await rows.filter({ hasText: "more" }).waitFor();
+  await drawing.waitFor({ state: "detached" });
+  await page.keyboard.press("Meta+Home");
+  await picture.waitFor();
+  assert.ok(Math.abs((await top()) - above) < 2);
+  // The wheel over the drawing moves the terminal, and the drawing with it.
+  await picture.hover();
+  await page.mouse.wheel(0, 60);
+  await page.waitForFunction(
+    (above) =>
+      document.querySelector(".terminal-diagram").getBoundingClientRect().y <
+      above - 10,
+    above,
+  );
+
+  // A program with the whole screen shows only its end. The picture is as
+  // large as before, and its first rows are above the screen.
+  await print(
+    "\x1b[?1049h\x1b[H" + [...block.slice(2), "", "  End."].join("\r\n"),
+    "End.",
+  );
+  await page.waitForFunction(() => {
+    const item = document.querySelector(".terminal-diagram");
+    const figure = item?.querySelector("figure");
+    return (
+      figure &&
+      figure.getBoundingClientRect().y < item.getBoundingClientRect().y - 20
+    );
+  });
+  await capture?.("inline-diagram-cut");
+
+  // The same words in an editor, which no agent wrote, stay as they are.
+  await show(["graph TD", "  X[Mine] --> Y[Too]", "~", "~"], "Mine");
+  await page.waitForTimeout(600);
+  assert.equal(await drawing.count(), 0);
+  // A diagram that cannot be drawn stays as text.
+  const broken = "flowchart LR\n    A -->";
+  await page.evaluate(
+    (text) => window.canopyDesk.diagrams([text]),
+    "```mermaid\n" + broken + "\n```",
+  );
+  await show(
+    ["  mermaid", "  flowchart LR", "      A -->", "", "  Done."],
+    "Done.",
+  );
+  await page.waitForTimeout(800);
+  assert.equal(await drawing.count(), 0);
+  await page.setViewportSize(before);
+}

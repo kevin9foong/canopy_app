@@ -6,6 +6,7 @@ import {
   fileBeside,
   imageType,
   linkedFile,
+  markerRanges,
   pathRanges,
   webAddress,
   type Cell,
@@ -251,4 +252,30 @@ test("a link to a file of this computer opens when Preview shows its kind", () =
     "https://example.com/a.png",
   ])
     expect(linkedFile(uri), uri).toBeUndefined();
+});
+
+test("the marker of a pasted image is found, also where a line breaks", () => {
+  const row = (text: string) =>
+    [...text.padEnd(20)].map((chars) => ({ chars, width: 1 }));
+  expect(markerRanges([[row("see [Image #2] now")]])).toEqual([
+    { number: 2, start: { x: 5, y: 1 }, end: { x: 14, y: 1 } },
+  ]);
+  // Claude Code breaks a line at a space and indents the next one.
+  expect(
+    markerRanges([[row("see this [Image")], [row("  #12] [Image #3]")]]),
+  ).toEqual([
+    { number: 12, start: { x: 10, y: 1 }, end: { x: 6, y: 2 } },
+    { number: 3, start: { x: 8, y: 2 }, end: { x: 17, y: 2 } },
+  ]);
+  // The terminal folds a line at any character.
+  expect(markerRanges([[row("0123456789012 [Image"), row(" #4]")]])).toEqual([
+    { number: 4, start: { x: 15, y: 1 }, end: { x: 4, y: 2 } },
+  ]);
+  for (const lines of [
+    ["[Image #]", "[image 2]", "Image #2"],
+    ["[Image", "then", "#2]"],
+    ["[Image", "see #2]"],
+    ["an issue", "#2] is open"],
+  ])
+    expect(markerRanges(lines.map((text) => [row(text)]))).toEqual([]);
 });

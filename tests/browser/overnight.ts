@@ -1,13 +1,22 @@
 import type { CardV1, DraftV1 } from "../../src/board-api";
 import type { Client, SessionManager } from "../../src/client";
 import type { AttemptV1 } from "../../src/progress-api";
+import { createFolders } from "./folders";
 
 /** What a check can do to the simulated agents. */
 export type Agents = {
   /** End the run of a task as an agent would. */
   finish(id: number, status: string, text: string): void;
+  /** The tasks that are saved. */
+  tasks(): number[];
   /** Hold each save until it is let go. */
   save?: Promise<void>;
+  /** What the folder picker answers next. */
+  picks: string[];
+  /** The instruction and images of a saved task. */
+  saved(id: number): DraftV1;
+  /** The type and size of an image that a task keeps. */
+  image(path: string): Promise<string>;
 };
 
 const draft = (
@@ -77,7 +86,16 @@ export function overnight(client: Client): SessionManager {
       });
     }
   }
+  const images = new Map<string, Blob>();
   const agents: Agents = {
+    tasks: () => cards.map((card) => card.id),
+    picks: [],
+    saved: (id) => cards.find((c) => c.id === id)!.draft,
+    async image(path) {
+      const blob = images.get(path)!;
+      const { width, height } = await createImageBitmap(blob);
+      return `${blob.type} ${width}x${height}`;
+    },
     finish(id, status, text) {
       const attempt = last(id)!;
       attempt.status = status;
@@ -103,7 +121,14 @@ export function overnight(client: Client): SessionManager {
     },
     async board(action) {
       if (action.kind === "remove")
-        cards = cards.filter((c) => c.id !== action.id);
+        cards = cards
+          .filter((c) => c.id !== action.id)
+          .map((card) => {
+            const dependencies = card.draft.dependencies.filter(
+              (id) => id !== action.id,
+            );
+            return { ...card, draft: { ...card.draft, dependencies } };
+          });
       if (action.kind === "save") {
         await agents.save;
         const { id, draft } = action;
@@ -119,6 +144,57 @@ export function overnight(client: Client): SessionManager {
           ];
       }
       return cards;
+    },
+    async chooseFolders(one) {
+      if (!one) throw Error("A task has one folder");
+      return agents.picks;
+    },
+    // The same words as in src/files.rs.
+    checkFolder: async (path) =>
+      path === "/work/gone"
+        ? "This folder does not exist. Choose another one."
+        : "",
+    listFolders: createFolders(),
+    async suggest(provider, _cwd, text) {
+      const word = /\S*$/.exec(text)![0];
+      const lists: Record<string, [string, string][]> = {
+        claude: [
+          ["/review ", "Review a pull request"],
+          ["/release ", "Write the release notes"],
+          ["@src/board.tsx ", ""],
+        ],
+        codex: [["$review ", "Review a pull request"]],
+        shell: [
+          ["checkout ", "Switch branches"],
+          ["cherry-pick ", "Apply a commit"],
+          ["src/", ""],
+        ],
+      };
+      const items = lists[provider]
+        .filter(([text]) => word && text.startsWith(word))
+        .map(([text, detail]) => ({ text, detail }));
+      return { word, items };
+    },
+    taskImages: {
+      async save(image) {
+        const path = `/profile/task images/${images.size + 1}`;
+        images.set(path, image);
+        return path;
+      },
+      async read(path) {
+        const image = images.get(path);
+        if (!image) throw Error("not found");
+        return image.arrayBuffer();
+      },
+    },
+    async projects() {
+      return {
+        projects: [
+          { id: 1, name: "Canopy", folders: ["/work/canopy", "/work/site"] },
+          { id: 2, name: "Notes", folders: [] },
+        ],
+        bindings: [{ id: 1, project: 1, folder: 1 }],
+      };
     },
     async control(action) {
       if (action.kind === "accept") {

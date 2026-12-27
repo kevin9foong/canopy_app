@@ -5,6 +5,7 @@ import type { TitleV1 } from "../../src/titles";
 import type { AgentReplyV1, UsageV1 } from "../../src/usage";
 import type { DropV1 } from "../../src/drops";
 import type { ProjectV1 } from "../../src/projects";
+import { createFolders } from "./folders";
 
 type Fixture = {
   client: Client;
@@ -52,6 +53,8 @@ export function createDesk(shell: () => Fixture) {
   let report: Report = { claude: "missing", agents: [] };
   let replies: AgentReplyV1[] | undefined = [];
   let replyDelay = 0;
+  let diagramReplies: string[] = [];
+  let diagramAsks = 0;
   const usage = (): UsageV1 => {
     const now = Math.floor(Date.now() / 1000);
     return {
@@ -98,6 +101,7 @@ export function createDesk(shell: () => Fixture) {
   // The panes that moved out to windows of their own.
   const away: number[] = [];
   const files = new Map<string, Uint8Array>();
+  const pasted = new Map<string, string>();
   const read: string[] = [];
   const held = new Map<string, () => void>();
   let groups: Tree[] = [];
@@ -229,6 +233,10 @@ export function createDesk(shell: () => Fixture) {
       if (replyDelay) await new Promise((over) => setTimeout(over, replyDelay));
       return now;
     },
+    async diagramReplies() {
+      diagramAsks++;
+      return diagramReplies;
+    },
     drops(handler) {
       dropped = handler;
     },
@@ -268,6 +276,11 @@ export function createDesk(shell: () => Fixture) {
       const data = files.get(path);
       if (!data) throw Error("not found");
       return data.slice().buffer;
+    },
+    async pastedImage(id, number) {
+      const path = pasted.get(id + " " + number);
+      if (!path) throw Error("not found");
+      return path;
     },
     async reorder(id, step) {
       await pass("reorder");
@@ -447,6 +460,7 @@ export function createDesk(shell: () => Fixture) {
           else bindings.set(pane, { project: to, folder: folder ?? 0 });
         return state();
       },
+      listFolders: createFolders(),
       async chooseFolders() {
         await pass("choose");
         if (picked instanceof Error) throw picked.message;
@@ -484,6 +498,9 @@ export function createDesk(shell: () => Fixture) {
       );
     },
     read: () => [...read],
+    /** An image that a person pasted into the Claude Code of a pane. */
+    paste: (id: number, number: number, path: string) =>
+      void pasted.set(id + " " + number, path),
     /** Each close waits until releaseClose. */
     holdClose() {
       gate = new Promise((resolve) => (ungate = resolve));
@@ -540,6 +557,12 @@ export function createDesk(shell: () => Fixture) {
       replies = next;
       replyDelay = delay;
     },
+    /** The replies with a diagram that the session files hold. */
+    diagrams(next: string[]) {
+      diagramReplies = next;
+      diagramAsks = 0;
+    },
+    diagramAsks: () => diagramAsks,
     release(version: string) {
       release = version;
     },

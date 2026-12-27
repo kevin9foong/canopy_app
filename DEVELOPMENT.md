@@ -2,19 +2,36 @@
 
 Run these commands at the repository root on an interactive Windows desktop for the Windows scenarios below. The entry point resolves tools relative to this worktree. See the separate Mac instructions below.
 
-| Command | Purpose |
-| --- | --- |
-| `node dev.mjs doctor` | Check Node, npm, Rust, formatting and lint tools, linker, PowerShell 7, WebView2 and direct packages. Failures stop bootstrap. Warnings identify missing dependencies or a missing debug build. |
-| `node dev.mjs bootstrap` | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies. |
-| `node dev.mjs run-isolated` | Launch the debug build with disposable state and no browser debugging port. On Windows each terminal is a cmd session with a disposable home. On macOS each terminal is your own login shell in your home folder, and only Canopy's own state (tabs, panes, settings, the board) is disposable. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
-| `node dev.mjs scenario concurrent` | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`. |
-| `node dev.mjs check` | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies. |
-| `node dev.mjs benchmark` | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display. |
-| `node dev.mjs collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded. |
+| Command                                | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `node dev.mjs doctor`                  | Check Node, npm, Rust, formatting and lint tools, linker, PowerShell 7, WebView2 and direct packages. Failures stop bootstrap. Warnings identify missing dependencies or a missing debug build.                                                                                                                                                                                                                                                  |
+| `node dev.mjs bootstrap`               | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies.                                                                                                                                                                                                                                    |
+| `node dev.mjs dev`                     | Run Canopy from this checkout for daily use. A change to the page shows at once and keeps the terminals running. See [Use Canopy while you change it](#use-canopy-while-you-change-it).                                                                                                                                                                                                                                                          |
+| `node dev.mjs run-isolated`            | Launch the debug build with disposable state and no browser debugging port. On Windows each terminal is a cmd session with a disposable home. On macOS each terminal is your own login shell in your home folder, and only Canopy's own state (tabs, panes, settings, the board) is disposable. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
+| `node dev.mjs scenario concurrent`     | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`.                                                                                                                                                                                                                                               |
+| `node dev.mjs check`                   | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies.                                                                                                                                                                                                                                                                                                                                              |
+| `node dev.mjs benchmark`               | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display.                                                                                                                                                                                                                                                                                                                       |
+| `node dev.mjs collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded.                                                                                                                                                                                                                                                                                       |
 
 Use Node 24, npm, stable Rust with rustfmt and Clippy, a matching Windows linker, PowerShell 7 and WebView2. A local toolchain under .tools is selected when available. A linked Git worktree without one uses the toolchain in the main checkout. Its default build location is .tools/verify-target in the current worktree. A system Cargo installation uses its normal target directory. Keep any CARGO_TARGET_DIR override private to this worktree.
 
 The default checks exercise local fixtures. To include installed Codex checks set `$env:CANOPY_CODEX_EXE = (Get-Command codex.exe -ErrorAction Stop).Source` in the same PowerShell session. Those probes use disposable configuration and local model responses. They never exercise a paid provider. The local model fixture cannot verify authenticated calls.
+
+## Use Canopy while you change it
+
+`node dev.mjs dev` runs the app from this checkout. It reads the files on disk, so an edit, a `git pull` and a change of branch all count as changes. It never runs Git itself.
+
+- **A change to the page** (TypeScript or CSS) shows at once. The terminals belong to the Rust process, so Claude Code, Codex and every other program in them keep running. An open dialog closes when the page reloads.
+- **A change to Rust, `tauri.conf.json` or an icon** needs a restart. The launcher tells you, and waits. Type `r` and press Enter to rebuild and restart. If the build fails, the running app stays open. The restart ends the running terminals. Their panes come back in the same folders with new shells, where `claude --continue` or `codex resume` continues a conversation.
+- **A change to `package-lock.json` or to the launcher** needs a new start. Press Ctrl+C and run the command again. It installs the packages first.
+
+After you pull a commit that changes the page together with Rust or a package, the new page can fail until you restart.
+
+Press Enter to reopen a closed window. Press Ctrl+C, or quit the app, to stop.
+
+The app is named Canopy Dev and keeps its tabs, projects and board in its own `Canopy Dev` folder, beside the `Canopy` folder of the installed app. Both apps can run together. On macOS each terminal is your own login shell in your home folder. Only one checkout can run `dev` at a time, because the page always comes from port 1420.
+
+The page has no content security policy here. Check a change that loads something new with `node dev.mjs run-isolated`, which uses the built page.
 
 ## Isolation and recovery
 
@@ -84,6 +101,10 @@ Choose ? or press Ctrl+Shift+/ to open Keyboard shortcuts. Escape returns to the
 
 Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offline helper at two WebView2 scales with reduced motion. Run the splits scenario for activity behind zoom.
 
+## Pasted images
+
+`src/claude_images.rs` finds the image of a marker such as `[Image #2]` on macOS. Claude Code writes the marker as plain text, so the terminal finds it by its form (`markerRanges` in `src/file-links.ts`). The process that has the terminal of the pane gives the session, through `~/.claude/sessions/<pid>.json`, and the image is `images/2.png` in the folder of that session in `/tmp/claude-<uid>`. Claude Code does not document these places, so a new version can move them. Canopy then says that it could not find the image.
+
 ## Tasks
 
 `src/board.tsx` is the page. `src/flow.ts` turns saved tasks and their last attempts into phases and places on the chart, with no React in it. `src/task-panel.tsx` shows one task and `src/task-editor.tsx` edits one. The page asks for progress every 750 ms while it is open, and the footer every 3 seconds while it is closed.
@@ -91,6 +112,12 @@ Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offli
 `src/queue.rs` holds what waits and what runs, in memory. One driver thread starts each task that is ready in a run of its own, pinned to the attempts of the tasks before it, with at most four at the same time. A person can therefore add, stop, retry or accept one task while the others go on. The thread holds the idle sleep request while it works. After a restart nothing runs until a person asks. An attempt that was running gets the status `review`, because the runtime cannot prove how it ended.
 
 `tasks.sqlite` keeps every attempt. An older Canopy refuses to open the file after this version has used it.
+
+`src/suggest.rs` completes the prompt of a task on macOS. It works without a usable folder, and then completes no files of the project. It asks Claude Code (`initialize`, with hooks and MCP servers off) and Codex (`skills/list` of `codex app-server`) for their skills, which starts no model. For a command, it starts the person's zsh with `src/shell/complete`, which puts the text in the line editor, writes the matches to a file and exits before the line can run.
+
+`src/folder-field.tsx` is each field for a folder, on macOS and Windows. It asks `folders_in` in `src/projects.rs` for the folders inside the one that the person types, one time for each parent folder, and matches the names in the page. `folders_in` refuses a network path on Windows, because a look at it signs in to that server.
+
+`src/task_images.rs` keeps the images of tasks as files in `task-images` in the profile, and a task holds their paths and numbers. The marker `[Image #2]` in the instruction is the place of image number 2. The instruction of a command has the path in that place. At the first use after a start, it deletes the images that no task and no unsaved task names. `orchestration/src/prompt.rs` sends Claude Code a `stream-json` message with each image after its marker, and then the whole prompt, because Claude Code reads `/skill` and `@file` only in the last text. Codex gets them as `--image` arguments and names them `[Image #1]`, `[Image #2]` in that order, so its markers get those numbers. Canopy sends the images itself, because Claude Code does not read files outside the folder of the task without permission. The managed Codex on Windows takes no images.
 
 `node dev.mjs scenario browser` drives the page with simulated agents from `tests/browser/overnight.ts`. On Windows, `node dev.mjs scenario tasks` drives the real app: a chain, a failure and a retry, a closed window, stop, and a crash. `cargo test --locked --bin canopy installed_agents -- --ignored` runs your own Claude Code and Codex, and uses your account.
 
@@ -101,6 +128,18 @@ Use `node dev.mjs benchmark load` on the release build, keeping other desktop wo
 Run `node tools/package.mjs` on Windows. Only the release workspace has the private evidence archive used by `tools/ledger.mjs` and the original `acceptance/installed.mjs` scenario. For current packages use `acceptance/candidate.mjs`. Run `node tests/quality.mjs` to validate documentation links and source quality.
 
 `icons/icon.icns` is the icon of `Canopy.app`. It is made from `icons/icon.svg`: render the SVG at 1024 px with a transparent background, scale it with `sips` to the sizes of an `.iconset` folder, then run `iconutil -c icns`.
+
+### README
+
+**Who it is for.** Write for one person: a product engineer who ships a web app, an API and docs from separate repos.
+
+- They run two to five Claude Code and Codex sessions at once, next to dev servers and tests.
+- They work on a Mac with zsh, or on Windows with PowerShell. Today they use Ghostty, iTerm2 or Windows Terminal, some of them with tmux.
+- They lose track of which tab waits for an answer. They want to see that Canopy fixes this before they read about it.
+
+Show a feature with a picture and one or two sentences. Details go in [GUIDE.md](GUIDE.md).
+
+**Pictures.** Run `node tools/readme-images/shoot.mjs` on a Mac after a change to the interface that the README shows. It opens the real interface with sample data in Chrome and writes the pictures to `docs/images`. It needs Python 3 with Pillow (`pip install pillow`) for the animations. To take only some pictures, name them: `hero`, `preview`, `tasks`, `themes` or `agent`. Look at the pictures, and commit only those that changed: two runs can differ in pixels that you cannot see. Each animation has a still picture for people who ask for less motion. The SVG files are drawn by hand.
 
 ### Installed Windows search and paste
 

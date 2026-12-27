@@ -344,7 +344,8 @@ export function Board({
     const from = document.activeElement;
     node.showModal();
     // The dialog gives the keyboard to its first button, which then looks chosen.
-    node.focus();
+    // A person who left a form goes on typing.
+    (node.querySelector<HTMLElement>(".side textarea") ?? node).focus();
     node.querySelector(".board-body")!.scrollTop = position.current;
     return () => {
       position.current = node.querySelector(".board-body")?.scrollTop ?? 0;
@@ -467,7 +468,7 @@ export function Board({
       }
       setEdit(undefined);
       setWarning("");
-      setSelected((old) => (old === id && !edit ? undefined : id));
+      setSelected(id);
     },
     [edit],
   );

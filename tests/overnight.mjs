@@ -86,6 +86,7 @@ export async function overnight(page, capture) {
   await page.keyboard.press("Control+Shift+n");
   await tasks.waitFor();
   await tasks.getByText("Save or cancel this task first.").waitFor();
+  assert(await focused(prompt.or(command)), "The person goes on typing");
   assert.equal(
     await prompt.or(command).inputValue(),
     "Fix what the linter found\nKeep it small",
@@ -173,7 +174,9 @@ export async function overnight(page, capture) {
   await prompt.or(command).fill("Update the changelog");
   await button("Save task", editor).click();
   await panel("Update the changelog").waitFor();
+  // A press on the card of the panel that is open does not close it.
   await open(8);
+  await button("Close task", panel("Update the changelog")).click();
   await panel("Update the changelog").waitFor({ state: "detached" });
   const [first, second] = await Promise.all([7, 8].map(place));
   assert.equal(first.x, second.x);

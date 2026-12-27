@@ -119,7 +119,7 @@ export async function projectsDialog(page, origin) {
     "Remove /code/typed",
   ])
     assert.equal(await button(name).isDisabled(), true, name);
-  await press("Escape");
+  for (let i = 0; i < 6; i++) await press("Escape");
   assert.equal(await dialog.count(), 1);
   await desk("letGo", "choose");
   await dialog.locator('button[type="submit"]:enabled').waitFor();

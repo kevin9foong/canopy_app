@@ -79,7 +79,8 @@ export async function overnight(page, capture) {
   // A half-written task stays until the person decides.
   await open(1);
   await tasks.getByText("Save or cancel this task first.").waitFor();
-  await page.keyboard.press("Escape");
+  // The browser shuts a dialog that refuses Escape a few times in a row.
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Escape");
   // Nor does a new task from the terminal take its place.
   await button("Terminal").click();
   await terminal.waitFor({ state: "attached" });

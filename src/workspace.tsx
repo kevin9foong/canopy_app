@@ -56,6 +56,7 @@ import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
 import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
+import { closeTopDialog, escapeDialog } from "./dialog-keys";
 import "./workspace.css";
 import "./dialog.css";
 import "./colours.css";
@@ -944,15 +945,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     void manager
       .client(1)({ kind: "quit" })
       .catch(() => setError("Could not quit"));
-  const question = quitting && (
-    <QuitQuestion
-      answer={(confirmed) => {
-        setQuitting(false);
-        if (confirmed) quit();
-      }}
-      lost={focus}
-    />
-  );
+  // It can come over the page of tasks, which is at the end of the body. So it
+  // goes there too, and the last open dialog is the one on top.
+  const question =
+    quitting &&
+    createPortal(
+      <QuitQuestion
+        answer={(confirmed) => {
+          setQuitting(false);
+          if (confirmed) quit();
+        }}
+        lost={focus}
+      />,
+      document.body,
+    );
   // On macOS a shell that exits while this window has it closes its pane,
   // as Close pane does. A session that had already ended when the window
   // opened stays, to say so. Windows keeps every ended pane for now: its
@@ -1331,9 +1337,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             setMenu(undefined);
             focus();
           }
-          [...document.querySelectorAll("dialog[open]")]
-            .at(-1)
-            ?.dispatchEvent(new Event("cancel", { cancelable: true }));
+          closeTopDialog();
         }
         return;
       }
@@ -1349,6 +1353,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);
   });
+  // This one comes after the fields and menus in the dialog, which can take
+  // Escape for themselves.
+  useEffect(() => {
+    document.addEventListener("keydown", escapeDialog);
+    return () => document.removeEventListener("keydown", escapeDialog);
+  }, []);
 
   // This comes after the listener above, which a command that waited needs.
   // Each such command is pressed again on its own render, so that it finds

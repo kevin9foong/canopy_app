@@ -17,6 +17,8 @@ export type Agents = {
   saved(id: number): DraftV1;
   /** The type and size of an image that a task keeps. */
   image(path: string): Promise<string>;
+  /** The person chooses Quit in the menu bar, or presses its key. */
+  askQuit(): void;
 };
 
 const draft = (
@@ -89,6 +91,7 @@ export function overnight(client: Client): SessionManager {
   const images = new Map<string, Blob>();
   const agents: Agents = {
     tasks: () => cards.map((card) => card.id),
+    askQuit() {},
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
@@ -116,6 +119,7 @@ export function overnight(client: Client): SessionManager {
     client: () => client,
     list: async () => catalog,
     select: async () => catalog,
+    quits: (handler) => (agents.askQuit = handler),
     async create() {
       throw Error("Single terminal fixture");
     },

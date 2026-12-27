@@ -10,6 +10,7 @@ import type { ActionV1, WindowStateV1 } from "./layout";
 import type { ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { AgentReplyV1, UsageV1 } from "./usage";
+import type { TaskImages } from "./task-images";
 import type { UpdateV1 } from "./update";
 import type { DropV1 } from "./drops";
 import type { BoardActionV1, CardV1 } from "./board-api";
@@ -75,9 +76,10 @@ export interface SessionManager {
     project: number | null,
     folder: number | null,
   ): Promise<WindowStateV1>;
-  /** Opens the folder picker of the system. Resolves to the chosen folders,
-   * or to none when the person cancels. */
-  chooseFolders?(): Promise<string[]>;
+  /** Opens the folder picker of the system, for `one` folder or for more.
+   * Resolves to the chosen folders, or to none when the person cancels. */
+  chooseFolders?(one: boolean): Promise<string[]>;
+  taskImages?: TaskImages;
   ready?(id: number): Promise<void>;
   apply?(action: ActionV1): Promise<WindowStateV1>;
   list(): Promise<CatalogV1 | WindowStateV1>;
@@ -128,7 +130,12 @@ export const sessions: SessionManager = {
   deleteProject: (id) => invoke("delete_project", { id }),
   assignTab: (id, project, folder) =>
     invoke("assign_tab", { id, project, folder }),
-  chooseFolders: () => invoke("choose_folders"),
+  chooseFolders: (one) => invoke("choose_folders", { one }),
+  taskImages: {
+    save: async (image) =>
+      invoke("save_task_image", new Uint8Array(await image.arrayBuffer())),
+    read: (path) => invoke("read_task_image", { path }),
+  },
   ready: (id) => invoke("pane_ready", { id }),
   list: () => invoke("window_state"),
   apply: (action) => invoke("pane_action", { action }),

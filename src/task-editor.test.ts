@@ -5,6 +5,7 @@ import { draftFrom, nameOf } from "./task-editor";
 const form = {
   title: " ",
   instruction: "\n  Fix the login test  \nThen stop.",
+  images: ["/profile/task-images/1.png"],
   provider: "claude",
   cwd: " /work ",
   after: [2],
@@ -13,6 +14,12 @@ const form = {
 test("a task takes its name from the first line of the prompt", () => {
   expect(draftFrom(form, "Canopy").title).toBe("Fix the login test");
   expect(nameOf("x".repeat(80))).toHaveLength(60);
+});
+
+test("an agent gets the images of the prompt and a command does not", () => {
+  expect(draftFrom(form, "Canopy").images).toEqual(form.images);
+  const command = draftFrom({ ...form, provider: "shell" }, "Canopy");
+  expect(command.images).toEqual([]);
 });
 
 test("saving an old task keeps its inputs and gives it a fresh session", () => {

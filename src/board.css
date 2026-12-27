@@ -668,6 +668,102 @@
   color: var(--muted);
   opacity: 1;
 }
+.task-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.side-body section .task-images {
+  margin-top: 8px;
+}
+.task-images li {
+  position: relative;
+  display: grid;
+  min-width: 56px;
+  height: 56px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page);
+}
+.task-images img {
+  height: 100%;
+  max-width: 120px;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.task-images [role="alert"] {
+  align-self: center;
+  padding: 0 8px;
+}
+.task-board .task-images button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bar);
+}
+.task-images svg {
+  width: 10px;
+  height: 10px;
+}
+.task-images path,
+.folder-list path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.task-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
+}
+.side form .task-folder label {
+  grid-column: 1 / -1;
+}
+.task-folder > div {
+  position: relative;
+}
+.side .task-folder input {
+  height: 100%;
+}
+.task-folder > div:has(.folder-list) input {
+  padding-right: 32px;
+}
+/* The list looks like the arrow of the field, and opens as a menu. */
+.folder-list {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 28px;
+  color: var(--muted);
+}
+.folder-list svg {
+  position: absolute;
+  inset: 0;
+  width: 14px;
+  height: 14px;
+  margin: auto;
+  pointer-events: none;
+}
+.task-board .folder-list select {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  color: transparent;
+  cursor: pointer;
+}
+.folder-list option {
+  color: var(--ink);
+  background: var(--page);
+}
 .agents {
   display: flex;
 }

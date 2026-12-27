@@ -31,6 +31,9 @@ pub struct Input {
 pub struct Task {
     pub title: String,
     pub instruction: String,
+    /// Paths of images that go to the agent with the instruction.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     pub project: String,
     pub cwd: String,
     pub provider: String,
@@ -47,6 +50,7 @@ impl Task {
         Self {
             title: title.into(),
             instruction: instruction.into(),
+            images: vec![],
             project: String::new(),
             cwd: String::new(),
             provider: "shell".into(),
@@ -91,6 +95,10 @@ impl Task {
                 .iter()
                 .all(|(k, v)| !k.trim().is_empty() && !v.output.trim().is_empty()),
             "Invalid input binding"
+        );
+        ensure!(
+            self.images.is_empty() || self.provider != "shell",
+            "A command cannot use an image"
         );
         ensure!(
             self.checks.iter().all(|c| !c.trim().is_empty()),

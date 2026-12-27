@@ -395,6 +395,7 @@ impl Dispatcher {
                 &agent,
                 Path::new(&task.cwd),
                 &prompt,
+                &task.images,
                 &remote,
                 task.timeout_ms,
                 cancel,

@@ -4,6 +4,12 @@ import { currentPlatform } from "./commands";
 import { before, followers } from "./flow";
 import { AgentMark } from "./flow-chart";
 import { agentName } from "./task-panel";
+import {
+  Thumbnails,
+  fitImage,
+  pastedImages,
+  type TaskImages,
+} from "./task-images";
 
 const HOUR = 3600;
 
@@ -30,6 +36,7 @@ export function draftFrom(
   form: {
     title: string;
     instruction: string;
+    images: string[];
     provider: string;
     cwd: string;
     after: number[];
@@ -41,6 +48,7 @@ export function draftFrom(
   return {
     title: form.title.trim() || nameOf(form.instruction),
     instruction: form.instruction,
+    images: agent ? form.images : [],
     project,
     cwd: form.cwd.trim(),
     provider: form.provider,
@@ -70,6 +78,10 @@ export type EditorProps = {
   cards: CardV1[];
   project: string;
   folders: string[];
+  /** The folder that the terminal in use is in. */
+  here?: string;
+  images?: TaskImages;
+  choose?: (one: boolean) => Promise<string[]>;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
   save: (draft: DraftV1) => Promise<void>;
@@ -86,6 +98,9 @@ export function TaskEditor({
   cards,
   project,
   folders,
+  here,
+  images,
+  choose,
   localCodex,
   checkpoint,
   save,
@@ -111,6 +126,12 @@ export function TaskEditor({
         : [after],
   );
   const [busy, setBusy] = useState(false);
+  const cwd = useRef<HTMLInputElement>(null);
+  // The ref has the paths before the next render, for a backup.
+  const pasted = useRef(old?.images ?? []);
+  const [shown, setShown] = useState(pasted.current);
+  const [adding, setAdding] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const agent = provider !== "shell";
   const late = card ? followers(card.id, cards) : new Set<number>();
@@ -136,6 +157,7 @@ export function TaskEditor({
       {
         title: get("title"),
         instruction: get("instruction"),
+        images: pasted.current,
         provider: next.provider,
         cwd: get("cwd"),
         after: next.picked,
@@ -151,8 +173,53 @@ export function TaskEditor({
     const draft = read(next);
     checkpoint?.(edited.current ? draft : { ...draft, instruction: "" });
   }
+  function keepImages(paths: string[]) {
+    pasted.current = paths;
+    setShown(paths);
+    touch();
+  }
+  async function addImages(files: File[]) {
+    // The local Codex server that Canopy uses on Windows gets only text.
+    if (!images || !agent || currentPlatform() !== "mac") {
+      setError(
+        agent
+          ? "Tasks take images on macOS only."
+          : "A command cannot use an image. Choose an agent first.",
+      );
+      return;
+    }
+    setAdding(true);
+    setError("");
+    try {
+      for (const file of files) {
+        const path = await images.save(await fitImage(file));
+        keepImages([...pasted.current, path]);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setAdding(false);
+    }
+  }
+  function setFolder(path: string) {
+    cwd.current!.value = path;
+    touch();
+  }
+  async function pickFolder() {
+    setPicking(true);
+    setError("");
+    try {
+      const [path] = await choose!(true);
+      if (path) setFolder(path);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setPicking(false);
+      cwd.current?.focus();
+    }
+  }
   async function submit() {
-    if (busy) return;
+    if (busy || adding || picking) return;
     const draft = read();
     if (!draft.instruction.trim()) {
       setError(agent ? "Say what the agent should do." : "Enter a command.");
@@ -206,8 +273,24 @@ export function TaskEditor({
               edited.current = true;
               touch();
             }}
+            onPaste={(event) => {
+              const files = pastedImages(event.clipboardData);
+              if (!files.length) return;
+              event.preventDefault();
+              if (!busy && !adding) void addImages(files);
+            }}
           />
         </label>
+        {agent && images && (
+          <Thumbnails
+            paths={shown}
+            read={images.read}
+            remove={(path) => {
+              keepImages(pasted.current.filter((other) => other !== path));
+              prompt.current?.focus();
+            }}
+          />
+        )}
         {agents.length > 1 && (
           <fieldset className="agents">
             <legend>Runs with</legend>
@@ -229,23 +312,51 @@ export function TaskEditor({
             ))}
           </fieldset>
         )}
-        <label>
-          Folder
-          <input
-            name="cwd"
-            placeholder="Full path of the folder to work in"
-            list="task-folders"
-            required
-            spellCheck={false}
-            defaultValue={old?.cwd ?? source?.cwd ?? places[0] ?? ""}
-            onChange={() => touch()}
-          />
-          <datalist id="task-folders">
-            {places.map((path) => (
-              <option key={path} value={path} />
-            ))}
-          </datalist>
-        </label>
+        <div className="task-folder">
+          <label htmlFor="task-cwd">Folder</label>
+          <div>
+            <input
+              id="task-cwd"
+              ref={cwd}
+              name="cwd"
+              placeholder="Full path of the folder to work in"
+              required
+              spellCheck={false}
+              defaultValue={old?.cwd ?? source?.cwd ?? here ?? places[0] ?? ""}
+              onChange={() => touch()}
+            />
+            {places.length > 0 && (
+              <span className="folder-list">
+                {/* It only fills the field, so it never shows a choice. */}
+                <select
+                  aria-label="From this project"
+                  title="From this project"
+                  value=""
+                  onChange={(event) => setFolder(event.target.value)}
+                >
+                  <option value="" disabled hidden />
+                  {places.map((path) => (
+                    <option key={path} value={path}>
+                      {path}
+                    </option>
+                  ))}
+                </select>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="m4 6 4 4 4-4" />
+                </svg>
+              </span>
+            )}
+          </div>
+          {choose && (
+            <button
+              type="button"
+              disabled={picking}
+              onClick={() => void pickFolder()}
+            >
+              Choose…
+            </button>
+          )}
+        </div>
         {others.length > 0 && (
           <fieldset className="after">
             <legend>Start after</legend>
@@ -285,7 +396,11 @@ export function TaskEditor({
         )}
         {error && <p role="alert">{error}</p>}
         <div className="editor-bar">
-          <button type="submit" className="primary" disabled={busy}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || adding || picking}
+          >
             {!card && joins(picked) ? "Add and run" : "Save task"}
           </button>
           <button type="button" disabled={busy} onClick={cancel}>

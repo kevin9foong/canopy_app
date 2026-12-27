@@ -92,6 +92,8 @@ Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offli
 
 `tasks.sqlite` keeps every attempt. An older Canopy refuses to open the file after this version has used it.
 
+`src/task_images.rs` keeps the images of tasks as files in `task-images` in the profile, and a task holds their paths. At the first use after a start, it deletes the images that no task and no unsaved task names. `orchestration/src/agent.rs` gives them to Codex as `--image` arguments, and to Claude Code inside a `stream-json` message, because Claude Code does not read files outside the folder of the task without permission. The managed Codex on Windows takes no images.
+
 `node dev.mjs scenario browser` drives the page with simulated agents from `tests/browser/overnight.ts`. On Windows, `node dev.mjs scenario tasks` drives the real app: a chain, a failure and a retry, a closed window, stop, and a crash. `cargo test --locked --bin canopy installed_agents -- --ignored` runs your own Claude Code and Codex, and uses your account.
 
 ## Release checks

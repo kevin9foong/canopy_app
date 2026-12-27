@@ -17,6 +17,9 @@ pub struct InputV1 {
 pub struct DraftV1 {
     pub title: String,
     pub instruction: String,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub images: Vec<String>,
     pub project: String,
     pub cwd: String,
     pub provider: String,
@@ -64,6 +67,7 @@ impl TryFrom<DraftV1> for Task {
                 && !d.instruction.contains('\0'),
             "Invalid draft size or content"
         );
+        ensure!(d.images.len() <= 20, "A task takes up to 20 images");
         let target = match d.mode.as_str() {
             "new" if d.session.is_empty() => Target::New,
             "existing" => Target::Existing(d.session),
@@ -89,6 +93,7 @@ impl TryFrom<DraftV1> for Task {
         let task = Task {
             title: d.title,
             instruction: d.instruction,
+            images: d.images,
             project: d.project,
             cwd: d.cwd,
             provider: d.provider,
@@ -128,6 +133,7 @@ impl TryFrom<Task> for DraftV1 {
         Ok(Self {
             title: t.title,
             instruction: t.instruction,
+            images: t.images,
             project: t.project,
             cwd: t.cwd,
             provider: t.provider,

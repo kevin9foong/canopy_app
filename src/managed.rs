@@ -83,10 +83,11 @@ fn validate_prompt(task: &canopy_scheduler::Task) -> Result<()> {
         task.provider == "codex"
             && task.target == canopy_scheduler::Target::New
             && (!task.instruction.trim_start().starts_with('/') || is_goal(&task.instruction))
+            && task.images.is_empty()
             && task.checks.is_empty()
             && task.workspace.is_none()
             && task.retries == 0,
-        "Choose a new Codex prompt or /goal objective without retries, checks or workspace bindings"
+        "Choose a new Codex prompt or /goal objective without images, retries, checks or workspace bindings"
     );
     canopy_orchestration::validate_template(task)
 }

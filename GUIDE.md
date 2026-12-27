@@ -149,6 +149,8 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 **Treat every prompt and command as code that runs with your account's permissions.** Read text that you paste before you run it.
 
 1. Choose **New task**, or press N. Say what the agent should do, choose what runs it and in which folder. The name comes from the first line. Ctrl+Shift+N in a terminal, or ⇧⌘N on macOS, starts a task from the selected text.
+
+   On macOS, paste an image into the prompt to send it to Claude Code or Codex with the text. The image shows under the prompt, where you can remove it. Canopy makes an image larger than 2,000 pixels smaller. **Folder** starts with the folder of the terminal that you came from. The arrow in the field lists the folders of the project, **Choose…** opens the folder picker, and you can also type a path.
 2. To add the next step, choose **+** beside a task. Add two tasks after the same one to run them side by side. Under **Start after** you can choose more than one task, so a step can wait for both.
 3. Choose **Run tasks**. Every task of the project that has not started runs. Tasks run left to right, up to four at the same time. The clock beside the button starts them at a time that you choose. Canopy must stay open, and keeps the computer awake until the tasks end. The screen can turn off.
 

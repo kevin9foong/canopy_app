@@ -412,6 +412,10 @@ impl Runner {
         if !*init {
             db.recover(now())?;
             *init = true;
+            // An image that stays by mistake does no harm.
+            if let Some(profile) = path.parent() {
+                let _ = crate::task_images::sweep(profile, &db);
+            }
         }
         Ok(db)
     }
@@ -738,11 +742,17 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
     let path = dir.join("tasks.sqlite");
     let mut db = Store::open(&path)?;
     let mut keys = vec![];
+    // A red square of 64 pixels.
+    let image = crate::task_images::save(&dir, include_bytes!("../tests/fixtures/red.png"))?;
     for provider in ["claude", "codex"] {
         let mut task = canopy_scheduler::Task::new(
             provider,
-            &format!("Create {provider}.txt with the word hi. Then reply with only DONE."),
+            &format!(
+                "Create {provider}.txt with only the main colour of the image, as one \
+                 lowercase English word. Then reply with only DONE."
+            ),
         );
+        task.images = vec![image.clone()];
         task.provider = provider.into();
         task.cwd = dir.to_string_lossy().into_owned();
         keys.push(db.create(task)?);
@@ -763,7 +773,9 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
         );
         assert_eq!(outcome.outputs["output"].trim(), "DONE");
     }
-    assert!(dir.join("claude.txt").exists() && dir.join("codex.txt").exists());
+    for file in ["claude.txt", "codex.txt"] {
+        assert_eq!(std::fs::read_to_string(dir.join(file))?.trim(), "red");
+    }
     drop(db);
     std::fs::remove_dir_all(dir)?;
     Ok(())

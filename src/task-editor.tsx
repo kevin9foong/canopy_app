@@ -16,6 +16,7 @@ import {
   swapWord,
   type TaskImages,
 } from "./task-images";
+import { useSuggestions, type Suggest } from "./task-suggest";
 
 const HOUR = 3600;
 // The local Codex server that Canopy uses on Windows gets only text.
@@ -105,6 +106,7 @@ export type EditorProps = {
   here?: string;
   images?: TaskImages;
   choose?: (one: boolean) => Promise<string[]>;
+  suggest?: Suggest;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
   save: (draft: DraftV1) => Promise<void>;
@@ -124,6 +126,7 @@ export function TaskEditor({
   here,
   images,
   choose,
+  suggest,
   localCodex,
   checkpoint,
   save,
@@ -160,6 +163,12 @@ export function TaskEditor({
   const chosen = useRef(provider);
   const agent = provider !== "shell";
   const textOnly = agent && currentPlatform() !== "mac";
+  const suggestions = useSuggestions(
+    prompt,
+    provider,
+    () => cwd.current!.value.trim(),
+    currentPlatform() === "mac" ? suggest : undefined,
+  );
   const late = card ? followers(card.id, cards) : new Set<number>();
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
@@ -315,26 +324,31 @@ export function TaskEditor({
           }
         }}
       >
-        <label>
-          {agent ? "What should the agent do?" : "Which command should run?"}
-          <textarea
-            ref={prompt}
-            name="instruction"
-            rows={agent ? 8 : 3}
-            spellCheck={false}
-            defaultValue={old?.instruction ?? initialText}
-            onChange={() => {
-              edited.current = true;
-              touch();
-            }}
-            onPaste={(event) => {
-              const files = pastedImages(event.clipboardData);
-              if (!files.length) return;
-              event.preventDefault();
-              if (!busy) void addImages(files);
-            }}
-          />
-        </label>
+        <div className="prompt-field">
+          <label>
+            {agent ? "What should the agent do?" : "Which command should run?"}
+            <textarea
+              ref={prompt}
+              name="instruction"
+              rows={agent ? 8 : 3}
+              spellCheck={false}
+              defaultValue={old?.instruction ?? initialText}
+              {...suggestions.field}
+              onChange={() => {
+                edited.current = true;
+                touch();
+                suggestions.typed();
+              }}
+              onPaste={(event) => {
+                const files = pastedImages(event.clipboardData);
+                if (!files.length) return;
+                event.preventDefault();
+                if (!busy) void addImages(files);
+              }}
+            />
+          </label>
+          {suggestions.list}
+        </div>
         {images && (
           <Thumbnails images={shown} read={images.read} remove={removeImage} />
         )}

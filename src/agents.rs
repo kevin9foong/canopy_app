@@ -85,22 +85,12 @@ fn search(name: &str, path: &OsString) -> Option<PathBuf> {
 
 static PATH: Mutex<Option<OsString>> = Mutex::new(None);
 
-/// Looks again after a miss, so a tool installed a moment ago is found.
-pub fn find(provider: &str) -> anyhow::Result<Agent> {
-    let file = if provider == "codex" {
-        "codex"
-    } else {
-        "claude"
-    };
-    let mut known = PATH.lock().unwrap();
-    if let Some(path) = known.as_ref() {
-        if let Some(exe) = search(file, path) {
-            return Ok(Agent {
-                exe,
-                path: path.clone(),
-            });
-        }
-    }
+/// The PATH of the person's terminal.
+pub fn path() -> OsString {
+    PATH.lock().unwrap().get_or_insert_with(ask_path).clone()
+}
+
+fn ask_path() -> OsString {
     let shell = env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), PathBuf::from);
     let mut path = shell_path(&shell)
         .or_else(|| env::var_os("PATH"))
@@ -119,6 +109,26 @@ pub fn find(provider: &str) -> anyhow::Result<Agent> {
             path.push(dir);
         }
     }
+    path
+}
+
+/// Looks again after a miss, so a tool installed a moment ago is found.
+pub fn find(provider: &str) -> anyhow::Result<Agent> {
+    let file = if provider == "codex" {
+        "codex"
+    } else {
+        "claude"
+    };
+    let mut known = PATH.lock().unwrap();
+    if let Some(path) = known.as_ref() {
+        if let Some(exe) = search(file, path) {
+            return Ok(Agent {
+                exe,
+                path: path.clone(),
+            });
+        }
+    }
+    let path = ask_path();
     let exe = search(file, &path);
     *known = Some(path.clone());
     let exe = exe.ok_or_else(|| {

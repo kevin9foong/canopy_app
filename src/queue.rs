@@ -194,7 +194,10 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     if task.provider != "shell" {
         return execute_agent(&mut db, id, cancel, &task.provider);
     }
-    let report = Dispatcher::with_clock(now)
+    let dispatcher = Dispatcher::with_clock(now);
+    #[cfg(target_os = "macos")]
+    let dispatcher = dispatcher.with_path(crate::agents::path());
+    let report = dispatcher
         .run_shell(&mut db, id, now(), cancel)?
         .context("Command not issued")?;
     let checks: Vec<_> = task

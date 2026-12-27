@@ -29,7 +29,13 @@ import "./board.css";
 
 type BoardProps = Pick<
   SessionManager,
-  "managed" | "control" | "progress" | "queue" | "taskImages" | "chooseFolders"
+  | "managed"
+  | "control"
+  | "progress"
+  | "queue"
+  | "taskImages"
+  | "chooseFolders"
+  | "suggest"
 > & {
   request: (action: BoardActionV1) => Promise<CardV1[]>;
   visibleBoard: boolean;
@@ -184,6 +190,7 @@ export function Board({
   queue,
   taskImages,
   chooseFolders,
+  suggest,
   visibleBoard,
   request,
   projects,
@@ -766,6 +773,7 @@ export function Board({
             here={project === current ? folder : undefined}
             images={taskImages}
             choose={chooseFolders}
+            suggest={suggest}
             localCodex={localCodex}
             checkpoint={control ? checkpoint : undefined}
             save={save}

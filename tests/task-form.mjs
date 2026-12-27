@@ -162,5 +162,64 @@ export async function taskForm(page, origin, capture) {
   await button("Save task", panel("Edit task")).click();
   await panel(kept.trim()).waitFor();
   await drawn(2);
-  console.log("Browser passed the task form: images and the folder");
+
+  // The prompt completes as the tool that runs it does: skills and files as
+  // the person types for an agent, and Tab for a command.
+  await button("New task").click();
+  const list = form.getByRole("listbox", { name: "Suggestions" });
+  const chosen = () => list.getByRole("option", { selected: true }).innerText();
+  const gone = () => list.waitFor({ state: "detached" });
+  await form.getByText("Claude Code", { exact: true }).click();
+  await prompt.fill("");
+  await prompt.pressSequentially("/re");
+  await list.waitFor();
+  assert.match(await chosen(), /^\/review\s+Review a pull request$/);
+  await capture("task-suggestions");
+  await page.keyboard.press("ArrowDown");
+  assert.match(await chosen(), /^\/release/);
+  await page.keyboard.press("Enter");
+  await gone();
+  assert.equal(await text(), "/release ");
+  await prompt.pressSequentially("of @src");
+  await list.getByRole("option").click();
+  assert.equal(await text(), "/release of @src/board.tsx ");
+  // Escape closes only the list.
+  await prompt.pressSequentially("@s");
+  await list.waitFor();
+  await page.keyboard.press("Escape");
+  await gone();
+  assert.equal(await text(), "/release of @src/board.tsx @s");
+  await mode("Codex");
+  await prompt.fill("");
+  await prompt.pressSequentially("Use $r");
+  await list.waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal(await text(), "Use $review ");
+
+  await mode("Command");
+  await prompt.fill("");
+  await prompt.pressSequentially("git c");
+  assert.equal(await list.count(), 0);
+  await page.keyboard.press("Tab");
+  await list.waitFor();
+  assert.equal(await text(), "git che");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Tab");
+  assert.equal(await text(), "git cherry-pick ");
+  await prompt.pressSequentially("s");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() =>
+    document.querySelector(".side textarea").value.endsWith(" src/"),
+  );
+  // With nothing to complete, the next Tab leaves the field.
+  const focused = () =>
+    prompt.evaluate((node) => node === document.activeElement);
+  await prompt.pressSequentially("zz");
+  await page.keyboard.press("Tab");
+  await form.getByText("No completions.").waitFor();
+  assert.equal(await focused(), true);
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(), false);
+  await button("Cancel", form).click();
+  console.log("Browser passed the task form: images, the folder, suggestions");
 }

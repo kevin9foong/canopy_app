@@ -1,0 +1,17 @@
+# Canopy starts zsh with ZDOTDIR set to the folder of this file to ask what
+# Tab would show for a line. The file gives ZDOTDIR back and reads your own
+# .zshenv. zsh then reads your other startup files, as in any terminal.
+'builtin' 'typeset' _canopy_complete="${ZDOTDIR}/complete.zsh"
+if [[ -n "${CANOPY_ZSH_ZDOTDIR+set}" ]]; then
+  'builtin' 'export' ZDOTDIR="${CANOPY_ZSH_ZDOTDIR}"
+  'builtin' 'unset' 'CANOPY_ZSH_ZDOTDIR'
+else
+  'builtin' 'unset' 'ZDOTDIR'
+fi
+{
+  if [[ -r "${ZDOTDIR-$HOME}/.zshenv" ]]; then
+    'builtin' 'source' '--' "${ZDOTDIR-$HOME}/.zshenv"
+  fi
+} always {
+  'builtin' 'source' '--' "${_canopy_complete}"
+}

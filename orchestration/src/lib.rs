@@ -76,6 +76,7 @@ impl Takeover {
 #[derive(Default)]
 pub struct Dispatcher {
     clock: Option<fn() -> i64>,
+    path: Option<std::ffi::OsString>,
     bindings: BTreeMap<String, Binding>,
     manual: Takeover,
 }
@@ -85,6 +86,12 @@ impl Dispatcher {
             clock: Some(clock),
             ..Self::default()
         }
+    }
+    /// Commands get the environment of this process with this PATH, as in the
+    /// person's terminal. Without it they get almost none.
+    pub fn with_path(mut self, path: std::ffi::OsString) -> Self {
+        self.path = Some(path);
+        self
     }
     fn timestamp(&self, fallback: i64) -> i64 {
         self.clock.map_or(fallback, |clock| clock())
@@ -344,9 +351,14 @@ impl Dispatcher {
         let Some(_permit) = self.permit(store, id, &session, now)? else {
             return Ok(None);
         };
-        let report = shell::run_checked(path, &task.instruction, task.timeout_ms, cancel, || {
-            self.before_effect(store, id, now)
-        })?;
+        let report = shell::run_checked(
+            path,
+            &task.instruction,
+            self.path.as_deref(),
+            task.timeout_ms,
+            cancel,
+            || self.before_effect(store, id, now),
+        )?;
         let receipt = format!("shell/{id}/{}", uuid::Uuid::new_v4());
         store.acknowledge(id, &receipt, self.timestamp(now))?;
         Ok(Some(Execution {

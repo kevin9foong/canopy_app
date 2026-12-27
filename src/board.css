@@ -665,6 +665,52 @@
   resize: vertical;
   line-height: 1.5;
 }
+.prompt-field {
+  position: relative;
+}
+.prompt-field [role="status"] {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.prompt-field [role="listbox"] {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 264px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+  list-style: none;
+}
+.prompt-field [role="option"] {
+  display: flex;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+}
+.prompt-field [role="option"][aria-selected="true"] {
+  background: var(--hover);
+}
+.prompt-field [role="option"] :is(span, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-field [role="option"] span {
+  flex: none;
+  max-width: 100%;
+}
+.prompt-field [role="option"] small {
+  color: var(--muted);
+  font-size: inherit;
+}
 .side ::placeholder {
   color: var(--muted);
   opacity: 1;

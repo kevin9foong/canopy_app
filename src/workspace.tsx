@@ -47,6 +47,7 @@ import { hasPendingInput } from "./input";
 import {
   TabBell,
   fullName,
+  keepMiddlePress,
   TabName,
   tabDescription,
   tabHint,
@@ -1492,6 +1493,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           // A row does what a tab does: a middle click closes
           // it, a double-click asks for its name, and a
           // right-click or the menu key opens its menu.
+          onMouseDown={keepMiddlePress}
           onAuxClick={(event) => {
             if (event.button === 1 && native) closeGroup(id);
           }}

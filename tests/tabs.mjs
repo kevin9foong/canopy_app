@@ -556,6 +556,13 @@ export async function tabs(page, origin) {
   await menu.waitFor({ state: "detached" });
   await focused(end);
   assert.equal(await page.getByRole("dialog").count(), 0);
+  // A middle press leaves the keys in the terminal. On Windows, one that the
+  // page does not take scrolls the strip, and the tab stays open.
+  await tab("Terminal " + middle).hover();
+  await page.mouse.down({ button: "middle" });
+  await focused(end);
+  await page.mouse.move(200, 300);
+  await page.mouse.up({ button: "middle" });
   // A shell at its prompt closes with no question.
   await page.evaluate((id) => window.canopyDesk.idle(id), end);
   await open(middle);

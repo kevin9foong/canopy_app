@@ -2,6 +2,12 @@ import { listKeys } from "./navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import "./tabs.css";
 
+/** The middle button closes a tab. Without this, its press takes the keys from
+ * the terminal, and on Windows it can scroll the list in place of the click. */
+export const keepMiddlePress = (event: React.MouseEvent) => {
+  if (event.button === 1) event.preventDefault();
+};
+
 export type Tab = {
   id: number;
   label: string;
@@ -297,6 +303,7 @@ export function TabStrip({
                   } else chosen.current = tab.id;
                   select(tab.id);
                 }}
+                onMouseDown={keepMiddlePress}
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);
                 }}

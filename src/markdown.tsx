@@ -9,6 +9,7 @@ import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
 import { fileBeside, fileName } from "./file-links";
+import { Enlarge } from "./picture-viewer";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -95,6 +96,9 @@ function Picture({
   const load = useContext(Images);
   const [url, setUrl] = useState<string>();
   const [lost, setLost] = useState(false);
+  const enlarge = useContext(Enlarge);
+  // An image in a link opens the link, and nothing else.
+  const linked = useContext(Linked);
   useEffect(() => {
     let made: string | undefined;
     let gone = false;
@@ -113,15 +117,34 @@ function Picture({
       if (made) URL.revokeObjectURL(made);
     };
   }, [load, href]);
-  return url && !lost ? (
-    <img
-      className="md-image"
-      src={url}
-      alt={alt}
-      title={href}
-      onError={() => setLost(true)}
-    />
-  ) : (
+  if (url && !lost) {
+    const image = (
+      <img
+        className="md-image"
+        src={url}
+        alt={alt}
+        title={href}
+        onError={() => setLost(true)}
+      />
+    );
+    if (!enlarge || linked) return image;
+    return (
+      <button
+        type="button"
+        className="md-enlarge"
+        aria-label={`Enlarge ${alt}`}
+        onClick={(event) =>
+          enlarge(
+            event.currentTarget.querySelector("img")!,
+            alt || fileName(fileBeside(undefined, href) ?? href),
+          )
+        }
+      >
+        {image}
+      </button>
+    );
+  }
+  return (
     <>
       {children}
       {lost && (

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { isLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
+import { Enlarge } from "./picture-viewer";
 
 type Drawn =
   | { state: "loading" }
@@ -76,6 +77,12 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [source, bare]);
+  const enlarge = useContext(Enlarge);
+  const picture = useRef<HTMLImageElement>(null);
+  const open =
+    enlarge &&
+    drawn.state === "drawn" &&
+    (() => enlarge(picture.current!, `${drawn.kind} diagram`));
   const figure = (
     <figure className="md-code md-diagram">
       <figcaption>
@@ -83,6 +90,11 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
           {drawn.state === "drawn" ? `mermaid · ${drawn.kind}` : "mermaid"}
         </span>
         <span>
+          {open && (
+            <button type="button" className="copy-button" onClick={open}>
+              Enlarge
+            </button>
+          )}
           <CopyButton
             label="Copy source"
             text={drawn.state === "drawn" ? drawn.source : source}
@@ -94,6 +106,9 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
       </figcaption>
       {drawn.state === "drawn" ? (
         <img
+          ref={picture}
+          className={open ? "enlargeable" : undefined}
+          onClick={open || undefined}
           src={drawn.url}
           width={drawn.width}
           alt={`${drawn.kind} diagram`}

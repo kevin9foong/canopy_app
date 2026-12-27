@@ -1,0 +1,102 @@
+/* A picture that can be enlarged. */
+.enlargeable {
+  cursor: zoom-in;
+}
+/* The button around an image of a document takes no room of its own. */
+.md-enlarge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+.picture-viewer {
+  box-sizing: border-box;
+  width: 96vw;
+  height: 94vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  background: #1c1f25;
+  border: 1px solid var(--box-line);
+  color: #dfe4ec;
+  overflow: hidden;
+  user-select: none;
+}
+:root[data-palette="light"] .picture-viewer {
+  background: #ffffff;
+  border-color: #c3ceda;
+  color: var(--ink);
+}
+.picture-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.picture-viewer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--box);
+}
+/* A long name ends in dots. */
+.picture-viewer header h2 {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.picture-viewer header > div {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+/* The zoom buttons have the line of Close, which dialog.css styles. */
+.picture-viewer header button:not(.dialog-close) {
+  min-width: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 16px;
+}
+.picture-viewer header button:not(.dialog-close):hover:enabled {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.picture-viewer header button:disabled {
+  opacity: 0.5;
+}
+/* The other buttons keep their places as the number changes. */
+.picture-viewer header .picture-scale {
+  width: 6em;
+  font-variant-numeric: tabular-nums;
+}
+.picture-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* As in Preview: the stage is all of the dialog below its header. */
+.picture-stage:focus-visible {
+  outline: none;
+}
+.picture-stage[data-overflows] {
+  cursor: grab;
+}
+.picture-stage[data-dragging] {
+  cursor: grabbing;
+}
+/* Auto margins centre a small picture, and are zero for a large one, so that
+   its top and left stay in reach. */
+.picture-stage img {
+  flex-shrink: 0;
+  margin: auto;
+}

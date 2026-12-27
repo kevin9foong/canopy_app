@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
@@ -18,6 +25,12 @@ import {
   type ScreenText,
 } from "./preview-text";
 import { imageLoader } from "./image-loader";
+import {
+  Enlarge,
+  enlargedFrom,
+  PictureViewer,
+  type Enlarged,
+} from "./picture-viewer";
 import "./preview.css";
 
 export type PreviewSource = {
@@ -138,6 +151,20 @@ export function Preview({
     const load = imageLoader(file?.path, (path) => reader.current!(path));
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
+  // The picture that fills the window. It belongs to the source that was
+  // shown then, so another source closes it.
+  const [enlarged, setEnlarged] = useState<{
+    source: PreviewSource;
+    picture: Enlarged;
+  }>();
+  const enlarge = useCallback(
+    (image: HTMLImageElement, name: string) => {
+      // An image that is still loading has no size to show it at.
+      if (image.complete)
+        setEnlarged({ source, picture: enlargedFrom(image, name) });
+    },
+    [source],
+  );
   // The name of a linked file that could not be read.
   const [lost, setLost] = useState("");
   // Another file in the same dialog starts at its top. The link that
@@ -171,106 +198,134 @@ export function Preview({
   }, []);
 
   return (
-    <dialog
-      ref={dialog}
-      className="preview"
-      aria-labelledby="preview-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <header className="dialog-header">
-        <h2 id="preview-title" className="dialog-title">
-          Preview{" "}
-          <small title={file?.path}>
-            {file ? fileName(file.path) : (source as { origin: string }).origin}
-          </small>
-        </h2>
-        <div>
-          {image ? (
-            <CopyButton
-              label="Copy image"
-              text={image === broken ? "" : image}
-              copy={() =>
-                navigator.clipboard.write([
-                  new ClipboardItem({
-                    "image/png": pngOf(file!.data, picture.current!),
-                  }),
-                ])
+    <Enlarge value={enlarge}>
+      <dialog
+        ref={dialog}
+        className="preview"
+        aria-labelledby="preview-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          onClose();
+        }}
+      >
+        <header className="dialog-header">
+          <h2 id="preview-title" className="dialog-title">
+            Preview{" "}
+            <small title={file?.path}>
+              {file
+                ? fileName(file.path)
+                : (source as { origin: string }).origin}
+            </small>
+          </h2>
+          <div>
+            {image ? (
+              <>
+                <button
+                  type="button"
+                  className="copy-button"
+                  disabled={image === broken}
+                  onClick={() =>
+                    enlarge(picture.current!, fileName(file!.path))
+                  }
+                >
+                  Enlarge
+                </button>
+                <CopyButton
+                  label="Copy image"
+                  text={image === broken ? "" : image}
+                  copy={() =>
+                    navigator.clipboard.write([
+                      new ClipboardItem({
+                        "image/png": pngOf(file!.data, picture.current!),
+                      }),
+                    ])
+                  }
+                />
+              </>
+            ) : (
+              <CopyMenu
+                label={diagram ? "Copy source" : "Copy Markdown"}
+                text={text}
+                apps={[
+                  { name: "Slack", copy: () => copyForSlack(markdown()) },
+                  {
+                    name: "Notion",
+                    copy: () =>
+                      navigator.clipboard.writeText(notionMarkdown(markdown())),
+                  },
+                ]}
+              />
+            )}
+            <button
+              type="button"
+              className="dialog-close"
+              onClick={onClose}
+              aria-keyshortcuts="Escape"
+            >
+              Close <kbd>Esc</kbd>
+            </button>
+          </div>
+        </header>
+        {lost && (
+          <p role="alert" className="preview-lost">
+            Could not open {lost}
+          </p>
+        )}
+        <div
+          ref={body}
+          className="preview-body"
+          role="region"
+          aria-label="Preview content"
+          tabIndex={0}
+        >
+          {"cut" in source && source.cut && (
+            <p className="preview-empty">
+              The start of this output is cut. Preview shows at most its last{" "}
+              {outputLimit.toLocaleString("en")} lines.
+            </p>
+          )}
+          {image && image === broken ? (
+            <p role="alert">
+              Could not show {fileName(file!.path)}. The file is damaged or is
+              not an image.
+            </p>
+          ) : image ? (
+            <img
+              ref={picture}
+              className="preview-image enlargeable"
+              src={image}
+              alt={fileName(file!.path)}
+              onError={() => setBroken(image)}
+              onClick={(event) =>
+                enlarge(event.currentTarget, fileName(file!.path))
               }
             />
+          ) : diagram ? (
+            <Diagram source={text} bare={!file} />
+          ) : text ? (
+            <Files value={files}>
+              <Images value={images}>
+                <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+              </Images>
+            </Files>
           ) : (
-            <CopyMenu
-              label={diagram ? "Copy source" : "Copy Markdown"}
-              text={text}
-              apps={[
-                { name: "Slack", copy: () => copyForSlack(markdown()) },
-                {
-                  name: "Notion",
-                  copy: () =>
-                    navigator.clipboard.writeText(notionMarkdown(markdown())),
-                },
-              ]}
-            />
+            <p className="preview-empty">
+              {file
+                ? "This file is empty."
+                : "Nothing to preview. Select text in the terminal first."}
+            </p>
           )}
-          <button
-            type="button"
-            className="dialog-close"
-            onClick={onClose}
-            aria-keyshortcuts="Escape"
-          >
-            Close <kbd>Esc</kbd>
-          </button>
         </div>
-      </header>
-      {lost && (
-        <p role="alert" className="preview-lost">
-          Could not open {lost}
-        </p>
+      </dialog>
+      {/* Beside the dialog, not in it: React passes the cancel of an inner
+          dialog up, and Esc would close both. It comes after, so that
+          Command+W finds it on top. */}
+      {enlarged?.source === source && (
+        <PictureViewer
+          picture={enlarged.picture}
+          onClose={() => setEnlarged(undefined)}
+        />
       )}
-      <div
-        ref={body}
-        className="preview-body"
-        role="region"
-        aria-label="Preview content"
-        tabIndex={0}
-      >
-        {"cut" in source && source.cut && (
-          <p className="preview-empty">
-            The start of this output is cut. Preview shows at most its last{" "}
-            {outputLimit.toLocaleString("en")} lines.
-          </p>
-        )}
-        {image && image === broken ? (
-          <p role="alert">
-            Could not show {fileName(file!.path)}. The file is damaged or is not
-            an image.
-          </p>
-        ) : image ? (
-          <img
-            ref={picture}
-            className="preview-image"
-            src={image}
-            alt={fileName(file!.path)}
-            onError={() => setBroken(image)}
-          />
-        ) : diagram ? (
-          <Diagram source={text} bare={!file} />
-        ) : text ? (
-          <Files value={files}>
-            <Images value={images}>
-              <Markdown source={fenceDiagrams(text)} onLink={onLink} />
-            </Images>
-          </Files>
-        ) : (
-          <p className="preview-empty">
-            {file
-              ? "This file is empty."
-              : "Nothing to preview. Select text in the terminal first."}
-          </p>
-        )}
-      </div>
-    </dialog>
+    </Enlarge>
   );
 }

@@ -1,6 +1,10 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { DraftV1 } from "./board-api";
 import { draftFrom, nameOf } from "./task-editor";
+
+vi.stubGlobal("document", {
+  documentElement: { dataset: { platform: "mac" } },
+});
 
 const form = {
   title: " ",
@@ -16,10 +20,17 @@ test("a task takes its name from the first line of the prompt", () => {
   expect(nameOf("x".repeat(80))).toHaveLength(60);
 });
 
-test("an agent gets the images of the prompt and a command does not", () => {
+test("an agent and a command keep the images", () => {
   expect(draftFrom(form, "Canopy").images).toEqual(form.images);
   const command = draftFrom({ ...form, provider: "shell" }, "Canopy");
-  expect(command.images).toEqual([]);
+  expect(command.images).toEqual(form.images);
+});
+
+test("the name of a command has the number of an image, not its path", () => {
+  const images = [{ number: 2, path: "/my profile/2.png" }];
+  const instruction = "open /my\\ profile/2.png";
+  const command = { ...form, instruction, images, provider: "shell" };
+  expect(draftFrom(command, "Canopy").title).toBe("open [Image #2]");
 });
 
 test("saving an old task keeps its inputs and gives it a fresh session", () => {

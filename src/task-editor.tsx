@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
 import { before, followers } from "./flow";
+import { pathWord } from "./drop-paths";
 import { AgentMark } from "./flow-chart";
 import { agentName } from "./task-panel";
 import {
@@ -10,11 +11,15 @@ import {
   fitImage,
   lastNumber,
   pastedImages,
-  removeMarkers,
+  marker,
+  removeWord,
+  swapWord,
   type TaskImages,
 } from "./task-images";
 
 const HOUR = 3600;
+// The local Codex server that Canopy uses on Windows gets only text.
+const TEXT_ONLY = "On Windows, only a command can use an image.";
 
 /** The agents that this computer can run. A saved task keeps its own. */
 export function agentsHere(localCodex: boolean, own?: string): string[] {
@@ -33,6 +38,13 @@ export function nameOf(instruction: string) {
   return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line;
 }
 
+/** A command names the file of an image. An agent gets the image itself, at
+ * the place of its marker. */
+const imageWord = (image: ImageV1, provider: string) =>
+  provider === "shell"
+    ? pathWord(image.path, currentPlatform())
+    : marker(image.number);
+
 /** What the form saves. A task starts a fresh session, so the settings of an
  * earlier version that say otherwise go. */
 export function draftFrom(
@@ -49,9 +61,17 @@ export function draftFrom(
 ): DraftV1 {
   const agent = form.provider !== "shell";
   return {
-    title: form.title.trim() || nameOf(form.instruction),
+    title:
+      form.title.trim() ||
+      nameOf(
+        form.images.reduce(
+          (text, image) =>
+            text.replaceAll(imageWord(image, "shell"), marker(image.number)),
+          form.instruction,
+        ),
+      ),
     instruction: form.instruction,
-    images: agent ? form.images : [],
+    images: form.images,
     project,
     cwd: form.cwd.trim(),
     provider: form.provider,
@@ -136,7 +156,10 @@ export function TaskEditor({
   const [adding, setAdding] = useState(0);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
+  // The last choice, for an image that is ready before the next render.
+  const chosen = useRef(provider);
   const agent = provider !== "shell";
+  const textOnly = agent && currentPlatform() !== "mac";
   const late = card ? followers(card.id, cards) : new Set<number>();
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
@@ -182,17 +205,15 @@ export function TaskEditor({
     touch();
   }
   function removeImage(number: number) {
-    removeMarkers(prompt.current!, number);
-    keepImages(pasted.current.filter((image) => image.number !== number));
+    const image = pasted.current.find((image) => image.number === number);
+    removeWord(prompt.current!, marker(number));
+    if (image) removeWord(prompt.current!, imageWord(image, "shell"));
+    keepImages(pasted.current.filter((other) => other !== image));
   }
   async function addImages(files: File[]) {
-    // The local Codex server that Canopy uses on Windows gets only text.
-    if (!images || !agent || currentPlatform() !== "mac") {
-      setError(
-        agent
-          ? "Tasks take images on macOS only."
-          : "A command cannot use an image. Choose an agent first.",
-      );
+    if (!images) return;
+    if (textOnly) {
+      setError(TEXT_ONLY);
       return;
     }
     const field = prompt.current!;
@@ -209,12 +230,26 @@ export function TaskEditor({
     for (const { file, number } of added)
       try {
         const path = await images.save(await fitImage(file));
-        keepImages([...pasted.current, { number, path }]);
+        const image = { number, path };
+        if (chosen.current === "shell")
+          swapWord(field, marker(number), imageWord(image, "shell"));
+        keepImages([...pasted.current, image]);
       } catch (reason) {
         removeImage(number);
         setError(reason instanceof Error ? reason.message : String(reason));
       }
     setAdding((count) => count - 1);
+  }
+  function runWith(name: string) {
+    for (const image of pasted.current)
+      swapWord(
+        prompt.current!,
+        imageWord(image, chosen.current),
+        imageWord(image, name),
+      );
+    chosen.current = name;
+    setProvider(name);
+    touch({ provider: name, picked });
   }
   function setFolder(path: string) {
     cwd.current!.value = path;
@@ -239,6 +274,10 @@ export function TaskEditor({
     if (!draft.instruction.trim()) {
       setError(agent ? "Say what the agent should do." : "Enter a command.");
       prompt.current?.focus();
+      return;
+    }
+    if (textOnly && draft.images?.length) {
+      setError(TEXT_ONLY);
       return;
     }
     setBusy(true);
@@ -296,7 +335,7 @@ export function TaskEditor({
             }}
           />
         </label>
-        {agent && images && (
+        {images && (
           <Thumbnails images={shown} read={images.read} remove={removeImage} />
         )}
         {agents.length > 1 && (
@@ -309,10 +348,7 @@ export function TaskEditor({
                   name="provider"
                   value={name}
                   checked={provider === name}
-                  onChange={() => {
-                    setProvider(name);
-                    touch({ provider: name, picked });
-                  }}
+                  onChange={() => runWith(name)}
                 />
                 <AgentMark provider={name} />
                 {agentName(name)}

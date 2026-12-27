@@ -140,7 +140,7 @@ export function overnight(client: Client): SessionManager {
     },
     taskImages: {
       async save(image) {
-        const path = `/profile/task-images/${images.size + 1}`;
+        const path = `/profile/task images/${images.size + 1}`;
         images.set(path, image);
         return path;
       },

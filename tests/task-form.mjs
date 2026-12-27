@@ -15,8 +15,7 @@ export async function taskForm(page, origin, capture) {
   await button("New task").click();
 
   const form = panel("New task");
-  const prompt = form.getByLabel("What should the agent do?");
-  const thumbs = form.getByRole("list", { name: "Images" }).locator("img");
+  const prompt = form.locator("textarea");
   const folder = form.getByLabel("Folder");
   // A paste of `draw`, a picture of this size, beside these texts. Resolves
   // to true when the page left the paste to the browser.
@@ -110,19 +109,32 @@ export async function taskForm(page, origin, capture) {
     () => document.querySelector("#task-cwd").value === "/work/other",
   );
 
-  // A command takes no image. The images wait for an agent.
-  await form.getByText("Command", { exact: true }).click();
-  assert.equal(await thumbs.count(), 0);
-  await form.getByLabel("Which command should run?").evaluate((node) => {
-    const data = new DataTransfer();
-    data.items.add(new File(["x"], "image", { type: "image/png" }));
-    node.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
-    );
-  });
-  await form.getByText("A command cannot use an image.").waitFor();
-  await form.getByText("Codex", { exact: true }).click();
+  // A command gets the path of each image as one word, and an agent gets the
+  // marker back. Removing the image takes its path out as well.
+  const file = (n) => `/profile/task\\ images/${n}`;
+  const mode = (name) => form.getByText(name, { exact: true }).click();
+  await mode("Command");
   await drawn(2);
+  assert.equal(
+    await form.getByLabel("Which command should run?").inputValue(),
+    kept.replace("[Image #2]", file(2)).replace("[Image #3]", file(3)),
+  );
+  assert.equal(
+    await form
+      .getByRole("radio", { name: "Command" })
+      .evaluate((node) => node === document.activeElement),
+    true,
+  );
+  await paste(20, 20);
+  await drawn(3);
+  await page.waitForFunction(
+    (path) => document.querySelector(".side textarea").value.includes(path),
+    file(4),
+  );
+  await button("Remove image 4", form).click();
+  await drawn(2);
+  await mode("Codex");
+  assert.equal((await text()).trim(), kept.trim());
   await button("Save task", form).click();
 
   // The saved task shows its images, and editing keeps them.

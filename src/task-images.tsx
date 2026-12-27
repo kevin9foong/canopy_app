@@ -83,20 +83,27 @@ export function addMarkers(field: HTMLTextAreaElement, numbers: number[]) {
   type(field, from, to, before + numbers.map(marker).join(" ") + after);
 }
 
-/** Deletes each marker of an image, and the space that it leaves over. */
-export function removeMarkers(field: HTMLTextAreaElement, number: number) {
-  const text = marker(number);
+/** Deletes each copy of a word, and the space that it leaves over. */
+export function removeWord(field: HTMLTextAreaElement, word: string) {
   for (;;) {
     const { value } = field;
-    let from = value.indexOf(text);
+    let from = value.indexOf(word);
     if (from < 0) return;
-    let to = from + text.length;
+    let to = from + word.length;
     const spaced = from === 0 || /\s/.test(value[from - 1]);
     if (spaced && value[to] === " ") to++;
     else if (value[from - 1] === " " && /\p{P}/u.test(value[to] ?? "")) from--;
     type(field, from, to);
     if (field.value === value) return;
   }
+}
+
+/** Puts one word in the place of another, and keeps the focus. */
+export function swapWord(field: HTMLTextAreaElement, old: string, now: string) {
+  const focused = document.activeElement;
+  for (let at = 0; (at = field.value.indexOf(old, at)) >= 0; at += now.length)
+    type(field, at, at + old.length, now);
+  if (focused instanceof HTMLElement) focused.focus();
 }
 
 function Thumbnail({

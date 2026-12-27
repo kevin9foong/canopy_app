@@ -788,6 +788,35 @@ fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
 }
 
 #[test]
+fn a_command_opens_a_pasted_image_by_its_path() -> Result<()> {
+    let dir = queue_workspace("command image")?;
+    let path = dir.join("tasks.sqlite");
+    let mut db = Store::open(&path)?;
+    let image = crate::task_images::save(&dir, include_bytes!("../tests/fixtures/red.png"))?;
+    let list = if cfg!(windows) { "dir /b" } else { "ls" };
+    let mut task = canopy_scheduler::Task::new("List", &format!("{list} \"{image}\""));
+    task.cwd = dir.to_string_lossy().into_owned();
+    task.images = vec![canopy_scheduler::Image {
+        number: 1,
+        path: image.clone(),
+    }];
+    validate(&task)?;
+    let key = db.create(task)?;
+    let run = db.start_selected(Selection::new(vec![key]))?;
+    drive(&mut db, &path, run, &AtomicBool::new(false))?;
+    let outcome = db.outcome(1)?.context("No result")?;
+    assert_eq!(outcome.status, canopy_scheduler::Status::Succeeded);
+    let name = Path::new(&image).file_name().unwrap().to_str().unwrap();
+    assert!(
+        format!("{:?}", outcome.outputs).contains(name),
+        "{outcome:?}"
+    );
+    drop(db);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn pause_after_claim_retains_single_unsent_attempt() -> Result<()> {
     let dir = queue_workspace("paused")?;
     let path = dir.join("tasks.sqlite");

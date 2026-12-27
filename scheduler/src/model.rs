@@ -105,10 +105,6 @@ impl Task {
             "Invalid input binding"
         );
         ensure!(
-            self.images.is_empty() || self.provider != "shell",
-            "A command cannot use an image"
-        );
-        ensure!(
             self.checks.iter().all(|c| !c.trim().is_empty()),
             "Empty check"
         );

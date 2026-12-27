@@ -18,6 +18,8 @@ export interface Settings {
   fontSize: number;
   cursor: (typeof cursors)[number];
   cursorBlink: boolean;
+  /** macOS: draw the terminals with the GPU. */
+  gpu: boolean;
   /** macOS: Option sends Meta (Esc before the key) and types no symbols. */
   optionIsMeta: boolean;
   /** The active pane gives its rows and new output to assistive technology. */
@@ -32,6 +34,7 @@ export const defaultSettings: Settings = {
   fontSize: defaultFontSize,
   cursor: "block",
   cursorBlink: false,
+  gpu: true,
   optionIsMeta: false,
   screenReader: false,
 };
@@ -75,6 +78,7 @@ export function parseSettings(raw: string | null): Settings {
         : defaultSettings.fontSize,
     cursor: choice(cursors, stored.cursor) ?? defaultSettings.cursor,
     cursorBlink: flag(stored.cursorBlink, defaultSettings.cursorBlink),
+    gpu: flag(stored.gpu, defaultSettings.gpu),
     optionIsMeta: flag(stored.optionIsMeta, defaultSettings.optionIsMeta),
     screenReader: flag(stored.screenReader, defaultSettings.screenReader),
   };

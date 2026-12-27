@@ -12,7 +12,11 @@ async function launch() {
   const failures = [];
   for (const channel of ["chrome", "msedge"]) {
     try {
-      const browser = await chromium.launch({ channel });
+      // A host with no GPU draws WebGL in software only when it is asked to.
+      const browser = await chromium.launch({
+        channel,
+        args: ["--enable-unsafe-swiftshader"],
+      });
       console.log(channel, browser.version());
       return browser;
     } catch (error) {
@@ -345,6 +349,8 @@ async function scenario(browser, files) {
   await titlebar(page, origin);
   const { settings } = await import("./settings.mjs");
   await settings(page, origin, capture);
+  const { gpu } = await import("./gpu.mjs");
+  await gpu(page, origin);
   const { files: previewFiles } = await import("./files.mjs");
   await previewFiles(page, origin, capture);
   const { sidebar } = await import("./sidebar.mjs");

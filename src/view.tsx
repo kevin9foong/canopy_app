@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
+import { gpuRenderer } from "./gpu";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
@@ -49,7 +50,10 @@ import type { Typing } from "./type-ahead";
 type Internals = {
   _core?: {
     coreService?: { onUserInput?(listener: () => void): unknown };
-    _renderService?: { _pausedResizeTask?: { flush?(): void } };
+    _renderService?: {
+      _pausedResizeTask?: { flush?(): void };
+      _handleIntersectionChange?(entry: { isIntersecting: boolean }): void;
+    };
   };
 };
 
@@ -122,8 +126,10 @@ export function App({
   const [result, setResult] = useState("");
   const inView = useRef(shown);
   const comeBack = useRef<(() => void) | undefined>(undefined);
+  const seen = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     inView.current = shown;
+    seen.current?.();
     if (shown) comeBack.current?.();
   }, [shown]);
   useLayoutEffect(() => {
@@ -297,6 +303,8 @@ export function App({
       settingsSize = settings.fontSize;
       Object.assign(term.options, options);
       applyPalette();
+      // Also in a pane that is not in view, which has no size to measure.
+      gpu.update();
       resize();
     };
     window.addEventListener(settingsEvent, applySettings);
@@ -474,25 +482,40 @@ export function App({
     // Until then its scroll area has the old height, and the next scroll
     // leaves the pane above its newest output for good. tests/panes.mjs has
     // the case, for when xterm renames what this reaches for.
-    const grid = (cols: number, rows: number) => {
-      term.resize(cols, rows);
+    const settle = () =>
       (
         term as unknown as Internals
       )._core?._renderService?._pausedResizeTask?.flush?.();
+    const grid = (cols: number, rows: number) => {
+      term.resize(cols, rows);
+      settle();
     };
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
+    const glyph = () => {
+      if (measure)
+        measure.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
+      return measure?.measureText("W");
+    };
+    const gpu = gpuRenderer(term, {
+      wanted: () => mac && loadSettings().gpu,
+      inView: () => inView.current,
+      glyphWidth: () => glyph()?.width ?? 0,
+      changed: () => resize(),
+      settle,
+    });
     const resize = () => {
       // A pane that is not in view has no size. Its grid stays as it is.
       if (!node.isConnected || !node.clientWidth || !node.clientHeight) return;
+      gpu.update();
       const d = fit.proposeDimensions();
       if (!active || !ready || !d) return;
       // FitAddon divides a rounded canvas by the previous grid size. Near
       // a cell boundary the same pane could gain a column after zoom.
       // Use the DOM renderer's unrounded glyph metrics and 14px scrollbar.
-      if (measure) {
-        measure.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
-        const metrics = measure.measureText("W");
+      // The cells of the GPU renderer are exact.
+      const metrics = gpu.active ? undefined : glyph();
+      if (metrics) {
         const height =
           metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
         const row = Math.floor(
@@ -678,6 +701,29 @@ export function App({
       }, 100);
     });
     observer.observe(node);
+    // xterm learns from the page that its pane went out of view or came back,
+    // a frame late or more.
+    const sight = (isIntersecting: boolean) =>
+      (
+        term as unknown as Internals
+      )._core?._renderService?._handleIntersectionChange?.({ isIntersecting });
+    seen.current = () => {
+      if (!inView.current) {
+        if (!gpu.active) return;
+        sight(false);
+        // A frame that xterm asked for before still draws.
+        requestAnimationFrame(() => {
+          if (!inView.current) gpu.hide();
+        });
+        return;
+      }
+      // A pane that comes in view can get the GPU, and its cells change.
+      if (gpu.update()) resize();
+      if (!gpu.active) return;
+      // Its canvas is empty until xterm draws.
+      sight(true);
+      term.refresh(0, term.rows - 1);
+    };
     const utf8 = new TerminalUtf8();
     void pump(
       client,
@@ -759,6 +805,7 @@ export function App({
       if (focusTerminal) focusTerminal.current = null;
       if (typing) typing.current = null;
       observer.disconnect();
+      seen.current = undefined;
       window.clearTimeout(settling);
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
@@ -776,6 +823,7 @@ export function App({
       window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
       applyReader.current = null;
+      gpu.dispose();
       term.dispose();
     };
   }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);

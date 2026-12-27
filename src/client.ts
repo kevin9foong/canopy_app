@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { RequestV1, ReplyV1 } from "./api";
-export type Client = ((request: RequestV1) => Promise<ReplyV1>) & {
+import type { RequestV1 } from "./api";
+import { unpackReply, type Reply } from "./output";
+export type Client = ((request: RequestV1) => Promise<Reply>) & {
   waitOutput?: (after: number) => Promise<boolean>;
 };
 export const desktop: Client = (request) => invoke("terminal", { request });
@@ -140,7 +141,12 @@ export const sessions: SessionManager = {
     const client: Client = (request) =>
       request.kind === "quit"
         ? desktop(request)
-        : invoke("session_terminal", { id, request });
+        : request.kind === "read"
+          ? invoke<ArrayBuffer | number[]>("session_output", {
+              id,
+              after: request.after,
+            }).then(unpackReply)
+          : invoke("session_terminal", { id, request });
 
     let pollingOnly = false;
     client.waitOutput = (after) => {

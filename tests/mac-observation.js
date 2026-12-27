@@ -1,6 +1,12 @@
 // Only known synthetic output may travel over the test process's stdout.
 // Preserve row counts and the distinction between empty and unexpected text.
 (() => {
+  // The rows are in the page only while the DOM draws them.
+  const key = "canopy.settings.v1";
+  if (!localStorage.getItem(key)) {
+    localStorage.setItem(key, '{"gpu":false}');
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }
   const fixture =
     /^(?:CNP>|START-[a-zA-Z0-9_-]+|DETACHED-[1-3]-[1-3]|FRESH-[1-3]|PID=\d+ TOKEN=\w+ SIZE=\d+x\d+)$/;
   const sanitize = (row) => {

@@ -59,7 +59,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   // An option that is on or off applies at once, so it is a switch. It sits
   // at the right, where each other control is.
   const toggle = (
-    key: "cursorBlink" | "optionIsMeta" | "screenReader",
+    key: "cursorBlink" | "gpu" | "optionIsMeta" | "screenReader",
     label: string,
   ) => (
     <label className="settings-row">
@@ -218,6 +218,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </span>
           </div>
           {toggle("cursorBlink", "Blink the cursor")}
+          {mac && toggle("gpu", "Draw terminals with the GPU")}
         </section>
         {mac && (
           <section>

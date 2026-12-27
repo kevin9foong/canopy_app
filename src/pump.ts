@@ -1,6 +1,6 @@
 import type { Client } from "./client";
-import type { ReplyV1 } from "./api";
-type Frame = Extract<ReplyV1, { kind: "frame" }>;
+import type { Reply } from "./output";
+type Frame = Extract<Reply, { kind: "frame" }>;
 
 // One per pump. Input can arrive during a read or draw, and ConPTY may
 // still be preparing the echo when the first read after input returns.
@@ -95,7 +95,7 @@ export async function pump(
       continue;
     }
     input?.beginRead();
-    const reply: ReplyV1 = await client({ kind: "read", after });
+    const reply: Reply = await client({ kind: "read", after });
     if (!active() || input?.disposed || reply.kind === "ended") return;
     if (reply.kind !== "frame") throw Error("Unexpected terminal response");
     if (reply.reset || reply.bytes.length) await draw(reply);

@@ -117,20 +117,15 @@ test("input gets an echo before the channel fallback and polling still recovers"
       // Acknowledge registration without delivering a notification.
       return;
     }
-    expect(name).toBe("session_terminal");
-    const { request } = args;
-    if (request.kind === "input") {
+    if (name === "session_terminal") {
+      expect(args.request.kind).toBe("input");
       seq++;
       return { kind: "ok" };
     }
-    return {
-      kind: "frame",
-      seq,
-      reset: request.after === null,
-      rows: 5,
-      cols: 10,
-      bytes: request.after !== null && request.after !== seq ? [seq] : [],
-    };
+    expect(name).toBe("session_output");
+    const { after } = args;
+    const output = after !== null && after !== seq ? [seq] : [];
+    return [after === null ? 1 : 0, 5, 0, 10, 0, seq, 0, 0, 0, ...output];
   });
   const done = pump(
     client,

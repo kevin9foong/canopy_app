@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { loadFonts } from "../../src/fonts";
-import { startSettings } from "../../src/settings";
+import { defaultSettings, startSettings } from "../../src/settings";
 import { App } from "../../src/view";
 import { createFixture } from "./fake";
 import { createDesk } from "./desk";
@@ -20,6 +20,8 @@ document.documentElement.dataset.platform =
     : "other";
 if (new URLSearchParams(location.search).has("titlebar"))
   document.documentElement.dataset.titlebar = "overlay";
+// The scenarios read the rows of the DOM renderer. Add ?gpu for the other.
+defaultSettings.gpu = new URLSearchParams(location.search).has("gpu");
 startSettings();
 // Before the first terminal, which asks at once what is in view.
 const late = latePage();

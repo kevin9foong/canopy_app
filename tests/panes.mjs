@@ -215,6 +215,68 @@ export async function panes(page, origin) {
       await press("Meta+1");
       await focused(3);
     },
+    // A program that sees the same size before and after draws nothing again,
+    // so a row that the terminal drops in between is gone for good.
+    async "a pane that is shorter for a moment keeps the rows of a full-screen program"() {
+      await open();
+      const lines = page.locator('[data-pane="1"] .xterm-rows > div');
+      const count = await lines.count();
+      const draw = (row, text) => `\x1b[${row};1H${text}`;
+      await output(
+        1,
+        "\x1b[?1049h" +
+          draw(count - 3, "sent message") +
+          draw(count, "last row") +
+          draw(count - 2, "> "),
+      );
+      await lines.filter({ hasText: "last row" }).waitFor();
+      const shown = () => lines.allTextContents();
+      const resizes = () =>
+        page.evaluate(
+          () =>
+            window.canopyFixture
+              .inspect()
+              .requests.filter((request) => request.kind === "resize").length,
+        );
+      const before = { rows: await shown(), resizes: await resizes() };
+      await page.locator('[data-pane="1"] main').evaluate(async (node) => {
+        const frame = () => new Promise(requestAnimationFrame);
+        node.style.maxHeight = node.clientHeight - 60 + "px";
+        await frame();
+        await frame();
+        node.style.maxHeight = "";
+      });
+      await settle();
+      assert.deepEqual(
+        { rows: await shown(), resizes: await resizes() },
+        before,
+      );
+    },
+    // A size that comes later moves the text under a person who scrolls first.
+    async "a pane that comes back takes its new size at once"() {
+      await open();
+      const count = () =>
+        page.locator('[data-pane="1"] .xterm-rows > div').count();
+      const before = await count();
+      await press("Meta+t");
+      await focused(2);
+      const size = page.viewportSize();
+      try {
+        await page.setViewportSize({ ...size, height: size.height - 90 });
+        await settle();
+        const back = await tab(0).evaluate(async (node) => {
+          node.click();
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+          return document.querySelector('[data-pane="1"] .xterm-rows')
+            .childElementCount;
+        });
+        await settle();
+        assert.ok(back < before, `${back} rows, ${before} before`);
+        assert.equal(back, await count());
+      } finally {
+        await page.setViewportSize(size);
+      }
+    },
     // A click on a part of the window that takes no keyboard gives it back
     // to the terminal, so that typing is not lost.
     async "a pane that comes back with a new size on a busy page follows its output"() {

@@ -686,7 +686,20 @@ export function App({
       }
     };
     node.addEventListener("keydown", onShortcut, true);
-    const observer = new ResizeObserver(resize);
+    // A program that finds its old size again draws nothing, and the rows that
+    // the terminal dropped in between stay wrong. Let a size settle first.
+    // A pane that comes into view takes its size at once.
+    let settling: number | undefined;
+    let visible = false;
+    const observer = new ResizeObserver(() => {
+      const wasVisible = visible;
+      visible = node.clientWidth > 0;
+      if (!wasVisible) return resize();
+      settling ??= window.setTimeout(() => {
+        settling = undefined;
+        resize();
+      }, 100);
+    });
     observer.observe(node);
     // xterm learns from the page that its pane went out of view or came back,
     // a frame late or more.
@@ -793,6 +806,7 @@ export function App({
       if (typing) typing.current = null;
       observer.disconnect();
       seen.current = undefined;
+      window.clearTimeout(settling);
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);

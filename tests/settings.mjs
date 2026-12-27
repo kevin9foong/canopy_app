@@ -253,8 +253,26 @@ export async function settings(page, origin, capture) {
     () => document.documentElement.dataset.palette === undefined,
   );
 
-  // Reset puts every setting back and removes the stored copy.
-  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  // Reset puts every setting back and removes the stored copy. Its button
+  // keeps the keyboard, and takes the reset back.
+  const mine = await stored();
+  const family = await dialog.getByLabel("Font", { exact: true }).inputValue();
+  assert.ok(mine && family);
+  const reset = dialog.getByRole("button", { name: "Reset to defaults" });
+  const undo = dialog.getByRole("button", { name: "Undo reset" });
+  await reset.focus();
+  await press("Enter");
+  await undo.and(page.locator(":focus")).waitFor();
+  assert.equal(await stored(), null);
+  await press("Enter");
+  await reset.and(page.locator(":focus")).waitFor();
+  assert.deepEqual(await stored(), mine);
+  assert.equal(
+    await dialog.getByLabel("Font", { exact: true }).inputValue(),
+    family,
+  );
+  await press("Enter");
+  await undo.waitFor();
   assert.equal(await style(1, "fontSize"), "14px");
   assert.equal(await palette(), "dark");
   assert.equal(await stored(), null);

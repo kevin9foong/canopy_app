@@ -26,6 +26,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [failed, setFailed] = useState(false);
   // The font field keeps what the person types. A reset replaces it.
   const [resets, setResets] = useState(0);
+  // The settings before the last reset, until the dialog closes.
+  const [before, setBefore] = useState<Settings>();
   const mac = currentPlatform() === "mac";
   const width = useMemo(fontWidth, []);
   const fonts = useMemo(
@@ -97,6 +99,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const changed = (Object.keys(defaultSettings) as (keyof Settings)[]).some(
     (key) => settings[key] !== defaultSettings[key],
   );
+  // The button takes its reset back, so it stays in use and keeps the
+  // keyboard.
+  const undo = !changed && before;
   return (
     <dialog
       ref={dialog}
@@ -245,13 +250,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           className="settings-reset"
-          disabled={!changed}
+          disabled={!changed && !undo}
           onClick={() => {
-            change(defaultSettings);
+            setBefore(settings);
+            change(undo || defaultSettings);
             setResets(resets + 1);
           }}
         >
-          Reset to defaults
+          {undo ? "Undo reset" : "Reset to defaults"}
         </button>
       </div>
     </dialog>

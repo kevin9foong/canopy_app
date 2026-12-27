@@ -156,6 +156,9 @@ export async function gpu(page, origin) {
   });
   await page.waitForTimeout(500);
   await oneFull();
+  // The size of the text area follows with the next move of the cursor.
+  await page.keyboard.type("!");
+  await page.waitForTimeout(200);
   await full(14);
 
   // The setting changes the panes that are open.
@@ -172,6 +175,7 @@ export async function gpu(page, origin) {
   assert.equal(await rows(14).count(), 0);
   await press("Escape");
   await focused(14);
+  await page.evaluate(() => localStorage.clear());
   console.log(
     "GPU renderer drew, came back after a loss, shared its contexts and turned off",
   );

@@ -148,14 +148,12 @@ export function overnight(client: Client): SessionManager {
       if (!one) throw Error("A task has one folder");
       return agents.picks;
     },
-    async suggest(provider, cwd, text) {
-      // The same words as in src/suggest.rs.
-      if (cwd === "/work/gone")
-        return {
-          word: "",
-          items: [],
-          folder: "This folder does not exist. Choose another one.",
-        };
+    // The same words as in src/files.rs.
+    checkFolder: async (path) =>
+      path === "/work/gone"
+        ? "This folder does not exist. Choose another one."
+        : "",
+    async suggest(provider, _cwd, text) {
       const word = /\S*$/.exec(text)![0];
       const lists: Record<string, [string, string][]> = {
         claude: [
@@ -173,7 +171,7 @@ export function overnight(client: Client): SessionManager {
       const items = lists[provider]
         .filter(([text]) => word && text.startsWith(word))
         .map(([text, detail]) => ({ text, detail }));
-      return { word, items, folder: "" };
+      return { word, items };
     },
     taskImages: {
       async save(image) {

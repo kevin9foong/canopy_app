@@ -81,8 +81,6 @@ pub struct SuggestionsV1 {
     /// The end of the text that a suggestion replaces.
     pub word: String,
     pub items: Vec<SuggestionV1>,
-    /// What is wrong with the folder. Empty when it can be used.
-    pub folder: String,
 }
 
 impl From<ImageV1> for Image {

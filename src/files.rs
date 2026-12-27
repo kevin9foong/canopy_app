@@ -46,6 +46,19 @@ pub fn typed_folder(path: &str, home: Option<&Path>) -> PathBuf {
     }
 }
 
+/// What the form says about the folder of a task. Empty when it can be used.
+pub fn folder_problem(folder: &Path) -> &'static str {
+    if folder.as_os_str().is_empty() {
+        "Choose a folder."
+    } else if !folder.is_absolute() {
+        "Use the full path, such as ~/code/app."
+    } else if !folder.is_dir() {
+        "This folder does not exist. Choose another one."
+    } else {
+        ""
+    }
+}
+
 pub fn read(path: &Path) -> Result<Vec<u8>> {
     let extension = path
         .extension()
@@ -82,6 +95,22 @@ mod tests {
         assert_eq!(at("~/code/app"), home.join("code/app"));
         for other in ["/work/~", "~other/app", "code", ""] {
             assert_eq!(at(other), Path::new(other));
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_is_explained() {
+        let here = std::env::temp_dir();
+        assert_eq!(folder_problem(&here), "");
+        for (folder, problem) in [
+            (PathBuf::new(), "Choose a folder."),
+            ("code/app".into(), "Use the full path, such as ~/code/app."),
+            (
+                here.join("canopy-no-such-folder"),
+                "This folder does not exist. Choose another one.",
+            ),
+        ] {
+            assert_eq!(folder_problem(&folder), problem);
         }
     }
 

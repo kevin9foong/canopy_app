@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
 import { before, followers } from "./flow";
@@ -106,6 +106,8 @@ export type EditorProps = {
   here?: string;
   images?: TaskImages;
   choose?: (one: boolean) => Promise<string[]>;
+  /** What is wrong with a folder, or "" when it can be used. */
+  check?: (path: string) => Promise<string>;
   suggest?: Suggest;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
@@ -126,6 +128,7 @@ export function TaskEditor({
   here,
   images,
   choose,
+  check,
   suggest,
   localCodex,
   checkpoint,
@@ -168,7 +171,6 @@ export function TaskEditor({
     prompt,
     provider,
     () => cwd.current!.value.trim(),
-    setFolderError,
     currentPlatform() === "mac" ? suggest : undefined,
   );
   const late = card ? followers(card.id, cards) : new Set<number>();
@@ -186,6 +188,24 @@ export function TaskEditor({
   ].filter(Boolean);
 
   useLayoutEffect(() => prompt.current?.focus(), []);
+
+  const checked = useRef(0);
+  function uncheckFolder() {
+    checked.current++;
+    setFolderError("");
+  }
+  async function checkFolder(wait = 0) {
+    const turn = ++checked.current;
+    await new Promise((done) => setTimeout(done, wait));
+    if (turn !== checked.current || !check) return;
+    const problem = await check(cwd.current!.value.trim()).catch(() => "");
+    if (turn === checked.current) setFolderError(problem);
+  }
+  // The folder of an earlier task or terminal can be gone.
+  useEffect(() => {
+    void checkFolder();
+    return () => void checked.current++;
+  }, []);
 
   function read(next = { provider, picked }) {
     const data = new FormData(form.current!);
@@ -264,8 +284,9 @@ export function TaskEditor({
   }
   function setFolder(path: string) {
     cwd.current!.value = path;
-    setFolderError("");
+    uncheckFolder();
     touch();
+    void checkFolder();
   }
   async function pickFolder() {
     setPicking(true);
@@ -387,9 +408,11 @@ export function TaskEditor({
               aria-invalid={!!folderError}
               aria-describedby={folderError ? "task-cwd-error" : undefined}
               onChange={() => {
-                setFolderError("");
+                uncheckFolder();
                 touch();
               }}
+              // The message moves what is under it, so a click ends first.
+              onBlur={() => void checkFolder(300)}
             />
             {places.length > 0 && (
               <span className="folder-list">

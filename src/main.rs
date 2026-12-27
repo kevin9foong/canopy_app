@@ -232,6 +232,17 @@ async fn choose_folders(window: tauri::WebviewWindow, one: bool) -> Result<Vec<S
     picker::folders(window, one).await
 }
 
+/// What is wrong with the folder that a person gave a task, or nothing.
+#[tauri::command]
+async fn check_folder(window: tauri::WebviewWindow, path: String) -> Result<&'static str, String> {
+    authorize(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files::folder_problem(&files::typed_folder(&path, std::env::home_dir().as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// What can come next in the prompt of a task, up to the cursor.
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -948,6 +959,7 @@ fn run() -> anyhow::Result<()> {
             delete_project,
             assign_tab,
             choose_folders,
+            check_folder,
             #[cfg(target_os = "macos")]
             suggest,
             save_task_image,

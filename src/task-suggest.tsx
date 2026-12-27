@@ -16,7 +16,7 @@ export type Suggest = (
   text: string,
 ) => Promise<SuggestionsV1>;
 
-type Open = Omit<SuggestionsV1, "folder"> & { at: number };
+type Open = SuggestionsV1 & { at: number };
 
 /** What starts a list of skills or files, by agent. */
 export const starts: Record<string, { skill: string; hint: string }> = {
@@ -39,8 +39,6 @@ export function useSuggestions(
   field: RefObject<HTMLTextAreaElement | null>,
   provider: string,
   folder: () => string,
-  /** Tells what is wrong with the folder, or "" when it can be used. */
-  refused: (problem: string) => void,
   suggest?: Suggest,
 ) {
   const id = useId();
@@ -87,14 +85,8 @@ export function useSuggestions(
     const text = before();
     if (!shell && !/(^|\s)[/$@]\S*$/.test(text)) return;
     try {
-      const found = await suggest!(provider, folder(), text);
+      const { word, items } = await suggest!(provider, folder(), text);
       if (turn !== asked.current || before() !== text) return;
-      const { word, items } = found;
-      refused(found.folder);
-      if (found.folder) {
-        empty.current = text;
-        return;
-      }
       if (!shell) {
         if (items.length) setOpen({ word, items, at: 0 });
         return;

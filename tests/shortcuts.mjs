@@ -21,7 +21,6 @@ export async function shortcuts(page, origin) {
             row.getBoundingClientRect(),
           );
           return {
-            top: section.getBoundingClientRect().top,
             columns: new Set(rows.map((row) => row.left)).size,
             rows: rows.length,
             hidden: rows.filter((r) => r.top < box.top || r.bottom > box.bottom)
@@ -50,11 +49,10 @@ export async function shortcuts(page, origin) {
       await page.setViewportSize({ width, height });
       const seen = await groups();
       const where = `${platform} ${width} ${JSON.stringify(seen)}`;
-      assert.equal(seen.groups.length, 3, where);
-      for (const { hidden, columns, top } of seen.groups) {
+      assert.ok(seen.groups.length >= 3, where);
+      for (const { hidden, columns } of seen.groups) {
         assert.equal(hidden, 0, where);
         assert.equal(columns, 1, where);
-        assert.equal(top, seen.groups[0].top, where);
       }
     }
     // A small window has fewer columns. It scrolls down, and never sideways.

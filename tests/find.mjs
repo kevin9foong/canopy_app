@@ -484,6 +484,93 @@ export async function find(page, origin) {
       await item("Find…").click();
       await field.and(page.locator(":focus")).waitFor();
     },
+    async "with many tabs, the pane menu lists them under one item"() {
+      await open();
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 640, height: 480 });
+      const menu = page.getByRole("menu", { name: "Pane actions" });
+      const item = (name) => menu.getByRole("menuitem", { name, exact: true });
+      const actions = page.locator("footer").getByLabel("Pane actions");
+      const groups = () =>
+        page.evaluate(() => window.canopyDesk.state().groups);
+      const title = (id) =>
+        "claude: fix the export of the quarterly form " + id;
+      const add = async (id) => {
+        await press("Meta+t");
+        await focused(id);
+        await page.evaluate(
+          ([id, title]) => window.canopyDesk.title(id, title),
+          [id, title(id)],
+        );
+      };
+      // A few tabs are in the menu itself.
+      for (const id of [2, 3, 4]) await add(id);
+      await press("Meta+1");
+      await focused(1);
+      await page
+        .getByRole("tab", { name: title(4) })
+        .waitFor({ state: "attached" });
+      await actions.click();
+      await item(`Move to “${title(4)}”`).waitFor();
+      assert.equal(await item("Move to tab…").count(), 0);
+      await press("Escape");
+      // More of them would push Close pane out of the window.
+      for (const id of [5, 6, 7, 8, 9, 10]) await add(id);
+      await press("Meta+1");
+      await focused(1);
+      await page
+        .getByRole("tab", { name: title(10) })
+        .waitFor({ state: "attached" });
+      await actions.click();
+      const close = await item("Close pane").boundingBox();
+      assert.ok(close.y >= 0 && close.y + close.height <= 480);
+      assert.equal(await menu.getByRole("menuitem", { name: /“/ }).count(), 0);
+      // The list has the room for a long name. The keys work as in the menu.
+      await item("Move to tab…").focus();
+      await press("Enter");
+      const list = page.getByRole("menu", { name: "Move to tab" });
+      const tabs = list.getByRole("menuitem");
+      await tabs.first().and(page.locator(":focus")).waitFor();
+      assert.deepEqual(
+        await tabs.allTextContents(),
+        [2, 3, 4, 5, 6, 7, 8, 9, 10].map(title),
+      );
+      assert.ok(
+        await tabs
+          .first()
+          .locator("span")
+          .evaluate((name) => name.scrollWidth <= name.clientWidth),
+      );
+      await press("Escape");
+      await focused(1);
+      await actions.click();
+      await item("Move to tab…").click();
+      await tabs.filter({ hasText: title(3) }).click();
+      await focused(1);
+      const [, joined] = await groups();
+      assert.deepEqual([joined.first, joined.second], [3, 1]);
+      await page.setViewportSize(size);
+    },
+    async "Windows can paste from the pane menu"() {
+      await open(false);
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { readText: async () => "npm test" },
+        }),
+      );
+      const paste = page.getByRole("menuitem", { name: "Paste", exact: true });
+      await screen.click({ button: "right" });
+      assert.match(await paste.innerText(), /Ctrl ⇧ V/);
+      await paste.click();
+      await typed("npm test");
+      await focused(1);
+      // On macOS the menu bar has it, and the page would have to ask first.
+      await open();
+      await screen.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Split right" }).waitFor();
+      assert.equal(await paste.count(), 0);
+    },
     async "a copy in the find field takes its selected text or the match"() {
       await open();
       await print(needles(1));

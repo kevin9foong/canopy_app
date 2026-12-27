@@ -21,6 +21,7 @@ export type PaneAction =
   | "find"
   | "preview"
   | "close"
+  | "paste"
   // The text that was selected when the menu opened.
   | { copy: string }
   | { window: number; target: number | null };
@@ -53,6 +54,7 @@ export function Menu({
   label,
   position,
   owner,
+  wide,
   close,
   children,
 }: {
@@ -60,10 +62,13 @@ export function Menu({
   position: MenuPosition;
   /** The button of the menu, when a second press on it closes the menu. */
   owner?: RefObject<HTMLElement | null>;
+  /** The menu has room for long names. */
+  wide?: boolean;
   close: (focus: boolean) => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const width = wide ? 340 : 212;
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -89,9 +94,13 @@ export function Menu({
       className="pane-menu"
       ref={ref}
       style={{
+        width: wide ? `min(${width}px, calc(100vw - 8px))` : undefined,
         left: Math.max(
           4,
-          Math.min(position.x - (position.end ? 212 : 0), innerWidth - 216),
+          Math.min(
+            position.x - (position.end ? width : 0),
+            innerWidth - width - 4,
+          ),
         ),
       }}
       // One item is lit: the one under the pointer takes the keys.
@@ -260,24 +269,60 @@ export function PaneMenu({
   const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   // An agent can draw over the selected rows while the menu is open.
   const [copy] = useState(selection);
+  // On macOS the page would have to ask before it reads the clipboard. Paste is
+  // in the menu bar there.
+  const paste = platform !== "mac";
+  // With more tabs than this, the menu has one item for them, which opens
+  // their list. Close pane then stays in a small window.
+  const listed = destinations && destinations.groups.length > 3;
+  const [moving, setMoving] = useState(false);
   // Windows menus keep their compact form: "Ctrl ⇧ D".
   const hint = (id: CommandId) =>
     shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
+  if (moving && destinations)
+    return (
+      <Menu
+        key="tabs"
+        label="Move to tab"
+        position={position}
+        wide
+        close={close}
+      >
+        {destinations.groups.map(({ id: target, label }) => (
+          <button
+            key={target}
+            role="menuitem"
+            title={label}
+            onClick={() => choose({ window: destinations.current, target })}
+          >
+            <span className="move-name">{label}</span>
+          </button>
+        ))}
+      </Menu>
+    );
   return (
     <Menu label="Pane actions" position={position} close={close}>
       {copy && (
-        <>
-          <button
-            role="menuitem"
-            aria-label="Copy"
-            aria-keyshortcuts={aria("terminal.copy")}
-            onClick={() => choose({ copy })}
-          >
-            Copy <kbd>{hint("terminal.copy")}</kbd>
-          </button>
-          <hr />
-        </>
+        <button
+          role="menuitem"
+          aria-label="Copy"
+          aria-keyshortcuts={aria("terminal.copy")}
+          onClick={() => choose({ copy })}
+        >
+          Copy <kbd>{hint("terminal.copy")}</kbd>
+        </button>
       )}
+      {paste && (
+        <button
+          role="menuitem"
+          aria-label="Paste"
+          aria-keyshortcuts={aria("terminal.paste")}
+          onClick={() => choose("paste")}
+        >
+          Paste <kbd>{hint("terminal.paste")}</kbd>
+        </button>
+      )}
+      {(copy || paste) && <hr />}
       <button
         role="menuitem"
         aria-label="Split right"
@@ -337,7 +382,16 @@ export function PaneMenu({
           >
             Move to new tab
           </button>
-          {destinations.groups.map(({ id: target, label }) => (
+          {listed && (
+            <button
+              role="menuitem"
+              aria-haspopup="menu"
+              onClick={() => setMoving(true)}
+            >
+              Move to tab…
+            </button>
+          )}
+          {(listed ? [] : destinations.groups).map(({ id: target, label }) => (
             <button
               key={"g" + target}
               role="menuitem"

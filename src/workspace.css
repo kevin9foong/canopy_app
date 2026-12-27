@@ -223,6 +223,12 @@
 :root[data-palette="light"] .pane-menu {
   box-shadow: 0 6px 18px #0003;
 }
+/* The whole name is in the tooltip. */
+.pane-menu .move-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .pane-menu hr {
   border: 0;
   border-top: 1px solid #414956;

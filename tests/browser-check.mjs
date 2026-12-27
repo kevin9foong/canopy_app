@@ -28,6 +28,13 @@ async function scenario(browser, files) {
     viewport: { width: 1120, height: 720 },
     serviceWorkers: "block",
   });
+  // Chrome on macOS takes a click with Control as a right-click. Windows does
+  // not, so the page of Windows opens no menu for it.
+  await context.addInitScript(() => {
+    if (location.search.includes("platform=mac")) return;
+    const drop = (event) => event.ctrlKey && event.stopImmediatePropagation();
+    window.addEventListener("contextmenu", drop, true);
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];

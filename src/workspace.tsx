@@ -825,6 +825,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } else if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
     else if (action === "find") view(target).menu.current?.find();
+    else if (action === "paste") view(target).menu.current?.paste();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);
     else if (action === "close") {

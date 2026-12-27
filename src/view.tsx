@@ -62,7 +62,11 @@ type Internals = {
 };
 
 /** What the pane menu asks of a terminal. */
-export type MenuActions = { copy(text: string): void; find(): void };
+export type MenuActions = {
+  copy(text: string): void;
+  paste(): void;
+  find(): void;
+};
 
 export function App({
   client,
@@ -653,6 +657,11 @@ export function App({
     if (menuActions)
       menuActions.current = {
         copy: (text) => void clipboard("copy", text.replace(/[\r\n]+$/, "")),
+        // The keyboard comes back first: a paste is for the pane that has it.
+        paste: () => {
+          term.focus();
+          enqueue(() => clipboard("paste"));
+        },
         find: openFind,
       };
     const onShortcut = (event: KeyboardEvent) => {

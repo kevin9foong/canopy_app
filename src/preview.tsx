@@ -173,6 +173,12 @@ export function Preview({
     },
     [file],
   );
+  // The message goes away by itself, after as long as a message of the footer.
+  useEffect(() => {
+    if (!lost) return;
+    const timer = setTimeout(() => setLost(""), 8000);
+    return () => clearTimeout(timer);
+  }, [lost]);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();

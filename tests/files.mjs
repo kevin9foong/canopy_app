@@ -396,7 +396,7 @@ export async function files(page, origin, capture) {
     await dialog.getByText("Image: Gone").waitFor();
     // Each says why.
     await dialog
-      .getByText("Could not show gone.png. docs/img/gone.png not found.")
+      .getByText("Could not show gone.png. It is not in docs/img.")
       .waitFor();
     await dialog.getByText("Image: Logo").waitFor();
     await dialog.getByText("(not loaded from the web)").waitFor();
@@ -436,7 +436,7 @@ export async function files(page, origin, capture) {
     await dialog.getByRole("link", { name: "Lost" }).click();
     await dialog
       .getByRole("alert")
-      .filter({ hasText: "Could not open lost.md. docs/lost.md not found." })
+      .filter({ hasText: "Could not open lost.md. It is not in docs." })
       .waitFor();
     await dialog
       .getByRole("heading", { name: "Report", exact: true })
@@ -452,12 +452,24 @@ export async function files(page, origin, capture) {
     // click beside the document leaves the keys with it. Only the first 24
     // images show, and the next one says so.
     await page.evaluate((png) => {
+      // The time that a message stays ends when the scenario says so.
+      const start = window.setTimeout;
+      window.setTimeout = (run, ms, ...rest) => {
+        if (ms !== 8000) return start(run, ms, ...rest);
+        window.endMessage = run;
+        return 0;
+      };
+      const row = (word) => `|${` ${word} |`.repeat(14)}\n`;
       const names = Array.from({ length: 25 }, (_, at) => `${at + 1}.png`);
       for (const name of names) window.canopyDesk.file(name, png, true);
       window.canopyDesk.file(
         "long.md",
         `# Long\n\n${"A line.\n\n".repeat(40)}[Lost](lost.md)\n\n` +
           "A line.\n\n".repeat(40) +
+          row("Requests") +
+          row("---") +
+          row("1200") +
+          "\n" +
           names.map((name) => `![${name}](${name})`).join(" ") +
           "\n\nThe end.\n",
       );
@@ -522,6 +534,14 @@ export async function files(page, origin, capture) {
       dialog.getByRole("alert").boundingBox(),
     ]);
     assert.ok(end.y + end.height <= message.y + 1);
+    // It is as wide as the document, also when a table makes that wide.
+    const inside = await dialog
+      .locator(".preview-body")
+      .evaluate((body) => body.clientWidth);
+    assert.equal(Math.round(message.width), inside);
+    // It goes away by itself.
+    await page.evaluate(() => window.endMessage());
+    await dialog.getByRole("alert").waitFor({ state: "detached" });
     await close();
 
     // A diagram file with nothing in it is an empty file.

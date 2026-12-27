@@ -8,7 +8,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import { fileBeside, fileName } from "./file-links";
+import { fileBeside, fileKind, fileName } from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -80,9 +80,13 @@ export function frontMatter(source: string): [string, string] {
 export type ImageLoader = (href: string) => Promise<Blob> | undefined;
 export const Images = createContext<ImageLoader | undefined>(undefined);
 
-/** Why a file was not read, as a sentence. The app rejects with a text. */
-export const because = (reason: unknown) =>
-  (reason instanceof Error ? reason.message : String(reason)) + ".";
+/** Why a file was not read, as a sentence. The app rejects with a text. The
+ * name of the file is in the words before this. */
+export const because = (reason: unknown) => {
+  const text = reason instanceof Error ? reason.message : String(reason);
+  const [, folder] = /^(.*)[\\/][^\\/]+ not found$/.exec(text) ?? [];
+  return folder === undefined ? text + "." : `It is not in ${folder || "/"}.`;
+};
 
 // An image of the document. The image shows from a blob address, which can
 // run no script and load nothing. Until it is read, and when it cannot be
@@ -169,6 +173,8 @@ function Link({
   const file = useContext(Files)?.(href);
   const open = follow && web.test(href) ? () => follow(href) : file;
   if (useContext(Linked)) return children;
+  // A person who rests on a link that does nothing sees why.
+  const other = extension.exec(href)?.[1];
   return open ? (
     <a
       href={href}
@@ -181,7 +187,14 @@ function Link({
       <Linked value={true}>{children}</Linked>
     </a>
   ) : (
-    <span className="md-link" title={href}>
+    <span
+      className="md-link"
+      title={
+        other && !fileKind(other)
+          ? `${href}\nPreview does not open ${other} files`
+          : href
+      }
+    >
       <Linked value={true}>{children}</Linked>
     </span>
   );
@@ -189,6 +202,9 @@ function Link({
 
 type Follow = ((url: string) => void) | undefined;
 const web = /^https?:\/\//;
+// The extension of a file that a link names, before a line or a heading.
+const extension =
+  /^(?![a-z][a-z0-9+.-]*:)[^?#]*?(\.\w+)(?::\d+(?:[:-]\d+)*)?(?:[?#]|$)/i;
 // Box-drawing characters mean the text was laid out in columns already.
 export const drawn = /[\u2500-\u257f]/;
 const named: Record<string, string> = {

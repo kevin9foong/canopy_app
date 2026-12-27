@@ -322,6 +322,8 @@
 .preview-body .preview-lost {
   position: sticky;
   bottom: -24px;
+  /* It is no text of the document, and covers the width of a wide table. */
+  max-width: none;
   margin: -0.7em calc(-1 * var(--gutter)) -24px;
   padding: 6px var(--gutter);
   background: var(--raised);

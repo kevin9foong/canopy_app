@@ -227,7 +227,7 @@ export async function preview(page, origin) {
     ]);
     assert.equal(
       await body.locator(".md-link").getAttribute("title"),
-      "src/main.rs",
+      "src/main.rs\nPreview does not open .rs files",
     );
 
     // One click opens one page: an image in a link is part of the link. A

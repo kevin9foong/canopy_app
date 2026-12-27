@@ -309,6 +309,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // A bell says more than new output, so a pane that rang counts one time.
   const printed = pending.filter((id) => !hiddenBells.includes(id));
   const heard = hiddenBells.join();
+  const ringing = groups.filter((g) =>
+    g.ids.some((id) => hiddenBells.includes(id)),
+  );
+  // A screen reader hears a bell one time, with the name that the tab had
+  // then. A program can change its title each second.
+  const told = useRef({ bells: "", names: "" });
   useEffect(() => {
     if (heard) attention();
     // Only a change of the panes with a bell asks again.
@@ -969,6 +975,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const tab = groups.find((g) => g.ids.includes(pane));
     return tab ? labelOf(tab).label : "Terminal " + pane;
   };
+  if (told.current.bells !== [...bells].join())
+    told.current = {
+      bells: [...bells].join(),
+      names: [...new Set([...bells].map(tabNameOf))].join(", "),
+    };
   const renameGroup = (g: { id: number; ids: number[] }) =>
     setRenaming({
       // The tab is the one that still has one of these panes: its first
@@ -1642,7 +1653,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-atomic="true"
       >
         {[
-          bells.size && "Bell in " + [...bells].map(tabNameOf).join(", "),
+          bells.size && "Bell in " + told.current.names,
           pending.length &&
             "New output in " + pending.map((id) => "pane " + id).join(", "),
         ]
@@ -1921,7 +1932,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         >
                           <TabBell />
                           <span>{tabNameOf(hiddenBells[0])}</span>
-                          {hiddenBells.length > 1 && `(${hiddenBells.length})`}
+                          {ringing.length > 1 && `(${ringing.length})`}
                         </button>
                       )}
                       {printed.length > 0 && (

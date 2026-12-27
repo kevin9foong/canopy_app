@@ -44,15 +44,17 @@ pub struct AgentReport {
 fn command(provider: &str, agent: &Agent, cwd: &Path, session: &str) -> Result<Command> {
     let mut cmd = Command::new(&agent.exe);
     match provider {
-        // The agent can edit files in its folder. Everything else follows the
-        // rules in the person's own Claude Code settings.
+        // Nobody is there to approve a command, so Claude Code's own check
+        // decides. Where auto mode is off, the agent can still edit its folder.
         "claude" => cmd.args([
             "-p",
             "--verbose",
             "--output-format",
             "stream-json",
             "--permission-mode",
-            "acceptEdits",
+            "auto",
+            "--allowedTools",
+            "Edit(./**)",
             "--session-id",
             session,
         ]),
@@ -496,6 +498,28 @@ mod tests {
         assert_eq!(report.answer.as_deref(), Some("$(id) and 'quotes'"));
         assert_eq!(report.code, Some(0));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn claude_starts_in_auto_mode_and_can_always_edit_its_folder() {
+        let (dir, agent) = stand_in(
+            r#"cat >/dev/null; printf '{"type":"result","session_id":"1b278993-d268-4ed2-8211-8996ff0db9c3","subtype":"success","is_error":false,"result":"%s"}\n' "$*""#,
+        );
+        let never = AtomicBool::new(false);
+        let report = run(
+            "claude",
+            &agent,
+            &dir.0,
+            "x",
+            SESSION,
+            20_000,
+            &never,
+            |_| {},
+        )
+        .unwrap();
+        let args = report.answer.unwrap();
+        assert!(args.contains("--permission-mode auto"), "{args}");
+        assert!(args.contains("--allowedTools Edit(./**)"), "{args}");
     }
 
     #[test]

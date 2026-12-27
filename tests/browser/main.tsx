@@ -65,7 +65,10 @@ if (location.hash === "#overnight") {
     return next;
   });
   Object.assign(window, { canopyDesk: desk.controls });
-  root.render(<Workspace manager={desk.manager} />);
+  // With ?agents, the window with tabs also has the simulated tasks.
+  const agents = new URLSearchParams(location.search).has("agents");
+  const manager = { ...(agents && overnight(client)), ...desk.manager };
+  root.render(<Workspace manager={manager} />);
 } else if (location.hash === "#reopen") {
   const second = createFixture();
   second.controls.output("second shell");

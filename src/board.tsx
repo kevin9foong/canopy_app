@@ -24,7 +24,7 @@ import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
-import { TaskPanel } from "./task-panel";
+import { TaskPanel, startsOver } from "./task-panel";
 import { currentPlatform } from "./commands";
 import "./board.css";
 
@@ -526,11 +526,12 @@ export function Board({
   }
 
   function actionsFor({ card, phase, activity: item }: Step): ReactNode {
-    const { id } = card;
+    const { id, draft } = card;
     const attemptId = item?.attempt;
     const again = (label: string) => (
       <button
         className="primary"
+        title={attemptId ? startsOver(draft.provider) : undefined}
         onClick={() =>
           void act(async () => {
             if (item?.status === "review" && attemptId)
@@ -887,14 +888,18 @@ export function Board({
               }
               openLink={openLink}
               close={() => setSelected(undefined)}
-              actions={
+              actions={(resume) => (
                 <>
                   {actionsFor(step)}
+                  {resume}
                   <button onClick={() => openEditor({ card: step.card })}>
                     Edit
                   </button>
                   {step.phase === "done" && (
-                    <button onClick={() => void run([step.card.id])}>
+                    <button
+                      title={startsOver(step.card.draft.provider)}
+                      onClick={() => void run([step.card.id])}
+                    >
                       Run again
                     </button>
                   )}
@@ -902,7 +907,7 @@ export function Board({
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}
                 </>
-              }
+              )}
             />
           )
         )}

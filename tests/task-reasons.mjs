@@ -129,5 +129,37 @@ export async function taskReasons(page, origin, capture) {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
+
+  // To start over and to go on with the same conversation are two buttons, and
+  // each says what it does.
+  await page.goto(origin + "/index.html?platform=mac&agents#tabs");
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  await button("Run 5 tasks").click();
+  await phase(1, "running");
+  await finish(1, "failed", "The agent went the wrong way");
+  await phase(1, "needs");
+  await card(1).click();
+  const schema = panel("Research the schema");
+  const resume = button("Continue in terminal", schema);
+  await resume.waitFor();
+  const names = await schema.locator(".panel-actions button").allTextContents();
+  assert.deepEqual(names, [
+    "Run again",
+    "Mark as done",
+    "Continue in terminal",
+    "Edit",
+    "Remove",
+  ]);
+  assert.equal(
+    await button("Run again", schema).getAttribute("title"),
+    "Start over with a fresh context",
+  );
+  assert.match(await resume.getAttribute("title"), /^Go on with the conv/);
+  await capture("task-continue");
+  await resume.click();
+  await tasks.waitFor({ state: "hidden" });
+  await page.waitForFunction(() =>
+    window.canopyDesk.typed(2).includes("claude --resume 'session-1'"),
+  );
   console.log("Browser passed why a task needs a person, in plain words");
 }

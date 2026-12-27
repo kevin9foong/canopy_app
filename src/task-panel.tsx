@@ -13,6 +13,12 @@ import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
 import { Thumbnails, type TaskImages } from "./task-images";
 
+/** What a new run does, for the buttons that start one. */
+export const startsOver = (provider: string) =>
+  provider === "shell"
+    ? "Run the command again from the start"
+    : "Start over with a fresh context";
+
 export const agentName = (provider: string) =>
   ({ claude: "Claude Code", codex: "Codex" })[provider] ?? "Command";
 
@@ -105,7 +111,8 @@ export function TaskPanel({
   now: number;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
   readImage?: TaskImages["read"];
-  actions: ReactNode;
+  /** The buttons, with the one that goes on in a terminal in its place. */
+  actions: (resume: ReactNode) => ReactNode;
   /** Continue the session of this agent in a terminal. */
   resume?: (attempt: AttemptV1) => void;
   openLink: (url: string) => void;
@@ -187,9 +194,15 @@ export function TaskPanel({
           </span>
         </p>
         <div className="panel-actions">
-          {actions}
-          {session && resume && (
-            <button onClick={() => resume(last)}>Open in terminal</button>
+          {actions(
+            session && resume && (
+              <button
+                title="Go on with the conversation of this run, in a new tab"
+                onClick={() => resume(last)}
+              >
+                Continue in terminal
+              </button>
+            ),
           )}
         </div>
         {lost && (

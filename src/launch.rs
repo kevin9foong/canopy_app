@@ -135,12 +135,6 @@ fn terminal_env(current: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str
     if ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().all(unset) {
         vars.push(("LANG", "en_US.UTF-8".into()));
     }
-    // Claude Code draws the images that you paste only in terminals that it
-    // knows by name. This is its switch for the others.
-    const PICTURES: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
-    if unset(PICTURES) {
-        vars.push((PICTURES, "1".into()));
-    }
     vars
 }
 
@@ -522,22 +516,6 @@ mod tests {
         assert_eq!(zsh.get_env("CANOPY_ZSH_ZDOTDIR"), Some("/own".as_ref()));
         mark_zsh_prompts(&mut zsh, dir, None);
         assert_eq!(zsh.get_env("CANOPY_ZSH_ZDOTDIR"), None);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn claude_code_draws_pictures_unless_the_person_chose_otherwise() {
-        let pictures = |own: Option<&str>| {
-            terminal_env(|name| {
-                own.filter(|_| name == "CLAUDE_CODE_FORCE_TERMINAL_IMAGES")
-                    .map(OsString::from)
-            })
-            .into_iter()
-            .find(|(name, _)| *name == "CLAUDE_CODE_FORCE_TERMINAL_IMAGES")
-            .map(|(_, value)| value)
-        };
-        assert_eq!(pictures(None), Some("1".into()));
-        assert_eq!(pictures(Some("0")), None);
     }
 
     #[cfg(target_os = "macos")]

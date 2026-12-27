@@ -21,7 +21,6 @@ import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
 import { unsizedImages } from "./unsized-images";
 import { multipartImages } from "./multipart-images";
-import { placeholderPictures, withoutPictures } from "./placeholder-pictures";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import {
@@ -176,8 +175,6 @@ export function App({
     unsizedImages(images);
     // So is a picture that comes in parts, as the imgcat of iTerm2 sends it.
     multipartImages(images);
-    // Claude Code puts its pictures in the text with the kitty protocol.
-    const pictures = placeholderPictures(term);
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";
@@ -262,7 +259,7 @@ export function App({
     const selected = () =>
       (document.activeElement === field &&
         field.value.slice(field.selectionStart!, field.selectionEnd!)) ||
-      withoutPictures(term.getSelection()).replace(/[\r\n]+$/, "");
+      term.getSelection().replace(/[\r\n]+$/, "");
     const onCopy = (event: ClipboardEvent) => {
       if (!term.hasSelection() || !event.clipboardData) return;
       event.clipboardData.setData("text/plain", selected());
@@ -310,12 +307,11 @@ export function App({
       resize();
     };
     window.addEventListener(settingsEvent, applySettings);
-    if (readSelection)
-      readSelection.current = () => withoutPictures(term.getSelection());
+    if (readSelection) readSelection.current = () => term.getSelection();
     if (readScreen)
       readScreen.current = () => {
         const buffer = term.buffer.active;
-        const selected = withoutPictures(term.getSelection());
+        const selected = term.getSelection();
         if (selected.trim()) {
           const { x, y } = term.getSelectionPosition()!.start;
           let top = y;
@@ -334,7 +330,7 @@ export function App({
           Array.from({ length: end - start }, (_, row) => {
             const line = buffer.getLine(start + row);
             return {
-              text: withoutPictures(line?.translateToString(true) ?? ""),
+              text: line?.translateToString(true) ?? "",
               wrapped: !!line?.isWrapped,
             };
           });
@@ -687,7 +683,6 @@ export function App({
           ready = false;
           syncReader();
           prompts.clear();
-          pictures.reset();
           resetTerminal(term);
           grid(frame.cols, frame.rows);
         }
@@ -696,9 +691,7 @@ export function App({
           frame.reset,
         )) {
           if (!active) return;
-          await new Promise<void>((done) =>
-            term.write(pictures.push(bytes), done),
-          );
+          await new Promise<void>((done) => term.write(bytes, done));
         }
         if (!ready && active) {
           ready = true;
@@ -776,7 +769,6 @@ export function App({
       window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
       applyReader.current = null;
-      pictures.dispose();
       term.dispose();
     };
   }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);

@@ -156,6 +156,12 @@ function RunLater({ start }: { start: (at: number) => void }) {
   return (
     <div
       className="run-later"
+      // The box covers what Tab goes to next. Another window takes the
+      // keyboard without a target, and the box stays.
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (relatedTarget && !currentTarget.contains(relatedTarget))
+          setOpen(false);
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         event.preventDefault();

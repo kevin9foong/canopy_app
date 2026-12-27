@@ -153,6 +153,12 @@ export async function overnight(page, capture) {
     assert(box.x >= 0 && end.x + end.width < box.x + box.width);
     assert(await schedule.evaluate((el) => el.scrollWidth <= el.clientWidth));
   }
+  // The box goes when the keyboard leaves it, and keeps the time.
+  await button("Schedule").focus();
+  await page.keyboard.press("Tab");
+  await button("Schedule").waitFor({ state: "detached" });
+  await button("Run later").click();
+  assert.equal(await tasks.getByLabel("Start at").inputValue(), "00:00");
   await button("Schedule").click();
   await step(5)
     .getByText(/^Starts at /)

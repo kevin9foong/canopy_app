@@ -221,25 +221,26 @@ async function exercise(root) {
     await expand();
     await button("New project…").click();
     const dialog = page.getByRole("dialog");
-    await dialog
-      .getByRole("textbox", { name: "Project name" })
-      .fill("Public services");
-    const folders = dialog.getByRole("textbox", { name: "Repository folders" });
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Public services");
+    const addFolders = async (paths) => {
+      for (const path of paths) {
+        await dialog.getByRole("textbox", { name: "Folders" }).fill(path);
+        await page.keyboard.press("Enter");
+      }
+    };
     for (const invalid of ["Missing", "room.txt"]) {
-      await folders.fill(
-        [directories[0], join(profile.cwd, invalid)].join("\n"),
-      );
-      await button("Create project").click();
+      await addFolders([directories[0], join(profile.cwd, invalid)]);
+      await button("Create").click();
       await dialog.getByRole("alert").waitFor();
       await onlyScratch();
       await button("Cancel").click();
       await button("New project…").click();
       await dialog
-        .getByRole("textbox", { name: "Project name" })
+        .getByRole("textbox", { name: "Name" })
         .fill("Public services");
     }
-    await folders.fill(directories.join("\n"));
-    await button("Create project").click();
+    await addFolders(directories);
+    await button("Create").click();
     await dialog.waitFor({ state: "hidden" });
     await button("Open FormSG").waitFor();
     await page.getByRole("heading", { name: "Public services" }).waitFor();

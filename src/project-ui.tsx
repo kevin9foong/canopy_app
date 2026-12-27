@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ProjectV1 } from "./projects";
 
 export function folderLabel(paths: string[], index: number) {
@@ -20,6 +21,12 @@ export function folderLabel(paths: string[], index: number) {
   return paths[index];
 }
 
+const lines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 /** Asks for the name and folders of a project: a new one, or `project`. */
 export function ProjectDialog({
   project,
@@ -40,10 +47,10 @@ export function ProjectDialog({
   remove: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
-  // Paths that are taken as they are. A folder name can end in a space,
-  // which a typed line loses.
-  const exact = useRef(new Set(project?.folders));
+  const field = useRef<HTMLInputElement>(null);
+  const [folders, setFolders] = useState(project?.folders ?? []);
+  // A path that the person types, until Enter or a save takes it.
+  const [typed, setTyped] = useState("");
   const [picking, setPicking] = useState(false);
   const [failure, setFailure] = useState("");
   const waiting = busy || picking;
@@ -52,22 +59,19 @@ export function ProjectDialog({
     element.showModal();
     return () => element.close();
   }, []);
+  const list = useRef<HTMLUListElement>(null);
+  const add = (paths: string[]) => {
+    flushSync(() =>
+      setFolders((listed) => [...new Set([...listed, ...paths])]),
+    );
+    // A long list scrolls to what was added.
+    list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  };
   const pick = async () => {
     setPicking(true);
     setFailure("");
     try {
-      const chosen = await choose!();
-      const text = field.current?.value;
-      if (text === undefined) return;
-      const listed = new Set(
-        text.split(/\r?\n/).flatMap((line) => [line, line.trim()]),
-      );
-      const added = chosen.filter((path) => !listed.has(path));
-      if (!added.length) return;
-      for (const path of added) exact.current.add(path);
-      field.current!.value = [text.replace(/\n+$/, ""), ...added]
-        .filter(Boolean)
-        .join("\n");
+      add(await choose!());
     } catch (reason) {
       setFailure(String(reason));
     } finally {
@@ -90,19 +94,15 @@ export function ProjectDialog({
           event.preventDefault();
           const values = new FormData(event.currentTarget);
           setFailure("");
-          save(
-            String(values.get("name")).trim(),
-            String(values.get("folders"))
-              .split(/\r?\n/)
-              .map((line) => (exact.current.has(line) ? line : line.trim()))
-              .filter(Boolean),
-          );
+          save(String(values.get("name")).trim(), [
+            ...new Set([...folders, ...lines(typed)]),
+          ]);
         }}
       >
         <h2 id="project-title" className="dialog-title">
           {project ? "Edit project" : "New project"}
         </h2>
-        <label htmlFor="project-name">Project name</label>
+        <label htmlFor="project-name">Name</label>
         <input
           id="project-name"
           name="name"
@@ -110,36 +110,90 @@ export function ProjectDialog({
           readOnly={busy}
           defaultValue={project?.name}
         />
-        <label htmlFor="project-folders">Repository folders</label>
-        <small id="folder-hint">
-          Choose folders, or enter one full path per line.
-        </small>
-        <textarea
-          id="project-folders"
-          name="folders"
-          ref={field}
-          rows={5}
-          spellCheck={false}
-          readOnly={busy}
-          defaultValue={project?.folders.join("\n")}
-          aria-describedby="folder-hint"
-        />
-        {choose && (
-          <button
-            type="button"
-            className="choose-folders"
-            disabled={waiting}
-            onClick={() => void pick()}
-          >
-            Choose folders…
-          </button>
+        <label htmlFor="project-folders">Folders</label>
+        {folders.length > 0 && (
+          <ul className="project-folders" ref={list}>
+            {folders.map((path) => {
+              const name =
+                path
+                  .split(/[\\/]+/)
+                  .filter(Boolean)
+                  .at(-1) ?? path;
+              const parent = path.slice(0, path.lastIndexOf(name));
+              return (
+                <li key={path} title={path}>
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="M1.5 3h5l2 2h6v8h-13z" />
+                  </svg>
+                  <span>{name}</span>
+                  {/* The end of a long location is the part that differs. */}
+                  <small dir="rtl">
+                    <bdi dir="ltr">{parent}</bdi>
+                  </small>
+                  <button
+                    type="button"
+                    className="plain"
+                    aria-label={"Remove " + path}
+                    title="Remove from project"
+                    disabled={waiting}
+                    onClick={() => {
+                      setFolders(folders.filter((other) => other !== path));
+                      field.current?.focus();
+                    }}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="m4.5 4.5 7 7m0-7-7 7" />
+                    </svg>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
+        <div className="add-folder">
+          <input
+            id="project-folders"
+            ref={field}
+            placeholder="Paste a folder path"
+            spellCheck={false}
+            autoComplete="off"
+            readOnly={busy}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                return;
+              // With no path to add, Enter saves, as in the name.
+              if (busy || !typed.trim()) return;
+              event.preventDefault();
+              add(lines(typed));
+              setTyped("");
+            }}
+            onPaste={(event) => {
+              // A list of paths goes in at once. A field of one line would
+              // join them.
+              const paths = lines(event.clipboardData.getData("text"));
+              if (busy || paths.length < 2) return;
+              event.preventDefault();
+              add(paths);
+            }}
+          />
+          {choose && (
+            <button
+              type="button"
+              disabled={waiting}
+              onClick={() => void pick()}
+            >
+              Choose folders…
+            </button>
+          )}
+        </div>
         {(failure || error) && <p role="alert">{failure || error}</p>}
         <div>
           {project && (
             <button
               type="button"
-              className="delete-project"
+              className="plain delete-project"
               disabled={waiting}
               onClick={remove}
             >
@@ -150,7 +204,7 @@ export function ProjectDialog({
             Cancel
           </button>
           <button type="submit" disabled={waiting}>
-            {project ? "Save project" : "Create project"}
+            {project ? "Save" : "Create"}
           </button>
         </div>
       </form>

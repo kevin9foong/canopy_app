@@ -97,10 +97,10 @@ export async function sidebar(page, origin) {
   // A project dialog has the keys while it is open.
   const dialog = page.getByRole("dialog");
   await nav.getByRole("button", { name: "New project…" }).click();
-  await dialog.getByLabel("Project name").fill("Borealis");
+  await dialog.getByLabel("Name", { exact: true }).fill("Borealis");
   await press("Meta+t");
   assert.equal((await desk("state")).groups.length, 0);
-  await dialog.getByRole("button", { name: "Create project" }).click();
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await nav.getByRole("button", { name: "Edit project Borealis" }).click();
   await dialog.getByRole("button", { name: "Delete project…" }).click();

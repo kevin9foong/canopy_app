@@ -58,7 +58,7 @@ A program can also draw a picture in the pane. Canopy shows sixel images and the
 
 Press Ctrl+Shift+Up or Ctrl+Shift+Down, or ⌘↑ and ⌘↓ on macOS, to jump to the previous or next prompt. The keys work when the shell marks its prompts with OSC 133 A. On macOS, zsh marks each prompt with no setup: Canopy starts zsh with one startup file of its own, and zsh then reads your files as usual. To turn these marks off, put `CANOPY_PROMPT_MARKS=off` in your `.zshrc`. Other shells mark their prompts when your profile sends the mark. Down after the last mark returns to live output. Canopy keeps up to 1,000 marks in the current view and drops them on reset or remount. In full-screen programs using the alternate buffer, or without usable marks, these keys still go to the terminal. Canopy does not change your shell profile.
 
-A project has a name and a list of folders. In the dialog, **Choose folders…** opens Finder on macOS, or Explorer on Windows, and adds each folder that you choose on its own line. You can also type one full path per line.
+A project has a name and a list of folders. In the dialog, **Choose folders…** opens Finder on macOS, or Explorer on Windows, and adds the folders that you choose to the list. You can also type a full path and press Enter, or paste several paths, one on each line. The cross beside a folder takes it off the list.
 
 To change a project, choose the pencil beside its name in the sidebar. A terminal stays in the project while the project lists its folder. When you remove the folder, the terminal moves to **Scratch** and keeps running. You can rename a project while one of its folders is missing. Task cards keep the project name that they were saved with.
 

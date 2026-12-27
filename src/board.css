@@ -417,6 +417,8 @@
 }
 .step {
   position: absolute;
+  /* A card comes into view with the button after it. */
+  scroll-margin-inline: 48px;
 }
 .step-after {
   display: none;
@@ -875,14 +877,41 @@
   accent-color: var(--accent);
 }
 .editor-bar {
+  container-type: inline-size;
   position: sticky;
   bottom: -18px;
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: auto -18px -18px;
   padding: 12px 18px;
   border-top: 1px solid var(--edge);
   background: var(--bar);
+}
+.task-board .editor-bar button {
+  flex: none;
+  padding-inline: 8px;
+}
+.editor-bar kbd {
+  margin-left: 5px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+}
+.editor-bar .primary kbd {
+  color: inherit;
+}
+/* The keys show where the three buttons leave room for them. The names of
+   the keys on Windows are longer. The tooltips always have them. */
+@container (max-width: 360px) {
+  .editor-bar kbd {
+    display: none;
+  }
+}
+@container (max-width: 470px) {
+  :root:not([data-platform="mac"]) .editor-bar kbd {
+    display: none;
+  }
 }
 
 /* In a narrow window the flow becomes a list that says what follows what,

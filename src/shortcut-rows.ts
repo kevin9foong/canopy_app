@@ -1,6 +1,12 @@
 import type { CommandId } from "./commands";
 
-export type Row = CommandId | { label: string; mac: string; other: string };
+type Fixed = { label: string; mac: string; other: string };
+export type Row = CommandId | Fixed;
+/** The keys of the form of a task. Its buttons show them too. */
+export const taskKeys = {
+  save: { label: "Save task", mac: "⌘↩", other: "Ctrl+Enter" },
+  next: { label: "Save and add next", mac: "⇧⌘↩", other: "Ctrl+Shift+Enter" },
+} satisfies Record<string, Fixed>;
 /** The rows of Keyboard shortcuts, by group. The guide lists the same rows. */
 export const rows: Record<string, Row[]> = {
   Workspace: [
@@ -22,6 +28,11 @@ export const rows: Record<string, Row[]> = {
     "app.quit",
     "settings.open",
     "help.shortcuts",
+  ],
+  Tasks: [
+    { label: "New task on the page of tasks", mac: "N", other: "N" },
+    taskKeys.save,
+    taskKeys.next,
   ],
   Panes: [
     "pane.menu",

@@ -270,5 +270,88 @@ export async function taskForm(page, origin, capture) {
   assert.equal(await folder.inputValue(), "~");
   await capture("task-folder-home");
   await button("Cancel", form).click();
+
+  // A person writes a chain without a pointer. Each new form starts after the
+  // task before it, with the same agent and folder, and that task is in view.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  const goals = ["Read", "Plan", "Build", "Test", "Review"].map(
+    (verb) => verb + " the notes of the last meeting",
+  );
+  const inView = (name) =>
+    page.waitForFunction((name) => {
+      const node = document.querySelector(`[aria-label="${name}"]`);
+      const { x, y, width, height } = node.getBoundingClientRect();
+      const shown = document.elementFromPoint(x + width / 2, y + height / 2);
+      return node.contains(shown);
+    }, name);
+  const empty = () =>
+    page.waitForFunction(() => {
+      const node = document.activeElement;
+      return node.matches(".side textarea") && node.value === "";
+    });
+  await page.keyboard.press("n");
+  await form.getByText("Codex", { exact: true }).click();
+  await folder.fill("/work/notes");
+  await prompt.focus();
+  for (const goal of goals.slice(0, -1)) {
+    await page.keyboard.type(goal);
+    await page.keyboard.press("Meta+Shift+Enter");
+    await inView(goal + ", not started");
+    await inView("Add a task after " + goal);
+    await empty();
+  }
+  await capture("task-form-next");
+  await page.keyboard.type(goals.at(-1));
+  await page.keyboard.press("Meta+Enter");
+  await panel(goals.at(-1)).waitFor();
+  const lastCard = button(goals.at(-1) + ", not started");
+  await lastCard.and(page.locator(":focus")).waitFor();
+  await inView("Add a task after " + goals.at(-1));
+  const chain = () =>
+    page.evaluate(() =>
+      window.agents
+        .tasks()
+        .map((id) => ({ id, ...window.agents.saved(id) }))
+        .filter((task) => task.project === "Notes")
+        .map(({ id, title, dependencies, provider, cwd }) =>
+          [id, title, dependencies, provider, cwd].join(" | "),
+        ),
+    );
+  const [first] = (await chain())[0].split(" | ").map(Number);
+  assert.deepEqual(
+    await chain(),
+    goals.map((goal, index) =>
+      [
+        first + index,
+        goal,
+        index ? first + index - 1 : "",
+        "codex",
+        "/work/notes",
+      ].join(" | "),
+    ),
+  );
+
+  // Edit goes on at the end of the prompt, and the task has the keyboard again.
+  await button("Edit", panel(goals.at(-1))).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Keep it short");
+  await page.keyboard.press("Meta+Enter");
+  await panel("Edit task").waitFor({ state: "detached" });
+  await lastCard.and(page.locator(":focus")).waitFor();
+  assert.equal(
+    await page.evaluate((id) => window.agents.saved(id).instruction, first + 4),
+    goals.at(-1) + "\nKeep it short",
+  );
+
+  // The buttons do the same, and say so when the task joins a run.
+  await button("Run 5 tasks", tasks.locator(".board-tools")).click();
+  await button("Add a task after " + goals.at(-1)).click();
+  await button("Add and run", form).waitFor();
+  await prompt.fill("Send the notes");
+  await button("Run and add next", form).click();
+  await button("Send the notes, up next").waitFor();
+  await empty();
+  await page.keyboard.press("Escape");
+  await panel("Send the notes").waitFor();
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

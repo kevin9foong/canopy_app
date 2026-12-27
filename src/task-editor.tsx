@@ -5,6 +5,7 @@ import { before, followers } from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
+import { taskKeys } from "./shortcut-rows";
 import { agentName } from "./task-panel";
 import {
   Thumbnails,
@@ -113,7 +114,8 @@ export type EditorProps = {
   listFolders?: ListFolders;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
-  save: (draft: DraftV1) => Promise<void>;
+  /** With `next`, a new form for the task after this one takes its place. */
+  save: (draft: DraftV1, next: boolean) => Promise<void>;
   cancel: () => void;
   changed: (dirty: boolean) => void;
 };
@@ -190,7 +192,12 @@ export function TaskEditor({
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
   ].filter(Boolean);
 
-  useLayoutEffect(() => prompt.current?.focus(), []);
+  // A person who changes a prompt mostly adds to it.
+  useLayoutEffect(() => {
+    const field = prompt.current!;
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.focus();
+  }, []);
 
   const checked = useRef(0);
   function uncheckFolder() {
@@ -304,7 +311,7 @@ export function TaskEditor({
       cwd.current?.focus();
     }
   }
-  async function submit() {
+  async function submit(next = false) {
     if (busy || adding || picking) return;
     const draft = read();
     if (!draft.instruction.trim()) {
@@ -319,7 +326,7 @@ export function TaskEditor({
     setBusy(true);
     setError("");
     try {
-      await save(draft);
+      await save(draft, next);
       checkpoint?.(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -327,6 +334,11 @@ export function TaskEditor({
     }
   }
   const title = card ? "Edit task" : "New task";
+  const runs = !card && joins(picked);
+  const saveLabel = runs ? "Add and run" : taskKeys.save.label;
+  const nextLabel = runs ? "Run and add next" : taskKeys.next.label;
+  const platform = currentPlatform();
+  const wait = busy || adding > 0 || picking;
   return (
     <aside className="side" aria-label={title}>
       <header className="side-head">
@@ -347,7 +359,7 @@ export function TaskEditor({
             !event.nativeEvent.isComposing
           ) {
             event.preventDefault();
-            void submit();
+            if (!event.repeat) void submit(event.shiftKey);
           }
         }}
       >
@@ -496,9 +508,26 @@ export function TaskEditor({
           <button
             type="submit"
             className="primary"
-            disabled={busy || adding > 0 || picking}
+            aria-keyshortcuts={
+              platform === "mac" ? "Meta+Enter" : "Control+Enter"
+            }
+            title={`${saveLabel} (${taskKeys.save[platform]})`}
+            disabled={wait}
           >
-            {!card && joins(picked) ? "Add and run" : "Save task"}
+            {saveLabel}
+            <kbd aria-hidden="true">{taskKeys.save[platform]}</kbd>
+          </button>
+          <button
+            type="button"
+            aria-keyshortcuts={
+              platform === "mac" ? "Meta+Shift+Enter" : "Control+Shift+Enter"
+            }
+            title={`${nextLabel} (${taskKeys.next[platform]})`}
+            disabled={wait}
+            onClick={() => void submit(true)}
+          >
+            {nextLabel}
+            <kbd aria-hidden="true">{taskKeys.next[platform]}</kbd>
           </button>
           <button type="button" disabled={busy} onClick={cancel}>
             Cancel

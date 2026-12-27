@@ -416,7 +416,9 @@ export function Board({
   function checkpoint(draft: DraftV1 | null) {
     if (!control || !edit) return;
     const { token, card } = edit;
-    const mine = ++version.current;
+    // A removal is about a form that is done. The next one can be open by then,
+    // and its backup still counts as the latest.
+    const mine = draft ? ++version.current : version.current;
     saves.current = saves.current
       .then(async () => {
         if (!draft) {
@@ -474,16 +476,20 @@ export function Board({
     },
     [edit],
   );
+  /** Makes this change, then brings the task into view. */
+  function bring(id: number | undefined, change: () => void) {
+    flushSync(change);
+    const task = dialog.current!.querySelector(`[data-task="${id}"]`);
+    task?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return task;
+  }
   function show(id: number) {
     if (held()) return;
-    flushSync(() => {
+    bring(id, () => {
       setEdit(undefined);
       setSelected(id);
       if (settledIds.includes(id)) setShowSettled(true);
     });
-    dialog
-      .current!.querySelector(`[data-task="${id}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   const add = useCallback(
     (after: number) => openEditor({ after }),
@@ -508,7 +514,7 @@ export function Board({
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
     );
 
-  async function save(draft: DraftV1) {
+  async function save(draft: DraftV1, next: boolean) {
     const card = edit?.card;
     const known = new Set(cards?.map((c) => c.id));
     const result = await request({
@@ -518,9 +524,13 @@ export function Board({
       draft,
     });
     const id = card?.id ?? result.find((c) => !known.has(c.id))?.id;
-    setCards(result);
-    setSelected(id);
-    closeEditor();
+    const task = bring(id, () => {
+      setCards(result);
+      setSelected(id);
+      closeEditor();
+      if (next) openEditor({ after: id });
+    });
+    if (!next) task?.querySelector<HTMLElement>(".step-card")?.focus();
     // A new task after one that already runs is part of that run.
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }

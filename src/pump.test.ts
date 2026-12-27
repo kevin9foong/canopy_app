@@ -170,7 +170,7 @@ test("wait after four unchanged reads and acknowledge output only after draw", a
         drawing.release();
         await rendered.pending;
       }
-      drawn.push(bytes);
+      drawn.push([...bytes]);
     },
     () => true,
     sleep,

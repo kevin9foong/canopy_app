@@ -10,18 +10,17 @@ export function installTiming(target = window) {
     const sample = active;
     if (!sample || options?.method !== "POST") return result;
     const { data, elapsed } = sample;
-    if (
-      url !== "http://ipc.localhost/session_terminal" &&
-      url !== "http://ipc.localhost/pane_action"
-    )
-      return result;
+    const command = ["session_terminal", "session_output", "pane_action"].find(
+      (name) => url === "http://ipc.localhost/" + name,
+    );
+    if (!command) return result;
     let payload;
     try {
       payload = JSON.parse(options.body);
     } catch {
       return result;
     }
-    if (url === "http://ipc.localhost/pane_action") {
+    if (command === "pane_action") {
       if (payload?.action?.kind !== "select" || payload.action.id !== sample.id)
         return result;
       data.switchStart ??= elapsed();
@@ -35,7 +34,7 @@ export function installTiming(target = window) {
       return result;
     }
     if (payload?.id !== sample.id) return result;
-    const kind = payload.request?.kind;
+    const kind = command === "session_output" ? "read" : payload.request?.kind;
     if (kind === "input") data.inputStart ??= elapsed();
     if (kind === "read") data.readCount++;
     result.then(
@@ -43,25 +42,28 @@ export function installTiming(target = window) {
         if (active !== sample || response.ok === false) return;
         if (kind === "input") data.inputAck ??= elapsed();
         if (kind !== "read" || !Object.isExtensible(response)) return;
-        const parse = response.json;
-        response.json = function () {
+        const parse = response.arrayBuffer;
+        response.arrayBuffer = function () {
           const pending = parse.apply(this, arguments);
           pending.then(
-            (reply) => {
-              if (active !== sample || reply?.kind !== "frame") return;
-              if (reply.reset) {
+            (packed) => {
+              // See ReplyV1::packed in src/session.rs.
+              const [kind] = new Uint8Array(packed, 0, 1);
+              if (active !== sample || kind === 2) return;
+              const output = new Uint8Array(packed, 9);
+              if (kind === 1) {
                 sample.index = 0;
                 data.resetCount++;
                 data.firstReset ??= elapsed();
               }
-              if (reply.bytes?.length) {
+              if (output.length) {
                 data.firstOutput ??= elapsed();
                 if (
                   sample.pattern &&
                   data.echoFrame === undefined &&
                   data.inputStart !== null
                 ) {
-                  for (const byte of reply.bytes) {
+                  for (const byte of output) {
                     if (byte === sample.pattern.charCodeAt(sample.index))
                       sample.index++;
                     else sample.index = byte === 69 ? 1 : 0;

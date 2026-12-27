@@ -48,6 +48,50 @@ pub enum ReplyV1 {
     Ok,
 }
 
+impl ReplyV1 {
+    /// A reply to a read as bytes, for `unpackReply` in src/output.ts: one
+    /// byte for the kind, the rows, the columns and the sequence number with
+    /// the low byte first, and then the output. As JSON each byte of the
+    /// output is a number in text, which the page has to parse.
+    pub fn packed(self) -> Vec<u8> {
+        let ReplyV1::Frame {
+            seq,
+            rows,
+            cols,
+            reset,
+            bytes,
+        } = self
+        else {
+            return vec![2];
+        };
+        let mut packed = Vec::with_capacity(9 + bytes.len());
+        packed.push(reset.into());
+        packed.extend(rows.to_le_bytes());
+        packed.extend(cols.to_le_bytes());
+        packed.extend(seq.to_le_bytes());
+        packed.extend(bytes);
+        packed
+    }
+}
+
+// src/output.test.ts reads the same bytes.
+#[test]
+fn a_packed_frame_has_its_numbers_before_its_output() {
+    let frame = |reset| ReplyV1::Frame {
+        seq: 0x0403_0201,
+        rows: 40,
+        cols: 300,
+        reset,
+        bytes: b"hi\xff".to_vec(),
+    };
+    assert_eq!(
+        frame(false).packed(),
+        [0, 40, 0, 44, 1, 1, 2, 3, 4, 104, 105, 255]
+    );
+    assert_eq!(frame(true).packed()[0], 1);
+    assert_eq!(ReplyV1::Ended.packed(), [2]);
+}
+
 #[test]
 fn bindings_match() {
     let source = format!(
@@ -67,6 +111,12 @@ fn bindings_match() {
 }
 
 const LIMIT: usize = 65536;
+// The output that a pane has not read yet stays up to this much. A pane that
+// falls further behind gets a snapshot, which takes as long to send and draw
+// as this. With less, a program that draws a large screen many times a second
+// passes the limit while a snapshot is on its way, and the pane then gets
+// nothing but snapshots.
+const UNREAD: usize = HISTORY_BYTES;
 // A pane gets no more of the output than this in one frame.
 const FRAME: usize = 4 * LIMIT;
 // A picture that the pane has not read stays, with the output after it, up
@@ -75,7 +125,7 @@ const FRAME: usize = 4 * LIMIT;
 #[cfg(not(test))]
 const PICTURES: usize = 32 * 1024 * 1024;
 #[cfg(test)]
-const PICTURES: usize = 16 * LIMIT;
+const PICTURES: usize = 2 * UNREAD;
 const HISTORY_ROWS: usize = 10_000;
 const HISTORY_BYTES: usize = 1024 * 1024;
 
@@ -502,8 +552,9 @@ impl Grid {
         let unread = self.seq.wrapping_sub(self.read) as usize;
         // The picture waits while no more text follows it than a session
         // keeps of text alone.
-        self.held &= unread <= PICTURES && self.pictures.since <= LIMIT;
-        let keep = if self.held { unread.max(LIMIT) } else { LIMIT };
+        self.held &= unread <= PICTURES && self.pictures.since <= UNREAD;
+        let waits = self.held || (self.seen && unread <= UNREAD);
+        let keep = if waits { unread.max(LIMIT) } else { LIMIT };
         self.tail.drain(..self.tail.len().saturating_sub(keep));
         // The room that a picture took goes back.
         if self.tail.len() <= LIMIT && self.tail.capacity() > 4 * LIMIT {
@@ -695,8 +746,11 @@ impl OutputWatch {
 
 fn publish_output(grid: std::sync::MutexGuard<'_, Grid>, watch: &OutputWatch) {
     watch.publish(&grid);
+    // A benchmark must not pay for the search of these markers.
     #[cfg(debug_assertions)]
-    if let Some(dir) = std::env::var_os("CANOPY_TEST") {
+    if let Some(dir) =
+        std::env::var_os("CANOPY_TEST").filter(|_| std::env::var_os("CANOPY_PROBE").is_none())
+    {
         let contents = grid.parser.screen().contents();
         drop(grid);
         for i in 1..=3 {
@@ -1324,9 +1378,15 @@ fn snapshot_then_deltas_and_overflow() {
     assert_eq!(copy.screen().contents(), "one\ntwo");
     g.push(b"!");
     assert!(matches!(g.read(Some(seq)),ReplyV1::Frame{reset:false,bytes,..} if bytes==b"!"));
-    for _ in 0..9 {
+    let seq = g.seq;
+    // Output that the pane has not read stays, up to a limit.
+    for _ in 0..UNREAD / 8192 - 1 {
         g.push(&[b'x'; 8192]);
     }
+    let (kept, reset, _) = read_all(&mut g, seq);
+    assert!(!reset && kept.len() == UNREAD - 8192);
+    let seq = g.seq;
+    g.push(&vec![b'x'; UNREAD + 1]);
     assert_eq!(g.tail.len(), LIMIT);
     assert!(matches!(
         g.read(Some(seq)),
@@ -1392,7 +1452,7 @@ fn a_picture_waits_for_the_pane_to_read_it() {
             assert!(largest <= FRAME);
             // Once the pane has read it, the session keeps the usual amount
             // and gives the room back.
-            g.push(&vec![b'x'; 2 * LIMIT]);
+            g.push(&vec![b'x'; UNREAD + 1]);
             assert_eq!(g.tail.len(), LIMIT);
             assert!(g.tail.capacity() <= 4 * LIMIT);
         }
@@ -1428,7 +1488,7 @@ fn a_picture_waits_for_a_pane_that_reads_as_fast_as_it_comes() {
         );
         assert!(read == sent);
         // After the end of the picture, output is kept as before.
-        g.push(&vec![b'x'; 2 * LIMIT]);
+        g.push(&vec![b'x'; UNREAD + 1]);
         assert_eq!(g.tail.len(), LIMIT);
     }
 }
@@ -1459,7 +1519,7 @@ fn a_picture_in_parts_waits_for_the_pane_to_read_it() {
         read.extend(more);
         assert!(!reset, "the pane got a snapshot in place of the picture");
         assert!(read == sent);
-        g.push(&vec![b'x'; 2 * LIMIT]);
+        g.push(&vec![b'x'; UNREAD + 1]);
         assert_eq!(g.tail.len(), LIMIT);
     }
 }
@@ -1483,13 +1543,13 @@ fn a_picture_waits_no_longer_than_it_is_of_use() {
     let (mut g, seq) = start();
     picture(&mut g, 100);
     g.push(b"\x07");
-    g.push(&vec![b'x'; LIMIT]);
+    g.push(&vec![b'x'; UNREAD]);
     assert!(!read_all(&mut g, seq).1);
     let (mut g, seq) = start();
     picture(&mut g, 100);
     g.push(b"\x07");
     for _ in 0..3 {
-        g.push(&vec![b'x'; LIMIT / 2]);
+        g.push(&vec![b'x'; UNREAD / 2]);
     }
     assert_eq!(g.tail.len(), LIMIT);
     assert!(read_all(&mut g, seq).1);
@@ -1497,13 +1557,13 @@ fn a_picture_waits_no_longer_than_it_is_of_use() {
     // The pane got a snapshot in the middle of a picture. The terminal
     // drops the rest of that picture, so the session does not keep it.
     let (mut g, seq) = start();
-    g.push(&vec![b'x'; LIMIT + 1]);
+    g.push(&vec![b'x'; UNREAD + 1]);
     picture(&mut g, 2 * LIMIT);
     assert!(matches!(
         g.read(Some(seq)),
         ReplyV1::Frame { reset: true, .. }
     ));
-    g.push(&vec![b'A'; 4 * LIMIT]);
+    g.push(&vec![b'A'; UNREAD + 1]);
     assert_eq!(g.tail.len(), LIMIT);
 
     // No pane has read the session yet. Its first read is a snapshot.
@@ -1516,7 +1576,7 @@ fn a_picture_waits_no_longer_than_it_is_of_use() {
     picture(&mut g, 100);
     g.push(b"\x18\r\n$ ");
     assert!(!read_all(&mut g, seq).1);
-    g.push(&vec![b'x'; 2 * LIMIT]);
+    g.push(&vec![b'x'; UNREAD + 1]);
     assert_eq!(g.tail.len(), LIMIT);
 
     // A long sixel start that comes in two pieces.
@@ -1554,7 +1614,7 @@ fn a_picture_does_not_wait_for_a_pane_that_is_far_behind() {
     let ReplyV1::Frame { seq, .. } = g.read(None) else {
         panic!()
     };
-    g.push(&vec![b'x'; LIMIT + 1]);
+    g.push(&vec![b'x'; UNREAD + 1]);
     g.push(b"\x1b]1337;File=inline=1;size=9:");
     g.push(&vec![b'A'; 2 * LIMIT]);
     assert_eq!(g.tail.len(), LIMIT);
@@ -1581,7 +1641,7 @@ fn a_picture_does_not_wait_for_a_pane_that_is_far_behind() {
         panic!()
     };
     g.push(b"\x1b]0;title\x07\x1b[1mbold\x1bP+q544e\x1b\\");
-    g.push(&vec![b'x'; 2 * LIMIT]);
+    g.push(&vec![b'x'; UNREAD + 1]);
     assert_eq!(g.tail.len(), LIMIT);
     assert!(read_all(&mut g, seq).1);
 }
@@ -1741,6 +1801,8 @@ mod scrollback {
             grid.push(line.as_bytes());
             live.process(line.as_bytes());
         }
+        // The pane falls behind. NULs do not move the cursor.
+        grid.push(&vec![0; UNREAD]);
         grid.push(b"> \x1b[36m");
         live.process(b"> \x1b[36m");
         let (view, _) = reset_view(&mut grid, Some(stale));
@@ -1851,7 +1913,7 @@ fn mouse_modes_survive_reattach_and_gap_on_both_screens() {
     };
 
     // NULs force a sequence gap without moving the cursor or changing modes.
-    let gap = vec![0; LIMIT + 1];
+    let gap = vec![0; UNREAD + 1];
     let drag = Mode::ButtonMotion;
     let sgr = Encoding::Sgr;
     let off = Mode::None;

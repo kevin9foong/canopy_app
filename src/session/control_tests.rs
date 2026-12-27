@@ -236,9 +236,7 @@ fn overflow_mid_control_discards_payload_but_live_deltas_are_exact() {
             panic!()
         };
         assert_eq!(bytes, start);
-        for _ in 0..9 {
-            grid.push(&[b'x'; 8192]);
-        }
+        grid.push(&vec![b'x'; UNREAD + 1]);
         let ReplyV1::Frame {
             seq,
             bytes,

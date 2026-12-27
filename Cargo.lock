@@ -242,6 +242,8 @@ dependencies = [
  "canopy-orchestration",
  "canopy-scheduler",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "portable-pty",
  "rfd",
  "serde",

@@ -59,6 +59,7 @@ export async function settings(page, origin, capture) {
     fontSize: 16,
     cursor: "bar",
     cursorBlink: false,
+    gpu: false,
     optionIsMeta: true,
     screenReader: false,
   });
@@ -82,7 +83,7 @@ export async function settings(page, origin, capture) {
   const blink = dialog.getByRole("switch", { name: "Blink the cursor" });
   assert.equal(await blink.isChecked(), true);
   assert.equal(await dialog.getByRole("checkbox").count(), 0);
-  assert.equal(await dialog.getByRole("switch").count(), 3);
+  assert.equal(await dialog.getByRole("switch").count(), 4);
   const rights = await dialog.evaluate((node) =>
     [
       ...node.querySelectorAll('[role="switch"], .settings-stepper, select'),

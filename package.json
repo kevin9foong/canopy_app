@@ -16,6 +16,7 @@
     "@xterm/addon-image": "0.9",
     "@xterm/addon-unicode11": "0.9",
     "@xterm/addon-web-links": "0.12",
+    "@xterm/addon-webgl": "0.19",
     "marked": "18",
     "mermaid": "13.0.0",
     "react": "19",

@@ -38,6 +38,16 @@ On a Mac use Node 24, npm, stable Rust with rustfmt and Clippy, Xcode command li
 
 The Mac test uses a fresh profile, Bash with startup files disabled, a working directory containing a space and a debug-only marker observer. It expects three view destruction and reattachment cycles with the same PID, ordered output, fresh input and explicit Quit. The killed-shell control must reopen ended with no replacement. Windows-only production controls, concurrency, benchmarks and installed Codex probes need separate Mac coverage. The macOS implementation targets the shell group and foreground PTY job on Quit. Separate background process groups can survive. Mac tests remain unverified until run on a native host.
 
+### Terminal drawing and output on macOS
+
+`src/gpu.ts` draws the terminals with WebGL, which WebKit runs on Metal. A page can have 16 WebGL contexts, so at most 12 panes hold one, and the others use the DOM renderer. Of the panes out of view, only the last two keep a context, without its pictures. Each context has its own copy of the glyphs drawn so far, which can take 60 MB. The DOM renderer also takes over when WebGL fails. Windows always uses the DOM renderer, which its desktop scenarios read. For the same reason the browser scenarios use it, unless the fixture URL has `?gpu`.
+
+`src/webkit.rs` turns off the WebKit preference that holds a page near 60 frames a second. The preference is private, so the code looks for it by name and does nothing when it is absent.
+
+The page reads output through `session_output`, which answers with bytes. `ReplyV1::packed` in `src/session.rs` writes them and `src/output.ts` reads them. A pane can fall 1 MiB behind before it gets a full copy of its screen in place of the output that it missed. Both apply to Windows too.
+
+Run `node tests/mac-performance.mjs --exe OLD --exe NEW` to compare two builds in their real webview. The head of the file gives the build command. The windows stay behind the others and never take the keyboard. Use `--phases` to choose from idle, busy, flood, scroll, screen and tabs, and `--out` to save the results.
+
 ## Multiple terminals on Windows
 
 Use the plus button or Ctrl+Shift+T to open another shell. A new shell or a split starts in the folder of the pane it comes from when Canopy knows that folder: on macOS always, and on Windows when the shell reports it with OSC 7 or OSC 9;9. Otherwise it starts with the original launch settings. A project pane stays inside its project folder. Each shell can change directories independently. Use Ctrl+PageUp and Ctrl+PageDown or the sidebar to switch. The left footer button toggles the sidebar. Closing the native window detaches all shells. Reopening selects the last active one. Quit ends the runtime and its shells. This increment allows 32 entries per runtime, including ended shells. The active terminal reattaches from its grid when selected. View-local scrollback and selection do not survive a switch.

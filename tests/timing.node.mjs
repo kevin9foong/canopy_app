@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { installTiming } from "./timing.mjs";
 
-const url = "http://ipc.localhost/session_terminal";
+const base = "http://ipc.localhost/";
+const url = base + "session_terminal";
 const input = { kind: "input", data: "synthetic input" };
-const read = { kind: "read", after: 3 };
+const read = { after: 3 };
+// A frame as ReplyV1::packed in src/session.rs writes it.
+const packed = (bytes, reset = false) =>
+  Uint8Array.from([reset ? 1 : 0, 30, 0, 100, 0, 9, 0, 0, 0, ...bytes]);
 const empty = {
   inputStart: null,
   inputAck: null,
@@ -24,16 +28,19 @@ function fixture() {
   const target = { performance: { now: () => now }, fetch };
   const trace = installTiming(target);
   function send(request, id = "pane") {
-    return target.fetch(url, {
-      method: "POST",
-      body: JSON.stringify({ id, request }),
-    });
+    const options = (body) => ({ method: "POST", body: JSON.stringify(body) });
+    return request === read
+      ? target.fetch(base + "session_output", options({ id, ...read }))
+      : target.fetch(url, options({ id, request }));
   }
   async function frame(bytes, reset = false, id = "pane") {
     const response = send(read, id);
-    const value = { kind: "frame", bytes, reset };
-    calls.at(-1).resolve(Response.json(value));
-    assert.deepEqual(await (await response).json(), value);
+    const value = packed(bytes, reset);
+    calls.at(-1).resolve(new Response(value));
+    assert.deepEqual(
+      new Uint8Array(await (await response).arrayBuffer()),
+      value,
+    );
   }
   trace.begin("pane");
   return {
@@ -61,12 +68,10 @@ test("measure fetch acknowledgement and first parsed output without recording te
   await frame([1], true, "other");
   await frame([]);
   const pending = send(read);
-  calls
-    .at(-1)
-    .resolve(Response.json({ kind: "frame", bytes: [65], reset: false }));
+  calls.at(-1).resolve(new Response(packed([65])));
   const response = await pending;
   tick(5);
-  assert.deepEqual((await response.json()).bytes, [65]);
+  assert.equal(new Uint8Array(await response.arrayBuffer()).at(-1), 65);
   tick(3);
   await frame([66], true);
   assert.deepEqual(trace.finish(), {
@@ -83,13 +88,13 @@ test("late acknowledgements and frame parsing cannot enter a new sample for the 
   const { trace, calls, send, tick } = fixture();
   const ack = send(input);
   const pending = send(read);
-  calls[1].resolve(Response.json({ kind: "frame", bytes: [1], reset: true }));
+  calls[1].resolve(new Response(packed([1], true)));
   const response = await pending;
   tick(5);
   trace.begin("pane");
   calls[0].resolve(Response.json(null));
   await ack;
-  await response.json();
+  await response.arrayBuffer();
   assert.deepEqual(trace.finish(), empty);
 });
 
@@ -100,9 +105,9 @@ test("disposing restores fetch while pending reads still reach the caller", asyn
   const before = { ...sample };
   trace.dispose();
   assert.equal(target.fetch, fetch);
-  const value = { kind: "frame", bytes: [7], reset: true };
-  calls[0].resolve(Response.json(value));
-  assert.deepEqual(await (await pending).json(), value);
+  const value = packed([7], true);
+  calls[0].resolve(new Response(value));
+  assert.deepEqual(new Uint8Array(await (await pending).arrayBuffer()), value);
   assert.deepEqual(sample, before);
 });
 

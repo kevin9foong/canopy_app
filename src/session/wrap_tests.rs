@@ -123,7 +123,7 @@ fn colored_history_wraps_across_viewport_after_reset_and_overflow() {
     let mut grid = wrapped_grid();
     let (view, seq) = reset(&mut grid, None);
     compare(&grid, &view, &[false, true, true]);
-    grid.push(&vec![0; LIMIT + 1]);
+    grid.push(&vec![0; UNREAD + 1]);
     let (view, _) = reset(&mut grid, Some(seq));
     compare(&grid, &view, &[false, true, true]);
 }

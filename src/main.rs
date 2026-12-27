@@ -25,6 +25,8 @@ mod storage;
 mod titles;
 mod update;
 mod usage;
+#[cfg(target_os = "macos")]
+mod webkit;
 use layout::{ActionV1, WindowStateV1};
 use projects::{ProjectActionV1, ProjectsV1};
 use recovery::Recovery;
@@ -35,6 +37,12 @@ use registry::Registry;
 use session::{ReplyV1, RequestV1};
 use std::{fs, path::PathBuf, thread, time::Duration};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+
+/// A benchmark measures this app while a person works in another one.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn probed() -> bool {
+    std::env::var_os("CANOPY_PROBE").is_some()
+}
 
 #[cfg(debug_assertions)]
 fn notify(name: &str) {
@@ -646,6 +654,22 @@ async fn session_terminal(
     reply.map_err(|e| e.to_string())
 }
 
+/// Reads the output of a pane, like a read through `session_terminal`, and
+/// answers with bytes.
+#[tauri::command]
+async fn session_output(
+    window: tauri::WebviewWindow,
+    id: u32,
+    after: Option<u32>,
+) -> Result<tauri::ipc::Response, String> {
+    let owner = authorize(&window)?;
+    window
+        .state::<Registry>()
+        .route(owner, id, RequestV1::Read { after })
+        .map(|reply| tauri::ipc::Response::new(reply.packed()))
+        .map_err(|e| e.to_string())
+}
+
 /// Save the workspace before the app ends.
 fn save_workspace(app: &tauri::AppHandle) -> Result<(), String> {
     if app
@@ -684,15 +708,18 @@ async fn terminal(
 
 #[cfg(all(target_os = "macos", debug_assertions))]
 fn observe_fixture(app: tauri::AppHandle) {
+    // A benchmark supplies its own probe. It starts on the first run and
+    // gives its result to a later one.
+    let probe = std::env::var_os("CANOPY_PROBE").map(|path| fs::read_to_string(path).unwrap());
+    let script = probe.unwrap_or_else(|| include_str!("../tests/mac-observation.js").to_owned());
     thread::spawn(move || loop {
         thread::sleep(Duration::from_millis(100));
         if let Some(window) = app.get_webview_window("main") {
-            let _ =
-                window.eval_with_callback(include_str!("../tests/mac-observation.js"), |json| {
-                    if json.starts_with('{') {
-                        println!("CANOPY_OBSERVATION {json}");
-                    }
-                });
+            let _ = window.eval_with_callback(script.as_str(), |json| {
+                if json.starts_with('{') {
+                    println!("CANOPY_OBSERVATION {json}");
+                }
+            });
         }
     });
 }
@@ -717,6 +744,9 @@ fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()
         window.unminimize()?;
         return if focus { window.set_focus() } else { Ok(()) };
     }
+    // The window of a benchmark stays out of the way of the person.
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let focus = focus && !probed();
     let recovery = app.state::<Recovery>();
     let placement = recovery.placement(app, id);
     // A tear-off must not activate until pane_ready accepts the transfer.
@@ -743,7 +773,19 @@ fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()
         .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
     #[cfg(all(target_os = "macos", debug_assertions))]
     let builder = builder.incognito(std::env::var_os("CANOPY_TEST").is_some());
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let builder = builder.focusable(!probed());
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    if let Err(e) = webkit::follow_display(&window) {
+        eprintln!("The page keeps its frame rate: {e}");
+    }
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    if probed() {
+        webkit::draw_when_covered(&window)?;
+        window.set_ignore_cursor_events(true)?;
+        window.set_always_on_bottom(true)?;
+    }
     if let Some(bounds) = placement.or_else(|| Recovery::initial_placement(&window)) {
         if let Err(e) = Recovery::place(&window, bounds) {
             eprintln!("Could not place window: {e}");
@@ -824,7 +866,10 @@ fn run() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     launch::install_zsh_marks(&profile);
     let (recovery, registry) = Recovery::load(&profile)?;
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let builder = builder.activate_ignoring_other_apps(!probed());
+    builder
         .manage(queue::Runner::default())
         .manage(drops::Drops::default())
         .manage(quit::Quits::<tauri::ipc::Channel<bool>>::default())
@@ -835,6 +880,7 @@ fn run() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             terminal,
             session_terminal,
+            session_output,
             wait_output,
             watch_drops,
             watch_quit,
@@ -878,6 +924,10 @@ fn run() -> anyhow::Result<()> {
             update::register(app.handle())?;
             #[cfg(target_os = "macos")]
             menu_bar(app.handle())?;
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            if probed() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             show(app.handle())?;
             #[cfg(all(target_os = "macos", debug_assertions))]
             if std::env::var_os("CANOPY_TEST").is_some()

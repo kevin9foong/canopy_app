@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
 import { Terminal } from "@xterm/xterm";
+import { gpuRenderer } from "./gpu";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
@@ -122,8 +123,10 @@ export function App({
   const [result, setResult] = useState("");
   const inView = useRef(shown);
   const comeBack = useRef<(() => void) | undefined>(undefined);
+  const seen = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     inView.current = shown;
+    seen.current?.();
     if (shown) comeBack.current?.();
   }, [shown]);
   useLayoutEffect(() => {
@@ -297,6 +300,8 @@ export function App({
       settingsSize = settings.fontSize;
       Object.assign(term.options, options);
       applyPalette();
+      // Also in a pane that is not in view, which has no size to measure.
+      gpu.update();
       resize();
     };
     window.addEventListener(settingsEvent, applySettings);
@@ -482,17 +487,29 @@ export function App({
     };
     let resizes = Promise.resolve();
     const measure = document.createElement("canvas").getContext("2d");
+    const glyph = () => {
+      if (measure)
+        measure.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
+      return measure?.measureText("W");
+    };
+    const gpu = gpuRenderer(term, {
+      wanted: () => mac && loadSettings().gpu,
+      inView: () => inView.current,
+      glyphWidth: () => glyph()?.width ?? 0,
+      changed: () => resize(),
+    });
     const resize = () => {
       // A pane that is not in view has no size. Its grid stays as it is.
       if (!node.isConnected || !node.clientWidth || !node.clientHeight) return;
+      gpu.update();
       const d = fit.proposeDimensions();
       if (!active || !ready || !d) return;
       // FitAddon divides a rounded canvas by the previous grid size. Near
       // a cell boundary the same pane could gain a column after zoom.
       // Use the DOM renderer's unrounded glyph metrics and 14px scrollbar.
-      if (measure) {
-        measure.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
-        const metrics = measure.measureText("W");
+      // The cells of the GPU renderer are exact.
+      const metrics = gpu.active ? undefined : glyph();
+      if (metrics) {
         const height =
           metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
         const row = Math.floor(
@@ -665,6 +682,13 @@ export function App({
     node.addEventListener("keydown", onShortcut, true);
     const observer = new ResizeObserver(resize);
     observer.observe(node);
+    seen.current = () => {
+      if (!inView.current) return gpu.hide();
+      // A pane that comes in view can get the GPU, and its cells change.
+      if (gpu.update()) resize();
+      // A canvas that was out of the page can come back empty.
+      if (gpu.active) term.refresh(0, term.rows - 1);
+    };
     const utf8 = new TerminalUtf8();
     void pump(
       client,
@@ -746,6 +770,7 @@ export function App({
       if (focusTerminal) focusTerminal.current = null;
       if (typing) typing.current = null;
       observer.disconnect();
+      seen.current = undefined;
       window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
@@ -762,6 +787,7 @@ export function App({
       window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
       applyReader.current = null;
+      gpu.dispose();
       term.dispose();
     };
   }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);

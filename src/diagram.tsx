@@ -104,6 +104,7 @@ export const diagramPicture = ({
   url,
   name: `${kind} diagram`,
   width,
+  across: /^\s*(?:flowchart|graph)\s+LR\b/m.test(source),
   diagram: { source, svg },
 });
 

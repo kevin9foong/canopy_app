@@ -180,8 +180,8 @@ export async function inlineDiagrams(page, origin, capture) {
   assert.equal(await drawing.count(), 0);
 
   // A chart that runs down is turned to the side when that makes it larger.
-  // It opens as it is in the terminal, and no smaller. A copy has the text
-  // that the agent wrote.
+  // It opens as it is in the terminal, and larger. A copy has the text that
+  // the agent wrote.
   const down = [
     "flowchart TD",
     "  A[Plan the work] --> B[Write the test]",
@@ -217,9 +217,8 @@ export async function inlineDiagrams(page, origin, capture) {
   await large.waitFor();
   const opened = await shape(large);
   assert.equal(opened.ratio, here.ratio);
-  // The sizes here are whole pixels, and the drawing has parts of them.
   assert.ok(
-    opened.width > here.width * 0.98,
+    opened.width > here.width * 1.2,
     `${opened.width} from ${here.width}`,
   );
   await dialog.getByRole("button", { name: "Copy source" }).click();

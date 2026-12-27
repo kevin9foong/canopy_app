@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   fitScale,
   margin,
+  openScale,
   ownSize,
   placeAt,
   scrollFor,
@@ -25,6 +26,17 @@ test("fit fills the stage on one axis but for a margin, up to twice", () => {
   expect(fitScale(stage, { width: 4000, height: 1000 })).toBe(0.25);
   expect(fitScale(stage, { width: 100, height: 1000 })).toBe(0.5);
   expect(fitScale(stage, { width: 10, height: 10 })).toBe(2);
+});
+
+test("a pressed picture opens larger than it was", () => {
+  // The window shows all of it, larger.
+  expect(openScale(0.5, 0)).toBe("fit");
+  expect(openScale(0.5, 0.4)).toBe("fit");
+  // It does not, so a part of it is in view: twice as large, up to 100%.
+  expect(openScale(0.5, 0.42)).toBe(0.84);
+  expect(openScale(0.2, 0.7)).toBe(1);
+  // It was that large already.
+  expect(openScale(1, 1.2)).toBe(1.5);
 });
 
 test("a fixed zoom stays between the least and the most", () => {

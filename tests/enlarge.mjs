@@ -172,8 +172,9 @@ export async function enlarge(page, origin, capture) {
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });
 
-  // A drawing that is higher than the window opens no smaller than it is in
-  // the document, at its top. The percentage then goes to the whole of it.
+  // A drawing that is higher than the window opens larger than it is in the
+  // document, at the middle of its top. The percentage then goes to the whole
+  // of it.
   await page.setViewportSize({ width: 640, height: 480 });
   await show([
     "# Steps",
@@ -190,8 +191,20 @@ export async function enlarge(page, origin, capture) {
   await drawing.click();
   await viewer.waitFor();
   await ready();
-  near((await box()).width, inDocument, 1, "width of the pressed drawing");
-  near((await box()).y, (await room()).y, 1, "top of the drawing");
+  const larger = await box();
+  assert.ok(
+    larger.width > inDocument * 1.2,
+    `${larger.width} from ${inDocument}`,
+  );
+  const around = await room();
+  near(larger.y, around.y, 1, "top of the drawing");
+  const [middle] = await scroll();
+  near(
+    middle,
+    Math.max(0, larger.width - around.width) / 2,
+    8,
+    "middle of the drawing",
+  );
   await zoom.click();
   await fills();
   assert.ok((await box()).width < inDocument);

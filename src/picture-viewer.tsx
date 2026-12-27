@@ -20,8 +20,11 @@ export type Picture = {
   name: string;
   /** The width at 100%, for a picture that does not state its own. */
   width?: number;
-  /** The width that it had where the person pressed it. It opens no smaller. */
+  /** The width that it had where the person pressed it. It opens larger. */
   pressed?: number;
+  /** It starts at its left side, as a flowchart that runs to the right does.
+   * Any other picture starts at its top. */
+  across?: boolean;
   /** The text of a diagram. Other pictures are images. */
   diagram?: { source: string; svg: string };
   /** The bytes of an image, if they are at hand. */
@@ -72,6 +75,14 @@ export const zoomRange = (fit: number) => ({
   min: Math.min(fit, 0.25),
   max: most,
 });
+
+/** The scale that a picture opens at, from its scale where it was pressed. When
+ * the window cannot show all of it larger, it opens twice as large, up to its
+ * actual size, or else one step larger. */
+export const openScale = (fit: number, pressed: number): Zoom =>
+  fit >= pressed * zoomStep
+    ? "fit"
+    : Math.max(pressed * zoomStep, Math.min(1, pressed * 2));
 
 export function zoomScale(zoom: Zoom, fit: number): number {
   const { min, max } = zoomRange(fit);
@@ -135,11 +146,7 @@ export function usePictureView(picture: Picture | undefined): PictureView {
   const fit = size ? fitScale(room, size) : 1;
   const pressed = size && picture?.pressed ? picture.pressed / size.width : 0;
   const zoom =
-    chosen && chosen.url === url
-      ? chosen.zoom
-      : pressed > fit
-        ? pressed
-        : "fit";
+    chosen && chosen.url === url ? chosen.zoom : openScale(fit, pressed);
   const scale = zoomScale(zoom, fit);
 
   /** Changes the zoom about a point of the stage, or about its middle. */
@@ -271,11 +278,20 @@ export function PictureStage({
   }, []);
 
   useLayoutEffect(() => {
-    if (!held.current || !size) return;
-    const { place, point } = held.current;
-    held.current = undefined;
+    if (!size) return;
     const element = stage.current!;
     const { clientWidth, clientHeight } = element;
+    // A picture opens where it starts, in the middle of that side.
+    const across = !!picture?.across;
+    const { place, point } = held.current ?? {
+      place: across
+        ? { x: 0, y: size.height / 2 }
+        : { x: size.width / 2, y: 0 },
+      point: across
+        ? { x: 0, y: clientHeight / 2 }
+        : { x: clientWidth / 2, y: 0 },
+    };
+    held.current = undefined;
     element.scrollLeft = scrollFor(
       place.x,
       point.x,

@@ -148,6 +148,26 @@ async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<boo
         .map_err(|e| e.to_string())
 }
 
+/// True when Quit would end a shell that is busy or a task, in any window. A
+/// window that cannot be read counts as busy.
+fn quit_ends_work(app: &tauri::AppHandle) -> bool {
+    let registry = app.state::<Registry>();
+    app.state::<queue::Runner>().active()
+        || registry.windows().into_iter().any(|window| {
+            registry.list(window).map_or(true, |state| {
+                let ids: Vec<u32> = state.sessions.iter().map(|session| session.id).collect();
+                registry.busy(window, &ids).unwrap_or(true)
+            })
+        })
+}
+
+/// The Quit button of a window asks the person when this is true.
+#[tauri::command]
+async fn quit_asks(window: tauri::WebviewWindow) -> Result<bool, String> {
+    authorize(&window)?;
+    Ok(quit_ends_work(window.app_handle()))
+}
+
 #[tauri::command]
 async fn project_list(window: tauri::WebviewWindow) -> Result<ProjectsV1, String> {
     let owner = authorize(&window)?;
@@ -612,26 +632,6 @@ fn watch_quit(window: tauri::WebviewWindow, sink: tauri::ipc::Channel<bool>) -> 
     let owner = authorize(&window)?;
     window.state::<quit::Quits>().watch(owner, sink);
     Ok(())
-}
-
-/// True when Quit would end a shell that is busy or a task, in any window. A
-/// window that cannot be read counts as busy.
-fn quit_ends_work(app: &tauri::AppHandle) -> bool {
-    let registry = app.state::<Registry>();
-    app.state::<queue::Runner>().active()
-        || registry.windows().into_iter().any(|window| {
-            registry.list(window).map_or(true, |state| {
-                let ids: Vec<u32> = state.sessions.iter().map(|session| session.id).collect();
-                registry.busy(window, &ids).unwrap_or(true)
-            })
-        })
-}
-
-/// The Quit button of a window asks the person when this is true.
-#[tauri::command]
-async fn quit_asks(window: tauri::WebviewWindow) -> Result<bool, String> {
-    authorize(&window)?;
-    Ok(quit_ends_work(window.app_handle()))
 }
 
 /// Quit in the menu bar. When no shell runs a program and the queue runs

@@ -229,6 +229,10 @@ export function createDesk(shell: () => Fixture) {
       await pass("busy");
       return ids.some((id) => shells.has(id) && !idle.has(id));
     },
+    async quitAsks() {
+      await pass("quit");
+      return [...shells].some(([id, { ended }]) => !ended && !idle.has(id));
+    },
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
     async agentReplies() {
@@ -246,10 +250,6 @@ export function createDesk(shell: () => Fixture) {
     },
     quits(handler) {
       quitAsked = handler;
-    },
-    async quitAsks() {
-      await pass("quit");
-      return [...shells].some(([id, { ended }]) => !ended && !idle.has(id));
     },
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))

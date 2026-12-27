@@ -467,13 +467,13 @@ export function QuitQuestion({
   lost,
 }: {
   answer: (quit: boolean) => void;
-  // The person stays, and nothing had the keyboard before the question.
+  // Nothing had the keyboard before the question.
   lost: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   // Quit can come at any time, over a terminal or over another dialog.
-  // What had the keyboard gets it back when the person stays.
+  // What had the keyboard gets it back, also for a quit, which can fail.
   const before = useRef<Element | null>(null);
   useLayoutEffect(() => {
     before.current = document.activeElement;
@@ -481,7 +481,7 @@ export function QuitQuestion({
     // The person asked to quit, so Enter confirms and Escape backs out.
     confirm.current!.focus();
   }, []);
-  const stay = () => {
+  const close = (quit: boolean) => {
     // The rest of the page takes no focus while the dialog is open.
     dialog.current?.close();
     const held =
@@ -489,7 +489,7 @@ export function QuitQuestion({
         ? before.current
         : undefined;
     held?.focus();
-    answer(false);
+    answer(quit);
     // In a window that opens to ask, the question comes before the
     // terminal has the keyboard. The focus stays on the closed dialog for
     // a moment in WebKit, so the focused element does not tell.
@@ -503,7 +503,7 @@ export function QuitQuestion({
       aria-describedby="quit-note"
       onCancel={(event) => {
         event.preventDefault();
-        stay();
+        close(false);
       }}
     >
       <h2 id="quit-title" className="dialog-title">
@@ -514,8 +514,8 @@ export function QuitQuestion({
         running, close the window.
       </p>
       <div>
-        <button onClick={stay}>Cancel</button>
-        <button ref={confirm} onClick={() => answer(true)}>
+        <button onClick={() => close(false)}>Cancel</button>
+        <button ref={confirm} onClick={() => close(true)}>
           Quit
         </button>
       </div>

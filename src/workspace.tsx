@@ -937,27 +937,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     () => manager.drops?.((drop) => dropped.current?.(drop)),
     [manager],
   );
-  // Quit asks here before it ends every shell.
+  // Quit in the menu bar of macOS asks here before it ends every shell.
   const [quitting, setQuitting] = useState(false);
   useEffect(() => manager.quits?.(() => setQuitting(true)), [manager]);
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
-      .catch(() => {
-        setError("Could not quit");
-        focus();
-      });
-  // The Quit button, on Windows. As in the menu bar of macOS, it asks before
-  // it ends work, in any window. When the app cannot tell, it asks.
-  const askQuit = () => {
-    const ask = () => {
-      // The terminal has the keyboard again when the person stays.
-      focus();
-      setQuitting(true);
-    };
-    if (!manager.quitAsks) return ask();
-    void manager.quitAsks().then((asks) => (asks ? ask() : quit()), ask);
-  };
+      .catch(() => setError("Could not quit"));
   const question = quitting && (
     <QuitQuestion
       answer={(confirmed) => {
@@ -1077,6 +1063,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     );
     if (live) close(ids, targets.length + " tabs");
     else void closeAll(ids);
+  };
+  // The Quit button, on Windows. As in the menu bar of macOS, it asks before
+  // it ends work, in any window. When the app cannot tell, it asks.
+  const askQuit = () => {
+    const ask = () => {
+      // The terminal has the keyboard again when the person stays.
+      focus();
+      setQuitting(true);
+    };
+    if (!manager.quitAsks) return ask();
+    void manager.quitAsks().then((asks) => (asks ? ask() : quit()), ask);
   };
   const moveGroup = async (id: number, steps: number) => {
     for (let i = 0; i < Math.abs(steps); i++)

@@ -61,6 +61,16 @@ export interface SessionManager {
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;
+  editProject?(
+    id: number,
+    name: string,
+    folders: string[],
+  ): Promise<WindowStateV1>;
+  /** Takes a project off the list. Its terminals keep running. */
+  deleteProject?(id: number): Promise<WindowStateV1>;
+  /** Opens the folder picker of the system. Resolves to the chosen folders,
+   * or to none when the person cancels. */
+  chooseFolders?(): Promise<string[]>;
   ready?(id: number): Promise<void>;
   apply?(action: ActionV1): Promise<WindowStateV1>;
   list(): Promise<CatalogV1 | WindowStateV1>;
@@ -107,6 +117,10 @@ export const sessions: SessionManager = {
     }).catch(() => {}),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
+  editProject: (id, name, folders) =>
+    invoke("edit_project", { id, name, folders }),
+  deleteProject: (id) => invoke("delete_project", { id }),
+  chooseFolders: () => invoke("choose_folders"),
   ready: (id) => invoke("pane_ready", { id }),
   list: () => invoke("window_state"),
   apply: (action) => invoke("pane_action", { action }),

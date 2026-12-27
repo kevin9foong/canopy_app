@@ -323,6 +323,8 @@ async function scenario(browser, files) {
   await tabs(page, origin);
   const { rename } = await import("./rename.mjs");
   await rename(page, origin);
+  const { projectsDialog } = await import("./projects-dialog.mjs");
+  await projectsDialog(page, origin);
   const { panes } = await import("./panes.mjs");
   await panes(page, origin);
   const { find } = await import("./find.mjs");

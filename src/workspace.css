@@ -319,6 +319,28 @@
 .project-section h2 {
   overflow-wrap: anywhere;
 }
+.project-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.project-heading h2 {
+  flex: 1;
+  min-width: 0;
+}
+/* A square button that adds no height to the line of the heading. */
+.workspace nav .edit-project {
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  min-height: 24px;
+  margin: calc(var(--gutter) - 4px) 0 6px;
+  padding: 0;
+  color: var(--muted);
+}
+.workspace nav .edit-project:hover {
+  color: inherit;
+}
 .workspace nav .open-folder {
   color: #c2cad6;
 }
@@ -380,7 +402,17 @@
   text-align: right;
 }
 .project-dialog form > div {
+  display: flex;
+  justify-content: end;
   margin-top: 8px;
+}
+.project-dialog .choose-folders {
+  justify-self: start;
+  margin-bottom: 8px;
+}
+/* The delete stands apart from the answers. */
+.project-dialog .delete-project {
+  margin-right: auto;
 }
 .empty-project {
   margin: 8px;

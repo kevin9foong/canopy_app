@@ -163,8 +163,15 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.preview-body > :not(.md-table-block) {
+.preview-body > :not(.md-table-block, .md-code, .md-diagram) {
   max-width: var(--text);
+}
+/* Code and diagrams take the width that a table gave to the dialog. They do
+   not make it wider. */
+.preview-body > :is(.md-code, .md-diagram) {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
 }
 .preview-body:focus-visible {
   outline: none;
@@ -317,9 +324,11 @@
 /* Words stay whole, so a table wider than the dialog scrolls. Its box is lower
    than the dialog, so that its names and its scroll bar are in view together.
    Any other table scrolls with the document. */
-.md-table {
+:is(.md-table, .md-code pre) {
   --before: 0px;
   --after: 0px;
+}
+.md-table {
   isolation: isolate;
   overflow-wrap: normal;
 }
@@ -332,21 +341,27 @@
 .md-table[data-wide] table {
   width: max-content;
 }
-.md-table[data-before] {
+/* The ring is around the table: the cells that stay in view would cover it. */
+.preview [role="region"] .md-table:focus-visible {
+  outline-offset: 0;
+}
+:is(.md-table, .md-code pre)[data-before] {
   --before: 48px;
 }
-.md-table[data-after] {
+:is(.md-table, .md-code pre)[data-after] {
   --after: 48px;
 }
-.md-table:is([data-before], [data-after]):not(:focus-visible) {
+:is(.md-table, .md-code pre):is([data-before], [data-after]):not(
+    :focus-visible
+  ) {
   mask-image: linear-gradient(
     to right,
-    #000 var(--first),
-    transparent var(--first),
-    #000 calc(var(--first) + var(--before)),
-    #000 calc(100% - var(--bar) - var(--after)),
-    transparent calc(100% - var(--bar)),
-    #000 calc(100% - var(--bar))
+    #000 var(--first, 0px),
+    transparent var(--first, 0px),
+    #000 calc(var(--first, 0px) + var(--before)),
+    #000 calc(100% - var(--bar, 0px) - var(--after)),
+    transparent calc(100% - var(--bar, 0px)),
+    #000 calc(100% - var(--bar, 0px))
   );
 }
 /* A cell that stays in view takes its lines with it only when they are its

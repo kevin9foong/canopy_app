@@ -527,6 +527,20 @@ export async function preview(page, origin) {
   await page.setViewportSize({ width: 640, height: 480 });
   await page.keyboard.press("Control+Shift+R");
   await table.waitFor();
+  // The colour of one pixel of the page.
+  const colour = async (x, y) => {
+    const shot = await page.screenshot({
+      clip: { x, y, width: 1, height: 1 },
+    });
+    return page.evaluate(async (png) => {
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+      canvas.drawImage(await createImageBitmap(new Blob([bytes])), 0, 0);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    }, shot.toString("base64"));
+  };
+  const same = (one, other) =>
+    one.every((part, at) => Math.abs(part - other[at]) < 3);
   const faded = async () => {
     // The dialog is not see-through any more.
     await dialog.evaluate((dialog) =>
@@ -544,20 +558,8 @@ export async function preview(page, origin) {
         return { edge, left, right, y: top + height - 6 };
       });
     // The fill of the header row, after the first column and at the right.
-    const colour = async (x) => {
-      const shot = await page.screenshot({
-        clip: { x, y: box.y, width: 1, height: 1 },
-      });
-      return page.evaluate(async (png) => {
-        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
-        const canvas = new OffscreenCanvas(1, 1).getContext("2d");
-        canvas.drawImage(await createImageBitmap(new Blob([bytes])), 0, 0);
-        return [...canvas.getImageData(0, 0, 1, 1).data];
-      }, shot.toString("base64"));
-    };
-    const outside = await colour(box.edge - 4);
-    const gone = async (x) =>
-      (await colour(x)).every((part, at) => Math.abs(part - outside[at]) < 3);
+    const outside = await colour(box.edge - 4, box.y);
+    const gone = async (x) => same(await colour(x, box.y), outside);
     return { left: await gone(box.left + 3), right: await gone(box.right - 3) };
   };
   assert.deepEqual(await faded(), { left: false, right: true });
@@ -573,7 +575,103 @@ export async function preview(page, origin) {
     return table.scrollLeft + table.clientWidth >= table.scrollWidth - 1;
   });
   assert.deepEqual(await faded(), { left: true, right: false });
+  // With the keyboard in it, the ring is whole: the cells that stay in view
+  // do not cover its left side.
+  await table.focus();
+  await page.keyboard.press("ArrowLeft");
+  const { x: left, y: top, height: tall } = await table.boundingBox();
+  assert.ok(
+    !same(
+      await colour(left - 1, top + tall / 2),
+      await colour(left - 6, top + tall / 2),
+    ),
+    "the ring has no left side",
+  );
   await close();
+
+  // Beside a wide table, code and diagrams have the whole width too, and the
+  // text keeps its own. They do not make the dialog wider.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  const parts = [
+    prose,
+    "",
+    "```",
+    "\u2588".repeat(300),
+    "```",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A[Collect the input] --> B[Check each record] --> C[Store the result]",
+    "  C --> D[Write the report] --> E[Send the message]",
+    "```",
+  ];
+  const widths = async (lines, end) => {
+    await print(ran([...lines, "", end]), end);
+    await page.keyboard.press("Control+Shift+R");
+    await body.locator(".md-diagram img").waitFor();
+    const width = async (part) => (await part.boundingBox()).width;
+    return {
+      dialog: await width(dialog),
+      room: await body.evaluate((node) => {
+        const { paddingLeft, paddingRight } = getComputedStyle(node);
+        return (
+          node.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+        );
+      }),
+      text: await width(body.getByText(prose)),
+      code: await width(body.locator(".md-code").first()),
+      drawing: await width(body.locator(".md-diagram")),
+    };
+  };
+  const without = await widths(parts, "After the parts.");
+  assert.ok(without.dialog < 720, `a dialog ${without.dialog} px wide`);
+  await close();
+  const beside = await widths([...wide, "", ...parts], "After the table.");
+  assert.ok(beside.room > 800, `${beside.room} px`);
+  assert.ok(beside.text <= 668, `a line ${beside.text} px wide`);
+  for (const part of ["code", "drawing"])
+    assert.ok(
+      Math.abs(beside[part] - beside.room) <= 1,
+      `${part}: ${beside[part]} of ${beside.room} px`,
+    );
+  // A line of code that goes on fades at that side.
+  const code300 = body.locator(".md-code pre").first();
+  await code300.scrollIntoViewIfNeeded();
+  await dialog.evaluate((dialog) =>
+    Promise.all(dialog.getAnimations().map(({ finished }) => finished)),
+  );
+  // A line of full blocks: as bright at a side as in the middle, or not.
+  const dims = async (side) => {
+    const { x, y, width } = await code300.boundingBox();
+    const at = (from) => colour(from, y + 18);
+    const [middle] = await at(x + width / 2);
+    const [end] = await at(side === "right" ? x + width - 2 : x + 2);
+    const [fill] = await colour(x + 2, y + 4);
+    return Math.abs(end - fill) < Math.abs(middle - fill) / 4;
+  };
+  assert.equal(await dims("right"), true, "code that goes on has no fade");
+  await code300.evaluate((node) => (node.scrollLeft = 200));
+  await code300.locator("xpath=self::*[@data-before]").waitFor();
+  assert.equal(await dims("left"), true, "code that began has no fade");
+  await close();
+
+  // A line break in a cell is a line. Every other tag is text.
+  await print(
+    ran([
+      "| Step | Work |",
+      "| --- | --- |",
+      "| 1 | Read the form<br>Write the page<br/>Send it<br />Then <b>rest</b> |",
+    ]),
+    "Then",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await table.waitFor();
+  assert.equal(
+    await table.locator("td").nth(1).innerText(),
+    "Read the form\nWrite the page\nSend it\nThen <b>rest</b>",
+  );
+  await close();
+  await page.setViewportSize({ width: 640, height: 480 });
   // A small table is as wide as its words, and it has nothing to fade.
   await print(
     ran(["| Step | Risk |", "| --- | --- |", "| 1 | tiny |"]),

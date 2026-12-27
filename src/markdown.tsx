@@ -9,6 +9,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
+import { fades, look } from "./fades";
 import { fileBeside, fileName } from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
@@ -203,6 +204,10 @@ export function decode(text: string): string {
   );
 }
 
+// A cell of a table has no other way to start a line. No other tag in the
+// source has a meaning here.
+const lineBreak = /^<br ?\/?>$/;
+
 /** The words that a part of a line shows. */
 export function plain(tokens: Token[]): string {
   return (tokens as Tokens.Generic[])
@@ -213,6 +218,8 @@ export function plain(tokens: Token[]): string {
           return token.text;
         case "br":
           return " ";
+        case "html":
+          return lineBreak.test(token.raw) ? " " : token.raw;
         case "image":
           return decode(token.text || token.href);
         case "text":
@@ -345,6 +352,8 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
         );
       case "escape":
         return token.text;
+      case "html":
+        return lineBreak.test(token.raw) ? <br key={key} /> : token.raw;
       default:
         return token.raw;
     }
@@ -358,11 +367,7 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = scroller.current!;
-    const look = () => {
-      const hidden = box.scrollWidth - box.clientWidth;
-      box.toggleAttribute("data-before", box.scrollLeft > 1);
-      box.toggleAttribute("data-after", hidden - box.scrollLeft > 1);
-    };
+    const scrolled = () => look(box);
     const measure = () => {
       // Its cells fold when that makes it fit, so it is measured so.
       const { scrollLeft, scrollTop } = box;
@@ -382,7 +387,7 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
       size("--head", name.offsetHeight);
       size("--bar", box.offsetWidth - box.clientWidth);
       box.scrollTo(scrollLeft, scrollTop);
-      look();
+      look(box);
     };
     measure();
     // The box changes its own size here, which an observer may not do.
@@ -393,11 +398,11 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
     });
     sizes.observe(box);
     sizes.observe(box.firstElementChild!);
-    box.addEventListener("scroll", look, { passive: true });
+    box.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       sizes.disconnect();
       cancelAnimationFrame(frame);
-      box.removeEventListener("scroll", look);
+      box.removeEventListener("scroll", scrolled);
     };
   }, []);
   let fills = false;
@@ -465,7 +470,12 @@ function CodeBlock({
         <span>{name || "text"}</span>
         <CopyButton label="Copy" text={text} />
       </figcaption>
-      <pre tabIndex={0} className={wrapped ? "md-wrapped" : undefined}>
+      <pre
+        key={text}
+        ref={fades}
+        tabIndex={0}
+        className={wrapped ? "md-wrapped" : undefined}
+      >
         <code>{text}</code>
       </pre>
     </figure>

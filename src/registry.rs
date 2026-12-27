@@ -186,6 +186,11 @@ impl Window {
         self.active = id;
     }
 
+    fn tab(&self, pane: u32) -> Result<&Tree> {
+        let tab = self.groups.iter().find(|tab| tab.contains(pane));
+        tab.context("unknown pane")
+    }
+
     /// The pane of this tab that had the keyboard last.
     fn last_used(&self, tab: &Tree) -> u32 {
         let last = self.used.iter().rev().find(|pane| tab.contains(**pane));
@@ -1270,6 +1275,59 @@ impl Registry {
         let index = state.project_index(id)?;
         let project = state.projects.remove(index);
         state.rebind(id, &project.folders, &[]);
+        drop(state);
+        self.list(window)
+    }
+
+    /// Puts the tab of this pane in a project, or in none. Its shells run on
+    /// where they are. With no folder named, the tab gets the folder of the
+    /// project that its shell is in, or else the first one. A project with no
+    /// folder gets the one that the shell is in.
+    pub fn assign(
+        &self,
+        window: u32,
+        id: u32,
+        to: Option<(u32, Option<u32>)>,
+    ) -> Result<WindowStateV1> {
+        // As for an edit: a split that is on its way would join the tab with
+        // the project that the tab had.
+        let _turn = self.turn(START_WAIT)?;
+        let entry = {
+            let state = self.state.lock().unwrap();
+            let local = state.window(window)?;
+            let pane = local.last_used(local.tab(id)?);
+            state.sessions.get(&pane).cloned()
+        };
+        // Read the session only after releasing the registry lock.
+        let cwd = entry
+            .and_then(|entry| match &entry.session {
+                Some(session) => session.cwd(),
+                None => entry.folder.clone(),
+            })
+            .and_then(|dir| projects::directory(dir.to_str()?).ok())
+            .map(PathBuf::from);
+        let mut state = self.state.lock().unwrap();
+        // Every pane of a tab has the same project and folder. A tab that is
+        // gone by now must not leave its folder in the project.
+        let mut panes = vec![];
+        state
+            .window(window)?
+            .tab(id)?
+            .visit_ids(&mut |pane| panes.push(pane));
+        let repository = match to {
+            Some((project, folder)) => {
+                let index = state.project_index(project)?;
+                let place = state.projects[index].place(folder, cwd.as_deref())?;
+                Some((project, place))
+            }
+            None => None,
+        };
+        for pane in panes {
+            match repository {
+                Some(repository) => state.repositories.insert(pane, repository),
+                None => state.repositories.remove(&pane),
+            };
+        }
         drop(state);
         self.list(window)
     }

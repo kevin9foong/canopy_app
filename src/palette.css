@@ -34,7 +34,8 @@
   .workspace nav button:hover,
   .workspace footer button:hover,
   .empty-window button:hover,
-  .pane-confirm button:hover,
+  .pane-confirm button:not(.plain):hover,
+  .pane-confirm .plain:hover,
   .shortcut-help button:hover,
   .pane-menu button:is(:hover, :focus):enabled {
     background: var(--hover);
@@ -95,8 +96,8 @@
   }
   .shortcut-help button,
   .empty-window button,
-  .pane-confirm button,
-  .project-dialog :is(input, textarea) {
+  .pane-confirm button:not(.plain),
+  .project-dialog input {
     color: var(--ink);
     background: var(--graphite);
     border-color: var(--control);
@@ -108,7 +109,7 @@
     color: #536378;
     opacity: 1;
   }
-  .pane-confirm button:last-child {
+  .pane-confirm div:not(.add-folder) > button:last-child {
     color: #fff;
     background: var(--accent);
     border-color: var(--accent);

@@ -21,6 +21,7 @@ import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
 import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
 import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
+import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
@@ -87,6 +88,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const background = useRef<Promise<void> | undefined>(undefined);
   const kept = useRef(new Set<number>()).current;
   const [expanded, setExpanded] = useState(false);
+  // A window with no tab shows the sidebar in any case, because a project is
+  // a place to start from. Hiding it there is not the choice for the tabs.
+  const [emptySidebar, setEmptySidebar] = useState(true);
   // With tabs, the sidebar opens only when the person asks for it.
   const [navigation, setNavigation] = useState(() =>
     loadNavigation(currentPlatform()),
@@ -523,6 +527,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       | ProjectActionV1
       | { kind: "edit"; id: number; name: string; folders: string[] }
       | { kind: "delete"; id: number }
+      | {
+          kind: "assign";
+          id: number;
+          project: number | null;
+          folder: number | null;
+        }
       | { kind: "reorder"; id: number; step: number }
       | { kind: "reopen" },
     maximize = false,
@@ -576,7 +586,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 )
               : action.kind === "delete"
                 ? await manager.deleteProject!(action.id)
-                : await manager.apply(action as ActionV1);
+                : action.kind === "assign"
+                  ? await manager.assignTab!(
+                      action.id,
+                      action.project,
+                      action.folder,
+                    )
+                  : await manager.apply(action as ActionV1);
       if (["add", "edit", "delete"].includes(action.kind))
         setProjectDialog(undefined);
       if (action.kind !== "select" && manager.projects) {
@@ -607,7 +623,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void refreshTitles();
     } catch (reason) {
       setError(
-        ["add", "open", "edit", "delete"].includes(action.kind)
+        ["add", "open", "edit", "delete", "assign"].includes(action.kind)
           ? String(reason)
           : String(reason).includes("window unavailable")
             ? "Pane moved. Reopen Canopy to recover its window."
@@ -988,6 +1004,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
+  const { held, row: dragRow } = useTabDrag(
+    groups.map((g) => g.id),
+    native && manager.assignTab && !switching
+      ? (id, { project = null, folder = null }) =>
+          void apply({ kind: "assign", id, project, folder })
+      : undefined,
+  );
+  const over = held?.over;
   const showGroup = (id: number) => {
     const tab = groups.find((g) => g.id === id);
     void change((tab && lastOf(tab.ids)) ?? id);
@@ -1021,7 +1045,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       return manager.reopen && reopenable
         ? () => void apply({ kind: "reopen" })
         : undefined;
-    // A window with no terminal can still open one, or another window.
+    // A window with no terminal can still open one, or another window, and
+    // show or hide the projects.
     if (!active || !group)
       return !native
         ? undefined
@@ -1029,7 +1054,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ? () => void change()
           : id === "window.new"
             ? () => void openWindow()
-            : undefined;
+            : id === "sidebar.toggle" && manager.project
+              ? () => setEmptySidebar((shown) => !shown)
+              : undefined;
     const panes = group.ids;
     const several = !zoom && panes.length > 1;
     const cycle = <T,>(items: T[], current: T, step: number) =>
@@ -1156,11 +1183,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       if (ahead.has(event)) return;
       if (
         quitting ||
+        projectDialog ||
         (!empty &&
           (menu ||
             closing ||
             renaming ||
-            projectDialog ||
             help ||
             preview ||
             settings ||
@@ -1261,10 +1288,257 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
     </span>
   );
+  // An empty Scratch says nothing in a window with no tab.
+  const listed = empty ? sections.filter(({ project }) => project) : sections;
+  const sidebar = (
+    <nav
+      aria-label="Terminals"
+      aria-keyshortcuts="Control+PageUp Control+PageDown"
+      data-dragging={!!held || undefined}
+    >
+      {manager.project && (
+        <button
+          className="new-project"
+          disabled={switching}
+          aria-haspopup="dialog"
+          onClick={() => showProjectDialog({ kind: "new" })}
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <path d="M8 2v12M2 8h12" />
+          </svg>
+          New project…
+        </button>
+      )}
+      {listed.map(({ project, groups }) => (
+        <div
+          key={project?.id ?? "scratch"}
+          className="project-section"
+          data-project={project?.id ?? ""}
+          data-drop={
+            (over &&
+              over.project === project?.id &&
+              over.folder === undefined) ||
+            undefined
+          }
+        >
+          <div className="project-heading">
+            <h2 title={project?.name}>
+              {project?.name ??
+                (metadataMissing
+                  ? "Unverified terminals"
+                  : manager.project
+                    ? "Scratch"
+                    : "Terminals")}
+            </h2>
+            {project && manager.editProject && (
+              <button
+                className="edit-project"
+                aria-label={"Edit project " + project.name}
+                title="Edit project"
+                aria-haspopup="dialog"
+                disabled={switching}
+                onClick={() => showProjectDialog({ kind: "edit", project })}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="m11 2.5 2.5 2.5-8 8-3.5 1 1-3.5zM9.5 4 12 6.5" />
+                </svg>
+              </button>
+            )}
+          </div>
+          {project?.folders.length === 0 && (
+            <p className="empty-project">No folders</p>
+          )}
+          {project?.folders.map((path, folder) => {
+            const label = folderLabel(project.folders, folder);
+            return (
+              <button
+                key={folder}
+                title={path}
+                aria-label={"Open " + label}
+                className="open-folder"
+                data-folder={folder}
+                data-drop={
+                  (over?.project === project.id && over.folder === folder) ||
+                  undefined
+                }
+                disabled={switching}
+                onClick={() =>
+                  void apply({ kind: "open", project: project.id, folder })
+                }
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M1.5 3h5l2 2h6v8h-13z" />
+                </svg>
+                <div className="folder-name">{label}</div>
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M8 3v10M3 8h10" />
+                </svg>
+              </button>
+            );
+          })}
+          {groups.map((entry) => {
+            const { id, ended, ids } = entry;
+            const { label, detail } = labelOf(entry);
+            const bell = ids.find((pane) => bells.has(pane));
+            const activity =
+              ids.find((pane) => hiddenBells.includes(pane)) ??
+              ids.find((pane) => pending.includes(pane));
+            const folder = bindings.get(id)?.folder;
+            const path =
+              project && folder !== undefined
+                ? project.folders[folder]
+                : undefined;
+            return (
+              <div
+                key={id}
+                className="terminal-row"
+                data-held={held?.id === id || undefined}
+              >
+                <button
+                  ref={id === group?.id ? selected : null}
+                  {...dragRow(id, label, {
+                    project: project?.id,
+                    folder: bindings.get(id)?.folder,
+                  })}
+                  aria-current={id === group?.id ? "true" : undefined}
+                  aria-label={`Terminal ${id}`}
+                  aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
+                  title={path ?? detail}
+                  aria-description={
+                    [
+                      label !== `Terminal ${id}` && label,
+                      bell ? "Bell" : activity && "New output",
+                      ended && "Session ended",
+                      ids.length > 1 && ids.length + " panes",
+                      path,
+                    ]
+                      .filter(Boolean)
+                      .join(", ") || undefined
+                  }
+                  disabled={switching}
+                  onClick={() =>
+                    id === group?.id
+                      ? focus()
+                      : activity
+                        ? void change(activity)
+                        : showGroup(id)
+                  }
+                  // A row does what a tab does: a middle click closes
+                  // it, a double-click asks for its name, and a
+                  // right-click or the menu key opens its menu.
+                  onAuxClick={(event) => {
+                    if (event.button === 1 && native) closeGroup(id);
+                  }}
+                  onDoubleClick={() => {
+                    const target = groups.find((g) => g.id === id);
+                    if (manager.rename && target) renameGroup(target);
+                  }}
+                  onContextMenu={(event) => {
+                    if (!native || event.shiftKey) return;
+                    event.preventDefault();
+                    tabMenu(id, event.clientX, event.clientY);
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      !native ||
+                      !(
+                        event.key === "ContextMenu" ||
+                        (event.key === "F10" && event.shiftKey)
+                      )
+                    )
+                      return;
+                    event.preventDefault();
+                    const box = event.currentTarget.getBoundingClientRect();
+                    tabMenu(id, box.right, box.top);
+                  }}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16">
+                    <path d="m2 4 4 4-4 4m6 0h6" />
+                  </svg>
+                  <div className="folder-name">
+                    {label}
+                    {project && folder !== undefined && (
+                      <small>{folderLabel(project.folders, folder)}</small>
+                    )}
+                  </div>
+                  {bell ? (
+                    <span className="new-output bell">Bell</span>
+                  ) : activity ? (
+                    <span className="new-output">New</span>
+                  ) : (
+                    ended && <span>Ended</span>
+                  )}
+                  {ids.length > 1 && (
+                    <span className="tab-panes" aria-hidden="true">
+                      {ids.length}
+                    </span>
+                  )}
+                </button>
+                {native && (
+                  <button
+                    className="close-terminal"
+                    aria-label={"Close " + label}
+                    title="Close tab"
+                    tabIndex={-1}
+                    disabled={switching}
+                    onClick={() => closeGroup(id)}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="m4.5 4.5 7 7m0-7-7 7" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+  const projectQuestion =
+    projectDialog?.kind === "delete" ? (
+      <DeleteProject
+        name={projectDialog.project.name}
+        busy={switching}
+        error={error}
+        close={() => showProjectDialog()}
+        confirm={() =>
+          void apply({ kind: "delete", id: projectDialog.project.id })
+        }
+      />
+    ) : (
+      projectDialog && (
+        <ProjectDialog
+          project={
+            projectDialog.kind === "edit" ? projectDialog.project : undefined
+          }
+          busy={switching}
+          error={error}
+          choose={manager.chooseFolders}
+          close={() => showProjectDialog()}
+          save={(name, folders) =>
+            void apply(
+              projectDialog.kind === "edit"
+                ? {
+                    kind: "edit",
+                    id: projectDialog.project.id,
+                    name,
+                    folders,
+                  }
+                : { kind: "add", name, folders },
+            )
+          }
+          remove={() =>
+            projectDialog.kind === "edit" &&
+            showProjectDialog({ ...projectDialog, kind: "delete" })
+          }
+        />
+      )
+    );
   if (native && !active) {
     // macOS shows the key beside the name.
     const mac = currentPlatform() === "mac";
-    return (
+    const message = (
       <div className="empty-window">
         <p>No tabs in this window</p>
         <button
@@ -1306,6 +1580,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {error && <p role="alert">{error}</p>}
         {recovery}
         <UpdateNotice {...update} done={() => {}} />
+      </div>
+    );
+    if (!manager.project) return message;
+    return (
+      <div className="workspace" data-empty>
+        {emptySidebar && sidebar}
+        {projectQuestion}
+        <div className="pane-area">{message}</div>
       </div>
     );
   }
@@ -1436,226 +1718,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }
         />
       )}
-      {expanded && (
-        <nav
-          aria-label="Terminals"
-          aria-keyshortcuts="Control+PageUp Control+PageDown"
+      {expanded && sidebar}
+      {held && (
+        <div
+          className="dragged-tab"
+          aria-hidden="true"
+          style={{ translate: `${held.x + 12}px ${held.y + 8}px` }}
         >
-          {manager.project && (
-            <button
-              className="new-project"
-              disabled={switching}
-              aria-haspopup="dialog"
-              onClick={() => showProjectDialog({ kind: "new" })}
-            >
-              <svg aria-hidden="true" viewBox="0 0 16 16">
-                <path d="M8 2v12M2 8h12" />
-              </svg>
-              New project…
-            </button>
-          )}
-          {sections.map(({ project, groups }) => (
-            <div key={project?.id ?? "scratch"} className="project-section">
-              <div className="project-heading">
-                <h2 title={project?.name}>
-                  {project?.name ??
-                    (metadataMissing
-                      ? "Unverified terminals"
-                      : manager.project
-                        ? "Scratch"
-                        : "Terminals")}
-                </h2>
-                {project && manager.editProject && (
-                  <button
-                    className="edit-project"
-                    aria-label={"Edit project " + project.name}
-                    title="Edit project"
-                    aria-haspopup="dialog"
-                    disabled={switching}
-                    onClick={() => showProjectDialog({ kind: "edit", project })}
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 16 16">
-                      <path d="m11 2.5 2.5 2.5-8 8-3.5 1 1-3.5zM9.5 4 12 6.5" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-              {project?.folders.length === 0 && (
-                <p className="empty-project">No folders</p>
-              )}
-              {project?.folders.map((path, folder) => {
-                const label = folderLabel(project.folders, folder);
-                return (
-                  <button
-                    key={folder}
-                    title={path}
-                    aria-label={"Open " + label}
-                    className="open-folder"
-                    disabled={switching}
-                    onClick={() =>
-                      void apply({ kind: "open", project: project.id, folder })
-                    }
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 16 16">
-                      <path d="M1.5 3h5l2 2h6v8h-13z" />
-                    </svg>
-                    <div className="folder-name">{label}</div>
-                    <svg aria-hidden="true" viewBox="0 0 16 16">
-                      <path d="M8 3v10M3 8h10" />
-                    </svg>
-                  </button>
-                );
-              })}
-              {groups.map((entry) => {
-                const { id, ended, ids } = entry;
-                const { label, detail } = labelOf(entry);
-                const bell = ids.find((pane) => bells.has(pane));
-                const activity =
-                  ids.find((pane) => hiddenBells.includes(pane)) ??
-                  ids.find((pane) => pending.includes(pane));
-                const folder = bindings.get(id)?.folder;
-                const path =
-                  project && folder !== undefined
-                    ? project.folders[folder]
-                    : undefined;
-                return (
-                  <div key={id} className="terminal-row">
-                    <button
-                      ref={id === group.id ? selected : null}
-                      aria-current={id === group.id ? "true" : undefined}
-                      aria-label={`Terminal ${id}`}
-                      aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"
-                      title={path ?? detail}
-                      aria-description={
-                        [
-                          label !== `Terminal ${id}` && label,
-                          bell ? "Bell" : activity && "New output",
-                          ended && "Session ended",
-                          ids.length > 1 && ids.length + " panes",
-                          path,
-                        ]
-                          .filter(Boolean)
-                          .join(", ") || undefined
-                      }
-                      disabled={switching}
-                      onClick={() =>
-                        id === group?.id
-                          ? focus()
-                          : activity
-                            ? void change(activity)
-                            : showGroup(id)
-                      }
-                      // A row does what a tab does: a middle click closes
-                      // it, a double-click asks for its name, and a
-                      // right-click or the menu key opens its menu.
-                      onAuxClick={(event) => {
-                        if (event.button === 1 && native) closeGroup(id);
-                      }}
-                      onDoubleClick={() => {
-                        const target = groups.find((g) => g.id === id);
-                        if (manager.rename && target) renameGroup(target);
-                      }}
-                      onContextMenu={(event) => {
-                        if (!native || event.shiftKey) return;
-                        event.preventDefault();
-                        tabMenu(id, event.clientX, event.clientY);
-                      }}
-                      onKeyDown={(event) => {
-                        if (
-                          !native ||
-                          !(
-                            event.key === "ContextMenu" ||
-                            (event.key === "F10" && event.shiftKey)
-                          )
-                        )
-                          return;
-                        event.preventDefault();
-                        const box = event.currentTarget.getBoundingClientRect();
-                        tabMenu(id, box.right, box.top);
-                      }}
-                    >
-                      <svg aria-hidden="true" viewBox="0 0 16 16">
-                        <path d="m2 4 4 4-4 4m6 0h6" />
-                      </svg>
-                      <div className="folder-name">
-                        {label}
-                        {project && folder !== undefined && (
-                          <small>{folderLabel(project.folders, folder)}</small>
-                        )}
-                      </div>
-                      {bell ? (
-                        <span className="new-output bell">Bell</span>
-                      ) : activity ? (
-                        <span className="new-output">New</span>
-                      ) : (
-                        ended && <span>Ended</span>
-                      )}
-                      {ids.length > 1 && (
-                        <span className="tab-panes" aria-hidden="true">
-                          {ids.length}
-                        </span>
-                      )}
-                    </button>
-                    {native && (
-                      <button
-                        className="close-terminal"
-                        aria-label={"Close " + label}
-                        title="Close tab"
-                        tabIndex={-1}
-                        disabled={switching}
-                        onClick={() => closeGroup(id)}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <path d="m4.5 4.5 7 7m0-7-7 7" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
+          {held.label}
+        </div>
       )}
-      {projectDialog?.kind === "delete" ? (
-        <DeleteProject
-          name={projectDialog.project.name}
-          busy={switching}
-          error={error}
-          close={() => showProjectDialog()}
-          confirm={() =>
-            void apply({ kind: "delete", id: projectDialog.project.id })
-          }
-        />
-      ) : (
-        projectDialog && (
-          <ProjectDialog
-            project={
-              projectDialog.kind === "edit" ? projectDialog.project : undefined
-            }
-            busy={switching}
-            error={error}
-            choose={manager.chooseFolders}
-            close={() => showProjectDialog()}
-            save={(name, folders) =>
-              void apply(
-                projectDialog.kind === "edit"
-                  ? {
-                      kind: "edit",
-                      id: projectDialog.project.id,
-                      name,
-                      folders,
-                    }
-                  : { kind: "add", name, folders },
-              )
-            }
-            remove={() =>
-              projectDialog.kind === "edit" &&
-              showProjectDialog({ ...projectDialog, kind: "delete" })
-            }
-          />
-        )
-      )}
+      {projectQuestion}
       <div className="pane-area" data-multiple={multiple && !zoom}>
         {footer && (
           <Splits

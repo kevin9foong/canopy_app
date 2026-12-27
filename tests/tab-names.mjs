@@ -212,6 +212,10 @@ export async function tabNames(page, origin) {
   await press("Meta+b");
   await nav.waitFor({ state: "detached" });
   await page.setViewportSize({ width: 1920, height: 1080 });
+  // The strip has seen its new width when no tab is out of view.
+  await page.waitForFunction(
+    () => !document.querySelector("[role=tablist]").dataset.more,
+  );
   await within("[role=tablist]", ".tab[data-current]");
   await page.setViewportSize({ width: 700, height: 420 });
   await within("[role=tablist]", ".tab[data-current]");

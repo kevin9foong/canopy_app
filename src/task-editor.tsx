@@ -330,7 +330,7 @@ export function TaskEditor({
   return (
     <aside className="side" aria-label={title}>
       <header className="side-head">
-        <h2>{title}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
       </header>
       <form
         ref={form}

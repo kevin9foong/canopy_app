@@ -23,7 +23,7 @@ import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
-import { SideEdge, taskSide, useSide } from "./side-edge";
+import { SideEdge, taskSide, useCovered, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
 import { currentPlatform } from "./commands";
 import "./board.css";
@@ -262,6 +262,7 @@ export function Board({
   const [showSettled, setShowSettled] = useState(true);
   const [edit, setEdit] = useState<Edit>();
   const side = useSide(taskSide);
+  const covered = useCovered();
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
   const position = useRef(0);
@@ -373,11 +374,30 @@ export function Board({
     };
   }, [visibleBoard, refresh]);
 
-  // A button or a form that goes away takes the keyboard with it. The page
-  // keeps it, so its keys go on working.
+  // A button or a panel that goes away takes the keyboard with it. The panel
+  // gets it then. Without one, it goes back to what opened the panel, or to the
+  // card of the task, or to the card that took its place.
+  const opener = useRef<HTMLElement>(null);
+  const opened = useRef({ id: 0, at: 0 });
   useLayoutEffect(() => {
-    if (visibleBoard && document.activeElement === document.body)
-      dialog.current!.querySelector<HTMLElement>(".board-body")!.focus();
+    if (!visibleBoard) return;
+    const node = dialog.current!;
+    const find = (id: number) =>
+      node.querySelector<HTMLElement>(`[data-task="${id}"] .step-card`);
+    const cards = [...node.querySelectorAll<HTMLElement>(".step-card")];
+    const open = selected === undefined ? null : find(selected);
+    if (open) opened.current = { id: selected!, at: cards.indexOf(open) };
+    // A window that gets narrow puts a card under the panel.
+    const active = document.activeElement;
+    if (active !== document.body && !active?.closest("[inert]")) return;
+    const { id, at } = opened.current;
+    const next =
+      node.querySelector<HTMLElement>(".side h2") ??
+      (opener.current?.isConnected ? opener.current : null) ??
+      find(id) ??
+      cards[Math.min(at, cards.length - 1)] ??
+      node.querySelector<HTMLElement>(".board-body")!;
+    next.focus({ preventScroll: true });
   });
 
   const saves = useRef(Promise.resolve());
@@ -447,6 +467,8 @@ export function Board({
   }
   function openEditor(next: Omit<Edit, "token"> & { token?: string }) {
     if (held()) return;
+    const from = document.activeElement;
+    opener.current = from instanceof HTMLButtonElement ? from : null;
     dirty.current = !!next.restored;
     setWarning("");
     setEdit({ token: crypto.randomUUID(), ...next });
@@ -462,15 +484,28 @@ export function Board({
     setSelected(undefined);
     setEdit(undefined);
   }
+  /** The panel that just opened gets the keyboard. Its card is in view beside
+   * it, because the panel takes a part of the page. */
+  function reveal(id: number) {
+    const node = dialog.current!;
+    opener.current = node.querySelector(".board-summary :focus");
+    node
+      .querySelector(`[data-task="${id}"] .step-card`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    node.querySelector<HTMLElement>(".side h2")?.focus();
+  }
   const select = useCallback(
     (id: number) => {
       if (edit && dirty.current) {
         setWarning("Save or cancel this task first.");
         return;
       }
-      setEdit(undefined);
-      setWarning("");
-      setSelected((old) => (old === id && !edit ? undefined : id));
+      flushSync(() => {
+        setEdit(undefined);
+        setWarning("");
+        setSelected((old) => (old === id && !edit ? undefined : id));
+      });
+      reveal(id);
     },
     [edit],
   );
@@ -481,9 +516,7 @@ export function Board({
       setSelected(id);
       if (settledIds.includes(id)) setShowSettled(true);
     });
-    dialog
-      .current!.querySelector(`[data-task="${id}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal(id);
   }
   const add = useCallback(
     (after: number) => openEditor({ after }),
@@ -735,7 +768,18 @@ export function Board({
         className="board-main"
         style={{ "--side-width": side.width + "px" } as React.CSSProperties}
       >
-        <div className="board-body" tabIndex={-1}>
+        <div
+          className="board-body"
+          tabIndex={-1}
+          // Nobody can see what has the keyboard under the panel.
+          inert={covered && (!!step || !!edit)}
+          // A browser leaves a card that is cut off as it is. With the pointer,
+          // a person can have scrolled to something else.
+          onFocus={({ target }) => {
+            if (target.matches(":focus-visible"))
+              target.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }}
+        >
           {warning && (
             <p className="board-warning" role="alert">
               {warning}

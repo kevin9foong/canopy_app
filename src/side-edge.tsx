@@ -75,6 +75,10 @@ export function useSide(side: Side) {
   return { side, width, choose };
 }
 
+/** True in a window where the panel covers the tasks: see board.css. */
+export const useCovered = () =>
+  useSyncExternalStore(onWindowResize, () => window.innerWidth <= 760);
+
 /** The line between a side and the rest of the window. Drag it or use the
  * arrow keys to resize the side. A double-click brings the first width back. */
 export function SideEdge({

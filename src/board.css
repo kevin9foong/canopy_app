@@ -422,6 +422,8 @@
   display: none;
 }
 .step-card {
+  /* The outline and the button beside it are in view with the card. */
+  scroll-margin: 12px 44px 12px 12px;
   position: relative;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
@@ -551,6 +553,9 @@
   line-height: 1.4;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+.side-head h2:focus-visible {
+  border-radius: 2px;
 }
 .task-board .side-close {
   display: grid;

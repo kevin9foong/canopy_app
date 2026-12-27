@@ -115,7 +115,9 @@ export function TaskPanel({
   return (
     <aside className="side" aria-label={draft.title}>
       <header className="side-head">
-        <h2 dir="auto">{draft.title}</h2>
+        <h2 dir="auto" tabIndex={-1}>
+          {draft.title}
+        </h2>
         <button className="side-close" aria-label="Close task" onClick={close}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8M12 4l-8 8" />

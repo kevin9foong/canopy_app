@@ -584,6 +584,11 @@ export async function tabs(page, origin) {
   // A window with one tab shows no list. The key brings the sidebar.
   await press("Meta+Shift+s");
   await sidebar.locator(`[data-tab="${middle}"]:focus`).waitFor();
+  // The person did not choose the sidebar, so the choice stays as it was.
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), key),
+    "tabs",
+  );
   await press("Meta+b");
   await sidebar.waitFor({ state: "detached" });
 

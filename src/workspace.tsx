@@ -481,10 +481,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
 
   // A pane that goes without a word takes its divider with it, and the
   // divider can have the keyboard. The terminal takes it then. The Find
-  // field of another pane keeps it.
+  // field of another pane keeps it. A tab in the list can go in the same way.
   useLayoutEffect(() => {
     if (calm && document.activeElement === document.body) focus();
-  }, [group?.ids.length]);
+  }, [group?.ids.length, groups.map((g) => g.id).join()]);
   useLayoutEffect(() => {
     if (group && active)
       recent.current = [
@@ -1121,7 +1121,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             ? () => void openWindow()
             : id === "sidebar.toggle" && manager.project
               ? () => setEmptySidebar((shown) => !shown)
-              : undefined;
+              : id === "tabs.focus" && manager.project
+                ? () => {
+                    flushSync(() => setEmptySidebar(true));
+                    document
+                      .querySelector<HTMLElement>(
+                        ".workspace nav :is(.open-folder, .new-project)",
+                      )
+                      ?.focus();
+                  }
+                : undefined;
     const panes = group.ids;
     const several = !zoom && panes.length > 1;
     const cycle = <T,>(items: T[], current: T, step: number) =>
@@ -1168,8 +1177,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return toggleSidebar;
       case "tabs.focus":
         return () => {
-          // A window with one tab can show no list. The sidebar is one.
-          if (!expanded && !strip) flushSync(toggleSidebar);
+          // A window with one tab can show no list. The sidebar is one. The
+          // person did not choose it, so the choice for later stays.
+          if (!expanded && !strip) flushSync(() => setExpanded(true));
           document
             .querySelector<HTMLElement>(
               '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
@@ -1453,7 +1463,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           event,
           "[data-tab], .open-folder, .new-project",
           ["ArrowUp", "ArrowDown"],
-          focus,
+          active
+            ? focus
+            : () =>
+                document
+                  .querySelector<HTMLElement>(".empty-window button")
+                  ?.focus(),
         )
       }
     >

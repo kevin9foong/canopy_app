@@ -126,6 +126,15 @@ export async function sidebar(page, origin) {
     choice,
   );
 
+  // The key for the list goes to the projects, also when they are hidden.
+  await press("Meta+b");
+  await nav.waitFor({ state: "detached" });
+  await press("Meta+Shift+s");
+  const first = nav.getByRole("button", { name: "New tab in atlas-web" });
+  assert.ok(await first.evaluate((n) => n === document.activeElement));
+  await press("Escape");
+  assert.ok(await create.evaluate((n) => n === document.activeElement));
+
   // A project dialog has the keys while it is open.
   const dialog = page.getByRole("dialog");
   await nav.getByRole("button", { name: "New project…" }).click();
@@ -320,6 +329,17 @@ export async function sidebar(page, origin) {
   await focused(4);
   assert.deepEqual(await go("Meta+Shift+s", "Home"), ["4", "5"]);
   await press("Enter");
+  await focused(5);
+  // A tab can go while it has the keyboard: its shell can exit. The terminal
+  // takes the keyboard then.
+  await press("Meta+t");
+  await row(5).and(page.locator(":not([aria-current])")).waitFor();
+  await row(5).click();
+  await focused(5);
+  const [, going] = await go("Meta+Shift+s", "ArrowDown");
+  assert.match(going, /^\d+$/);
+  await desk("end", Number(going));
+  await row(going).waitFor({ state: "detached" });
   await focused(5);
 
   await page.evaluate((key) => localStorage.removeItem(key), key);

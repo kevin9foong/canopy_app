@@ -142,7 +142,7 @@ export async function exit(page, origin) {
 
   // Quit in the menu bar asks before it ends every shell. Escape, Cancel
   // and the key that closes a tab all keep Canopy and its tabs.
-  const askQuit = () => page.evaluate(() => window.canopyDesk.askQuit());
+  const askQuit = () => page.evaluate(() => window.canopyDesk.menu("quit"));
   const quits = () => page.evaluate(() => window.canopyDesk.quits());
   const question = page.getByRole("dialog", { name: "Quit Canopy?" });
   const open = await ids();

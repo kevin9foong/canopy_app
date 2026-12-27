@@ -17,6 +17,8 @@ export type Agents = {
   saved(id: number): DraftV1;
   /** The type and size of an image that a task keeps. */
   image(path: string): Promise<string>;
+  /** The person chooses an item in the menu bar. */
+  menu?(item: string): void;
 };
 
 const draft = (
@@ -114,6 +116,9 @@ export function overnight(client: Client): SessionManager {
   const catalog = { active: 1, sessions: [{ id: 1, ended: false }] };
   return {
     client: () => client,
+    menu(handler) {
+      agents.menu = handler;
+    },
     list: async () => catalog,
     select: async () => catalog,
     async create() {

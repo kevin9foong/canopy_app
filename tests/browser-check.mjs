@@ -319,6 +319,8 @@ async function scenario(browser, files) {
   console.log(
     "Browser passed pane focus, key resizing, group restoration and isolation",
   );
+  const { menuBar } = await import("./menu-bar.mjs");
+  await menuBar(page, origin);
   const { macKeys } = await import("./mac-keys.mjs");
   await macKeys(page, origin);
   const { tabs } = await import("./tabs.mjs");

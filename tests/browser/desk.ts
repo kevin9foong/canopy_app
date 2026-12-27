@@ -79,7 +79,7 @@ export function createDesk(shell: () => Fixture) {
   let checks = 0;
   const installs: string[] = [];
   let dropped: ((drop: DropV1) => void) | undefined;
-  let quitAsked: (() => void) | undefined;
+  let menuChosen: ((item: string) => void) | undefined;
   let quits = 0;
   // The shells that wait at a prompt. Each other shell runs a program.
   const idle = new Set<number>();
@@ -240,8 +240,11 @@ export function createDesk(shell: () => Fixture) {
     drops(handler) {
       dropped = handler;
     },
-    quits(handler) {
-      quitAsked = handler;
+    menu(handler) {
+      menuChosen = handler;
+      // An item that was chosen with no window open.
+      const waiting = new URLSearchParams(location.search).get("menu");
+      if (waiting) handler(waiting);
     },
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))
@@ -586,9 +589,10 @@ export function createDesk(shell: () => Fixture) {
       if (yes) idle.add(id);
       else idle.delete(id);
     },
-    /** The person chooses Quit in the menu bar, or presses its key. */
-    askQuit() {
-      quitAsked?.();
+    /** The person chooses an item in the menu bar: "quit", "project.new" or
+     * the name of a command. */
+    menu(item: string) {
+      menuChosen?.(item);
     },
     /** The times that the page told the app to quit. */
     quits: () => quits,

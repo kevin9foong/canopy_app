@@ -400,6 +400,25 @@ export function matchCommand(
   );
 }
 
+/** A press of the first key of a command on macOS. An item of the menu bar
+ * makes it, so that the item does what the key does. */
+export function pressOf(id: CommandId): KeyboardEvent | undefined {
+  const parts = commands[id]?.mac?.[0].split("+");
+  const key = parts?.pop();
+  if (!parts || !key) return;
+  const letter = key.length === 1;
+  return new KeyboardEvent("keydown", {
+    key: letter ? key : "",
+    code: letter ? "Key" + key : key,
+    metaKey: parts.includes("Cmd"),
+    ctrlKey: parts.includes("Ctrl"),
+    altKey: parts.includes("Alt"),
+    shiftKey: parts.includes("Shift"),
+    bubbles: true,
+    cancelable: true,
+  });
+}
+
 const glyphs: Record<string, string> = {
   Cmd: "⌘",
   Shift: "⇧",

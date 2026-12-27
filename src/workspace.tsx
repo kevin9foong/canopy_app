@@ -33,6 +33,7 @@ import {
   ariaShortcut,
   currentPlatform,
   matchCommand,
+  pressOf,
   shortcutLabel,
   type CommandId,
 } from "./commands";
@@ -937,9 +938,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     () => manager.drops?.((drop) => dropped.current?.(drop)),
     [manager],
   );
-  // Quit in the menu bar of macOS asks here before it ends every shell.
+  // Quit in the menu bar of macOS asks here before it ends every shell. Any
+  // other item waits until this window has its tabs, or shows that it has
+  // none: an item that is chosen with no window open brings the window back.
   const [quitting, setQuitting] = useState(false);
-  useEffect(() => manager.quits?.(() => setQuitting(true)), [manager]);
+  const [chosen, setChosen] = useState<string>();
+  useEffect(
+    () =>
+      manager.menu?.((item) =>
+        item === "quit" ? setQuitting(true) : setChosen(item),
+      ),
+    [manager],
+  );
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
@@ -1348,6 +1358,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     };
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);
+  });
+
+  // An item of the menu bar presses its key, so that both do the same. New
+  // project has no key, and a dialog or a menu that is open keeps it away.
+  useEffect(() => {
+    if (!chosen || !(active || empty)) return;
+    setChosen(undefined);
+    if (chosen !== "project.new") {
+      const press = pressOf(chosen as CommandId);
+      if (press) (document.activeElement ?? document.body).dispatchEvent(press);
+    } else if (!menu && !document.querySelector("dialog[open]"))
+      showProjectDialog({ kind: "new" });
   });
 
   // This comes after the listener above, which a command that waited needs.

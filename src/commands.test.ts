@@ -1,4 +1,6 @@
+/// <reference types="vite/client" />
 import { expect, test } from "vitest";
+import menuBar from "./main.rs?raw";
 import {
   ariaShortcut,
   bindings,
@@ -380,4 +382,21 @@ test("Command+Shift+T reopens a closed tab on macOS, and Command+T still opens a
   // reopen a tab from the menu of a tab.
   expect(match("Ctrl+Shift+T", "other")).toBe("terminal.new");
   expect(shortcutLabel("group.reopen", "other", defaults)).toBe("");
+});
+
+test("each item of the macOS menu bar has the key of its command", () => {
+  const items = [
+    ...menuBar.matchAll(
+      /item\(\s*"([\w.-]+)",\s*"[^"]+",\s*Some\("([^"]+)"\)/g,
+    ),
+  ].flatMap(([, id, key]) => (id in commands ? [[id, key]] : []));
+  expect(items.map(([id]) => id).sort()).toEqual([
+    "board.open",
+    "help.shortcuts",
+    "settings.open",
+    "terminal.new",
+    "window.new",
+  ]);
+  for (const [id, key] of items)
+    expect(commands[id as CommandId].mac?.[0], id).toBe(key);
 });

@@ -270,14 +270,14 @@ async function exercise(fresh) {
       } else {
         await page.locator('[data-state="Live"]').waitFor();
         assert.deepEqual(await board({ kind: "list" }), saved);
-        await button("Board").click();
-        await button("Edit " + draft.title).waitFor();
-        const lane = page.locator('section[data-state="draft"]');
+        await page.keyboard.press("Control+Shift+b");
+        const tasks = page.getByRole("dialog", { name: "Tasks" });
+        await tasks.locator("[data-task]").first().waitFor();
         assert(
-          !/[a-z]:[\\/]|\\Users\\/i.test(await lane.innerText()),
-          "Private path in board",
+          !/[a-z]:[\\/]|\\Users\\/i.test(await tasks.innerText()),
+          "Private path in tasks",
         );
-        await lane.screenshot({ path: join(output, "install.png") });
+        await tasks.screenshot({ path: join(output, "install.png") });
         await button("Terminal").click();
       }
       await button("Quit").click();

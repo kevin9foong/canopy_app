@@ -1,5 +1,19 @@
+/* The page of tasks fills the window. One colour means one thing on it:
+   amber needs a person, blue runs, green is done. */
 .task-board {
+  --page: var(--graphite, #16181d);
+  --bar: #1c1f25;
+  --card: #21252d;
   --edge: #393f4a;
+  --line: #59626f;
+  --ink: #f1f4fa;
+  --text: #dde3ec;
+  --hover: #2b313c;
+  --needs: #efcb82;
+  --needs-fill: #2c2920;
+  --on-needs: #2b2108;
+  --done: #83d4ac;
+  --on-accent: #132335;
   box-sizing: border-box;
   margin: 0;
   width: 100vw;
@@ -8,279 +22,802 @@
   max-height: none;
   padding: 0;
   border: none;
-  color: #e5e9f0;
-  background: var(--graphite, #16181d);
+  overflow: hidden;
+  color: var(--text);
+  background: var(--page);
   font: inherit;
-  overflow: auto;
 }
-.board-tools,
-.board-message,
-.board-lanes {
-  padding: var(--gutter, 16px);
-  overflow-wrap: anywhere;
+:root[data-palette="light"] .task-board {
+  --bar: var(--panel, #eef2f7);
+  --card: #fff;
+  --edge: #c3ceda;
+  --line: #8a97a9;
+  --ink: #202938;
+  --text: #202938;
+  --hover: #dae8f8;
+  --needs: #784700;
+  --needs-fill: #fff6e3;
+  --on-needs: #fff;
+  --done: #10603c;
+  --on-accent: #fff;
 }
+.task-board[open] {
+  display: flex;
+  flex-direction: column;
+}
+.task-board :where(h1, h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.task-board :where(ul, ol) {
+  list-style: none;
+}
+.task-board svg:not(.flow-lines, .agent-logo:not([data-agent="shell"])) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.task-board .agent-logo {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.task-board .agent-logo[data-agent="claude"] {
+  fill: #d97757;
+}
+.task-board [role="alert"] {
+  color: var(--danger);
+}
+
+/* Controls */
+.task-board :is(button, input, select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+}
+.task-board :where(button:not(.step-card, .step-add), select, .side input) {
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: transparent;
+}
+.task-board button:not(.step-card, .step-add, .primary):enabled:hover {
+  background: var(--hover);
+}
+.task-board button:enabled {
+  cursor: pointer;
+}
+.task-board button:disabled {
+  opacity: 0.55;
+}
+.task-board button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.task-board button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.task-board button.primary:enabled:hover {
+  filter: brightness(1.08);
+}
+
+/* The bar at the top clears the window buttons. */
 .board-tools {
-  /* The toolbar fills the top of the window and clears the window buttons. */
-  padding-top: max(var(--gutter, 16px), calc(var(--titlebar, 0px) + 6px));
-  background: #1c1f25;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px var(--gutter);
+  padding-top: max(10px, calc(var(--titlebar, 0px) + 4px));
+  background: var(--bar);
   border-bottom: 1px solid var(--edge);
 }
-.board-tools > div,
-.board-lanes h2 {
+.board-tools > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+  border-color: transparent;
+}
+.board-tools h1 {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 30px;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-tools h1:has(select) {
+  overflow: visible;
+}
+.board-tools h1 select {
+  max-width: 16em;
+  border-color: transparent;
+  padding-inline: 4px;
+  font-weight: 600;
+}
+.board-tools h1 select:hover {
+  background: var(--hover);
+}
+.board-tools h1 option {
+  background: var(--box);
+}
+.board-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-left: 6px;
+  color: var(--muted);
+}
+.board-summary span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.board-summary button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-color: transparent;
+  color: var(--needs);
+  font-weight: 600;
+}
+.task-board .elsewhere {
+  border-color: transparent;
+  padding-inline: 6px;
+  color: var(--needs);
+}
+.board-space {
+  flex: 1;
+}
+.run-group {
+  position: relative;
+  display: flex;
+}
+.task-board .run-group > .primary {
+  border-radius: var(--r-control) 0 0 var(--r-control);
+}
+.task-board .run-later > .icon {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  padding: 0 7px;
+  border-color: var(--accent);
+  border-left: 0;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+  color: var(--accent);
+}
+.task-board .run-later .phase {
+  color: inherit;
+}
+.run-later form {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 10px;
+  width: 270px;
+  padding: 12px;
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  background: var(--box);
+  box-shadow: 0 8px 24px #0006;
+}
+.run-later form label {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.board-tools > div {
-  flex-wrap: wrap;
-}
-.board-tools > div + div {
-  margin-top: 14px;
-}
-.board-tools h1,
-.board-lanes h2 {
-  font-size: 16px;
-  margin: 0;
-  font-weight: 600;
-}
-.board-tools h1 {
-  margin-inline: 6px auto;
-}
-.task-board
-  :is(.board-tools, .board-message, .board-lanes)
-  :is(input, select, button) {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 32px;
-  font: inherit;
-  color: inherit;
-  border: 1px solid #4b5461;
+.run-later form input {
+  padding: 3px 6px;
+  border: 1px solid var(--control);
   border-radius: var(--r-control);
-  background: #252932;
-  padding: 5px 10px;
+  background: var(--page);
 }
-.board-tools input {
-  flex: 1 1 12em;
-  width: 100%;
+.run-later form button {
+  justify-self: end;
 }
-/* Each filter is as wide as its text, so the search and the five filters
-   stay on one row in a window of ordinary width. */
-.board-tools select {
-  flex: 0 1 auto;
-  max-width: 14em;
-}
-.board-tools span,
-.board-lanes p,
-.board-lanes h2 span {
-  color: var(--muted);
-  font-size: 12px;
-}
-.board-tools span[role="alert"] {
-  color: var(--danger);
-}
-.board-tools [role="status"] {
-  margin-left: auto;
-}
-.task-board .board-tools button.board-new {
-  color: #132335;
-  background: var(--accent, #a6d4ff);
-  font-weight: 600;
-}
-.board-tools kbd {
-  margin-left: 6px;
-  font: inherit;
-  opacity: 0.7;
-}
-.board-lanes {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--gutter, 16px);
-}
-.board-lanes h2 {
-  font-size: 14px;
-  padding: 0 2px 10px;
-  border-bottom: 1px solid var(--edge);
-}
-.board-lanes h2::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--marker, var(--muted));
-}
-.board-lanes h2 span {
-  margin-left: auto;
-}
-.board-lanes [data-state="blocked"] {
-  --marker: #efcb82;
-}
-.board-lanes [data-state="running"] {
-  --marker: var(--accent, #a6d4ff);
-}
-.board-lanes [data-state="done"] {
-  --marker: #83d4ac;
-}
-.task-board .board-lanes button.board-card {
-  display: grid;
-  gap: 4px;
-  margin-top: 10px;
-  width: 100%;
-  text-align: left;
-  background: #21252d;
-  border-color: var(--edge);
-  border-radius: var(--r-pop);
-  padding: 11px 12px;
-  font-size: 12px;
-  line-height: 1.45;
+.run-later form small {
+  grid-column: 1 / -1;
   color: var(--muted);
 }
-/* One line of facts under the title: the number, the project, the agent,
-   the session and the dependencies. */
-.board-meta {
-  display: block;
+
+/* Phases */
+.phase {
+  color: var(--muted);
 }
-.board-meta span {
-  font-family: monospace;
+.phase[data-phase="needs"] {
+  color: var(--needs);
 }
-.board-meta bdi {
-  color: var(--accent, #a6d4ff);
+.phase[data-phase="running"] {
+  color: var(--accent);
 }
-.board-card strong {
-  font-size: 14px;
-  line-height: 1.35;
-  color: #f1f4fa;
+.phase[data-phase="done"] {
+  color: var(--done);
+}
+.phase-fill {
+  fill: currentColor;
+  stroke: none;
+}
+.phase-mark {
+  stroke: var(--on-needs);
+  stroke-width: 1.8;
+}
+.phase-turn {
+  transform-origin: 8px 8px;
+  animation: phase-turn 1.1s linear infinite;
+}
+@keyframes phase-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The flows and the panel beside them */
+.board-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.board-body {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px;
+  overscroll-behavior: contain;
+}
+.board-main .board-warning {
+  margin-bottom: 16px;
+}
+.board-message {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.board-unsaved {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  color: var(--muted);
+}
+.board-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 46ch;
+  margin: 14vh auto 0;
+  text-align: center;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.board-empty h2 {
+  font-size: 17px;
   font-weight: 600;
+  color: var(--ink);
 }
-.board-reason {
-  margin-top: 5px;
-  padding-top: 7px;
-  border-top: 1px solid var(--edge);
-  color: var(--marker, #d4dce7);
+.board-empty p {
+  color: var(--muted);
 }
-.task-board
-  :is(.board-tools, .board-message, .board-lanes)
-  button:enabled:hover {
-  border-color: var(--accent, #a6d4ff);
-  filter: brightness(1.13);
+
+.board-body:focus-visible {
+  outline: none;
+}
+/* A long chain scrolls by itself. The room around it is for the outline of
+   the selected task. */
+.flow-scroll {
+  overflow-x: auto;
+  margin: -8px -24px;
+  padding: 8px 24px;
+}
+.singles .flow-scroll {
+  margin: -8px;
+  padding: 8px;
+}
+.flow {
+  position: relative;
+  flex: none;
+}
+.board-body > .flow-scroll + .flow-scroll,
+.finished > .flow-scroll {
+  margin-top: 20px;
+}
+.singles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 16px;
+}
+.flow-scroll + .singles {
+  margin-top: 36px;
+}
+.finished {
+  margin-top: 36px;
+}
+.finished .singles {
+  margin-top: 16px;
+}
+.finished > .flow-scroll + .singles {
+  margin-top: 36px;
+}
+.task-board summary {
+  width: fit-content;
+  padding: 4px 6px 4px 0;
+  border-radius: var(--r-control);
+  color: var(--muted);
   cursor: pointer;
 }
-/* Room for the ring of a control that scrolls to an edge. */
-.task-board {
-  scroll-padding-block: 4px;
+.task-board summary:hover {
+  color: var(--ink);
 }
-@media (max-width: 860px) {
-  .board-lanes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.flow-lines {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.flow-lines [data-state="done"] {
+  stroke: var(--done);
+}
+.flow-lines [data-state="moving"] {
+  stroke: var(--accent);
+  stroke-dasharray: 5 5;
+  animation: flow-move 0.7s linear infinite;
+}
+@keyframes flow-move {
+  to {
+    stroke-dashoffset: -10;
   }
 }
-@media (max-width: 500px) {
-  .board-lanes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .board-tools select {
-    flex: 1 1 40%;
-  }
-  .board-tools h1 {
-    order: -1;
-    width: 100%;
-    margin-left: 0;
-  }
+.step {
+  position: absolute;
 }
-/* A task reads from its title down: the box that selects it beside the
-   title, one line of facts, and one quiet row of actions. */
-.task-choice {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 104px;
-  overflow-clip-margin: 4px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  margin-top: 10px;
-  border: 1px solid var(--edge);
-  border-radius: var(--r-pop);
-  background: #21252d;
-  transition:
-    border-color 0.12s,
-    background 0.12s;
+.step-after {
+  display: none;
 }
-.task-choice:hover {
-  border-color: #566072;
-}
-/* A selected task shows it on the whole card. */
-.task-choice:has(> input:checked) {
-  border-color: var(--accent, #a6d4ff);
-  background: #232b38;
-}
-/* The box lies on the card, so the strip under it is the card too. */
-.task-board .board-lanes .task-choice > input {
-  grid-area: 1 / 1;
+.step-card {
   position: relative;
-  z-index: 1;
-  align-self: start;
-  width: 16px;
-  height: 16px;
-  min-height: 0;
-  margin: 13px 0 0 12px;
-  padding: 0;
-  accent-color: #abd7ff;
-}
-.task-board .board-lanes .task-choice button.board-card {
-  grid-area: 1 / 1 / auto / -1;
-  margin: 0;
-  border: 0;
-  background: none;
-}
-/* Its own hover is the card's: the line of the card, not a brighter patch. */
-.task-board .board-lanes .task-choice button.board-card:enabled:hover {
-  filter: none;
-}
-.task-board .board-lanes .task-choice > input + button.board-card {
-  padding-left: 38px;
-}
-/* WebKit cuts off a ring that reaches outside the choice around the card. */
-.task-board .task-choice button.board-card:focus-visible {
-  outline-offset: -2px;
-}
-/* The actions are one row at the foot of the card. They have no frame of
-   their own, so a lane of cards is not a lane of buttons. */
-.task-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  /* In a narrow card with three actions, Run now takes a line of its own
-     at the end, so no label breaks. */
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px 6px;
+  gap: 4px 9px;
+  width: 100%;
+  height: 100%;
+  padding: 0 13px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
-.task-board .board-lanes .task-actions button {
-  min-height: 26px;
-  padding: 3px 8px;
-  border: 0;
-  background: none;
-  color: var(--muted);
+.step-card:hover {
+  background: var(--hover);
+}
+.step-card strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.step-card :is(strong, .step-line) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step-line {
+  grid-column: 2 / -1;
   font-size: 12px;
-  /* An action that is off for a moment, while the queue is written, does
-     not blink. */
+  color: var(--muted);
+}
+.step[data-phase="running"] .step-card {
+  border-color: color-mix(in srgb, var(--accent), transparent 35%);
+}
+.step[data-phase="needs"] .step-card {
+  border-color: var(--needs);
+  background: var(--needs-fill);
+}
+.step[data-phase="idle"] .step-card {
+  border-style: dashed;
+  background: transparent;
+}
+.step[data-phase="idle"] .step-card:hover {
+  background: var(--hover);
+}
+.step-card[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.step-fresh {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--page);
+  border-radius: 50%;
+  background: var(--done);
+}
+/* The way to add the next task. It waits at the end of each chain, and
+   shows on the others under the pointer. */
+.step-add {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 100%;
+  display: grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--page);
+  color: var(--muted);
+  opacity: 0;
   transition: opacity 0.12s;
 }
-.task-board .board-lanes .task-actions button:enabled:hover {
-  background: #ffffff14;
-  color: #f1f4fa;
-  filter: none;
+.step[data-last] .step-add {
+  margin-left: 14px;
+  opacity: 1;
 }
-.task-board .board-lanes .task-actions button:disabled {
-  opacity: 0.5;
-  transition-delay: 0.25s;
+.step[data-last]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 0.75px);
+  left: 100%;
+  width: 14px;
+  height: 1.5px;
+  background: var(--line);
 }
-.task-actions .task-run {
-  margin-left: auto;
+.step:is(:hover, :focus-within) .step-add {
+  opacity: 1;
+}
+.step-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (hover: none) {
+  .step-add {
+    opacity: 1;
+  }
+}
+
+/* One panel, to read a task or to write one */
+.side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  border-left: 1px solid var(--edge);
+  background: var(--bar);
+}
+.side-head {
+  flex: none;
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 16px 18px 10px;
+}
+.side-head h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.task-board .side-close {
+  display: grid;
+  place-content: center;
+  width: 28px;
+  min-height: 28px;
+  margin: -3px -6px 0 0;
+  padding: 0;
+  border-color: transparent;
+}
+.side-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 18px 18px;
+  overscroll-behavior: contain;
+}
+.panel-state {
+  display: flex;
+  gap: 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.panel-state .phase {
+  margin-top: 1px;
+}
+.panel-state small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.side h3 {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.side pre {
+  margin: 0;
+  overflow: auto;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.side pre + pre {
+  margin-top: 8px;
+}
+.side .panel-prompt {
+  max-height: 14em;
+  font: inherit;
+  line-height: 1.5;
+  user-select: text;
+}
+.panel-answer.preview-body {
+  padding: 0;
+  overflow: visible;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.panel-answer :is(ul, ol) {
+  list-style: revert;
+}
+.panel-answer > :first-child {
+  margin-top: 0;
+}
+.panel-notes {
+  margin-bottom: 8px;
+  color: var(--needs);
+}
+.panel-quiet {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.side dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+}
+.side dt {
+  color: var(--muted);
+}
+.side dd {
+  overflow-wrap: anywhere;
+}
+.side dd .agent-logo {
+  vertical-align: -2px;
+}
+.side details section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+
+.side form label:not(fieldset label) {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+}
+.side fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.side legend {
+  padding: 0 0 6px;
+  color: var(--muted);
+}
+.side :is(textarea, input:not([type="radio"], [type="checkbox"])) {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--page);
+  color: var(--ink);
+}
+.side textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.side ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.agents {
+  display: flex;
+}
+.agents label {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--control);
+  cursor: pointer;
+}
+.agents label + label {
+  border-left: 0;
+}
+.agents legend + label {
+  border-radius: var(--r-control) 0 0 var(--r-control);
+}
+.agents label:last-child {
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.agents label:hover {
+  background: var(--hover);
+}
+.agents label:has(:checked) {
+  background: color-mix(in srgb, var(--accent), transparent 82%);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.agents label:has(:focus-visible) {
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.task-board .agents input {
+  position: absolute;
+  opacity: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+.after {
+  max-height: 168px;
+  overflow: auto;
+}
+.after label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.after label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-board .after input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.editor-bar {
+  position: sticky;
+  bottom: -18px;
+  display: flex;
+  gap: 8px;
+  margin: auto -18px -18px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--edge);
+  background: var(--bar);
+}
+
+/* In a narrow window the flow becomes a list that says what follows what,
+   and the panel takes the whole width. */
+@container (max-width: 760px) {
+  .side {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    width: auto;
+    border-left: 0;
+  }
+  .board-body {
+    padding: 16px;
+  }
+  .flow {
+    width: auto !important;
+    height: auto !important;
+    display: grid;
+    gap: 10px;
+  }
+  .singles {
+    display: grid;
+  }
+  .flow-scroll,
+  .singles .flow-scroll {
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+  }
+  .flow-lines,
+  .step[data-last]::after {
+    display: none;
+  }
+  .step {
+    position: relative;
+    inset: auto !important;
+    width: auto !important;
+    height: auto !important;
+  }
+  .step-card {
+    height: 60px;
+    padding-right: 48px;
+  }
+  .step-after {
+    display: block;
+    margin: 6px 0 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .step-add,
+  .step[data-last] .step-add {
+    top: auto;
+    bottom: 18px;
+    left: auto;
+    right: 12px;
+    margin: 0;
+    opacity: 1;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-choice {
+  .phase-turn,
+  .flow-lines [data-state="moving"] {
+    animation: none;
+  }
+  .step-card,
+  .step-add {
     transition: none;
   }
-  .task-board .board-lanes .task-actions button {
-    transition-duration: 0s;
-  }
+}
+/* The button that opens this page, in the footer of the window. */
+.workspace footer button[data-tasks="needs"] span {
+  color: #efcb82;
+}
+:root[data-palette="light"] .workspace footer button[data-tasks="needs"] span {
+  color: var(--warning);
 }

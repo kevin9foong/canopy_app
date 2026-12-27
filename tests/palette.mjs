@@ -83,8 +83,8 @@ async function exercise(root, scale) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const dialog = (name) => page.getByRole("dialog", { name, exact: true });
   const key = (value) => page.keyboard.press(value);
-  const board = () => dialog("Task board");
-  const edit = (title) => button("Edit " + title);
+  const board = () => dialog("Tasks");
+  const step = (title) => button(title + ", not started");
   const hidden = (locator) => locator.waitFor({ state: "hidden" });
 
   async function quit() {
@@ -284,39 +284,35 @@ async function exercise(root, scale) {
 
   async function openBoard(count) {
     await key("Control+Shift+b");
-    await board()
-      .getByText(count + " of " + count + " tasks", { exact: true })
-      .waitFor();
+    await board().waitFor();
+    if (count) await step(titles[count - 1]).waitFor();
+    else await board().getByText("No tasks in Canopy yet").waitFor();
   }
   async function closeBoard() {
+    // The panel of the last task that was open closes before the page.
+    const panel = button("Close task");
+    if (await panel.isVisible()) await panel.click();
     await key("Escape");
     await hidden(board());
   }
+  const form = () =>
+    page.getByRole("complementary", { name: "New task", exact: true });
   async function draft(title, text) {
     await button("New task").click();
-    const editor = dialog("New task");
-    await editor.getByLabel("Title", { exact: true }).fill(title);
-    await editor
-      .getByRole("textbox", { name: "Instruction", exact: true })
-      .fill(text);
-    await editor.getByLabel("Project", { exact: true }).fill("FormSG");
-    await button("Save draft").click();
+    await form().getByLabel("Name", { exact: true }).fill(title);
+    await form().getByLabel("Folder").fill(profile.cwd);
+    await form().getByLabel("Which command should run?").fill(text);
+    await button("Save task").click();
   }
   async function dense(name) {
-    await edit(titles[0]).focus();
-    assert.equal(
-      await board()
-        .getByRole("button", { name: /^Edit / })
-        .count(),
-      titles.length,
-    );
+    await step(titles[0]).focus();
+    assert.equal(await board().locator("[data-task]").count(), titles.length);
     await capture(name + "-dense");
     await draft("Review the export", "   ");
-    const editor = dialog("New task");
-    await editor.getByText("Enter an instruction.", { exact: true }).waitFor();
+    await form().getByText("Enter a command.", { exact: true }).waitFor();
     await capture(name + "-error");
-    await key("Escape");
-    await hidden(editor);
+    await button("Cancel").click();
+    await hidden(form());
     await closeBoard();
   }
   try {
@@ -343,7 +339,7 @@ async function exercise(root, scale) {
     await capture("light-empty");
     for (const title of titles) {
       await draft(title, title + ".");
-      await edit(title).waitFor();
+      await step(title).waitFor();
     }
     await dense("light");
     await toggle(false);

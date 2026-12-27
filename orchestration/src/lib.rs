@@ -365,7 +365,7 @@ impl Dispatcher {
         id: Id,
         now: i64,
         cancel: &AtomicBool,
-        agent: &Agent,
+        agent: Result<Agent>,
         doing: impl FnMut(String),
     ) -> Result<Option<AgentExecution>> {
         if store.dispatch(id)? != Dispatch::Reserved {
@@ -382,25 +382,27 @@ impl Dispatcher {
         {
             return Ok(None);
         }
-        let transfer = preview(store, id);
+        let prompt = transfer::render(store, id, true)
+            .and_then(|transfer| Ok(transfer.instruction + &transfer::earlier_results(store, id)?));
         let Some(_permit) = self.permit(store, id, &session, now)? else {
             return Ok(None);
         };
         self.before_effect(store, id, now)?;
         let remote = uuid::Uuid::new_v4().to_string();
-        let report = match transfer {
-            Ok(transfer) => agent::run(
+        let report = match (agent, prompt) {
+            (Ok(agent), Ok(prompt)) => agent::run(
                 &task.provider,
-                agent,
+                &agent,
                 Path::new(&task.cwd),
-                &transfer.instruction,
+                &prompt,
                 &remote,
                 task.timeout_ms,
                 cancel,
                 doing,
             )?,
-            // Nothing ran. The result says which input could not be passed on.
-            Err(error) => {
+            // Nothing ran, and the result says why.
+            (Err(error), _) => AgentReport::refused(&remote, error.to_string()),
+            (_, Err(error)) => {
                 AgentReport::refused(&remote, format!("Could not pass on an answer: {error}"))
             }
         };

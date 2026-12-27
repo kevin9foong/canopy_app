@@ -13,7 +13,7 @@ test("each dialog with Close and its key uses the shared header styles", () => {
   const files = Object.entries(sources).filter(([, text]) =>
     text.includes(key),
   );
-  expect(files.length).toBeGreaterThanOrEqual(7);
+  expect(files.length).toBeGreaterThanOrEqual(3);
   for (const [file, text] of files) {
     const at = text.indexOf(key);
     const button = text.slice(text.lastIndexOf("<button", at), at);

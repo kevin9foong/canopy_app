@@ -1,71 +1,176 @@
 import {
-  memo,
   useCallback,
-  type ReactNode,
-  type Dispatch,
-  type SetStateAction,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
+import type { SessionManager } from "./client";
+import type { BackupV1 } from "./control-api";
+import {
+  flows,
+  phaseWord,
+  steps,
+  toRun,
+  type Flow,
+  type Phase,
+  type Step,
+} from "./flow";
+import { FlowChart, PhaseIcon } from "./flow-chart";
+import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
-import { TaskEditor } from "./task-editor";
+import { TaskEditor, nameOf } from "./task-editor";
+import { TaskPanel } from "./task-panel";
+import { currentPlatform } from "./commands";
 import "./board.css";
 
-import { Queue } from "./queue";
-import type { SessionManager } from "./client";
-import type { QueueV1 } from "./queue-api";
-import type { ProgressV1, AttemptV1 } from "./progress-api";
-import { Morning } from "./morning";
-import { DependencyGraph } from "./dependency-graph";
-import { dependencyEdges } from "./dependencies";
-import { Details } from "./details";
-import type { ControlV1, BackupV1 } from "./control-api";
-type BoardProps = {
-  managed?: SessionManager["managed"];
-  control: SessionManager["control"];
-  progress: SessionManager["progress"];
-  visibleBoard: boolean;
-  queue: SessionManager["queue"];
+type BoardProps = Pick<
+  SessionManager,
+  "managed" | "control" | "progress" | "queue"
+> & {
   request: (action: BoardActionV1) => Promise<CardV1[]>;
+  visibleBoard: boolean;
   projects: ProjectV1[];
+  /** The project of the terminal in use. */
+  current: string;
   initialText?: string;
+  /** Run this line in a new terminal tab. */
+  inTerminal?: (line: string) => void;
+  openLink: (url: string) => void;
   close: () => void;
 };
 
-const lanes = ["Draft", "Blocked", "Running", "Done"];
+type Edit = {
+  token: string;
+  card?: CardV1;
+  restored?: DraftV1;
+  initialText?: string;
+  after?: number;
+};
 
-const picks = (next: CardV1[]) =>
-  next.map(({ id, revision }) => ({ id, revision }));
+const seenKey = "canopy.tasks.seen";
+/** The results that a person has seen. None is new at the first use. */
+function loadSeen(activity: ActivityV1[]): Set<number> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "");
+    if (Array.isArray(saved)) return new Set(saved.map(Number));
+  } catch {
+    // Nothing saved yet.
+  }
+  return new Set(activity.flatMap((item) => item.attempt ?? []));
+}
 
-function Filter({
-  field,
-  values,
-  value,
-  change,
-}: {
-  field: "project" | "provider" | "folder" | "run" | "state";
-  values: string[];
-  value: string;
-  change: (value: string) => void;
-}) {
+const ranks: Record<Phase, number> = {
+  needs: 0,
+  running: 1,
+  next: 2,
+  idle: 4,
+  done: 5,
+};
+const order: Phase[] = ["needs", "running", "next", "done"];
+
+function Summary({ all, show }: { all: Step[]; show: (id: number) => void }) {
+  const next = useRef(0);
+  const counts = order
+    .map((phase) => [phase, all.filter((s) => s.phase === phase)] as const)
+    .filter(([, steps]) => steps.length);
   return (
-    <select
-      aria-label={"Filter by " + field}
-      value={value}
-      onChange={(e) => change(e.target.value)}
+    <div className="board-summary" role="status">
+      {counts.map(([phase, steps]) =>
+        phase === "needs" ? (
+          <button
+            key={phase}
+            data-phase={phase}
+            title="Show the next task that needs you"
+            onClick={() => show(steps[next.current++ % steps.length].card.id)}
+          >
+            <PhaseIcon phase={phase} />
+            {steps.length} {steps.length === 1 ? "needs you" : "need you"}
+          </button>
+        ) : (
+          <span key={phase}>
+            <PhaseIcon phase={phase} />
+            {steps.length} {phaseWord[phase].toLowerCase()}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** The next time that the clock shows this, in milliseconds. */
+export function nextTime(time: string, now: number) {
+  const [hours, minutes] = time.split(":").map(Number);
+  const at = new Date(now);
+  at.setHours(hours, minutes, 0, 0);
+  if (at.getTime() <= now) at.setDate(at.getDate() + 1);
+  return at.getTime();
+}
+
+function RunLater({ start }: { start: (at: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const [time, setTime] = useState("22:00");
+  const at = time ? nextTime(time, Date.now()) : 0;
+  const today = new Date(at).getDate() === new Date().getDate();
+  return (
+    <div
+      className="run-later"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }}
     >
-      <option value="">All {field}s</option>
-      {[...new Set([...values, value])]
-        .filter(Boolean)
-        .sort()
-        .map((name) => (
-          <option key={name} value={name} title={name}>
-            {field === "folder" ? name.split(/[\\/]/).at(-1) || name : name}
-          </option>
-        ))}
-    </select>
+      <button
+        className="icon"
+        aria-label="Run later"
+        title="Run later"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <PhaseIcon phase="next" />
+      </button>
+      {open && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setOpen(false);
+            start(at);
+          }}
+        >
+          <label>
+            Start at
+            <input
+              type="time"
+              autoFocus
+              required
+              value={time}
+              onChange={(event) => setTime(event.target.value)}
+            />
+          </label>
+          <span>{today ? "Today" : "Tomorrow"}</span>
+          <button type="submit">Schedule</button>
+          <small>Canopy must stay open. It keeps the computer awake.</small>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** It cannot be undone, so it takes two presses. */
+function RemoveButton({ remove }: { remove: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <button
+      className={sure ? "danger" : undefined}
+      onBlur={() => setSure(false)}
+      onClick={() => (sure ? remove() : setSure(true))}
+    >
+      {sure ? "Remove for good" : "Remove"}
+    </button>
   );
 }
 
@@ -73,46 +178,190 @@ export function Board({
   managed,
   control,
   progress,
-  visibleBoard,
   queue,
+  visibleBoard,
   request,
   projects,
+  current,
   initialText,
+  inTerminal,
+  openLink,
   close,
 }: BoardProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [cards, setCards] = useState<CardV1[]>();
+  const [activity, setActivity] = useState<ActivityV1[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  const [lost, setLost] = useState(false);
   const [error, setError] = useState("");
-  const [release, setRelease] = useState<number>();
-  const [session, setSession] = useState<ControlV1>();
+  const [warning, setWarning] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [backups, setBackups] = useState<BackupV1[]>([]);
-  const [backupStatus, setBackupStatus] = useState("");
-  const checkpointVersion = useRef(0);
-  const saves = useRef(Promise.resolve());
-  const [editor, updateEditor] = useState<{
-    token: string;
-    restored?: DraftV1;
-    card?: CardV1;
-    initialText?: string;
-  }>();
-  const setEditor = useCallback(function setEditor(value?: {
-    card?: CardV1;
-    initialText?: string;
-    token?: string;
-    restored?: DraftV1;
-  }) {
-    setBackupStatus(value?.restored ? "Recovered draft" : "");
-    updateEditor(value ? { token: crypto.randomUUID(), ...value } : undefined);
+  const [localCodex, setLocalCodex] = useState(false);
+  const [chosen, setChosen] = useState<string>();
+  const [selected, setSelected] = useState<number>();
+  const [edit, setEdit] = useState<Edit>();
+  const dirty = useRef(false);
+  const seen = useRef<Set<number>>(undefined);
+  const [seenAt, setSeenAt] = useState(0);
+  const position = useRef(0);
+
+  // The names of the projects, and of the tasks whose project has gone.
+  const names = useMemo(() => {
+    const known = projects.map((p) => p.name);
+    const own = (cards ?? []).map((c) => c.draft.project);
+    return [...new Set([...known, ...own])].filter(
+      (name) => name || own.includes("") || !known.length,
+    );
+  }, [projects, cards]);
+  const project =
+    chosen ?? (names.includes(current) ? current : (names[0] ?? ""));
+  const folders = projects.find((p) => p.name === project)?.folders ?? [];
+  const mine = useMemo(
+    () => (cards ?? []).filter((c) => c.draft.project === project),
+    [cards, project],
+  );
+  const all = useMemo(
+    () => steps(cards ?? [], activity, seen.current ?? new Set(), now),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cards, activity, now, seenAt],
+  );
+  const { open, singles, finished } = useMemo(() => {
+    const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
+    const over = (flow: Flow) =>
+      phases(flow).every((s) => s.phase === "done" && !s.fresh);
+    // What needs a person comes first, then what goes on by itself.
+    const rank = (flow: Flow) =>
+      Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
+    const found = flows(mine);
+    const left = found
+      .filter((flow) => !over(flow))
+      .sort((a, b) => rank(a) - rank(b));
+    return {
+      open: left.filter((flow) => flow.places.length > 1),
+      singles: left.filter((flow) => flow.places.length === 1),
+      finished: found.filter(over),
+    };
+  }, [mine, all]);
+  const list = mine.map((card) => all.get(card.id)!);
+  // The footer counts every project, so the page names the other ones.
+  const elsewhere = [...all.values()].find(
+    (s) => s.phase === "needs" && s.card.draft.project !== project,
+  )?.card.draft.project;
+  const idle = list.filter((step) => step.phase === "idle");
+  const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
+  const step = selected === undefined ? undefined : all.get(selected);
+
+  const refresh = useCallback(async () => {
+    if (!progress) return;
+    try {
+      const { activity } = await progress({ kind: "list" });
+      seen.current ??= loadSeen(activity);
+      setActivity((old) =>
+        JSON.stringify(old) === JSON.stringify(activity) ? old : activity,
+      );
+      setLost(false);
+    } catch {
+      setLost(true);
+    }
+  }, [progress]);
+
+  /** What this page showed as done is no longer new. */
+  const markSeen = useCallback((items: ActivityV1[]) => {
+    if (!seen.current) return;
+    for (const item of items) if (item.attempt) seen.current.add(item.attempt);
+    localStorage.setItem(
+      seenKey,
+      JSON.stringify([...seen.current].slice(-2000)),
+    );
+    setSeenAt((n) => n + 1);
   }, []);
+  const shown = useRef<ActivityV1[]>([]);
+  shown.current = list.flatMap((s) =>
+    s.phase === "done" && s.activity ? [s.activity] : [],
+  );
+
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    if (!visibleBoard) return;
+    const from = document.activeElement;
+    node.showModal();
+    node.querySelector(".board-body")!.scrollTop = position.current;
+    return () => {
+      position.current = node.querySelector(".board-body")?.scrollTop ?? 0;
+      markSeen(shown.current);
+      node.close();
+      if (from instanceof HTMLElement && from.isConnected) from.focus();
+    };
+  }, [visibleBoard, markSeen]);
+
+  useLayoutEffect(() => {
+    if (!visibleBoard) return;
+    let stop = false;
+    let timer: number;
+    async function look() {
+      await refresh();
+      if (stop) return;
+      setNow((old) => (Date.now() - old > 15_000 ? Date.now() : old));
+      timer = window.setTimeout(look, 750);
+    }
+    void look();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [visibleBoard, refresh]);
+
+  // A button or a form that goes away takes the keyboard with it. The page
+  // keeps it, so its keys go on working.
+  useLayoutEffect(() => {
+    if (visibleBoard && document.activeElement === document.body)
+      dialog.current!.querySelector<HTMLElement>(".board-body")!.focus();
+  });
+
+  const saves = useRef(Promise.resolve());
+  useLayoutEffect(() => {
+    if (!visibleBoard) return;
+    let live = true;
+    request({ kind: "list" }).then(
+      (result) => {
+        if (!live) return;
+        setCards(result);
+        setError("");
+        if (initialText !== undefined && !held()) {
+          setSelected(undefined);
+          setEdit({ token: crypto.randomUUID(), initialText });
+        }
+      },
+      (reason) => live && setError(String(reason)),
+    );
+    void saves.current
+      .then(() => control?.({ kind: "list" }))
+      .then(
+        (data) => live && data && setBackups(data.backups),
+        () => live && setWarning("Cannot read unsaved tasks"),
+      );
+    void managed?.({ kind: "status" }).then(
+      (port) => live && setLocalCodex(!!port),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [request, control, managed, initialText, attempt, visibleBoard]);
+
+  // Typing is kept as it happens, so a crash does not lose it.
+  const version = useRef(0);
   function checkpoint(draft: DraftV1 | null) {
-    if (!control || !editor) return;
-    const { token, card } = editor;
-    const version = ++checkpointVersion.current;
-    if (draft) setBackupStatus("Backing up…");
+    if (!control || !edit) return;
+    const { token, card } = edit;
+    const mine = ++version.current;
     saves.current = saves.current
       .then(async () => {
-        if (draft && version !== checkpointVersion.current) return;
-        if (draft) {
+        if (!draft) {
+          await control({ kind: "remove", token });
+          setBackups((list) => list.filter((b) => b.token !== token));
+        } else if (mine === version.current)
           await control({
             kind: "backup",
             data: {
@@ -122,818 +371,472 @@ export function Board({
               draft,
             },
           });
-          if (version === checkpointVersion.current)
-            setBackupStatus("Draft backed up");
-        } else {
-          await control({ kind: "remove", token });
-          setBackups((list) => list.filter((b) => b.token !== token));
-        }
       })
       .catch(() => {
-        if (version === checkpointVersion.current) {
-          setBackupStatus("Draft backup failed");
-          setWarning(
-            "Draft backup unavailable. Keep the editor open until saved.",
-          );
-        }
+        if (mine === version.current)
+          setWarning("Cannot back up what you type. Save the task soon.");
       });
   }
-  useLayoutEffect(() => {
-    if (!control || !visibleBoard) return;
-    let mounted = true;
-    void saves.current
-      .then(() => control({ kind: "list" }))
-      .then(
-        (data) => {
-          if (mounted) {
-            setSession(data);
-            setBackups(data.backups);
-          }
-        },
-        () => {
-          if (mounted) setWarning("Cannot read draft backups");
-        },
-      );
-    return () => {
-      mounted = false;
-    };
-  }, [control, visibleBoard]);
-  async function changeRun(kind: "pause" | "resume" | "cancel" | "stop") {
-    if (!control || !session?.run) return;
+
+  /** The form is open with changes, so nothing may take its place. */
+  function held() {
+    if (!edit || !dirty.current) return false;
+    setWarning("Save or cancel this task first.");
+    return true;
+  }
+  function openEditor(next: Omit<Edit, "token"> & { token?: string }) {
+    if (held()) return;
+    dirty.current = !!next.restored;
+    setWarning("");
+    setEdit({ token: crypto.randomUUID(), ...next });
+  }
+  function closeEditor() {
+    dirty.current = false;
+    setWarning("");
+    setEdit(undefined);
+  }
+  function switchTo(name: string) {
+    if (held()) return;
+    setChosen(name);
+    setSelected(undefined);
+    setEdit(undefined);
+  }
+  const select = useCallback(
+    (id: number) => {
+      if (edit && dirty.current) {
+        setWarning("Save or cancel this task first.");
+        return;
+      }
+      setEdit(undefined);
+      setWarning("");
+      setSelected((old) => (old === id && !edit ? undefined : id));
+      const item = activity.find((a) => a.id === id && a.status === "done");
+      if (item) markSeen([item]);
+    },
+    [edit, activity, markSeen],
+  );
+  function show(id: number) {
+    if (held()) return;
+    setEdit(undefined);
+    setSelected(id);
+    dialog
+      .current!.querySelector(`[data-task="${id}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  const add = useCallback(
+    (after: number) => openEditor({ after }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [edit],
+  );
+
+  async function act(work: () => Promise<unknown> | undefined) {
+    setWarning("");
     try {
-      setSession(await control({ kind, run: session.run }));
+      await work();
+      await refresh();
     } catch (reason) {
       setWarning(String(reason));
     }
   }
-  const [port, setPort] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    if (!managed || !visibleBoard) return;
-    let live = true;
-    void managed({ kind: "status" }).then(
-      (p) => {
-        if (live) setPort(p);
-      },
-      () => {
-        if (live) setPort(null);
-      },
+  const run = (ids: number[], at?: number) =>
+    act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  const joins = (after: number[]) =>
+    after.some((id) =>
+      ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
     );
-    return () => {
-      live = false;
-    };
-  }, [managed, visibleBoard]);
-  const [queued, setQueued] = useState<QueueV1>();
-  const [graph, setGraph] = useState<{ cards: CardV1[]; start: number }>();
-  const closeGraph = useCallback(() => setGraph(undefined), []);
-  const [morning, setMorning] = useState(false);
-  const [preview, setPreview] = useState(false);
-  const [checked, setChecked] = useState<CardV1[]>([]);
-  const [updating, setUpdating] = useState(false);
-  const [warning, setWarning] = useState("");
-  const replace = useCallback(
-    async function replace(next: CardV1[]) {
-      if (!queued || !queue) throw Error("Queue unavailable");
-      setQueued(
-        await queue({
-          kind: "replace",
-          version: queued.version,
-          ordered: picks(next),
-        }),
-      );
-    },
-    [queue, queued],
-  );
-  const openQueue = useCallback(
-    async function openQueue(add: CardV1[] = []) {
-      if (!queue || !queued || updating) return;
-      setUpdating(true);
-      setWarning("");
-      try {
-        if (add.length) {
-          const more = add.filter(
-            (c) => !queued.ordered.some((q) => q.id === c.id),
-          );
-          if (more.length) await replace([...queued.ordered, ...more]);
-          else setQueued(await queue({ kind: "list" }));
-        } else setQueued(await queue({ kind: "list" }));
-        setChecked([]);
-        setCards(await request({ kind: "list" }));
-        setPreview(true);
-      } catch (reason) {
-        setWarning(String(reason));
-      } finally {
-        setUpdating(false);
-      }
-    },
-    [queue, queued, updating, replace, request],
-  );
-  useLayoutEffect(() => {
-    let live = true;
-    if (!visibleBoard) return;
-    queue?.({ kind: "list" }).then(
-      (q) => {
-        if (live) setQueued(q);
-      },
-      () => {
-        if (live) setWarning("Queue unavailable");
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [queue, visibleBoard]);
-  const [live, setLive] = useState<ProgressV1>();
-  const [detail, setDetail] = useState<{
-    card: CardV1;
-    history: AttemptV1[];
-  }>();
-  const [lost, setLost] = useState(false);
-  const [folder, setFolder] = useState("");
-  const [run, setRun] = useState("");
-  const [stateFilter, setStateFilter] = useState("");
-  const jump = useRef<number | null>(null);
-  const savedFocus = useRef<HTMLElement | null>(null);
-  const position = useRef(0);
-  const [project, setProject] = useState("");
-  const [provider, setProvider] = useState("");
-  const [query, setQuery] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const [load] = useState(() => () => request({ kind: "list" }));
 
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    if (!visibleBoard) return;
-    node.showModal();
-    if (savedFocus.current?.isConnected)
-      savedFocus.current.focus({ preventScroll: true });
-    node.scrollTop = position.current;
-    return () => {
-      position.current = node.scrollTop;
-      savedFocus.current = jump.current
-        ? node.querySelector<HTMLElement>(
-            '[data-task="' + jump.current + '"] [data-details]',
-          )
-        : document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-      jump.current = null;
-      node.close();
-    };
-  }, [visibleBoard]);
-  useLayoutEffect(() => {
-    if (!visibleBoard || !progress) return;
-    let stop = false;
-    let timer: number;
-    async function refresh() {
-      try {
-        const data = await progress!({ kind: "list" });
-        const controls = await control?.({ kind: "status" });
-        if (!stop) {
-          setLive(data);
-          setSession(controls);
-          setLost(false);
-        }
-      } catch {
-        if (!stop) setLost(true);
-      }
-      if (!stop) timer = window.setTimeout(refresh, 750);
-    }
-    void refresh();
-    return () => {
-      stop = true;
-      window.clearTimeout(timer);
-    };
-  }, [visibleBoard, progress, control]);
-  const evidence = useCallback(
-    async function evidence(card: CardV1, report = false) {
-      if (!progress) return;
-      try {
-        const { history } = await progress({ kind: "details", id: card.id });
-        if (
-          dialog.current?.open &&
-          (report
-            ? dialog.current.querySelector("dialog.morning[open]")
-            : !dialog.current.querySelector("dialog[open]"))
-        )
-          setDetail({ card, history });
-      } catch {
-        setWarning("Could not load evidence");
-      }
-    },
-    [progress],
-  );
-  const detailId = detail?.card.id;
-  const latest = live?.activity.find((a) => a.id === detailId);
-  useLayoutEffect(() => {
-    if (!detailId || !progress || !latest) return;
-    let valid = true;
-    progress({ kind: "details", id: detailId }).then(
-      ({ history }) => {
-        if (valid)
-          setDetail((d) =>
-            d && d.card.id === detailId ? { ...d, history } : d,
-          );
-      },
-      () => {
-        if (valid) setWarning("Could not refresh evidence");
-      },
-    );
-    return () => {
-      valid = false;
-    };
-  }, [detailId, progress, latest?.status, latest?.attempt]);
-  const activities = new Map(live?.activity.map((a) => [a.id, a]));
-  function display(card: CardV1) {
-    const a = activities.get(card.id);
-    if (!a) return card;
-    if (a.revision !== card.revision && a.status === "waiting")
-      return {
-        ...card,
-        state: a.status,
-        reason: "Earlier revision r" + a.revision + " · " + a.reason,
-      };
-    if (a.revision !== card.revision)
-      return { ...card, reason: "Revision changed · select again" };
-    return { ...card, state: a.status, reason: a.reason };
-  }
-
-  useLayoutEffect(() => {
-    if (!visibleBoard) return;
-    let active = true;
-    load().then(
-      (result) => {
-        if (!active) return;
-        setCards(result);
-        setError("");
-        if (initialText !== undefined) setEditor({ initialText });
-      },
-      (reason) => {
-        if (active) setError(String(reason));
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [load, initialText, attempt, visibleBoard]);
-
-  const term = query.trim().toLowerCase();
-  function matches({ id, draft, reason, state }: CardV1) {
-    return (
-      (!folder || draft.cwd === folder) &&
-      (!run || activities.get(id)?.runs.includes(Number(run))) &&
-      (!stateFilter || state === stateFilter) &&
-      (!project || draft.project === project) &&
-      (!provider || draft.provider === provider) &&
-      (!term ||
-        [
-          "#" + id,
-          draft.title,
-          draft.instruction,
-          draft.project,
-          draft.cwd,
-          draft.provider,
-          draft.session,
-          reason,
-        ].some((value) => value.toLowerCase().includes(term)))
-    );
-  }
-  function reset() {
-    setRun("");
-    setFolder("");
-    setStateFilter("");
-    setProject("");
-    setProvider("");
-    setQuery("");
-  }
   async function save(draft: DraftV1) {
-    const card = editor?.card;
+    const card = edit?.card;
+    const known = new Set(cards?.map((c) => c.id));
     const result = await request({
       kind: "save",
       id: card?.id ?? null,
       revision: card?.revision ?? null,
       draft,
     });
+    const id = card?.id ?? result.find((c) => !known.has(c.id))?.id;
     setCards(result);
-    setChecked([]);
-    if (
-      card
-        ? !result.some((item) => item.id === card.id && matches(item))
-        : (project && draft.project !== project) ||
-          (provider && draft.provider !== provider) ||
-          query.trim()
-    )
-      reset();
-    setEditor(undefined);
+    setSelected(id);
+    closeEditor();
+    // A new task after one that already runs is part of that run.
+    if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
-  const projected = cards?.map(display) ?? [];
-  const visible = projected.filter(matches);
-  const checkedIds = new Set(checked.map((c) => c.id));
-  const queuedIds = new Set(queued?.ordered.map((c) => c.id));
+
+  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
+    const { id } = card;
+    const attemptId = item?.attempt;
+    const again = (label: string) => (
+      <button
+        className="primary"
+        onClick={() =>
+          void act(async () => {
+            if (item?.status === "review" && attemptId)
+              await control?.({ kind: "confirm", attempt: attemptId });
+            await queue?.({ kind: "run", ids: toRun(id, all), at: null });
+          })
+        }
+      >
+        {label}
+      </button>
+    );
+    if (item?.status === "waiting")
+      return (
+        <button
+          className="primary"
+          onClick={() =>
+            void act(() => managed?.({ kind: "decline", attempt: attemptId! }))
+          }
+        >
+          Decline command
+        </button>
+      );
+    return (
+      <>
+        {phase === "needs" && (
+          <>
+            {again("Run again")}
+            {attemptId && item?.status !== "review" && (
+              <button
+                title="Go on with the next tasks"
+                onClick={() =>
+                  void act(() => control?.({ kind: "accept", task: id }))
+                }
+              >
+                Mark as done
+              </button>
+            )}
+          </>
+        )}
+        {phase === "idle" && again("Run")}
+        {phase === "running" && (
+          <button onClick={() => void stop([id])}>Stop</button>
+        )}
+        {phase === "next" && (
+          <button onClick={() => void stop([id])}>Don’t run</button>
+        )}
+      </>
+    );
+  }
+  function remove(id: number) {
+    void act(async () => {
+      setCards(await request({ kind: "remove", id }));
+      setSelected(undefined);
+    });
+  }
+
+  function resume({ cwd, provider, session }: AttemptV1) {
+    const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+    const command = provider === "claude" ? "claude --resume" : "codex resume";
+    close();
+    inTerminal!(`cd ${quote(cwd)} && ${command} ${quote(session)}`);
+  }
+
+  const chart = (flow: Flow) => (
+    <FlowChart
+      key={flow.places[0].id}
+      flow={flow}
+      all={all}
+      selected={edit ? undefined : selected}
+      select={select}
+      add={add}
+    />
+  );
+  const backup = backups[0];
   return (
     <dialog
       ref={dialog}
       className="task-board"
-      aria-label="Task board"
-      onCancel={(e) => {
-        if (e.target !== e.currentTarget) return;
-        e.preventDefault();
-        if (!graph && !editor && !detail && !preview && !morning) close();
+      aria-label="Tasks"
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (held()) return;
+        if (edit) closeEditor();
+        else if (step) setSelected(undefined);
+        else close();
       }}
-      onKeyDown={(e) => {
+      onKeyDown={(event) => {
+        const typing =
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement ||
+          event.target instanceof HTMLSelectElement;
         if (
-          graph ||
-          morning ||
-          detail ||
-          preview ||
-          editor ||
-          e.defaultPrevented ||
-          e.nativeEvent.isComposing ||
-          e.altKey ||
-          e.metaKey
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.altKey ||
+          event.metaKey
         )
           return;
-        if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "b") {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!e.repeat) close();
+        if (
+          event.ctrlKey &&
+          event.shiftKey &&
+          event.key.toLowerCase() === "b"
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) close();
         } else if (
           cards &&
-          !e.ctrlKey &&
-          !e.shiftKey &&
-          e.key.toLowerCase() === "n" &&
-          !(
-            e.target instanceof HTMLInputElement ||
-            e.target instanceof HTMLSelectElement
-          )
+          !typing &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          event.key.toLowerCase() === "n"
         ) {
-          e.preventDefault();
-          setEditor({});
+          event.preventDefault();
+          openEditor({});
         }
       }}
     >
-      <div className="board-tools">
-        <div>
-          <button
-            onClick={close}
-            title="Return to terminal (Ctrl+Shift+B)"
-            aria-keyshortcuts="Control+Shift+B"
-          >
-            Terminal
-          </button>
-          <h1>Task board</h1>
-          {backups.length > 0 && cards && (
-            <button
-              title={backups[0].draft.title}
-              onClick={() => {
-                const b = backups[0];
-                const card = cards.find((c) => c.id === b.id);
-                void control?.({ kind: "claim", token: b.token })
-                  .then(() =>
-                    setEditor({
-                      token: b.token,
-                      restored: b.draft,
-                      card:
-                        card && card.revision === b.revision ? card : undefined,
-                    }),
-                  )
-                  .catch(() =>
-                    setWarning(
-                      "Draft already open or removed. Reopen the board.",
-                    ),
-                  );
-              }}
-            >
-              Recover draft
-            </button>
-          )}
-          {session?.run && (
-            <>
-              {session.state === "active" && (
-                <button onClick={() => void changeRun("pause")}>
-                  Pause run
-                </button>
-              )}
-              {session.state === "paused" && (
-                <button onClick={() => void changeRun("resume")}>
-                  Resume run
-                </button>
-              )}
-              {session.state !== "cancelled" && (
-                <button
-                  title="Cancel pending work and let running commands finish"
-                  onClick={() => void changeRun("cancel")}
-                >
-                  Cancel run
-                </button>
-              )}
-              <button
-                title="Cancel the run and stop owned commands"
-                onClick={() => void changeRun("stop")}
-              >
-                Stop processes
-              </button>
-            </>
-          )}
-          {queued && (
-            <>
-              <button
-                disabled={updating || !checked.length}
-                onClick={() => void openQueue(checked)}
-              >
-                Add to queue
-              </button>
-              <button disabled={updating} onClick={() => void openQueue()}>
-                Queue ({queued.ordered.length})
-              </button>
-              {(live?.notice || queued.notice) && (
-                <span role="status">{live?.notice || queued.notice}</span>
-              )}
-              {live && cards && progress && (
-                <button disabled={lost} onClick={() => setMorning(true)}>
-                  Morning report
-                </button>
-              )}
-              {live?.fixture && <span>Offline simulation</span>}
-              {port && !live?.fixture && (
-                <span>Managed Codex · local only</span>
-              )}
-              {lost && <span role="alert">Live updates unavailable</span>}
-            </>
-          )}
-          {projected.length > 0 && (
-            <button
-              disabled={updating}
-              aria-haspopup="dialog"
-              onClick={() =>
-                setGraph({
-                  cards: projected,
-                  start:
-                    projected.find((c) => c.id === checked[0]?.id)?.id ??
-                    visible[0]?.id ??
-                    projected[0].id,
-                })
-              }
-            >
-              Dependency graph
-            </button>
-          )}
-          {warning && <span role="alert">{warning}</span>}
-          <button
-            className="board-new"
-            aria-keyshortcuts="N"
-            disabled={!cards}
-            onClick={() => setEditor({})}
-          >
-            New task <kbd aria-hidden="true">N</kbd>
-          </button>
-        </div>
-        {cards && (
-          <div>
-            <input
-              type="search"
-              aria-label="Search tasks"
-              placeholder="Search tasks"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <Filter
-              field="project"
-              values={[
-                ...projects.map((p) => p.name),
-                ...cards.map((c) => c.draft.project),
-              ]}
+      <header className="board-tools">
+        <button onClick={close} title="Back to the terminal">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m9.5 4-4 4 4 4" />
+          </svg>
+          Terminal
+        </button>
+        {names.length > 1 ? (
+          <h1>
+            <select
+              aria-label="Project"
               value={project}
-              change={setProject}
+              onChange={(event) => switchTo(event.target.value)}
+            >
+              {names.map((name) => (
+                <option key={name} value={name}>
+                  {name || "No project"}
+                </option>
+              ))}
+            </select>
+          </h1>
+        ) : (
+          <h1>{names[0] || "Tasks"}</h1>
+        )}
+        <Summary all={list} show={show} />
+        {elsewhere !== undefined && (
+          <button className="elsewhere" onClick={() => switchTo(elsewhere)}>
+            {elsewhere || "No project"} needs you
+          </button>
+        )}
+        {lost && <span role="alert">Live updates stopped</span>}
+        <span className="board-space" />
+        {busy.length > 0 && (
+          <button onClick={() => void stop(busy.map((s) => s.card.id))}>
+            Stop all
+          </button>
+        )}
+        {idle.length > 0 && queue && (
+          <div className="run-group">
+            <button
+              className="primary"
+              onClick={() => void run(idle.map((s) => s.card.id))}
+            >
+              {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
+            </button>
+            <RunLater
+              start={(at) =>
+                void run(
+                  idle.map((s) => s.card.id),
+                  at,
+                )
+              }
             />
-            <Filter
-              field="provider"
-              values={cards.map((c) => c.draft.provider)}
-              value={provider}
-              change={setProvider}
-            />
-            <Filter
-              field="folder"
-              value={folder}
-              values={cards.map((c) => c.draft.cwd)}
-              change={setFolder}
-            />
-            <Filter
-              field="run"
-              value={run}
-              values={live?.activity.flatMap((a) => a.runs.map(String)) ?? []}
-              change={setRun}
-            />
-            <Filter
-              field="state"
-              value={stateFilter}
-              values={projected.map((c) => c.state)}
-              change={setStateFilter}
-            />
-            {run && <span>Run membership · latest status</span>}
-            {(folder || run || stateFilter || project || provider || query) && (
-              <button onClick={reset}>Clear filters</button>
-            )}
-            <span role="status">
-              {visible.length} of {cards.length} tasks
-            </span>
           </div>
         )}
-      </div>
-      {error ? (
-        <div className="board-message" role="alert">
-          Could not load tasks. {error}{" "}
-          <button
-            onClick={() => {
-              setError("");
-              setAttempt(attempt + 1);
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      ) : !cards ? (
-        <p className="board-message" role="status">
-          Loading tasks…
-        </p>
-      ) : (
-        <div className="board-lanes">
-          {lanes.map((label) => {
-            const state = label.toLowerCase();
-            const items = visible.filter(
-              (item) =>
-                (["throttled", "waiting", "queued"].includes(item.state)
-                  ? "running"
-                  : [
-                        "failed",
-                        "interrupted",
-                        "review",
-                        "stale",
-                        "cancelled",
-                      ].includes(item.state)
-                    ? "blocked"
-                    : item.state) === state,
-            );
-            return (
-              <section key={state} data-state={state} aria-label={label}>
-                <h2>
-                  {label} <span>{items.length}</span>
-                </h2>
-                {items.length === 0 && (
+        <button
+          className={idle.length ? undefined : "primary"}
+          aria-keyshortcuts="N"
+          title="New task (N)"
+          disabled={!cards}
+          onClick={() => openEditor({})}
+        >
+          New task
+        </button>
+      </header>
+      <div className="board-main">
+        <div className="board-body" tabIndex={-1}>
+          {warning && (
+            <p className="board-warning" role="alert">
+              {warning}
+            </p>
+          )}
+          {error ? (
+            <div className="board-message" role="alert">
+              <p>Could not load the tasks. {error}</p>
+              <button
+                onClick={() => {
+                  setError("");
+                  setAttempt(attempt + 1);
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          ) : !cards ? (
+            <p className="board-message" role="status">
+              Loading tasks…
+            </p>
+          ) : (
+            <>
+              {backup && !edit && (
+                <p className="board-unsaved">
+                  <span>
+                    Unsaved task “
+                    {backup.draft.title ||
+                      nameOf(backup.draft.instruction) ||
+                      "No name"}
+                    ”
+                  </span>
+                  <button
+                    onClick={() => {
+                      const card = cards.find((c) => c.id === backup.id);
+                      void act(async () => {
+                        await control?.({ kind: "claim", token: backup.token });
+                        setChosen(backup.draft.project);
+                        openEditor({
+                          token: backup.token,
+                          restored: backup.draft,
+                          card:
+                            card?.revision === backup.revision
+                              ? card
+                              : undefined,
+                        });
+                      });
+                    }}
+                  >
+                    Continue
+                  </button>
+                </p>
+              )}
+              {open.map(chart)}
+              {singles.length > 0 && (
+                <div className="singles">{singles.map(chart)}</div>
+              )}
+              {finished.length > 0 && (
+                <details className="finished">
+                  <summary>
+                    Finished (
+                    {finished.reduce((n, flow) => n + flow.places.length, 0)})
+                  </summary>
+                  {finished.filter((f) => f.places.length > 1).map(chart)}
+                  <div className="singles">
+                    {finished.filter((f) => f.places.length === 1).map(chart)}
+                  </div>
+                </details>
+              )}
+              {mine.length === 0 && (
+                <div className="board-empty">
+                  <h2>No tasks in {project || "Canopy"} yet</h2>
                   <p>
-                    {!cards.length && state === "draft"
-                      ? "Choose New task or press N to create a draft."
-                      : cards.length && !visible.length
-                        ? "No matches"
-                        : "No tasks"}
+                    {currentPlatform() === "mac"
+                      ? "A task is one agent with a fresh context and one job. Add the next task after it to make a chain, or two after the same one to run them side by side."
+                      : "A task is one command with one job. Add the next task after it to make a chain, or two after the same one."}
                   </p>
-                )}
-                {items.map((card) => {
-                  const id = card.id;
-                  const attemptId = activities.get(id)?.attempt;
-                  return (
-                    <TaskChoice
-                      key={id}
-                      {...card}
-                      queueEnabled={!!queued}
-                      hasQueue={!!queued?.ordered.length}
-                      inQueue={queuedIds.has(id)}
-                      selected={checkedIds.has(id)}
-                      updating={updating}
-                      setChecked={setChecked}
-                      openQueue={openQueue}
-                      setEditor={setEditor}
-                      showDetails={!!progress}
-                      evidence={evidence}
-                    >
-                      {managed &&
-                      port &&
-                      !live?.fixture &&
-                      card.state === "waiting" &&
-                      attemptId ? (
-                        <button
-                          onClick={() =>
-                            void managed({
-                              kind: "decline",
-                              attempt: attemptId,
-                            }).catch(() =>
-                              setWarning(
-                                "Command request is no longer pending",
-                              ),
-                            )
-                          }
-                        >
-                          Decline command
-                        </button>
-                      ) : progress &&
-                        card.state === "review" &&
-                        attemptId &&
-                        control ? (
-                        <button
-                          onClick={() => {
-                            if (release !== attemptId) {
-                              setRelease(attemptId);
-                              return;
-                            }
-                            void control({
-                              kind: "confirm",
-                              attempt: attemptId,
-                            })
-                              .then(() => setRelease(undefined))
-                              .catch(() =>
-                                setWarning("Cannot release this attempt"),
-                              );
-                          }}
-                        >
-                          {release === attemptId
-                            ? "I verified it stopped · Mark interrupted"
-                            : "Review held lease"}
-                        </button>
-                      ) : progress &&
-                        card.state === "waiting" &&
-                        live?.fixture &&
-                        attemptId ? (
-                        <button
-                          onClick={() =>
-                            void progress({
-                              kind: "approve",
-                              attempt: attemptId,
-                            })
-                              .then(setLive)
-                              .catch(() =>
-                                setWarning("Approval no longer available"),
-                              )
-                          }
-                        >
-                          Approve fixture
-                        </button>
-                      ) : null}
-                    </TaskChoice>
-                  );
-                })}
-              </section>
-            );
-          })}
+                  <button onClick={() => openEditor({})}>
+                    Create the first task
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
-      )}
-      {preview && cards && queued && queue && (
-        <Queue
-          fixture={!!live?.fixture}
-          port={port}
-          cards={cards}
-          ordered={queued.ordered}
-          version={queued.version}
-          reusable={queued.reusable}
-          replace={replace}
-          close={() => setPreview(false)}
-          start={async (concurrency, limits, reuse) => {
-            setQueued(
-              await queue(
-                {
-                  kind: "start",
-                  version: queued.version,
-                  ordered: picks(queued.ordered),
-                  concurrency,
-                  ...(reuse.length ? { reuse } : {}),
-                },
-                limits,
-              ),
-            );
-            setPreview(false);
-            setChecked([]);
-          }}
-        />
-      )}
-      {morning && cards && progress && live && (
-        <Morning
-          lost={lost}
-          cards={cards}
-          activity={live.activity}
-          request={progress}
-          close={() => setMorning(false)}
-          open={(card) => void evidence(card, true)}
-        />
-      )}
-      {graph && <DependencyGraph {...graph} close={closeGraph} />}
-      {detail && (
-        <Details
-          title={detail.card.draft.title}
-          history={detail.history}
-          close={() => setDetail(undefined)}
-          terminal={() => {
-            setMorning(false);
-            jump.current = detail.card.id;
-            setDetail(undefined);
-            close();
-          }}
-        />
-      )}
-      {editor && cards && (
-        <TaskEditor
-          localCodex={!!port && !live?.fixture}
-          key={editor.token}
-          checkpoint={control ? checkpoint : undefined}
-          backupStatus={backupStatus}
-          {...editor}
-          cards={cards}
-          projects={projects}
-          save={save}
-          cancel={() => setEditor(undefined)}
-        />
-      )}
+        {edit && cards ? (
+          <TaskEditor
+            key={edit.token}
+            {...edit}
+            joins={joins}
+            cards={cards}
+            project={project}
+            folders={folders}
+            localCodex={localCodex}
+            checkpoint={control ? checkpoint : undefined}
+            save={save}
+            cancel={() => {
+              checkpoint(null);
+              closeEditor();
+            }}
+            changed={(value) => (dirty.current = value)}
+          />
+        ) : (
+          step && (
+            <TaskPanel
+              key={step.card.id}
+              step={step}
+              all={all}
+              now={now}
+              request={progress}
+              resume={
+                inTerminal && currentPlatform() === "mac" ? resume : undefined
+              }
+              openLink={openLink}
+              close={() => setSelected(undefined)}
+              actions={
+                <>
+                  {actionsFor(step)}
+                  <button onClick={() => openEditor({ card: step.card })}>
+                    Edit
+                  </button>
+                  {step.phase === "done" && (
+                    <button onClick={() => void run([step.card.id])}>
+                      Run again
+                    </button>
+                  )}
+                  {step.phase !== "running" && (
+                    <RemoveButton remove={() => remove(step.card.id)} />
+                  )}
+                </>
+              }
+            />
+          )
+        )}
+      </div>
     </dialog>
   );
 }
 
-// Pass the projected fields separately so an unchanged live status can skip rendering.
-const TaskChoice = memo(function TaskChoice({
-  queueEnabled,
-  hasQueue,
-  inQueue,
-  selected,
-  updating,
-  setChecked,
-  openQueue,
-  setEditor,
-  showDetails,
-  evidence,
-  children,
-  ...card
-}: CardV1 & {
-  queueEnabled: boolean;
-  hasQueue: boolean;
-  inQueue: boolean;
-  selected: boolean;
-  updating: boolean;
-  setChecked: Dispatch<SetStateAction<CardV1[]>>;
-  openQueue: (add: CardV1[]) => Promise<void>;
-  setEditor: (value: { card: CardV1 }) => void;
-  showDetails: boolean;
-  evidence: (card: CardV1) => Promise<void>;
-  children: ReactNode;
-}) {
-  const { id, draft, reason } = card;
-  const count = dependencyEdges(draft).size;
+/** The button in the footer. It says what the tasks do while the page is
+ * closed, so a person only opens the page when there is a reason. */
+export function TasksButton({
+  progress,
+  watching,
+  ...button
+}: Pick<SessionManager, "progress"> & {
+  watching: boolean;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const [activity, setActivity] = useState<ActivityV1[]>([]);
+  useLayoutEffect(() => {
+    if (!progress || !watching) return;
+    let stop = false;
+    let timer: number;
+    async function look() {
+      const next = await progress!({ kind: "list" }).catch(() => undefined);
+      if (stop) return;
+      if (next)
+        setActivity((old) =>
+          JSON.stringify(old) === JSON.stringify(next.activity)
+            ? old
+            : next.activity,
+        );
+      timer = window.setTimeout(look, 3000);
+    }
+    void look();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [progress, watching]);
+  const count = (list: string[]) =>
+    activity.filter((item) => list.includes(item.status)).length;
+  const needs = count(["waiting", "failed", "interrupted", "review"]);
+  const running = count(["running"]);
+  const note = needs
+    ? `${needs} ${needs === 1 ? "needs" : "need"} you`
+    : running
+      ? `${running} running`
+      : "";
   return (
-    <div className="task-choice" data-task={id} data-status={card.state}>
-      {queueEnabled && (
-        <input
-          type="checkbox"
-          aria-label={"Select " + draft.title}
-          disabled={updating || inQueue}
-          checked={selected}
-          onChange={(e) => {
-            const select = e.target.checked;
-            setChecked((checked) =>
-              select ? [...checked, card] : checked.filter((c) => c.id !== id),
-            );
-          }}
-        />
-      )}
-      <button
-        className="board-card"
-        aria-label={"Edit " + draft.title}
-        aria-description={reason || undefined}
-        onClick={() => setEditor({ card })}
-      >
-        <strong dir="auto">{draft.title}</strong>
-        <span className="board-meta">
-          <span>#{id}</span> <bdi>{draft.project || "No project"}</bdi>
-          {" · "}
-          {draft.provider} · {draft.session || draft.mode}
-          {count > 0 &&
-            ` · ${count} ${count === 1 ? "dependency" : "dependencies"}`}
-        </span>
-        {reason && <span className="board-reason">{reason}</span>}
-      </button>
-      {(showDetails || queueEnabled) && (
-        <div className="task-actions">
-          {showDetails && (
-            <button
-              data-details=""
-              aria-label={"Details " + draft.title}
-              onClick={() => void evidence(card)}
-            >
-              Details
-            </button>
-          )}
-          {showDetails && children}
-          {queueEnabled && (
-            <button
-              className="task-run"
-              disabled={updating || hasQueue}
-              title={
-                hasQueue
-                  ? "Clear the queue for a single task preview"
-                  : "Preview this task"
-              }
-              aria-label={"Run now " + draft.title}
-              onClick={() => void openQueue([card])}
-            >
-              Run now
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+    <button {...button} data-tasks={needs ? "needs" : undefined}>
+      Tasks{note && <span> · {note}</span>}
+    </button>
   );
-});
+}

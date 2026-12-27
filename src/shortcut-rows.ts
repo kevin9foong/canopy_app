@@ -54,5 +54,6 @@ export const rows: Record<string, Row[]> = {
     "terminal.font-reset",
     { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
     { label: "Delete to start of line", mac: "⌘⌫", other: "" },
+    { label: "Open a link or a file", mac: "⌘-click", other: "Ctrl+click" },
   ],
 };

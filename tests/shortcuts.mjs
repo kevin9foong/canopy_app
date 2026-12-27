@@ -43,8 +43,8 @@ export async function shortcuts(page, origin) {
     await help.waitFor();
     // The rows have the words of the window and the menu bar.
     for (const row of platform === "mac"
-      ? ["Previous prompt", "Next prompt"]
-      : ["Previous prompt", "Next prompt", "Go to Quit"])
+      ? ["Previous prompt", "Next prompt", "Open a link or a file", "⌘-click"]
+      : ["Previous prompt", "Next prompt", "Go to Quit", "Ctrl+click"])
       await help.getByText(row, { exact: true }).waitFor();
     // The width of a new window, and the one of the other scenarios.
     for (const [width, height] of [

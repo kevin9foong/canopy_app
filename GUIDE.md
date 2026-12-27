@@ -129,6 +129,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Reset font size | ⌘0 |
 | Start or end of line | ⌘← / ⌘→ |
 | Delete to start of line | ⌘⌫ |
+| Open a link or a file | ⌘-click |
 <!-- /mac-keys -->
 
 A key with a punctuation mark is the key that prints that mark on your keyboard, on any layout. Where a mark needs Option, such as `]` on a German keyboard, use ⌥⌘ and an arrow key to move between panes. Most of the Ctrl+Shift keys in [Work in a terminal](#work-in-a-terminal) work on macOS too. ⌘W closes the dialog or the agent usage panel that is open, if there is one. Keys that a shell needs, such as Ctrl+C, Ctrl+D and Option+Arrow, go to the shell. ⌥← and ⌥→ move by word. ⌥⌫ deletes the word before the cursor, and ⌥⌦ the word after it. ⇧↩ adds a line to the message that you write in Claude Code or Codex. In a shell it runs the command, as ↩ does.

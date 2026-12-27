@@ -447,7 +447,16 @@
   font-weight: 600;
   color: var(--ink);
 }
-.step-card :is(strong, .step-line, .step-folder) {
+.step-card strong {
+  /* Two lines tell apart the names that begin alike. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.step-card :is(.step-line, .step-folder) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

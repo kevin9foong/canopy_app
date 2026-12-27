@@ -40,6 +40,7 @@ import { cursorKey, macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
+import { programStatus } from "./program-status";
 import { promptMarks } from "./prompt-marks";
 import type { Typing } from "./type-ahead";
 
@@ -95,7 +96,7 @@ export function App({
   openFile?: (path: string) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
-  /** The program in this terminal rang the bell. */
+  /** The program in this terminal rang the bell, or waits for a person. */
   bell?: () => void;
 }) {
   const keymap = useRef(keys);
@@ -425,6 +426,7 @@ export function App({
       void sendInput(client, pending).catch(fail);
     };
     term.onBell(() => rings.current?.());
+    programStatus(term, () => rings.current?.());
     let typed = false;
     (term as unknown as Internals)._core?.coreService?.onUserInput?.(
       () => (typed = true),

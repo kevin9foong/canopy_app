@@ -56,9 +56,9 @@ export async function sidebar(page, origin) {
   // The tooltip has the whole name.
   assert.equal(before.height, tall);
   await desk("bell", 2);
-  await desk("unread", 1);
+  await desk("done", 1);
   await row(2).locator(".tab-bell").waitFor();
-  await row(1).locator(".tab-activity").waitFor();
+  await row(1).locator(".tab-done").waitFor();
   assert.deepEqual(await row(2).boundingBox(), before);
   assert.equal(await row(2).getAttribute("title"), label + "\n/code/atlas-web");
 
@@ -70,13 +70,13 @@ export async function sidebar(page, origin) {
         about: node.getAttribute("aria-description"),
         hint: node.title,
         bell: node.querySelectorAll(".tab-bell").length,
-        dot: node.querySelectorAll(".tab-activity").length,
+        dot: node.querySelectorAll(".tab-done").length,
       })),
     );
   const listed = await facts(nav.locator("[data-tab]"));
   await press("Meta+b");
   assert.deepEqual(await facts(strip.getByRole("tab")), listed);
-  assert.equal(listed[2].about, "Bell, /code/atlas-web");
+  assert.equal(listed[2].about, "Needs attention, /code/atlas-web");
   await press("Meta+b");
   await row(1).click();
   await row(2).click();

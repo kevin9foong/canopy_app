@@ -80,7 +80,7 @@ Run `node dev.mjs scenario restart` on a bootstrapped Windows desktop to test co
 
 ## Activity and keyboard help
 
-Choose ? or press Ctrl+Shift+/ to open Keyboard shortcuts. Escape returns to the current pane. New marks background output since the runtime last served a frame. Use the footer count to reveal the first hidden pane with new output, including a sibling hidden by zoom. Activity includes terminal control sequences and makes no claim about provider status. A frame read clears the flag even if that renderer subsequently disconnects.
+Choose ? or press Ctrl+Shift+/ to open Keyboard shortcuts. Escape returns to the current pane. Done marks a background pane whose work ended since the runtime last served a frame. Output alone marks nothing, because an agent draws all the time while it works. Use the footer count to reveal the first hidden pane that is done, including a sibling hidden by zoom. `src/session/status.rs` keeps what programs report with OSC 7501 and what the shell marks with OSC 133, and `src/program-status.ts` answers a program that asks for OSC 7501. A frame read clears Done even if that renderer subsequently disconnects. It does not clear a program that waits for an answer.
 
 Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offline helper at two WebView2 scales with reduced motion. Run the splits scenario for activity behind zoom.
 

@@ -82,8 +82,8 @@ export async function pump(
   sleep: (ms: number) => Promise<void> = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms)),
   input?: ReturnType<typeof inputWake>,
-  // A pane that is not in view reads nothing: its session keeps the output
-  // as unread. The promise ends when the pane is in view again.
+  // A pane that is not in view reads nothing: its session keeps what is
+  // done there as not seen. The promise ends when the pane is in view again.
   hidden?: () => Promise<void> | undefined,
 ) {
   let after: number | null = null;

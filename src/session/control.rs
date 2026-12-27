@@ -1,3 +1,5 @@
+use super::status::Status;
+
 // Track the parser state and at most one pending UTF-8 lead byte.
 #[derive(Default)]
 pub(super) struct Control {
@@ -13,9 +15,11 @@ pub(super) struct Control {
     pub(super) cwd: Option<String>,
     // The program rang the bell. A BEL that ends an OSC string is no bell.
     pub(super) rang: bool,
+    pub(super) status: Status,
 }
 
-const OSC_LIMIT: usize = 2048;
+// The longest report of OSC 7501.
+const OSC_LIMIT: usize = 4096;
 
 // Titles come from the program in the terminal. Keep them short and free of
 // control characters before they reach the window chrome.
@@ -206,6 +210,7 @@ impl Control {
                 // inspect the cursor before later output changes the viewport.
                 (Escape, b'[') => self.state = Csi(0),
                 (Escape, b'c') => {
+                    self.status.reset();
                     emit(&data[start..=i], Some((b, 0)));
                     start = i + 1;
                     self.state = Ground;
@@ -241,6 +246,8 @@ impl Control {
             let mut parts = self.osc.splitn(2, |b| *b == b';');
             match (parts.next(), parts.next().unwrap_or_default()) {
                 (Some(b"0" | b"2"), text) => self.title = label(text),
+                (Some(b"133"), text) => self.status.mark(text),
+                (Some(b"7501"), text) => self.status.report(text),
                 (Some(b"7"), uri) => self.cwd = osc7_path(uri, local_name()),
                 // Windows shells report their folder as OSC 9;9;"path".
                 (Some(b"9"), rest) => {

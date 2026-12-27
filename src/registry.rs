@@ -454,10 +454,10 @@ impl State {
             .map(|(id, entry)| SessionInfoV1 {
                 id,
                 ended: entry.session.as_ref().is_none_or(Session::ended),
-                unread: entry
+                done: entry
                     .session
                     .as_ref()
-                    .is_some_and(Session::has_unread)
+                    .is_some_and(Session::has_done)
                     .then_some(true),
                 bell: entry
                     .session

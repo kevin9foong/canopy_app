@@ -58,10 +58,10 @@
   footer [data-state="Session ended"] {
     color: var(--warning);
   }
-  .workspace footer button.new-output {
+  .workspace footer button.tab-news {
     color: var(--success);
   }
-  .workspace footer button.new-output.bell {
+  .workspace footer button.tab-news.bell {
     color: var(--warning);
   }
   .workspace footer button.zoom[aria-pressed="true"] {

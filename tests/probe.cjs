@@ -24,6 +24,8 @@ if (!cycle) {
     if (!fs.existsSync("go" + cycle)) return;
     clearInterval(interval);
     for (let n = 1; n <= 3; n++) console.log("DETACHED-" + cycle + "-" + n);
+    // The program says that its work is done, as an agent does.
+    process.stdout.write("\x1b]7501;state=done\x07");
     if (cycle === "activity") {
       console.log("Waiting for reply");
       const lines = require("node:readline").createInterface({

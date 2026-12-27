@@ -263,7 +263,7 @@ async function exercise(root) {
     await pane(2).waitFor({ state: "detached" });
     fs.writeFileSync(join(profile.cwd, "gozoom"), "");
     await page
-      .getByRole("button", { name: "Show new output in pane 2", exact: true })
+      .getByRole("button", { name: "Done: pane 2", exact: true })
       .click();
     await prompt(2);
     assert.match(

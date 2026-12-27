@@ -24,7 +24,7 @@ Claude Code is in one repo, Codex is in another, and a dev server is running som
 
 ## See which agent needs you
 
-When an agent rings the terminal bell, its tab is marked **Bell**. Click it to answer. The footer shows how much of your Codex and Claude Code limits is left.
+When an agent waits for your answer, its tab shows a bell. Click it to answer. When an agent is done, its tab shows a dot. A tab that still works shows no sign. The footer shows how much of your Codex and Claude Code limits is left.
 
 <img src="docs/images/agent-bell.gif" width="100%" alt="Codex is marked Bell in the sidebar while Claude Code is in view. A click on Codex shows its question about a command. After approval, the command runs.">
 

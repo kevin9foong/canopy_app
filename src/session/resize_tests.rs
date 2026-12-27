@@ -10,7 +10,6 @@ fn deliver(grid: &Mutex<Grid>, watch: &OutputWatch, data: &[u8]) {
 #[test]
 fn repaint_uses_new_margin_and_publishes_prompt() {
     let grid = Mutex::new(Grid::new(4, 100));
-    grid.lock().unwrap().used = true;
     let watch = OutputWatch::default();
     let repaint = b"\x1b[1;110Hright\x1b[2;1HPS> ";
     resize_grid(&grid, &watch, 4, 120, || {
@@ -24,7 +23,6 @@ fn repaint_uses_new_margin_and_publishes_prompt() {
     assert_eq!(screen.size(), (4, 120));
     assert_eq!(screen.contents(), format!("{}right\nPS> ", " ".repeat(109)));
     assert_eq!(screen.cursor_position(), (1, 4));
-    assert!(g.has_unread());
     assert_eq!(watch.state.lock().unwrap().seq, repaint.len() as u32);
     assert!(
         matches!(g.read(Some(0)), ReplyV1::Frame { cols: 120, bytes, reset: false, .. } if bytes == repaint)
@@ -131,7 +129,6 @@ fn exit_during_resize_stays_terminal() {
     .unwrap();
     let mut g = grid.lock().unwrap();
     assert!(watch.state.lock().unwrap().ended);
-    assert!(!g.has_unread());
     assert!(matches!(g.read(None), ReplyV1::Ended));
 }
 

@@ -98,6 +98,8 @@ export type EditorProps = {
   initialText?: string;
   /** The task that the new one follows. */
   after?: number;
+  /** The task that starts after the new one. */
+  next?: CardV1;
   /** The tasks before it already run, so this one joins them when saved. */
   joins: (after: number[]) => boolean;
   cards: CardV1[];
@@ -123,6 +125,7 @@ export function TaskEditor({
   restored,
   initialText,
   after,
+  next,
   joins,
   cards,
   project,
@@ -177,6 +180,8 @@ export function TaskEditor({
     currentPlatform() === "mac" ? suggest : undefined,
   );
   const late = card ? followers(card.id, cards) : new Set<number>();
+  if (next)
+    for (const id of [next.id, ...followers(next.id, cards)]) late.add(id);
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
   const [kept] = useState(picked);
@@ -351,6 +356,11 @@ export function TaskEditor({
           }
         }}
       >
+        {next && (
+          <p className="panel-quiet" dir="auto">
+            Before “{next.draft.title}”
+          </p>
+        )}
         <div className="prompt-field">
           <label>
             {agent ? "What should the agent do?" : "Which command should run?"}

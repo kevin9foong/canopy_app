@@ -226,6 +226,10 @@ export function toRun(id: number, all: Map<number, Step>): number[] {
   return [...found].reverse();
 }
 
+/** Another task can still come before this one. */
+export const unstarted = (step?: Step) =>
+  step?.phase === "idle" || step?.phase === "next";
+
 /** All tasks that wait for this one, near or far. */
 export function followers(id: number, cards: CardV1[]): Set<number> {
   const found = new Set<number>([id]);

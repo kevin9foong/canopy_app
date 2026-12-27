@@ -238,6 +238,42 @@ export async function overnight(page, capture) {
     ["8"],
   );
   assert.deepEqual(await page.evaluate(() => window.agents.tasks()), [6, 8]);
+
+  // The + on a line puts a task between two others, also in a run and from
+  // the keyboard. The later task then waits for the new one.
+  const [draft, publish, links] = [
+    "Update the changelog",
+    "Publish the changelog",
+    "Check the links",
+  ];
+  await step(8).hover();
+  await button("Add a task after " + draft).click();
+  await prompt.or(command).fill(publish);
+  await button("Add and run", editor).click();
+  await phase(9, "next");
+  const between = button(`Add a task between “${draft}” and “${publish}”`);
+  await between.focus();
+  await page.keyboard.press("Enter");
+  await editor.getByText(`Before “${publish}”`).waitFor();
+  const after = editor.getByRole("group", { name: "Start after" });
+  assert(await after.getByLabel(draft).isChecked());
+  assert.equal(await after.getByLabel(publish).count(), 0);
+  await capture("tasks-between");
+  await prompt.or(command).fill(links);
+  await button("Add and run", editor).click();
+  await phase(10, "next");
+  await between.waitFor({ state: "detached" });
+  const [start, middle, end] = await Promise.all([8, 10, 9].map(place));
+  assert(start.x < middle.x && middle.x < end.x, "The new task is between");
+  await finish(8, "done", "Written.");
+  await phase(10, "running");
+  await phase(9, "next");
+  await finish(10, "done", "All links work.");
+  await phase(9, "running");
+  // A task that runs already waits for nothing more.
+  await button(`Add a task between “${links}” and “${publish}”`).waitFor({
+    state: "detached",
+  });
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log(

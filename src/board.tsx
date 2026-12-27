@@ -15,6 +15,7 @@ import {
   phaseWord,
   steps,
   toRun,
+  unstarted,
   type Flow,
   type Phase,
   type Step,
@@ -60,6 +61,7 @@ type Edit = {
   restored?: DraftV1;
   initialText?: string;
   after?: number;
+  next?: number;
 };
 
 const seenKey = "canopy.tasks.seen";
@@ -137,6 +139,14 @@ function Summary({
       {count("next")}
     </div>
   );
+}
+
+/** This task, now after the new one and not after what that one follows. */
+function moveAfter({ draft }: CardV1, { id, draft: added }: CardV1): DraftV1 {
+  const kept = draft.dependencies.filter(
+    (source) => !added.dependencies.includes(source),
+  );
+  return { ...draft, dependencies: [...kept, id] };
 }
 
 /** The next time that the clock shows this, in milliseconds. */
@@ -486,7 +496,7 @@ export function Board({
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   const add = useCallback(
-    (after: number) => openEditor({ after }),
+    (after: number, next?: number) => openEditor({ after, next }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [edit],
   );
@@ -503,8 +513,11 @@ export function Board({
   const run = (ids: number[], at?: number) =>
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  // The task that starts after the new one, until it starts by itself.
+  const nextStep = edit?.next === undefined ? undefined : all.get(edit.next);
+  const next = unstarted(nextStep) ? nextStep?.card : undefined;
   const joins = (after: number[]) =>
-    after.some((id) =>
+    (next ? [...after, next.id] : after).some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
     );
 
@@ -521,8 +534,33 @@ export function Board({
     setCards(result);
     setSelected(id);
     closeEditor();
+    if (next && id !== undefined && !(await insert(result, id, next.id)))
+      return;
     // A new task after one that already runs is part of that run.
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
+  }
+
+  /** Make `next` wait for the new task. False when it could not be saved. */
+  async function insert(saved: CardV1[], id: number, next: number) {
+    const added = saved.find((c) => c.id === id);
+    const later = saved.find((c) => c.id === next);
+    if (!added || !later) return true;
+    try {
+      setCards(
+        await request({
+          kind: "save",
+          id: next,
+          revision: later.revision,
+          draft: moveAfter(later, added),
+        }),
+      );
+      return true;
+    } catch (reason) {
+      setWarning(
+        `The new task is saved, but “${later.draft.title}” does not wait for it. ${reason}`,
+      );
+      return false;
+    }
   }
 
   function actionsFor({ card, phase, activity: item }: Step): ReactNode {
@@ -850,6 +888,7 @@ export function Board({
             key={edit.token}
             {...edit}
             joins={joins}
+            next={next}
             cards={cards}
             project={project}
             folders={folders}

@@ -1,6 +1,13 @@
 import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
-import { phaseWord, stateWord, type Flow, type Phase, type Step } from "./flow";
+import {
+  phaseWord,
+  stateWord,
+  unstarted,
+  type Flow,
+  type Phase,
+  type Step,
+} from "./flow";
 
 // The page places each task itself, so there is nothing to arrange.
 const WIDTH = 240;
@@ -72,6 +79,12 @@ export function AgentMark({ provider }: { provider: string }) {
   );
 }
 
+const PlusIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 4v8M4 8h8" />
+  </svg>
+);
+
 function StepCard({
   step,
   selected,
@@ -109,9 +122,7 @@ function StepCard({
         title="Add a task after this one"
         onClick={() => add(card.id)}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M8 4v8M4 8h8" />
-        </svg>
+        <PlusIcon />
       </button>
     </>
   );
@@ -128,7 +139,7 @@ export const FlowChart = memo(function FlowChart({
   all: Map<number, Step>;
   selected?: number;
   select: (id: number) => void;
-  add: (after: number) => void;
+  add: (after: number, next?: number) => void;
 }) {
   const places = new Map(flow.places.map((place) => [place.id, place]));
   const left = (column: number) => column * (WIDTH + ACROSS);
@@ -197,6 +208,28 @@ export const FlowChart = memo(function FlowChart({
               {after.length > 0 && (
                 <p className="step-after">After {after.join(" and ")}</p>
               )}
+              {unstarted(step) &&
+                flow.edges.map(([from, to]) => {
+                  const source = places.get(from)!;
+                  // A longer line passes other cards.
+                  if (to !== id || source.column !== column - 1) return null;
+                  const name = `Add a task between “${all.get(from)!.card.draft.title}” and “${step.card.draft.title}”`;
+                  return (
+                    <button
+                      key={from}
+                      className="line-add"
+                      aria-label={name}
+                      title={name}
+                      style={{
+                        left: -ACROSS / 2,
+                        top: (top(source.row - row) + HEIGHT) / 2,
+                      }}
+                      onClick={() => add(from, id)}
+                    >
+                      <PlusIcon />
+                    </button>
+                  );
+                })}
               <StepCard
                 step={step}
                 selected={selected === id}

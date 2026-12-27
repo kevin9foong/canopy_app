@@ -187,7 +187,9 @@ export async function overnight(page, capture) {
     },
     [...card],
   );
-  assert.equal(crossed, 0, "No line runs through a card");
+  // Letters that are smoothed for an LCD have a few pixels of this colour. A
+  // line has hundreds.
+  assert(crossed < 40, `A line runs through a card: ${crossed} pixels`);
   await button("Remove", panel("Report it")).click();
   await button("Remove for good", panel("Report it")).click();
 

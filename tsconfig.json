@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests/browser"]
+  "include": ["src", "tests/browser", "tools/readme-images"]
 }

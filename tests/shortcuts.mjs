@@ -114,6 +114,26 @@ export async function shortcuts(page, origin) {
   await press("Enter");
   await focused(2);
   assert.equal(await page.getByRole("dialog").count(), 0);
+
+  // The page of tasks has keys of its own. The list opens over it, and leaves
+  // what the person typed as it is.
+  await page.goto(origin + "/index.html?platform=mac#overnight");
+  await page.reload();
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  await tasks.getByRole("button", { name: "New task", exact: true }).click();
+  const prompt = tasks.locator("textarea");
+  await prompt.fill("Half a thought");
+  for (const shut of ["Escape", "Meta+w"]) {
+    await press("Meta+Slash");
+    await help.waitFor();
+    await press(shut);
+    await help.waitFor({ state: "detached" });
+    await prompt.and(page.locator(":focus")).waitFor();
+    assert.equal(await prompt.inputValue(), "Half a thought");
+  }
   await page.setViewportSize(size);
-  console.log("Browser passed all shortcuts in view, and in an empty window");
+  console.log(
+    "Browser passed all shortcuts in view, in an empty window and over the tasks",
+  );
 }

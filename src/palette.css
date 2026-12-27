@@ -13,7 +13,8 @@
   --box-line: #c3ceda;
   --muted: #49596f;
 
-  .workspace {
+  .workspace,
+  .shortcut-help {
     --divider: #b8c3d1;
     --edge: #c3ceda;
   }
@@ -71,7 +72,7 @@
   footer [data-state="Live"]::before {
     background: var(--success);
   }
-  .workspace [role="alert"] {
+  :is(.workspace, .shortcut-help) [role="alert"] {
     color: var(--danger);
   }
 

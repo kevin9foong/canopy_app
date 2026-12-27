@@ -980,7 +980,9 @@ impl Registry {
                     id,
                     name: None,
                     size: session.map_or(crate::session::START, Session::size),
-                    cwd: session.and_then(Session::cwd),
+                    // The folder of a shell that exited is not known on macOS
+                    // when the shell never reported it.
+                    cwd: session.map(|s| s.cwd().unwrap_or_else(|| s.started().to_owned())),
                     repository: None,
                 }
             })
@@ -2109,6 +2111,38 @@ fn a_closed_tab_comes_back_with_its_split_in_its_place() -> Result<()> {
     }
     // A shell on Windows can hold its folder for a moment after it ends.
     let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+// The window keeps a tab whose shell exited after the shell has gone. The new
+// shell starts where the old one started, because it reported no folder.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_tab_whose_shell_exited_comes_back_in_the_folder_where_it_started() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("canopy-exited-{}", std::process::id()));
+    std::fs::create_dir_all(&root)?;
+    let root = root.canonicalize()?;
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: root.clone(),
+    })?;
+    // Another place to start, to tell the two apart.
+    registry.launch.lock().unwrap().as_mut().unwrap().cwd = std::env::temp_dir();
+    let data = "exit\n".to_owned();
+    registry.route(1, 1, RequestV1::Input { data })?;
+    let start = Instant::now();
+    while !registry.list(1)?.sessions[0].ended {
+        ensure!(start.elapsed().as_secs() < 10, "the shell did not exit");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    registry.remember(1, 1)?;
+    registry.apply(1, ActionV1::Close { id: 1 })?;
+    let (state, _) = registry.reopen(1)?.context("no tab came back")?;
+    let entry = registry.state.lock().unwrap().sessions[&state.active].clone();
+    let folder = entry.session.as_ref().unwrap().cwd();
+    registry.shutdown();
+    std::fs::remove_dir_all(&root)?;
+    assert_eq!(folder, Some(root));
     Ok(())
 }
 

@@ -107,8 +107,29 @@ export async function exit(page, origin) {
   assert.equal(await page.getByRole("dialog").count(), 0);
   await focused(2);
 
-  // The exit of the last shell leaves the window with a way to start again.
+  // One Ctrl+D too many: the tab comes back in its place, with a new shell.
+  await press("Meta+t");
+  const slip = (await desk()).active;
+  await focused(slip);
+  // The name tells it from a tab that closed before.
+  await strip.getByRole("tab").first().dblclick();
+  await page.getByRole("dialog").getByRole("textbox").fill("deploy");
+  await press("Enter");
+  await focused(2);
   await end(2);
+  await groups(1);
+  await focused(slip);
+  await press("Meta+Shift+t");
+  await groups(2);
+  const back = (await desk()).active;
+  await focused(back);
+  assert.deepEqual((await desk()).groups, [back, slip]);
+  await strip.getByRole("tab", { name: "deploy" }).waitFor();
+  await end(slip);
+  await groups(1);
+
+  // The exit of the last shell leaves the window with a way to start again.
+  await end(back);
   await page.getByText("No tabs in this window").waitFor();
   // macOS names it as the tab strip does, with its key.
   const create = page.getByRole("button", { name: "New tab ⌘T" });
@@ -124,20 +145,20 @@ export async function exit(page, origin) {
   });
   assert.ok(off < 1, `the buttons are ${off}px off the middle`);
   await press("Enter");
-  await focused(restored + 1);
+  await focused(back + 1);
   // The key for a new tab works there too.
-  await end(restored + 1);
+  await end(back + 1);
   await page.getByText("No tabs in this window").waitFor();
   await press("Meta+t");
-  await focused(restored + 2);
+  await focused(back + 2);
   // A dialog that was open when the last shell ended goes with it. It
   // does not hold the keys, and it does not come back with the next tab.
   await press("Meta+Comma");
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
-  await end(restored + 2);
+  await end(back + 2);
   await page.getByText("No tabs in this window").waitFor();
   await press("Meta+t");
-  await focused(restored + 3);
+  await focused(back + 3);
   assert.equal(await page.getByRole("dialog").count(), 0);
 
   // Quit in the menu bar asks before it ends every shell. Escape, Cancel
@@ -153,23 +174,23 @@ export async function exit(page, origin) {
     .waitFor();
   await press("Escape");
   await question.waitFor({ state: "detached" });
-  await focused(restored + 3);
+  await focused(back + 3);
   await askQuit();
   await question.getByRole("button", { name: "Cancel" }).click();
   await question.waitFor({ state: "detached" });
-  await focused(restored + 3);
+  await focused(back + 3);
   await askQuit();
   await question.waitFor();
   await press("Meta+w");
   await question.waitFor({ state: "detached" });
-  await focused(restored + 3);
+  await focused(back + 3);
   // A question that comes before anything has the keyboard, as in a
   // window that opens to ask, gives the keyboard to the terminal.
   await page.evaluate(() => document.activeElement.blur());
   await askQuit();
   await question.waitFor();
   await press("Escape");
-  await focused(restored + 3);
+  await focused(back + 3);
   // A key for the terminal does not get past the question.
   await askQuit();
   await question.waitFor();

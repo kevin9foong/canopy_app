@@ -606,6 +606,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         setReopenable(reopened?.[1] ?? 0);
         if (!reopened) return true;
       }
+      // One Ctrl+D too many closes a tab, so that tab can come back too.
+      if (
+        action.kind === "close" &&
+        exited.includes(action.id) &&
+        groups.some((g) => g.ids.length === 1 && g.id === action.id)
+      )
+        await manager.remember?.(action.id).then(setReopenable, () => {});
       const next = reopened
         ? reopened[0]
         : action.kind === "reorder"

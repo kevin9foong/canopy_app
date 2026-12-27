@@ -17,6 +17,14 @@ impl Deref for Execution {
     }
 }
 
+/// An agent's own report, tied to the receipt that was recorded for it.
+#[cfg(unix)]
+pub struct AgentExecution {
+    pub(crate) id: Id,
+    pub(crate) receipt: String,
+    pub(crate) report: crate::AgentReport,
+}
+
 pub struct Stream<'a> {
     pub session: &'a str,
     pub turn: &'a str,
@@ -79,13 +87,13 @@ fn finalize(
     }
     if outcome.status == Status::Succeeded && !task.cwd.is_empty() {
         let attempt = store.attempt(id)?;
-        let mut revision_required = task.provider != "shell";
-        if !revision_required {
-            for key in store.selection(attempt.run)?.ordered {
-                if store.task(key)?.workspace == Some(attempt.key.task) {
-                    revision_required = true;
-                    break;
-                }
+        // Only a task that continues in this workspace needs its exact state.
+        // Without one, a folder too large to read does not spoil the result.
+        let mut revision_required = false;
+        for key in store.selection(attempt.run)?.ordered {
+            if store.task(key)?.workspace == Some(attempt.key.task) {
+                revision_required = true;
+                break;
             }
         }
         // A project label alone requests a best-effort revision for future reuse.
@@ -136,6 +144,22 @@ pub fn complete_shell(
         shell_result::evaluate(&execution.report, now),
         checks,
     )
+}
+
+#[cfg(unix)]
+pub fn complete_agent(
+    store: &mut Store,
+    execution: &AgentExecution,
+    now: i64,
+) -> Result<Completion> {
+    let id = execution.id;
+    let task = store.task(store.attempt(id)?.key)?;
+    ensure!(
+        store.dispatch(id)? == Dispatch::Acknowledged(execution.receipt.clone()),
+        "Unverified agent report"
+    );
+    let outcome = execution.report.outcome(&task.provider, now);
+    finalize(store, id, &task, outcome, &[])
 }
 
 pub fn complete_managed(

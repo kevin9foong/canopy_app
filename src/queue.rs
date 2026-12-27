@@ -128,6 +128,16 @@ fn validate(store: &Store, s: &Selection) -> Result<()> {
                 "Expected one cmd command line"
             );
         }
+        #[cfg(target_os = "macos")]
+        if task.provider != "shell" {
+            ensure!(
+                task.target == Target::New && task.checks.is_empty() && task.workspace.is_none(),
+                "An agent task starts a fresh session, without checks or a workspace source"
+            );
+            canopy_orchestration::validate_template(&task)?;
+            crate::agents::find(&task.provider)?;
+            continue;
+        }
         ensure!(
             task.provider == "shell" && task.target == Target::New && task.inputs.is_empty(),
             "Only isolated new shell commands without named inputs are available"
@@ -175,6 +185,10 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     if task.provider == "codex" {
         return crate::managed::execute(&mut db, id, cancel);
     }
+    #[cfg(target_os = "macos")]
+    if task.provider != "shell" {
+        return execute_agent(&mut db, id, cancel, &task.provider);
+    }
     let report = Dispatcher::with_clock(now)
         .run_shell(&mut db, id, now(), cancel)?
         .context("Command not issued")?;
@@ -196,6 +210,23 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     ensure!(
         matches!(
             complete_shell(&mut db, &report, now(), &checks)?,
+            Completion::Recorded(_)
+        ),
+        "Outcome requires review"
+    );
+    Ok(())
+}
+#[cfg(target_os = "macos")]
+fn execute_agent(db: &mut Store, id: Id, cancel: &AtomicBool, provider: &str) -> Result<()> {
+    let agent = crate::agents::find(provider)?;
+    let report = Dispatcher::with_clock(now).run_agent(db, id, now(), cancel, &agent, |step| {
+        crate::agents::set_doing(id, Some(step))
+    });
+    crate::agents::set_doing(id, None);
+    let report = report?.context("Agent not started")?;
+    ensure!(
+        matches!(
+            canopy_orchestration::complete_agent(db, &report, now())?,
             Completion::Recorded(_)
         ),
         "Outcome requires review"
@@ -460,6 +491,141 @@ fn writers_keep_order_and_quit_retires_unsent_intents() -> Result<()> {
     drive(&mut db, &path, later, &AtomicBool::new(true))?;
     assert_eq!(db.run_state(later)?, RunState::Cancelled);
     assert!(db.outcome(id)?.is_some());
+    drop(db);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+// Two agents wait for each other's file, so they pass only side by side. The
+// shell command after them has the folder to itself and gets both files.
+#[cfg(target_os = "macos")]
+#[test]
+fn agents_share_a_folder_and_pass_their_answers_on() -> Result<()> {
+    use canopy_scheduler::{Input, Task};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = queue_workspace("agents")?;
+    let path = dir.join("tasks.sqlite");
+    let bin = dir.join("bin");
+    std::fs::create_dir(&bin)?;
+    let exe = bin.join("codex");
+    std::fs::write(
+        &exe,
+        r#"#!/bin/sh
+prompt=$(cat)
+case $prompt in
+one|two)
+  touch "$prompt"; n=0
+  until [ -e one ] && [ -e two ]; do n=$((n+1)); [ $n -gt 200 ] && exit 9; sleep 0.05; done
+  answer="$prompt ready";;
+*'"01":"one ready"'*) answer="got it";;
+*) answer="$prompt"; exit 8;;
+esac
+printf '{"type":"thread.started","thread_id":"t-%s"}\n' "$$"
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$answer"
+"#,
+    )?;
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))?;
+    let agent = canopy_orchestration::Agent {
+        exe,
+        path: "/usr/bin:/bin".into(),
+    };
+    let mut db = Store::open(&path)?;
+    let mut add = |provider: &str, prompt: &str, after: &[Id], input: bool| -> Result<Key> {
+        let mut task = Task::new(prompt, prompt);
+        task.provider = provider.into();
+        task.cwd = dir.to_string_lossy().into_owned();
+        task.dependencies = after.to_vec();
+        if input {
+            let output = "output".into();
+            task.inputs.insert(
+                "01".into(),
+                Input {
+                    source: after[0],
+                    output,
+                },
+            );
+        }
+        db.create(task)
+    };
+    let one = add("codex", "one", &[], false)?;
+    let two = add("codex", "two", &[], false)?;
+    let check = add("shell", "ls one two", &[one.task, two.task], false)?;
+    let last = add("codex", "Review {{01}}", &[one.task, check.task], true)?;
+    let mut selection = Selection::new(vec![one, two, check, last]);
+    selection.concurrency = 4;
+    let run = db.start_selected(selection)?;
+    let paths = [one, two, check, last]
+        .into_iter()
+        .map(|key| {
+            Ok((
+                key,
+                canopy_orchestration::workspace_identity(&db.task(key)?.cwd)?,
+            ))
+        })
+        .collect::<Result<_>>()?;
+    let never = AtomicBool::new(false);
+    let finish = |id: Id| -> Result<()> {
+        let mut db = Store::open(&path)?;
+        let dispatcher = Dispatcher::with_clock(now);
+        let report = dispatcher
+            .run_agent(&mut db, id, now(), &never, &agent, |_| {})?
+            .context("Not started")?;
+        canopy_orchestration::complete_agent(&mut db, &report, now())?;
+        Ok(())
+    };
+    let first = db.claim_workspace(run, now(), &paths)?.context("one")?;
+    let second = db.claim_workspace(run, now(), &paths)?.context("two")?;
+    thread::scope(|s| -> Result<()> {
+        let other = s.spawn(|| finish(second));
+        finish(first)?;
+        other.join().unwrap()
+    })?;
+    let shell = db.claim_workspace(run, now(), &paths)?.context("check")?;
+    assert!(db.claim_workspace(run, now(), &paths)?.is_none());
+    execute(&path, shell, &never)?;
+    let review = db.claim_workspace(run, now(), &paths)?.context("review")?;
+    finish(review)?;
+    let answer = db.outcome(review)?.context("No result")?;
+    drop(db);
+    std::fs::remove_dir_all(dir)?;
+    assert_eq!(answer.outputs["output"], "got it", "{answer:?}");
+    Ok(())
+}
+
+// Uses the accounts of the person who runs it, so it is not part of the suite:
+// cargo test installed_agents -- --ignored
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
+    let dir = queue_workspace("installed")?;
+    let path = dir.join("tasks.sqlite");
+    let mut db = Store::open(&path)?;
+    let mut keys = vec![];
+    for provider in ["claude", "codex"] {
+        let mut task = canopy_scheduler::Task::new(
+            provider,
+            &format!("Create {provider}.txt with the word hi. Then reply with only DONE."),
+        );
+        task.provider = provider.into();
+        task.cwd = dir.to_string_lossy().into_owned();
+        keys.push(db.create(task)?);
+    }
+    let mut selection = Selection::new(keys);
+    selection.concurrency = 2;
+    validate(&db, &selection)?;
+    let run = db.start_selected(selection)?;
+    drive(&mut db, &path, run, &AtomicBool::new(false))?;
+    for id in [1, 2] {
+        let outcome = db.outcome(id)?.context("No result")?;
+        assert_eq!(
+            outcome.status,
+            canopy_scheduler::Status::Succeeded,
+            "{outcome:?}"
+        );
+        assert_eq!(outcome.outputs["output"].trim(), "DONE");
+    }
+    assert!(dir.join("claude.txt").exists() && dir.join("codex.txt").exists());
     drop(db);
     std::fs::remove_dir_all(dir)?;
     Ok(())

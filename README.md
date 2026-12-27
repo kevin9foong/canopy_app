@@ -41,8 +41,8 @@ Use the Codex or Claude Code CLI in a terminal pane, next to your code and tests
 
 | | In a terminal pane | On the task board |
 | --- | --- | --- |
-| **Codex** | Tested on Windows | Runs read-only with a local model server, after [setup](GUIDE.md#optional-local-codex-prompts-and-goals) |
-| **Claude Code** | Not tested yet | Drafts only |
+| **Codex** | Tested on Windows | On macOS, runs your own Codex in the task's folder. On Windows, runs read-only with a local model server, after [setup](GUIDE.md#optional-local-codex-prompts-and-goals) |
+| **Claude Code** | Not tested yet | On macOS, runs your own Claude Code in the task's folder. On Windows, drafts only |
 
 *Screenshots use offline sample data.*
 

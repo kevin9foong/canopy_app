@@ -81,9 +81,15 @@ pub fn directory(raw: &str) -> Result<String> {
         "Invalid folder path"
     );
     let path = Path::new(raw);
-    ensure!(path.is_absolute(), "Use an absolute folder path");
+    ensure!(
+        path.is_absolute(),
+        "Use the full path of “{raw}”, such as ~/code/app"
+    );
     #[cfg(windows)]
-    ensure!(ordinary_path(path), "Choose a local or mapped drive folder");
+    ensure!(
+        ordinary_path(path),
+        "“{raw}” is not on a local or mapped drive. Choose another folder"
+    );
     let canonical = path
         .canonicalize()
         .with_context(|| format!("Cannot access folder {raw}"))?;

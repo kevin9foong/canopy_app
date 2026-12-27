@@ -313,6 +313,40 @@ export async function projectsDialog(page, origin) {
   await button("Cancel").click();
   await closed();
 
+  // A path that is not whole does not go in the list: typed, pasted among
+  // others, or still in the field. The dialog names it, and the text stays.
+  await sidebar.getByRole("button", { name: "New project…" }).click();
+  const refused = (path) =>
+    alert(`Use the full path of “${path}”, such as ~/code/app.`).waitFor();
+  await type("not/a/path");
+  await refused("not/a/path");
+  assert.equal(await field.inputValue(), "not/a/path");
+  await press("Home");
+  await page.keyboard.type("/");
+  assert.equal(await dialog.getByRole("alert").count(), 0);
+  await press("Enter");
+  await field.evaluate((node) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "~/code/kilo\nlima/api\n");
+    node.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await refused("lima/api");
+  await field.fill("mike");
+  await button("Create").click();
+  await refused("mike");
+  await onNow(field);
+  await type("C:\\code\\mike");
+  await type("~");
+  assert.deepEqual(await listed(), ["/not/a/path", "C:\\code\\mike", "~"]);
+  await button("Cancel").click();
+  await closed();
+
   // Escape keeps what was typed for the next time, and says that it is not
   // saved. Cancel drops it. The key opens the dialog, with no sidebar too.
   const unsaved = dialog.getByText("Not saved yet.");

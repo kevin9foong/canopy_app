@@ -42,6 +42,13 @@ const lastPart = (path: string) =>
     .filter(Boolean)
     .at(-1) ?? path;
 
+/** What the dialog says when a path does not start at `/`, `~` or a drive.
+ * Canopy checks the rest when it saves the project. */
+const notWhole = (paths: string[]) => {
+  const part = paths.find((p) => !/^([\\/]|~([\\/]|$)|[a-z]:[\\/])/i.test(p));
+  return part ? `Use the full path of “${part}”, such as ~/code/app.` : "";
+};
+
 /** Gives `target` the keyboard when a change ends and its dialog is still
  * open: the change failed. The button that started it was off in that time,
  * and so lost the keyboard. A field keeps it. */
@@ -118,7 +125,11 @@ export function ProjectDialog({
   }, []);
   useFocusAfter(busy, nameField);
   const list = useRef<HTMLUListElement>(null);
+  /** Adds folders to the list, or says which one it cannot take. */
   const add = (paths: string[]) => {
+    const wrong = notWhole(paths);
+    setFailure(wrong);
+    if (wrong) return false;
     flushSync(() =>
       setFolders((listed) => [...new Set([...listed, ...paths])]),
     );
@@ -127,6 +138,7 @@ export function ProjectDialog({
       nameField.current!.value = lastPart(paths[0]);
     // A long list scrolls to what was added.
     list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    return true;
   };
   const pick = async () => {
     setPicking(true);
@@ -165,7 +177,9 @@ export function ProjectDialog({
             setFailure("Type a name or add a folder.");
             return nameField.current!.focus();
           }
-          setFailure("");
+          const wrong = notWhole(lines(typed));
+          setFailure(wrong);
+          if (wrong) return field.current!.focus();
           save(name, paths);
         }}
       >
@@ -234,8 +248,7 @@ export function ProjectDialog({
               // With no path to add, Enter saves, as in the name.
               if (busy || !typed.trim()) return;
               event.preventDefault();
-              add(lines(typed));
-              setTyped("");
+              if (add(lines(typed))) setTyped("");
             }}
             onPaste={(event) => {
               // A list of paths goes in at once. A field of one line would

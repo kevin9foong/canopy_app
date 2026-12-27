@@ -396,13 +396,32 @@ export async function tabs(page, origin) {
       expected,
     );
   await strength([
-    ["false", "0.72"],
+    ["false", "0.85"],
     ["true", "1"],
   ]);
+  // Light colours lose more, so the pane steps back less. A person who asks
+  // for more contrast gets no dimmed text, in either theme.
+  const light = (on) =>
+    page.evaluate((on) => {
+      if (on) document.documentElement.dataset.palette = "light";
+      else delete document.documentElement.dataset.palette;
+    }, on);
+  await light(true);
+  await strength([
+    ["false", "0.9"],
+    ["true", "1"],
+  ]);
+  await page.emulateMedia({ contrast: "more" });
+  await strength([
+    ["false", "1"],
+    ["true", "1"],
+  ]);
+  await page.emulateMedia({ contrast: "no-preference" });
+  await light(false);
   await press("Meta+Alt+ArrowLeft");
   await strength([
     ["true", "1"],
-    ["false", "0.72"],
+    ["false", "0.85"],
   ]);
   await press("Meta+Alt+ArrowRight");
   await page.waitForFunction(

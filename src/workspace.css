@@ -187,7 +187,7 @@
   transition: opacity 120ms ease-out;
 }
 [data-multiple="true"] [data-pane]:not([data-focused="true"]) {
-  opacity: 0.72;
+  opacity: var(--watched);
 }
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {

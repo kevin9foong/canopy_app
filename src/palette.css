@@ -12,6 +12,7 @@
   --box: #fff;
   --box-line: #c3ceda;
   --muted: #49596f;
+  --watched: 0.9;
 
   .workspace {
     --divider: #b8c3d1;

@@ -12,6 +12,8 @@
   --box-line: #48505e;
   --control: #525a68;
   --muted: #aab3c2;
+  /* The strength of a pane without the keys. A person reads agents there. */
+  --watched: 0.85;
   --gutter: 16px;
   --titlebar: 0px;
 }

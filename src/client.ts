@@ -7,7 +7,7 @@ export const desktop: Client = (request) => invoke("terminal", { request });
 import type { CatalogV1 } from "./catalog";
 
 import type { ActionV1, WindowStateV1 } from "./layout";
-import type { ProjectsV1, ProjectActionV1 } from "./projects";
+import type { FolderV1, ProjectsV1, ProjectActionV1 } from "./projects";
 import type { TitleV1 } from "./titles";
 import type { AgentReplyV1, UsageV1 } from "./usage";
 import type { TaskImages } from "./task-images";
@@ -85,6 +85,8 @@ export interface SessionManager {
   chooseFolders?(one: boolean): Promise<string[]>;
   /** What is wrong with the folder of a task, or "" when it can be used. */
   checkFolder?(path: string): Promise<string>;
+  /** The folders inside one that the person types, such as `~/code/`. */
+  listFolders?(path: string): Promise<FolderV1[]>;
   taskImages?: TaskImages;
   suggest?: Suggest;
   ready?(id: number): Promise<void>;
@@ -140,6 +142,7 @@ export const sessions: SessionManager = {
     invoke("assign_tab", { id, project, folder }),
   chooseFolders: (one) => invoke("choose_folders", { one }),
   checkFolder: (path) => invoke("check_folder", { path }),
+  listFolders: (path) => invoke("list_folders", { path }),
   suggest: (provider, cwd, text) => invoke("suggest", { provider, cwd, text }),
   taskImages: {
     save: async (image) =>

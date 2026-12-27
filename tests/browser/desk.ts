@@ -5,6 +5,7 @@ import type { TitleV1 } from "../../src/titles";
 import type { AgentReplyV1, UsageV1 } from "../../src/usage";
 import type { DropV1 } from "../../src/drops";
 import type { ProjectV1 } from "../../src/projects";
+import { createFolders } from "./folders";
 
 type Fixture = {
   client: Client;
@@ -453,6 +454,7 @@ export function createDesk(shell: () => Fixture) {
           else bindings.set(pane, { project: to, folder: folder ?? 0 });
         return state();
       },
+      listFolders: createFolders(),
       async chooseFolders() {
         await pass("choose");
         if (picked instanceof Error) throw picked.message;

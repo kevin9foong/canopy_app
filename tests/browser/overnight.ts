@@ -1,6 +1,7 @@
 import type { CardV1, DraftV1 } from "../../src/board-api";
 import type { Client, SessionManager } from "../../src/client";
 import type { AttemptV1 } from "../../src/progress-api";
+import { createFolders } from "./folders";
 
 /** What a check can do to the simulated agents. */
 export type Agents = {
@@ -153,6 +154,7 @@ export function overnight(client: Client): SessionManager {
       path === "/work/gone"
         ? "This folder does not exist. Choose another one."
         : "",
+    listFolders: createFolders(),
     async suggest(provider, _cwd, text) {
       const word = /\S*$/.exec(text)![0];
       const lists: Record<string, [string, string][]> = {

@@ -26,7 +26,7 @@ export async function projectsDialog(page, origin) {
     );
   const dialog = page.getByRole("dialog");
   const named = dialog.getByLabel("Name", { exact: true });
-  const field = dialog.getByRole("textbox", { name: "Folders" });
+  const field = dialog.getByRole("combobox", { name: "Folders" });
   // The folders that the dialog lists, by their full path.
   const listed = () =>
     dialog

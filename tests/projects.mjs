@@ -223,7 +223,7 @@ async function exercise(root) {
     await dialog.getByRole("textbox", { name: "Name" }).fill("Public services");
     const addFolders = async (paths) => {
       for (const path of paths) {
-        await dialog.getByRole("textbox", { name: "Folders" }).fill(path);
+        await dialog.getByRole("combobox", { name: "Folders" }).fill(path);
         await page.keyboard.press("Enter");
       }
     };
@@ -238,7 +238,23 @@ async function exercise(root) {
         .getByRole("textbox", { name: "Name" })
         .fill("Public services");
     }
-    await addFolders(directories);
+    // The first folder by keyboard, from the real disk: Tab completes each
+    // name, in capitals or not, and Enter adds the folder.
+    const field = dialog.getByRole("combobox", { name: "Folders" });
+    const completes = async (typed, option, path) => {
+      await page.keyboard.type(typed);
+      await dialog.getByRole("option", { name: option, exact: true }).waitFor();
+      await page.keyboard.press("Tab");
+      await until(option + " completed", async () => {
+        return (await field.inputValue()) === path + "\\";
+      });
+    };
+    await field.fill(profile.cwd + "\\");
+    await completes("local", "Local projects", dirname(directories[0]));
+    await completes("FORM", "FormSG", directories[0]);
+    await page.keyboard.press("Enter");
+    assert.equal(await field.inputValue(), "");
+    await addFolders(directories.slice(1));
     await button("Create").click();
     await dialog.waitFor({ state: "hidden" });
     await button("New tab in FormSG").waitFor();

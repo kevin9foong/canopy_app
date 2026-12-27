@@ -34,16 +34,18 @@ pub fn resolve(path: &str, folder: Option<&Path>, home: Option<&Path>) -> Result
         .join(path))
 }
 
-/// The folder that a person typed for a task: `~` is the home folder.
+/// The folder that a person typed: `~` is the home folder. One folder has one
+/// path, so the separator that a completion leaves at the end goes.
 pub fn typed_folder(path: &str, home: Option<&Path>) -> PathBuf {
     let rest = path
         .strip_prefix('~')
         .filter(|rest| rest.is_empty() || rest.starts_with(std::path::is_separator));
-    match (rest, home) {
+    let path = match (rest, home) {
         (Some(""), Some(home)) => home.into(),
         (Some(rest), Some(home)) => home.join(&rest[1..]),
-        _ => path.into(),
-    }
+        _ => PathBuf::from(path),
+    };
+    path.components().collect()
 }
 
 /// What the form says about the folder of a task. Empty when it can be used.
@@ -95,6 +97,21 @@ mod tests {
         assert_eq!(at("~/code/app"), home.join("code/app"));
         for other in ["/work/~", "~other/app", "code", ""] {
             assert_eq!(at(other), Path::new(other));
+        }
+        // As text, because paths that differ only at the end are equal.
+        let text = |path| at(path).into_os_string().into_string().unwrap();
+        #[cfg(not(windows))]
+        for (typed, folder) in [("~/", "/home/me"), ("/work/app/", "/work/app"), ("/", "/")] {
+            assert_eq!(text(typed), folder);
+        }
+        #[cfg(windows)]
+        for (typed, folder) in [
+            (r"C:\work\app\", r"C:\work\app"),
+            ("C:/work/app/", r"C:\work\app"),
+            (r"C:\", r"C:\"),
+            (r"~\app\", r"\home\me\app"),
+        ] {
+            assert_eq!(text(typed), folder);
         }
     }
 

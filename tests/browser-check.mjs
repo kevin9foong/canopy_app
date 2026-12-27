@@ -325,6 +325,8 @@ async function scenario(browser, files) {
   await rename(page, origin);
   const { projectsDialog } = await import("./projects-dialog.mjs");
   await projectsDialog(page, origin);
+  const { folderComplete } = await import("./folder-complete.mjs");
+  await folderComplete(page, origin, capture);
   const { panes } = await import("./panes.mjs");
   await panes(page, origin);
   const { find } = await import("./find.mjs");

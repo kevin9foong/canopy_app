@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  codePath,
   fileKind,
   fileName,
   findPaths,
@@ -278,4 +279,19 @@ test("the marker of a pasted image is found, also where a line breaks", () => {
     ["an issue", "#2] is open"],
   ])
     expect(markerRanges(lines.map((text) => [row(text)]))).toEqual([]);
+});
+
+test("code is a path only when it is one path and nothing more", () => {
+  expect(codePath("docs/plan.md")).toBe("docs/plan.md");
+  expect(codePath("plan.md:12-20")).toBe("plan.md");
+  for (const code of [
+    "src/main.rs",
+    "cat docs/plan.md",
+    "a.md b.md",
+    "docs/*.md",
+    ".md",
+    "https://example.com/plan.md",
+    "npm test",
+  ])
+    expect(codePath(code), code).toBeUndefined();
 });

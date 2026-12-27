@@ -49,6 +49,9 @@ const pattern = new RegExp(
 const marks = /^(?:[*@]|[a-z]{2,}:(?!\/\/))+/i;
 const italicMarks = /^(?:[*@_]|[a-z]{2,}:(?!\/\/))+/i;
 
+// The line of a file, as in "plan.md:12" or "plan.md:12-20".
+const lineNumber = /:\d+(?:[:-]\d+)*$/;
+
 /** Paths in a line of terminal text that Preview can show. Web addresses
  * are not paths, and neither is an extension alone, as in "*.md". */
 export function findPaths(line: string): { path: string; start: number }[] {
@@ -64,6 +67,17 @@ export function findPaths(line: string): { path: string; start: number }[] {
       return { path, start: index + text.length - path.length };
     })
     .filter(({ path }) => !/^(?:[a-z][a-z0-9+.-]*:\/\/|\.\w+$)/i.test(path));
+}
+
+/** The path that a piece of code in a document is, if it is one path that
+ * Preview can show and nothing more. A line number can follow it. */
+export function codePath(code: string): string | undefined {
+  const [found] = findPaths(code);
+  return found &&
+    found.path === code.replace(lineNumber, "") &&
+    !/[*?]/.test(found.path)
+    ? found.path
+    : undefined;
 }
 
 const part = `[^\\s"'*(){}|\\\\^<>\`${enclosing}]`;
@@ -183,7 +197,7 @@ export function fileBeside(
   href = href
     .replace(/^[\0-\x20]+|[\t\r\n]/g, "")
     .split(/[?#]/, 1)[0]
-    .replace(/:\d+(?:[:-]\d+)*$/, "");
+    .replace(lineNumber, "");
   const drive = /^[a-z]:[\\/]/i.test(href);
   if (!drive && /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
   let path: string;

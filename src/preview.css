@@ -24,6 +24,16 @@
   display: flex;
   flex-direction: column;
 }
+/* A document that a link opened covers the one that has the link, which keeps
+   its place and its drawings. */
+.preview:has(~ .preview[open]),
+.preview:has(~ .preview[open])::backdrop {
+  visibility: hidden;
+}
+dialog.preview:not(.task-board) ~ .preview[open],
+dialog.preview:not(.task-board) ~ .preview[open]::backdrop {
+  animation: none;
+}
 /* Labels and buttons are no part of the text that a person selects. */
 .preview header,
 .md-code figcaption {
@@ -38,6 +48,7 @@
 }
 /* A long file name ends in dots. */
 .preview header h2 {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -137,14 +148,19 @@
   color: var(--muted);
   font: inherit;
 }
-/* A code block cuts off what reaches outside it. */
-.preview [role="region"] :focus-visible:not(a) {
+/* A code block cuts off what reaches outside it. A heading has the keyboard
+   only after a link to it, which put it at the top. */
+.preview-body [data-depth]:focus {
+  outline: none;
+}
+.preview [role="region"] :focus-visible:not(a, [data-depth]) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .preview-body {
   min-height: 0;
   overflow: auto;
+  scroll-padding-top: 12px;
   padding: 6px var(--gutter) 24px;
   font-size: 14px;
   line-height: 1.6;
@@ -223,10 +239,6 @@
 }
 .preview-body a {
   color: var(--accent);
-  text-underline-offset: 2px;
-}
-.preview-body .md-link {
-  text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
 .preview-body blockquote {

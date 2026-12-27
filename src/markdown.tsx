@@ -135,18 +135,22 @@ function Picture({
 }
 
 /**
- * Gives the way to open the file that a link of the document names. It
- * gives nothing for a link that is not a file Preview shows.
+ * Gives the way to open the file or the heading that a link of the document
+ * names. It gives nothing for a link that Preview does not follow. Code can
+ * be the path of a file too.
  */
-export type FileOpener = (href: string) => (() => void) | undefined;
+export type FileOpener = (
+  href: string,
+  code?: boolean,
+) => (() => void) | undefined;
 export const Files = createContext<FileOpener | undefined>(undefined);
 
 // True inside a link. An image or an address there is part of that link, so
 // that one click opens one thing.
 const Linked = createContext(false);
 
-// A link to a web address, or to another document or image on this
-// computer. Other links show their text only.
+// A link to a web address, to a heading, or to another document or image on
+// this computer. Other links show their text only.
 function Link({
   href,
   follow,
@@ -174,6 +178,27 @@ function Link({
     <span className="md-link" title={href}>
       <Linked value={true}>{children}</Linked>
     </span>
+  );
+}
+
+// Code in a line. An agent names a file that it wrote in this way.
+function Code({ text }: { text: string }) {
+  const open = useContext(Files)?.(text, true);
+  const linked = useContext(Linked);
+  const code = <code>{text}</code>;
+  return open && !linked ? (
+    <a
+      href={text}
+      title={text}
+      onClick={(event) => {
+        event.preventDefault();
+        open();
+      }}
+    >
+      {code}
+    </a>
+  ) : (
+    code
   );
 }
 
@@ -316,7 +341,7 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
       case "del":
         return <del key={key}>{inline(token.tokens, follow)}</del>;
       case "codespan":
-        return <code key={key}>{token.text}</code>;
+        return <Code key={key} text={token.text} />;
       case "br":
         return <br key={key} />;
       case "link":

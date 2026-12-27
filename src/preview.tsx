@@ -1,8 +1,23 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
-import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
+import {
+  codePath,
+  fileBeside,
+  fileName,
+  imageType,
+  type FileKind,
+} from "./file-links";
+import { defaults } from "./keymap";
 import {
   Files,
   Images,
@@ -12,6 +27,7 @@ import {
 } from "./markdown";
 import {
   fenceDiagrams,
+  headingNames,
   isDiagram,
   outputLimit,
   tidy,
@@ -23,6 +39,10 @@ import "./preview.css";
 export type PreviewSource = {
   /** The pane that the text or the file came from. */
   pane: number;
+  /** What the person read when they followed a link to this file. */
+  from?: PreviewSource;
+  /** The heading that the link names. */
+  heading?: string;
 } & (
   | ScreenText
   | {
@@ -82,6 +102,31 @@ export function fileText(data: ArrayBuffer): string {
   return new TextDecoder(encoding).decode(data);
 }
 
+// The keys that go back in a browser. In the window they go to another pane,
+// which is out of reach while Preview is open.
+const backKey = () =>
+  currentPlatform() === "mac" ? "pane.previous" : "pane.focus-left";
+
+/** The heading of a document that a link names. */
+function headingIn(body: HTMLElement, name: string): HTMLElement | undefined {
+  const all = [...body.querySelectorAll<HTMLElement>("[data-depth]")];
+  return all[
+    headingNames(all.map((heading) => heading.textContent)).indexOf(
+      name.toLowerCase(),
+    )
+  ];
+}
+
+/** The heading that a link names, after the "#". "#L12" is a line. */
+function headingOf(href: string): string | undefined {
+  const name = /#(?!L\d+(?:-L?\d+)?$)(.+)$/.exec(href)?.[1];
+  try {
+    return name && decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
 export function Preview({
@@ -89,16 +134,20 @@ export function Preview({
   readFile,
   openFile,
   onLink,
+  onBack,
   onClose,
 }: {
   source: PreviewSource;
   /** Reads a file by a path as the pane of the source understands it. */
   readFile?: (path: string) => Promise<ArrayBuffer>;
-  /** Shows another file in place of this one. */
-  openFile?: (path: string) => Promise<void>;
+  /** Shows another file over this one, at a heading if it has that one. */
+  openFile?: (path: string, heading?: string) => Promise<void>;
   onLink?: (url: string) => void;
+  /** Returns to the document that has the link to this one. */
+  onBack?: () => void;
   onClose: () => void;
 }) {
+  const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const file = "file" in source ? source.file : undefined;
@@ -140,26 +189,67 @@ export function Preview({
     const load = imageLoader(file?.path, (path) => reader.current!(path));
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
-  // The name of a linked file that could not be read.
+  // What a link asked for and Preview could not show.
   const [lost, setLost] = useState("");
-  // Another file in the same dialog starts at its top. The link that
-  // opened it is gone, and it had the keyboard: the document takes it.
+  // Where the person was before each jump to a heading of this document.
+  const [places, setPlaces] = useState<{ top: number; link: Element | null }[]>(
+    [],
+  );
+  // Another text in the same dialog starts at its top. What had the
+  // keyboard can be gone: the document takes it.
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     if (!dialog.current?.contains(document.activeElement))
       body.current?.focus();
     setLost("");
+    setPlaces([]);
   }, [source]);
-  // A link to another document or image opens it here.
+  const goTo = (heading: HTMLElement) => {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView();
+  };
+  const back = places.length
+    ? () => {
+        const { top, link } = places.at(-1)!;
+        setPlaces(places.slice(0, -1));
+        (link as HTMLElement | null)?.focus({ preventScroll: true });
+        body.current!.scrollTop = top;
+      }
+    : onBack;
+  // A link to a heading goes there. A link to another document or image
+  // opens it.
   const opener = useRef(openFile);
   opener.current = openFile;
   const files = useMemo<FileOpener>(
-    () => (href) => {
-      const path = fileBeside(file?.path, href);
-      return path && opener.current
+    () => (href, code) => {
+      const name = code ? undefined : headingOf(href);
+      if (name && href.startsWith("#"))
+        return () => {
+          const heading = headingIn(body.current!, name);
+          setLost(heading ? "" : `This document has no heading "${name}"`);
+          if (!heading) return;
+          const place = {
+            top: body.current!.scrollTop,
+            link: document.activeElement,
+          };
+          setPlaces((places) => [...places, place]);
+          goTo(heading);
+        };
+      // The path in code starts at the folder of the pane, as in the
+      // terminal, or else at the folder of the document.
+      const text = code ? codePath(href) : href;
+      const path = text && fileBeside(code ? undefined : file?.path, text);
+      const other = code && text && fileBeside(file?.path, text);
+      const show = opener.current;
+      return path && show
         ? () => {
             setLost("");
-            void opener.current?.(path).catch(() => setLost(fileName(path)));
+            void show(path, name)
+              .catch((reason) =>
+                other && other !== path ? show(other) : Promise.reject(reason),
+              )
+              .catch(() => setLost("Could not open " + fileName(path)));
           }
         : undefined;
     },
@@ -171,19 +261,51 @@ export function Preview({
     body.current?.focus();
     return () => element.close();
   }, []);
+  // The document opens at the heading that the link names. The drawings and
+  // images above it come late and move it, so it is put back until the
+  // person does something.
+  useLayoutEffect(() => {
+    const { heading: name } = source;
+    const heading = name && headingIn(body.current!, name);
+    if (!heading) return;
+    goTo(heading);
+    const sizes = new ResizeObserver(() => heading.scrollIntoView());
+    for (const part of body.current!.children) sizes.observe(part);
+    const stop = () => sizes.disconnect();
+    const acts = ["wheel", "pointerdown", "keydown"];
+    for (const act of acts)
+      dialog.current!.addEventListener(act, stop, { capture: true });
+    return stop;
+  }, [source]);
 
   return (
     <dialog
       ref={dialog}
       className="preview"
-      aria-labelledby="preview-title"
+      aria-labelledby={title}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
+      onKeyDown={(event) => {
+        if (
+          back &&
+          matchCommand(event.nativeEvent, currentPlatform(), defaults) ===
+            backKey()
+        ) {
+          event.preventDefault();
+          if (!event.repeat) back();
+        }
+      }}
     >
       <header className="dialog-header">
-        <h2 id="preview-title" className="dialog-title">
+        {back && (
+          <button type="button" className="dialog-close" onClick={back}>
+            Back{" "}
+            <kbd>{shortcutLabel(backKey(), currentPlatform(), defaults)}</kbd>
+          </button>
+        )}
+        <h2 id={title} className="dialog-title">
           Preview{" "}
           <small title={file?.path}>
             {file ? fileName(file.path) : (source as { origin: string }).origin}
@@ -228,7 +350,7 @@ export function Preview({
       </header>
       {lost && (
         <p role="alert" className="preview-lost">
-          Could not open {lost}
+          {lost}
         </p>
       )}
       <div

@@ -251,3 +251,22 @@ export function replyOnScreen<Reply extends { text: string }>(
   }
   return found;
 }
+
+/**
+ * The names by which a link finds each heading, as GitHub makes them: "Risks
+ * & costs" is "risks--costs". A heading with the text of one before it gets
+ * a number.
+ */
+export function headingNames(headings: string[]): string[] {
+  const seen = new Map<string, number>();
+  return headings.map((heading) => {
+    const name = heading
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
+      .replaceAll(" ", "-");
+    const count = seen.get(name) ?? 0;
+    seen.set(name, count + 1);
+    return count ? `${name}-${count}` : name;
+  });
+}

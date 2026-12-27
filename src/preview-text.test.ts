@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   fenceDiagrams,
+  headingNames,
   replyOnScreen,
   isDiagram,
   outputEnd,
@@ -319,4 +320,26 @@ test("a reply that only ends like the one on the screen is not taken", () => {
 
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
+});
+
+test("a link finds a heading by the name that GitHub gives it", () => {
+  expect(
+    headingNames([
+      "Risks & costs",
+      "1. What `run()` does?",
+      "Größe",
+      "snake_case-name",
+      "Limits",
+      "Limits",
+      "Limits",
+    ]),
+  ).toEqual([
+    "risks--costs",
+    "1-what-run-does",
+    "größe",
+    "snake_case-name",
+    "limits",
+    "limits-1",
+    "limits-2",
+  ]);
 });

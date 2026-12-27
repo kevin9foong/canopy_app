@@ -186,6 +186,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [preview, setPreview] = useState<PreviewSource>();
   const previewed = useRef(preview);
   previewed.current = preview;
+  // The document in view is the last one. Those before it led to it.
+  const documents: PreviewSource[] = [];
+  for (let source = preview; source; source = source.from)
+    documents.unshift(source);
   // Counts the files that Preview was asked to show.
   const asked = useRef(0);
   const [settings, setSettings] = useState(false);
@@ -1113,10 +1117,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (waiting) void change(waiting);
     else showGroup(id);
   };
-  // A document or an image, read through the pane that named it.
+  // A document or an image, read through the pane that named it. A link in
+  // Preview opens it over the document that has the link.
   // It shows only if no other file was asked for, and the preview did not
   // change, before the read ends.
-  const showFile = (pane: number, path: string) => {
+  const showFile = (pane: number, path: string, heading?: string) => {
     const from = previewed.current;
     const turn = ++asked.current;
     const read = async (path: string) => ({
@@ -1131,7 +1136,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )
       .then(({ path, data }) => {
         if (asked.current !== turn || previewed.current !== from) return;
-        setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+        const file = { path, kind: fileKind(path)!, data };
+        setPreview({ pane, file, from, heading });
       });
   };
   // A command that does not apply here returns nothing, and its keys go on
@@ -1772,15 +1778,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           />,
           document.body,
         )}{" "}
-      {preview && (
+      {documents.map((source, depth) => (
         <Preview
-          source={preview}
+          key={depth}
+          source={source}
           readFile={
-            manager.readFile &&
-            ((path) => manager.readFile!(preview.pane, path))
+            manager.readFile && ((path) => manager.readFile!(source.pane, path))
           }
           openFile={
-            manager.readFile && ((path) => showFile(preview.pane, path))
+            manager.readFile &&
+            ((path, heading) => showFile(source.pane, path, heading))
           }
           onLink={
             manager.open &&
@@ -1789,9 +1796,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 setError("Could not open link"),
               ))
           }
+          onBack={source.from && (() => setPreview(source.from))}
           onClose={() => setPreview(undefined)}
         />
-      )}
+      ))}
       {help && (
         <ShortcutHelp
           keys={keys}

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "./copy-button";
+import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
@@ -105,6 +106,8 @@ export function Preview({
   );
   // A text that is only a diagram needs no Markdown around it.
   const diagram = file ? file.kind === "diagram" : isDiagram(text);
+  // The copies are for apps that do not know a bare diagram.
+  const markdown = () => (diagram ? fenced(text, "mermaid") : text);
   // The image as a blob address: it can run no script and load nothing.
   const image = useMemo(
     () =>
@@ -189,10 +192,34 @@ export function Preview({
               }
             />
           ) : (
-            <CopyButton
-              label={diagram ? "Copy source" : "Copy Markdown"}
-              text={text}
-            />
+            <>
+              <CopyButton
+                label={diagram ? "Copy source" : "Copy Markdown"}
+                text={text}
+              />
+              <CopyButton
+                label="Copy for Slack"
+                text={text}
+                copy={() => {
+                  const plain = markdown();
+                  const blob = (data: string, type: string) =>
+                    new Blob([data], { type });
+                  return navigator.clipboard.write([
+                    new ClipboardItem({
+                      "text/html": blob(slackHtml(plain), "text/html"),
+                      "text/plain": blob(plain, "text/plain"),
+                    }),
+                  ]);
+                }}
+              />
+              <CopyButton
+                label="Copy for Notion"
+                text={text}
+                copy={() =>
+                  navigator.clipboard.writeText(notionMarkdown(markdown()))
+                }
+              />
+            </>
           )}
           <button
             type="button"

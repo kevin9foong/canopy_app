@@ -31,6 +31,32 @@ export async function preview(page, origin) {
     "    AT&amp;T &#169; 5 &lt; 6",
   ];
   const clipboard = () => page.evaluate(() => window.copied);
+  // Each kind of data of the one item that a rich copy writes.
+  const mockClipboard = () =>
+    page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (value) => void (window.copied = value),
+          write: async ([item]) => {
+            window.copied = Object.fromEntries(
+              await Promise.all(
+                item.types.map(async (type) => [
+                  type,
+                  await (await item.getType(type)).text(),
+                ]),
+              ),
+            );
+          },
+        },
+      }),
+    );
+  const copyFor = async (app) => {
+    await page.evaluate(() => (window.copied = undefined));
+    await dialog.getByRole("button", { name: "Copy for " + app }).click();
+    await page.waitForFunction(() => window.copied !== undefined);
+    return clipboard();
+  };
   const terminal = () =>
     page
       .locator('[data-pane="1"][data-focused=true] textarea:focus')
@@ -91,24 +117,16 @@ export async function preview(page, origin) {
       text,
     );
     if (!query) {
-      await page.evaluate(() =>
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: { writeText: async (value) => void (window.copied = value) },
-        }),
-      );
+      await mockClipboard();
       await page.keyboard.press("Control+Shift+C");
       await page.waitForFunction(
         (text) => window.copied?.replaceAll("\r\n", "\n") === text,
         text,
       );
     }
+    await mockClipboard();
     await page.evaluate(
       (text) => {
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: { writeText: async (value) => void (window.copied = value) },
-        });
         window.canopyFixture.reset(text);
         window.canopyFixture.advance(25);
       },
@@ -182,6 +200,17 @@ export async function preview(page, origin) {
     const copied = await clipboard();
     assert.ok(copied.startsWith("# Migration plan\n\nThe **scheduler**"));
     assert.ok(copied.endsWith("AT&amp;T &#169; 5 &lt; 6"));
+    const slack = await copyFor("Slack");
+    assert.equal(slack["text/plain"], copied);
+    const html = slack["text/html"];
+    assert.ok(html.startsWith("<p><strong>Migration plan</strong></p>"), html);
+    assert.ok(html.includes("<li>☑ Schema reviewed</li>"), html);
+    assert.ok(
+      html.includes("<pre>Step | Risk\n-----|-----\n1    |  low</pre>"),
+    );
+    assert.ok(html.includes("&lt;script&gt;"), html);
+    assert.doesNotMatch(html, /<(script|img|table|h\d)/);
+    assert.equal(await copyFor("Notion"), copied);
 
     // A web link opens in the browser. A link to a file that Preview does
     // not show is plain text.
@@ -638,6 +667,48 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+A");
   await page.keyboard.press("Control+Shift+R");
   await dialog.locator("h2 small").filter({ hasText: "Selection" }).waitFor();
+  await close();
+  // A diagram alone is copied with the fence that other apps need. In a
+  // narrow window the header wraps: each button shows whole, clear of the
+  // others and of a long name.
+  await print(ran(["flowchart LR", "  A --> B"]), "A --> B");
+  await page.keyboard.press("Control+Shift+R");
+  await body.locator("img").waitFor();
+  const fenced = "```mermaid\nflowchart LR\n  A --> B\n```";
+  assert.equal(await copyFor("Notion"), fenced);
+  assert.equal((await copyFor("Slack"))["text/plain"], fenced);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 480, height: size.height });
+  assert.deepEqual(
+    await dialog.locator("header").evaluate((header) => {
+      header.querySelector("small").textContent = "long-name-".repeat(20);
+      const name = header.querySelector("h2");
+      const whole = header.getBoundingClientRect();
+      const boxes = [name, ...header.querySelectorAll("button")].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      const outside = boxes.filter(
+        (box) => box.left < whole.left || box.right > whole.right,
+      ).length;
+      const overlaps = boxes.filter((a, at) =>
+        boxes
+          .slice(at + 1)
+          .some(
+            (b) =>
+              a.left < b.right &&
+              b.left < a.right &&
+              a.top < b.bottom &&
+              b.top < a.bottom,
+          ),
+      ).length;
+      const short = name.scrollWidth > name.clientWidth;
+      return { outside, overlaps, short };
+    }),
+    { outside: 0, overlaps: 0, short: true },
+  );
+  if (process.env.CANOPY_HEADER_SHOT)
+    await dialog.screenshot({ path: process.env.CANOPY_HEADER_SHOT });
+  await page.setViewportSize(size);
   await close();
   console.log("Browser passed the Markdown preview, code copy and inert HTML");
 }

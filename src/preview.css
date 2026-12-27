@@ -36,7 +36,12 @@
   gap: 12px;
   background: var(--box);
 }
+/* A long file name ends in dots. */
 .preview header h2 {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin: 0;
   color: inherit;
   font-size: 1em;
@@ -47,11 +52,69 @@
   font-size: 1em;
   font-weight: 400;
 }
-.preview header div {
+.preview header > div {
   display: flex;
-  gap: 6px;
+  flex-shrink: 0;
+  gap: 8px;
 }
-.preview button {
+/* One control in two parts: copy, and the other ways to copy. */
+.copy-menu {
+  display: flex;
+}
+.copy-menu > .copy-button:first-child {
+  border-radius: var(--r-control) 0 0 var(--r-control);
+}
+.copy-menu > .copy-button[aria-haspopup] {
+  display: grid;
+  place-content: center;
+  padding: 0 6px;
+  border-left: 0;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.copy-menu svg,
+.copy-label svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.copy-label {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+}
+.copy-label::after {
+  content: attr(data-label);
+  grid-column: 1 / -1;
+  height: 0;
+  visibility: hidden;
+}
+/* The tick is drawn as the copy lands. */
+.copy-label svg {
+  margin: -4px 4px -4px -2px;
+  color: var(--accent);
+  stroke-width: 1.75;
+}
+.copy-label path {
+  stroke-dasharray: 1;
+  animation: tick 180ms ease-out;
+}
+@keyframes tick {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-label path {
+    animation: none;
+  }
+}
+.copy-button {
   background: transparent;
   color: inherit;
   font: inherit;
@@ -60,16 +123,13 @@
   padding: 4px 10px;
 }
 /* Every button of the header has the line of Close. */
-.preview header button {
+.preview header .copy-button {
   border-color: var(--control);
 }
-:root[data-palette="light"] .preview header button {
-  border-color: var(--control);
-}
-.preview button:hover:not(:disabled) {
+.copy-button:is(:hover, [aria-expanded="true"]):enabled {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.preview button:disabled {
+.copy-button:disabled {
   opacity: 0.5;
 }
 .preview kbd {
@@ -85,7 +145,7 @@
 .preview-body {
   min-height: 0;
   overflow: auto;
-  padding: 6px 28px 24px;
+  padding: 6px var(--gutter) 24px;
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -130,12 +190,36 @@
 }
 .preview-body li.md-task {
   list-style: none;
-  margin-left: -1.4em;
+  margin-left: -1.6em;
 }
 .preview-body li.md-task input {
-  margin: 0 0.5em 0 0;
-  vertical-align: -1px;
-  accent-color: var(--accent);
+  appearance: none;
+  position: relative;
+  width: 14px;
+  height: 14px;
+  margin: 0 7px 0 0;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  vertical-align: -2px;
+}
+.preview-body li.md-task input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.preview-body li.md-task input:checked::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 3px;
+  height: 7px;
+  border: solid var(--surface);
+  border-width: 0 1.75px 1.75px 0;
+  rotate: 45deg;
+}
+/* The box stands where a bullet does, so a list inside starts further in. */
+.preview-body li.md-task > :is(ul, ol) {
+  margin-left: 1.6em;
 }
 .preview-body a {
   color: var(--accent);

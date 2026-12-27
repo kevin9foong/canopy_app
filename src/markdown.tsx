@@ -24,9 +24,7 @@ export function Markdown({
   // engine fails on such text and another draws nothing. It shows as it
   // was written in both.
   try {
-    const [matter, rest] = frontMatter(source);
-    const tokens = lexer(rest, { gfm: true });
-    if (tooDeep(tokens, 0)) throw Error("too deep");
+    const { matter, tokens } = parse(source);
     return (
       <>
         {matter && <CodeBlock lang="yaml" text={matter} wrapped />}
@@ -36,6 +34,14 @@ export function Markdown({
   } catch {
     return <pre className="md-plain md-wrapped">{source}</pre>;
   }
+}
+
+/** The front matter and the tokens of a text. It throws on too deep text. */
+export function parse(source: string) {
+  const [matter, rest] = frontMatter(source);
+  const tokens = lexer(rest, { gfm: true });
+  if (tooDeep(tokens, 0)) throw Error("too deep");
+  return { matter, tokens };
 }
 
 // More levels of quotes and lists than fit across the dialog.
@@ -174,7 +180,7 @@ function Link({
 type Follow = ((url: string) => void) | undefined;
 const web = /^https?:\/\//;
 // Box-drawing characters mean the text was laid out in columns already.
-const drawn = /[\u2500-\u257f]/;
+export const drawn = /[\u2500-\u257f]/;
 const named: Record<string, string> = {
   amp: "&",
   lt: "<",

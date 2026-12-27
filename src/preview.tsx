@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CopyButton } from "./copy-button";
+import { CopyButton, CopyMenu } from "./copy-button";
+import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
@@ -60,6 +61,15 @@ const isPng = (data: ArrayBuffer) =>
   data.byteLength >= signature.length &&
   signature.every((byte, at) => new Uint8Array(data)[at] === byte);
 
+/** The message box of Slack takes the HTML, and a plain text field the rest. */
+const copyForSlack = (markdown: string) =>
+  navigator.clipboard.write([
+    new ClipboardItem({
+      "text/html": new Blob([slackHtml(markdown)], { type: "text/html" }),
+      "text/plain": new Blob([markdown], { type: "text/plain" }),
+    }),
+  ]);
+
 /** The text of a file. Windows PowerShell 5.1 writes UTF-16 with a mark. */
 export function fileText(data: ArrayBuffer): string {
   const [first, second] = new Uint8Array(data);
@@ -105,6 +115,8 @@ export function Preview({
   );
   // A text that is only a diagram needs no Markdown around it.
   const diagram = file ? file.kind === "diagram" : isDiagram(text);
+  // The copies are for apps that do not know a bare diagram.
+  const markdown = () => (diagram ? fenced(text, "mermaid") : text);
   // The image as a blob address: it can run no script and load nothing.
   const image = useMemo(
     () =>
@@ -189,9 +201,17 @@ export function Preview({
               }
             />
           ) : (
-            <CopyButton
+            <CopyMenu
               label={diagram ? "Copy source" : "Copy Markdown"}
               text={text}
+              apps={[
+                { name: "Slack", copy: () => copyForSlack(markdown()) },
+                {
+                  name: "Notion",
+                  copy: () =>
+                    navigator.clipboard.writeText(notionMarkdown(markdown())),
+                },
+              ]}
             />
           )}
           <button

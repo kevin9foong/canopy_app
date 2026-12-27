@@ -349,6 +349,8 @@ async function scenario(browser, files) {
   await previewFiles(page, origin, capture);
   const { sidebar } = await import("./sidebar.mjs");
   await sidebar(page, origin);
+  const { sideEdge } = await import("./side-edge.mjs");
+  await sideEdge(page, origin, capture);
   const { exit } = await import("./exit.mjs");
   await exit(page, origin);
   const { drop } = await import("./drop.mjs");

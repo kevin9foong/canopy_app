@@ -515,7 +515,8 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  width: 400px;
+  box-sizing: border-box;
+  width: var(--side-width);
   border-left: 1px solid var(--edge);
   background: var(--bar);
 }
@@ -755,6 +756,9 @@
     inset: 0;
     width: auto;
     border-left: 0;
+  }
+  .side-edge {
+    display: none;
   }
   .board-body {
     padding: 16px;

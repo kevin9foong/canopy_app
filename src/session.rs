@@ -534,7 +534,8 @@ impl Grid {
         self.control.status.done() && !self.ended
     }
     fn has_bell(&self) -> bool {
-        (self.bell || self.control.status.blocked()) && !self.ended
+        let status = &self.control.status;
+        (self.bell || status.blocked() || status.failed()) && !self.ended
     }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
@@ -938,8 +939,8 @@ impl Session {
         self.grid.lock().unwrap().look();
     }
 
-    /// A program waits for a person, or rang the bell and no view has read
-    /// the output since.
+    /// A program waits for a person or stopped with an error, or rang the bell
+    /// and no view has read the output since.
     pub fn has_bell(&self) -> bool {
         self.grid.lock().unwrap().has_bell()
     }
@@ -1137,6 +1138,16 @@ fn a_program_that_waits_is_marked_until_it_has_its_answer() {
     // A full reset takes the reports away.
     g.push(b"\x1b]7501;state=blocked\x07\x1bc");
     assert!(!g.has_bell());
+}
+
+#[test]
+fn a_program_that_failed_is_marked_until_a_person_looks() {
+    let mut g = Grid::new(10, 40);
+    g.push(b"\x1b]7501;state=working\x07\x1b]7501;state=error\x07");
+    g.read(None);
+    assert!(g.has_bell() && !g.has_done());
+    g.look();
+    assert!(!g.has_bell() && !g.has_done());
 }
 
 // A real shell: it is busy while it runs a program, in front or behind the

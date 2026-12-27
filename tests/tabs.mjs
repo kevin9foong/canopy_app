@@ -138,12 +138,18 @@ export async function tabs(page, origin) {
       .includes("\x1b]7501;?:states=idle,working,done,blocked,error:"),
   );
   await page.evaluate(() => window.canopyFixture.output("\x18"));
-  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await say("state=blocked:kind=permission");
-  await belled.waitFor();
-  assert.equal(await asked(), 2);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await belled.waitFor({ state: "detached" });
+  // So does one that stopped with an error.
+  for (const [times, report] of [
+    [2, "state=blocked:kind=permission"],
+    [3, "state=error:app=codex"],
+  ]) {
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await say(report);
+    await belled.waitFor();
+    assert.equal(await asked(), times);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await belled.waitFor({ state: "detached" });
+  }
 
   await press("Meta+d");
   await focused(3);
@@ -211,7 +217,7 @@ export async function tabs(page, origin) {
   await belled.waitFor();
   assert.equal(await belled.locator(".tab-bell").count(), 1);
   assert.equal(await belled.locator(".tab-done").count(), 0);
-  assert.equal(await asked(), 2);
+  assert.equal(await asked(), 3);
   // The footer names the tab that rang and leads to its pane. Work
   // that is done in that pane is not counted beside it.
   const footer = page.locator("footer");

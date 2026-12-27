@@ -210,6 +210,8 @@ export async function overnight(page, capture) {
   await button("Run 3 tasks").click();
   for (const id of [4, 7, 8]) await phase(id, "running");
   await finish(4, "done", "Both are ready.");
+  // The one that ended first is the first new result.
+  await phase(4, "done");
   await finish(7, "done", "Fixed.");
   await phase(7, "done");
   await page.keyboard.press("Control+Shift+b");

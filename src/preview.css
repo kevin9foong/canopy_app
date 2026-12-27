@@ -282,7 +282,10 @@
 .md-code .block-tools {
   padding: 5px;
 }
+/* It holds the hidden words of a copy. Without that they add a scroll of the
+   whole dialog, and Tab moves the header out of it. */
 .block-tool {
+  position: relative;
   display: grid;
   place-content: center;
   min-width: 28px;

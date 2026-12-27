@@ -20,6 +20,8 @@ export type Picture = {
   name: string;
   /** The width at 100%, for a picture that does not state its own. */
   width?: number;
+  /** The width that it had where the person pressed it. It opens no smaller. */
+  pressed?: number;
   /** The text of a diagram. Other pictures are images. */
   diagram?: { source: string; svg: string };
   /** The bytes of an image, if they are at hand. */
@@ -125,13 +127,19 @@ export function usePictureView(picture: Picture | undefined): PictureView {
   const stage = useRef<HTMLDivElement>(null);
   const held = useRef<{ place: Point; point: Point }>(undefined);
   const [room, setRoom] = useState<Size>({ width: 0, height: 0 });
-  // Both belong to one picture. Another picture starts at fit.
+  // Both belong to one picture. Another picture starts at fit, or larger.
   const [loaded, setLoaded] = useState<{ url?: string; size: Size }>();
   const [chosen, setChosen] = useState<{ url?: string; zoom: Zoom }>();
   // A picture can load before its dialog has a size. It has no fit until then.
   const size = loaded?.url === url && room.width > 0 ? loaded?.size : undefined;
-  const zoom = chosen?.url === url ? (chosen?.zoom ?? "fit") : "fit";
   const fit = size ? fitScale(room, size) : 1;
+  const pressed = size && picture?.pressed ? picture.pressed / size.width : 0;
+  const zoom =
+    chosen && chosen.url === url
+      ? chosen.zoom
+      : pressed > fit
+        ? pressed
+        : "fit";
   const scale = zoomScale(zoom, fit);
 
   /** Changes the zoom about a point of the stage, or about its middle. */

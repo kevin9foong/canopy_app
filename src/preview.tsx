@@ -96,7 +96,13 @@ export function Preview({
     : (source as ScreenText).origin === "Diagram" || isDiagram(text);
   // The copies are for apps that do not know a bare diagram.
   const markdown = diagram ? fenced(text, "mermaid") : text;
-  const drawn = useDiagram(diagram ? text : undefined, !file);
+  // The terminal can turn a diagram to the side. It opens as it was there,
+  // and a copy has what the agent wrote.
+  const pressed = "drawn" in source ? source.drawn : undefined;
+  const drawn = useDiagram(
+    diagram ? (pressed?.source ?? text) : undefined,
+    !file,
+  );
   // The image as a blob address: it can run no script and load nothing.
   const image = useMemo(
     () =>
@@ -121,9 +127,15 @@ export function Preview({
             data: file!.data,
           }
         : drawn.state === "drawn"
-          ? diagramPicture(drawn)
+          ? {
+              ...diagramPicture(drawn),
+              ...(pressed && {
+                pressed: pressed.width,
+                diagram: { source: text, svg: drawn.svg },
+              }),
+            }
           : undefined,
-    [image, file, drawn],
+    [image, file, drawn, pressed, text],
   );
   const view = usePictureView(picture);
   // A diagram with text after it, or one that cannot be drawn, is a document.

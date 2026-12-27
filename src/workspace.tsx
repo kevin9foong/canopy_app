@@ -1900,8 +1900,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     manager.diagramReplies &&
                     (() => manager.diagramReplies!(id))
                   }
-                  openDiagram={(text) =>
-                    setPreview({ pane: id, text, origin: "Diagram" })
+                  openDiagram={(text, drawn) =>
+                    setPreview({ pane: id, text, origin: "Diagram", drawn })
                   }
                   openFile={
                     manager.readFile &&

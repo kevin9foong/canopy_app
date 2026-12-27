@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { isLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
 import { Enlarge, type Picture } from "./picture-viewer";
@@ -120,6 +120,7 @@ export function DiagramBlock({
   drawn: Drawn;
 }) {
   const enlarge = useContext(Enlarge);
+  const image = useRef<HTMLImageElement>(null);
   if (drawn.state !== "drawn")
     return (
       <>
@@ -136,7 +137,8 @@ export function DiagramBlock({
       </>
     );
   const picture = diagramPicture(drawn);
-  const open = enlarge && (() => enlarge(picture));
+  const open =
+    enlarge && (() => enlarge({ ...picture, pressed: image.current!.width }));
   return (
     <>
       <figure className="md-diagram" aria-label={picture.name}>
@@ -157,6 +159,7 @@ export function DiagramBlock({
           )}
         </span>
         <img
+          ref={image}
           className={open && "enlargeable"}
           onClick={open}
           src={drawn.url}

@@ -93,13 +93,13 @@ export async function inlineDiagrams(page, origin, capture) {
   await picture.click({ position: { x: 60, y: 30 } });
   assert.equal(await dialog.count(), 0);
   await picture.click({ position: { x: 60, y: 30 }, modifiers: ["Meta"] });
-  await dialog.locator(".md-diagram img").waitFor();
+  await dialog.getByRole("img", { name: "flowchart diagram" }).waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Diagram");
   await capture?.("inline-diagram-enlarged");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await button("Enlarge").click();
-  await dialog.locator(".md-diagram img").waitFor();
+  await dialog.getByRole("img", { name: "flowchart diagram" }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
 
@@ -121,7 +121,7 @@ export async function inlineDiagrams(page, origin, capture) {
   await picture.waitFor({ state: "hidden" });
   // Preview of that selection has the diagram whole, without the cut.
   await page.keyboard.press("Meta+Shift+R");
-  await dialog.locator(".md-diagram img").waitFor();
+  await dialog.getByRole("img", { name: "flowchart diagram" }).waitFor();
   assert.equal(await dialog.getByText("…").count(), 0);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
@@ -178,6 +178,55 @@ export async function inlineDiagrams(page, origin, capture) {
   await show(["graph TD", "  X[Mine] --> Y[Too]", "~", "~"], "Mine");
   await page.waitForTimeout(600);
   assert.equal(await drawing.count(), 0);
+
+  // A chart that runs down is turned to the side when that makes it larger.
+  // It opens as it is in the terminal, and no smaller. A copy has the text
+  // that the agent wrote.
+  const down = [
+    "flowchart TD",
+    "  A[Plan the work] --> B[Write the test]",
+    "  B --> C[Write the code] --> D[Run it all]",
+  ];
+  await page.evaluate(
+    (text) => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (value) => void (window.copied = value) },
+      });
+      window.canopyDesk.diagrams([text]);
+    },
+    "```mermaid\n" + down.join("\n") + "\n```",
+  );
+  await show(
+    ["  mermaid", ...down.map((line) => "  " + line), "", "  Drawn."],
+    "Drawn.",
+  );
+  await picture.waitFor();
+  const shape = (image) =>
+    image.evaluate(async (img) => {
+      await img.decode();
+      const ratio = img.naturalWidth / img.naturalHeight;
+      const { width, height } = img.getBoundingClientRect();
+      return { ratio, width: Math.min(width, height * ratio) };
+    });
+  const here = await shape(picture);
+  assert.ok(here.ratio > 2, `${here.ratio} times as wide as it is high`);
+  await picture.hover();
+  await button("Enlarge").click();
+  const large = dialog.getByRole("img", { name: "flowchart diagram" });
+  await large.waitFor();
+  const opened = await shape(large);
+  assert.equal(opened.ratio, here.ratio);
+  // The sizes here are whole pixels, and the drawing has parts of them.
+  assert.ok(
+    opened.width > here.width * 0.98,
+    `${opened.width} from ${here.width}`,
+  );
+  await dialog.getByRole("button", { name: "Copy source" }).click();
+  await page.waitForFunction((text) => window.copied === text, down.join("\n"));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
   // A diagram that cannot be drawn stays as text.
   const broken = "flowchart LR\n    A -->";
   await page.evaluate(

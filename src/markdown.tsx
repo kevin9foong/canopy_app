@@ -132,9 +132,10 @@ function Picture({
         type="button"
         className="md-enlarge"
         aria-label={`Enlarge ${alt}`}
-        onClick={() =>
+        onClick={(event) =>
           enlarge({
             url,
+            pressed: event.currentTarget.querySelector("img")!.width,
             name: alt || fileName(fileBeside(undefined, href) ?? href),
           })
         }

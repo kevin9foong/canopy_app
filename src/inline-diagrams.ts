@@ -6,6 +6,7 @@ import {
   unknownDiagram,
   type DiagramRows,
 } from "./diagram-rows";
+import type { ScreenText } from "./preview-text";
 
 /** Rows above and below the screen to read, so that a diagram that scrolls
  * out is still a whole one. */
@@ -21,7 +22,13 @@ const pause = 150;
  */
 const waits = [300, 1000, 3000, 10_000, 10_000, 10_000];
 
-type Drawing = { url: string; width: number; height: number; kind: string };
+type Drawing = {
+  source: string;
+  url: string;
+  width: number;
+  height: number;
+  kind: string;
+};
 
 /** The padding and the line of the box around a picture, in pixels. */
 const frame = 14;
@@ -31,7 +38,7 @@ const besides = 140;
 /**
  * A flowchart that runs down, made to run to the right. A pane is wide, and
  * the text of a diagram takes few rows, so a chart that runs down is often
- * too small there to read. Preview shows it as the agent wrote it.
+ * too small there to read.
  */
 export const sideways = (source: string): string | undefined => {
   const across = source.replace(
@@ -56,7 +63,8 @@ export function inlineDiagrams(
   }: {
     mac: boolean;
     replies: () => Promise<string[]>;
-    open: (source: string) => void;
+    /** Shows a diagram larger, from the drawing that is in view. */
+    open: (source: string, drawn: ScreenText["drawn"]) => void;
   },
 ) {
   let sources: string[] = [];
@@ -74,6 +82,8 @@ export function inlineDiagrams(
   /** How many rows a whole diagram takes. */
   const heights = new Map<string, number>();
   const items = new Map<string, HTMLElement>();
+  /** The drawing that is in view for each source, and how wide it is. */
+  const views = new Map<string, ScreenText["drawn"]>();
   const layer = document.createElement("div");
   layer.className = "terminal-diagrams";
 
@@ -92,7 +102,7 @@ export function inlineDiagrams(
         .split(/[\s,]+/)
         .map(Number);
       const height = wide > 0 && high > 0 ? (width * high) / wide : width;
-      return { url: drawingUrl(svg), width, height, kind };
+      return { source: text, url: drawingUrl(svg), width, height, kind };
     };
     const across = sideways(source);
     void make(source)
@@ -151,7 +161,8 @@ export function inlineDiagrams(
       actions.append(button);
       return button;
     };
-    button("enlarge", () => open(source)).textContent = "Enlarge";
+    const enlarge = () => open(source, views.get(source));
+    button("enlarge", enlarge).textContent = "Enlarge";
     button("source", () => {
       if (!asText.delete(source)) asText.add(source);
       look();
@@ -167,7 +178,7 @@ export function inlineDiagrams(
       figure.addEventListener(type, (event) => {
         if (event.button || !(mac ? event.metaKey : event.ctrlKey)) return;
         keep(event);
-        if (type === "click") open(source);
+        if (type === "click") enlarge();
       });
     }
     item.append(figure, actions);
@@ -208,11 +219,10 @@ export function inlineDiagrams(
     const drawing = made.reduce((best, one) =>
       scale(one) > scale(best) ? one : best,
     );
+    const width = drawing.width * scale(drawing);
+    views.set(at.source, { source: drawing.source, width });
     // With no room beside the picture, Enlarge waits for the pointer.
-    item.toggleAttribute(
-      "data-tight",
-      (wide - drawing.width * scale(drawing)) / 2 < besides,
-    );
+    item.toggleAttribute("data-tight", (wide - width) / 2 < besides);
     const picture = figure.firstElementChild as HTMLImageElement;
     if (picture.src !== drawing.url) {
       picture.src = drawing.url;

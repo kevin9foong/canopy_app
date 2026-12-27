@@ -31,6 +31,8 @@ export type ScreenText = {
   origin: "Selection" | "Screen" | "Last command" | "Last reply" | "Diagram";
   /** The start of the output is not in the text. */
   cut?: boolean;
+  /** What the terminal drew for a diagram, and how wide. */
+  drawn?: { source: string; width: number };
 };
 
 /** The most lines of one command that Preview lays out as a document. */

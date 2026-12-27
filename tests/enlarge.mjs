@@ -19,7 +19,10 @@ export async function enlarge(page, origin, capture) {
   const picture = stage.locator("img");
   const zoom = page.locator(".zoom-scale").last();
   const button = (name) => viewer.getByRole("button", { name, exact: true });
-  const size = page.viewportSize();
+  // A dialog narrower than the window leaves room to enlarge a drawing.
+  const found = page.viewportSize();
+  const size = { width: 1120, height: 720 };
+  await page.setViewportSize(size);
   const percent = async () => Number((await zoom.innerText()).slice(0, -1));
   const box = () => picture.boundingBox();
   const scroll = () =>
@@ -152,10 +155,48 @@ export async function enlarge(page, origin, capture) {
   await viewer.waitFor();
   await ready();
   await fills();
+  // Nothing in the document gives the dialog a scroll of its own, which would
+  // take Copy and Close out of view when Tab reaches a button below.
+  assert.equal(
+    await preview.first().evaluate((node) => {
+      node.scrollTop = 500;
+      return node.scrollTop;
+    }),
+    0,
+  );
   // Command+W closes the viewer alone, as Esc does.
   await page.keyboard.press("Meta+w");
   await viewer.waitFor({ state: "detached" });
   assert.equal(await preview.count(), 1);
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // A drawing that is higher than the window opens no smaller than it is in
+  // the document, at its top. The percentage then goes to the whole of it.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await show([
+    "# Steps",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "  A[Collect] --> B[Check] --> C[Store] --> D[Report] --> E[Close]",
+    "```",
+    "",
+    "The end",
+  ]);
+  await drawing.waitFor();
+  const inDocument = (await drawing.boundingBox()).width;
+  await drawing.click();
+  await viewer.waitFor();
+  await ready();
+  near((await box()).width, inDocument, 1, "width of the pressed drawing");
+  near((await box()).y, (await room()).y, 1, "top of the drawing");
+  await zoom.click();
+  await fills();
+  assert.ok((await box()).width < inDocument);
+  await shut();
+  await page.setViewportSize(size);
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });
@@ -410,6 +451,6 @@ export async function enlarge(page, origin, capture) {
   await page.keyboard.press("Escape");
   await viewer.waitFor({ state: "detached" });
   assert.equal(await panel.count(), 1);
-  await page.setViewportSize(size);
+  await page.setViewportSize(found);
   console.log("Browser passed enlarging, zooming and moving pictures");
 }

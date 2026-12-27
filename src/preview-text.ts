@@ -28,7 +28,7 @@ export function selectionText(text: string, indent: number): string {
 /** Terminal text for Preview, and where it came from. */
 export type ScreenText = {
   text: string;
-  origin: "Selection" | "Screen" | "Last command" | "Last reply";
+  origin: "Selection" | "Screen" | "Last command" | "Last reply" | "Diagram";
   /** The start of the output is not in the text. */
   cut?: boolean;
 };
@@ -94,7 +94,7 @@ export function screenText(
 }
 
 // The first line of a Mermaid diagram, written the way agents write it.
-const diagramStart = new RegExp(
+export const diagramStart = new RegExp(
   "^(?:" +
     [
       "(?:graph|flowchart)\\s+(?:TB|TD|BT|RL|LR)\\s*;?",

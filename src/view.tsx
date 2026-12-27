@@ -46,6 +46,7 @@ import { cursorKey, macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
+import { inlineDiagrams } from "./inline-diagrams";
 import { programStatus } from "./program-status";
 import { promptMarks } from "./prompt-marks";
 import type { Typing } from "./type-ahead";
@@ -77,6 +78,8 @@ export function App({
   openLink,
   openFile,
   openPasted,
+  diagramReplies,
+  openDiagram,
   ended,
   bell,
 }: {
@@ -103,6 +106,11 @@ export function App({
   openFile?: (path: string) => void;
   /** Show the image that a marker such as `[Image #2]` stands for. */
   openPasted?: (number: number) => void;
+  /** The replies of agents that have a diagram, which this terminal may
+   * show as text. */
+  diagramReplies?: () => Promise<string[]>;
+  /** Show a diagram at its full size. */
+  openDiagram?: (source: string) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
@@ -116,6 +124,9 @@ export function App({
   show.current = openFile;
   const showPasted = useRef(openPasted);
   showPasted.current = openPasted;
+  const drawings = useRef({ diagramReplies, openDiagram });
+  drawings.current = { diagramReplies, openDiagram };
+  const hideDrawings = useRef<((hidden: boolean) => void) | null>(null);
   const exited = useRef(ended);
   exited.current = ended;
   const rings = useRef(bell);
@@ -149,6 +160,8 @@ export function App({
       find.current?.select();
     }
   }, [finding, focused, switching]);
+  // Find marks its matches in the text, which a drawing covers.
+  useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
   const [notice, setNotice] = useState("");
   useLayoutEffect(() => {
@@ -331,6 +344,12 @@ export function App({
     screen?.addEventListener("mouseleave", onLeave);
     node.addEventListener("mousemove", onReturn, true);
     node.addEventListener("mousedown", onReturn, true);
+    const diagrams = inlineDiagrams(term, {
+      mac,
+      replies: async () => (await drawings.current.diagramReplies?.()) ?? [],
+      open: (source) => drawings.current.openDiagram?.(source),
+    });
+    hideDrawings.current = diagrams.hide;
     const prompts = promptMarks(term);
     const applyPalette = () => {
       term.options.theme = currentTheme();
@@ -824,6 +843,8 @@ export function App({
       window.removeEventListener("canopy-palette", applyPalette);
       window.removeEventListener(settingsEvent, applySettings);
       prompts.dispose();
+      hideDrawings.current = null;
+      diagrams.dispose();
       applyReader.current = null;
       term.dispose();
     };

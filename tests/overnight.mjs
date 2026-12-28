@@ -271,14 +271,19 @@ export async function overnight(page, capture) {
   // The pointer on a task shows the + on each line of its chain, and the way
   // to add a task beside the next one. The two look different and say what they
   // do, and so does the form.
-  const seen = (node) =>
+  const seen = (node, opacity = "1") =>
     page.waitForFunction(
-      (node) => getComputedStyle(node).opacity === "1",
-      node,
+      ([node, opacity]) => getComputedStyle(node).opacity === opacity,
+      [node, opacity],
     );
   const line = button(`Add a task between “${links}” and “${publish}”`);
   const beside = button("Add a task after " + links);
   await page.mouse.move(0, 0);
+  // Without the pointer the + on the line is there too, and the branch is not.
+  await tasks.getByRole("heading", { level: 1 }).click();
+  await seen(await beside.elementHandle(), "0");
+  await seen(await line.elementHandle());
+  await capture("tasks-lines");
   await step(10).hover();
   for (const add of [line, beside]) await seen(await add.elementHandle());
   assert.equal(

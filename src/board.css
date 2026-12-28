@@ -482,9 +482,10 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-/* The ways to add a task. The one after the last task is always in view. In a
-   chain that has the pointer or the keyboard, so is one on each line. A task
-   with another one after it has a branch, below the line. */
+/* The ways to add a task. The one after the last task is always in view, and so
+   is a small one on each line. It gets its ring in a chain that has the pointer
+   or the keyboard. A task with another one after it then has a branch too,
+   below the line. */
 :is(.step-add, .line-add) {
   position: absolute;
   display: grid;
@@ -504,6 +505,12 @@
   z-index: 1;
   top: 50%;
   left: 100%;
+}
+.line-add {
+  opacity: 1;
+}
+.flow:not(:hover, :has(:focus-visible)) .line-add {
+  border-color: transparent;
 }
 /* Room to find it: the line between the two cards is thin. */
 .line-add::before {
@@ -528,8 +535,7 @@
   background: var(--line);
 }
 .step:is(:hover, :focus-within):not(:has(.line-add:is(:hover, :focus-visible)))
-  .step-add,
-.flow:is(:hover, :has(:focus-visible)) .line-add {
+  .step-add {
   opacity: 1;
 }
 :is(.step-add, .line-add):hover {
@@ -537,7 +543,7 @@
   color: var(--accent);
 }
 @media (hover: none) {
-  :is(.step-add, .line-add) {
+  .step-add {
     opacity: 1;
   }
 }
@@ -964,7 +970,6 @@
     left: auto !important;
     right: 12px;
     margin: 0;
-    opacity: 1;
   }
   .line-add:has(+ .line-add),
   .line-add + .line-add {

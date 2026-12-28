@@ -42,17 +42,10 @@ export async function taskAgain(page, origin, capture) {
   await finish(3, "failed", "You've hit your session limit · resets 3am");
   await finish(5, "failed", "You've hit your limit · resets 11:59pm");
   await button("Run 2 again").waitFor();
-  const group = tasks.locator(".run-group", {
-    has: page.getByText("Run 2 again"),
-  });
-  await group.getByRole("button", { name: "Run later" }).click();
-  const limit = group.getByLabel("Start at");
-  assert.equal(
-    await limit.inputValue(),
-    new Date().getHours() < 3 ? "23:59" : "03:00",
-  );
+  const last = new Date().getHours() < 3 ? "11:59 PM" : "3:00 AM";
+  await tasks.getByText(`At ${last}`, { exact: true }).waitFor();
   await capture("task-run-all-again-later");
-  await page.keyboard.press("Enter");
+  await button(`Run again at ${last}`).click();
   for (const id of [3, 5]) await phase(id, "next");
   await tasks
     .locator('[data-task="5"]')
@@ -73,23 +66,18 @@ export async function taskAgain(page, origin, capture) {
   await button("Run 2 again").click();
   for (const id of [3, 5]) await phase(id, "running");
 
-  // One that stopped at a usage limit can wait for the end of the limit, which
-  // the clock beside Run again has already.
+  // One that stopped at a usage limit waits for the end of the limit with one
+  // press. To run it before would only fail again.
   await finish(5, "failed", "You've hit your limit · resets 3am (Asia/Tokyo)");
   await phase(5, "needs");
   await tasks.locator('[data-task="5"] .step-card').click();
   const panel = tasks.getByRole("complementary", { name: "Run the linter" });
   const press = (name) => panel.getByRole("button", { name, exact: true });
-  await press("Run later").click();
-  const time = panel.getByLabel("Start at");
-  assert.equal(await time.inputValue(), "03:00");
-  const [box, side] = await Promise.all([
-    panel.locator(".run-later form").boundingBox(),
-    panel.boundingBox(),
+  assert.deepEqual(await panel.locator(".primary").allInnerTexts(), [
+    "At 3:00 AM",
   ]);
-  assert(box.x >= side.x && box.x + box.width <= side.x + side.width);
   await capture("task-run-again-later");
-  await page.keyboard.press("Enter");
+  await press("Run again at 3:00 AM").click();
   await phase(5, "next");
   await panel
     .getByRole("status")
@@ -97,6 +85,22 @@ export async function taskAgain(page, origin, capture) {
     .waitFor();
   await press("Don’t run").click();
   await phase(5, "needs");
+  // The limit is over the next day, so the task can run at once. The clock
+  // takes any time.
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 25 * 60 * 60_000;
+  });
+  await press("Run later").click();
+  assert.deepEqual(await panel.locator(".primary").allInnerTexts(), [
+    "Run again",
+  ]);
+  const [box, side] = await Promise.all([
+    panel.locator(".run-later form").boundingBox(),
+    panel.boundingBox(),
+  ]);
+  assert(box.x >= side.x && box.x + box.width <= side.x + side.width);
+  await press("Run later").click();
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed one press that runs what failed again");

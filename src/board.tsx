@@ -12,6 +12,7 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  clock,
   limitEnds,
   phaseWord,
   steps,
@@ -149,16 +150,42 @@ export function nextTime(time: string, now: number) {
   return at.getTime();
 }
 
-function RunLater({
+/** When the usage limit that ended this task is over, while that is still to
+ * come. The agent says so just before it ends. */
+function limitOf({ activity }: Step, now: number) {
+  const time = limitEnds(activity!.summary);
+  const at = time ? nextTime(time, Number(activity!.finished) - 60_000) : 0;
+  return at > now ? at : undefined;
+}
+
+/** Beside Run again, in the place of the clock. Before this time the run would
+ * only fail again. */
+function AtLimit({
+  at,
+  first,
   start,
-  usual = "22:00",
 }: {
+  at: number;
+  /** It is the next step for the open task. */
+  first?: boolean;
   start: (at: number) => void;
-  /** The time that the field has at first. */
-  usual?: string;
 }) {
+  return (
+    <button
+      className={first ? "run-at primary" : "run-at"}
+      aria-label={`Run again at ${clock(at)}`}
+      title="Run again when the usage limit ends. Canopy must stay open."
+      onClick={() => start(at)}
+    >
+      <PhaseIcon phase="next" />
+      At {clock(at)}
+    </button>
+  );
+}
+
+function RunLater({ start }: { start: (at: number) => void }) {
   const [open, setOpen] = useState(false);
-  const [time, setTime] = useState(usual);
+  const [time, setTime] = useState("22:00");
   const at = time ? nextTime(time, Date.now()) : 0;
   const today = new Date(at).getDate() === new Date().getDate();
   return (
@@ -325,9 +352,7 @@ export function Board({
   const failed = list.filter((s) => s.activity?.status === "failed");
   const again = new Set(failed.flatMap((s) => toRun(s.card.id, all)));
   // At the last of their usage limits, every one of them can run.
-  const limit = failed
-    .flatMap((s) => limitEnds(s.activity!.summary) ?? [])
-    .sort((a, b) => nextTime(b, now) - nextTime(a, now))[0];
+  const limit = Math.max(0, ...failed.map((s) => limitOf(s, now) ?? 0));
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -541,12 +566,14 @@ export function Board({
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
-  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
+  function actionsFor(step: Step): ReactNode {
+    const { card, phase, activity: item } = step;
     const { id } = card;
     const attemptId = item?.attempt;
+    const ends = item?.status === "failed" ? limitOf(step, now) : undefined;
     const again = (label: string) => (
       <button
-        className="primary"
+        className={ends ? undefined : "primary"}
         onClick={() =>
           void act(async () => {
             if (item?.status === "review" && attemptId)
@@ -573,14 +600,18 @@ export function Board({
       <>
         {phase === "needs" && (
           <>
-            {/* A usage limit ends at a time that the person knows. */}
             {item?.status === "failed" && attemptId ? (
               <div className="run-group">
                 {again("Run again")}
-                <RunLater
-                  usual={limitEnds(item.summary)}
-                  start={(at) => void run(toRun(id, all), at)}
-                />
+                {ends ? (
+                  <AtLimit
+                    first
+                    at={ends}
+                    start={(at) => void run(toRun(id, all), at)}
+                  />
+                ) : (
+                  <RunLater start={(at) => void run(toRun(id, all), at)} />
+                )}
               </div>
             ) : (
               again("Run again")
@@ -733,7 +764,11 @@ export function Board({
             >
               Run {again.size} again
             </button>
-            <RunLater usual={limit} start={(at) => void run([...again], at)} />
+            {limit ? (
+              <AtLimit at={limit} start={(at) => void run([...again], at)} />
+            ) : (
+              <RunLater start={(at) => void run([...again], at)} />
+            )}
           </div>
         )}
         {busy.length > 0 && (

@@ -212,7 +212,15 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-.task-board .run-later .phase {
+.task-board .run-group > .run-at {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-left: 0;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.task-board .run-later .phase,
+.task-board .run-at .phase {
   color: inherit;
 }
 .run-later form {

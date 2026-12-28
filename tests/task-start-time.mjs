@@ -82,6 +82,63 @@ export async function taskStartTime(page, origin, capture) {
   await start.waitFor({ state: "detached" });
   await phase(1, "running");
   await phase(2, "next");
+  await button("Stop all").click();
+  const sure = tasks.getByRole("button", { name: /^Stop \d/ });
+  if (await sure.count()) await sure.click();
+  await phase(1, "idle");
+
+  // A task that is added to a planned run gets its time, unless the person
+  // chooses another one. The header then says which one is next.
+  const [soon, late, other] = await page.evaluate(() =>
+    [2, 3, 4].map((hours) =>
+      new Date(Date.now() + hours * 3_600_000).toTimeString().slice(0, 5),
+    ),
+  );
+  const next = tasks.getByRole("button", { name: /^Next starts at / });
+  const schedule = async (time) => {
+    await button("Run later").click();
+    if (time) await field.fill(time);
+    await button("Schedule").click();
+  };
+  await schedule(soon);
+  await phase(5, "next");
+  const linter = tasks.getByRole("complementary", { name: "Run the linter" });
+  await linter.getByRole("button", { name: "Don’t run" }).click();
+  await phase(5, "idle");
+  await button("Run later").click();
+  assert.equal(await field.inputValue(), soon);
+  await field.fill(late);
+  await button("Schedule").click();
+  await next.waitFor();
+  // Each chain can get another time from its first task.
+  await linter.getByRole("button", { name: "Change time" }).click();
+  assert.equal(await field.inputValue(), late);
+  const [box, side] = await Promise.all([
+    linter.locator(".run-later form").boundingBox(),
+    linter.boundingBox(),
+  ]);
+  assert(box.x >= side.x && box.x + box.width <= side.x + side.width);
+  assert(box.y >= side.y && box.y + box.height <= side.y + side.height);
+  await capture("task-start-time-chain");
+  await field.fill(other);
+  await button("Change").click();
+  await start.or(next).waitFor();
+  await linter.getByRole("button", { name: "Change time" }).click();
+  assert.equal(await field.inputValue(), other);
+  await field.fill(soon);
+  await button("Change").click();
+  await start.waitFor();
+
+  // A whole chain leaves the run with one press on its first task. None of its
+  // tasks then needs the person, and the other chain stays in the run.
+  await task(2).locator(".step-card").click();
+  await button("Don’t run 2 tasks").waitFor();
+  assert.equal(await button("Change time").count(), 0);
+  await task(1).locator(".step-card").click();
+  await button("Don’t run 4 tasks").click();
+  for (const id of [1, 2, 3, 4]) await phase(id, "idle");
+  await phase(5, "next");
+  await capture("task-start-time-left");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed another start time, and a start at once");

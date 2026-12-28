@@ -212,12 +212,7 @@
   border-radius: 0 var(--r-control) var(--r-control) 0;
   color: var(--accent);
 }
-/* The time that is set, and the way to start before it. */
-.task-board .run-later > button:not(.icon) {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+/* The way to start before the time that is set. */
 .run-instead {
   grid-column: 1 / -1;
   display: flex;
@@ -609,6 +604,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* In the panel, the box has its room on the right. */
+.panel-actions .run-group {
+  margin-left: 0;
+}
+.panel-actions .run-later form {
+  right: auto;
+  left: 0;
+}
+.panel-actions .run-later label {
+  display: flex;
+  white-space: nowrap;
 }
 .side h3 {
   margin-bottom: 6px;

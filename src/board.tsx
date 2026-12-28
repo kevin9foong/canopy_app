@@ -11,7 +11,9 @@ import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
+  before,
   flows,
+  followers,
   phaseWord,
   steps,
   toRun,
@@ -162,15 +164,21 @@ const fieldTime = (ms: number) => {
 function RunLater({
   start,
   set,
+  label,
   callOff,
+  usual = "22:00",
 }: {
   start: (at?: number) => void;
   set?: number;
+  /** What the button says when there is a time. */
+  label?: string;
   callOff?: () => void;
+  /** The time that the field has at first. */
+  usual?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [typed, setTime] = useState<string>();
-  const time = typed ?? (set ? fieldTime(set) : "22:00");
+  const time = typed ?? (set ? fieldTime(set) : usual);
   const at = time ? nextTime(time, Date.now()) : 0;
   const today = new Date(at).getDate() === new Date().getDate();
   return (
@@ -186,16 +194,21 @@ function RunLater({
       <button
         className={set ? undefined : "icon"}
         aria-label={set ? undefined : "Run later"}
-        title={set ? "Change the time, run now, or do not run" : "Run later"}
+        title={
+          !set
+            ? "Run later"
+            : callOff
+              ? "Change the time, run now, or do not run"
+              : "Change the time, or run now"
+        }
         aria-expanded={open}
         onClick={() => {
           // The box shows the time that is set, not one that was only typed.
-          if (set) setTime(undefined);
+          setTime(undefined);
           setOpen(!open);
         }}
       >
-        <PhaseIcon phase="next" />
-        {set && `Starts at ${clock(set)}`}
+        {set ? label : <PhaseIcon phase="next" />}
       </button>
       {open && (
         <form
@@ -229,15 +242,17 @@ function RunLater({
               >
                 Run now
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  callOff?.();
-                }}
-              >
-                Don’t run
-              </button>
+              {callOff && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    callOff();
+                  }}
+                >
+                  Don’t run
+                </button>
+              )}
             </div>
           )}
         </form>
@@ -550,6 +565,23 @@ export function Board({
   const run = (ids: number[], at?: number) =>
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  // The tasks that wait for a start time, and those of the next one.
+  const startOf = (s: Step) => Number(s.activity?.started);
+  const later = list.filter((s) => s.phase === "next" && startOf(s) > now);
+  const times = [...new Set(later.map(startOf))].sort((a, b) => a - b);
+  const [startsAt] = times;
+  const withTime = (at: number, of: Step[]) =>
+    of.filter((s) => later.includes(s) && startOf(s) === at);
+  /** Give these tasks another start time, or none. */
+  const move = (of: Step[], at?: number) => {
+    const ids = of.map((s) => s.card.id);
+    return act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  };
+  const isOpen = (id: number) => all.has(id) && all.get(id)!.phase !== "done";
+  const chainOf = (id: number) =>
+    flows(mine)
+      .map(({ places }) => places.map((place) => all.get(place.id)!))
+      .find((chain) => chain.some((s) => s.card.id === id))!;
   const joins = (after: number[]) =>
     after.some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
@@ -572,8 +604,16 @@ export function Board({
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
-  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
+  function actionsFor(step: Step): ReactNode {
+    const { card, phase, activity: item } = step;
     const { id } = card;
+    // Those after it wait for it, so they cannot run without it.
+    const off = [id, ...followers(id, mine)].filter(
+      (id) => all.get(id)!.phase === "next",
+    );
+    // The first task of a chain is the one that says when it starts.
+    const time =
+      phase === "next" && !before(card.draft).some(isOpen) ? startOf(step) : 0;
     const attemptId = item?.attempt;
     const again = (label: string) => (
       <button
@@ -621,8 +661,26 @@ export function Board({
         {phase === "running" && (
           <button onClick={() => void stop([id])}>Stop</button>
         )}
+        {time > now && (
+          <div className="run-group">
+            <RunLater
+              set={time}
+              label="Change time"
+              start={(at) => void move(withTime(time, chainOf(id)), at)}
+            />
+          </div>
+        )}
         {phase === "next" && (
-          <button onClick={() => void stop([id])}>Don’t run</button>
+          <button
+            title={
+              off.length > 1
+                ? "The tasks after it wait for it, so they do not run either"
+                : undefined
+            }
+            onClick={() => void stop(off)}
+          >
+            {off.length > 1 ? `Don’t run ${off.length} tasks` : "Don’t run"}
+          </button>
         )}
       </>
     );
@@ -656,17 +714,6 @@ export function Board({
     close();
     inTerminal!(`cd ${quote(cwd)} && ${command} ${quote(session)}`);
   }
-
-  // The tasks that wait for the next start time.
-  const startOf = (s: Step) => Number(s.activity?.started);
-  const later = list.filter((s) => s.phase === "next" && startOf(s) > now);
-  const startsAt = Math.min(...later.map(startOf));
-  const due = later
-    .filter((s) => startOf(s) === startsAt)
-    .map((s) => s.card.id);
-  /** Give the tasks that wait for the next start time another one, or none. */
-  const move = (at?: number) =>
-    act(() => queue?.({ kind: "run", ids: due, at: at ? String(at) : null }));
 
   const chart = (flow: Flow) => (
     <FlowChart
@@ -770,6 +817,8 @@ export function Board({
               {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
             </button>
             <RunLater
+              // A new chain mostly joins the run that is planned.
+              usual={startsAt ? fieldTime(startsAt) : undefined}
               start={(at) =>
                 void run(
                   idle.map((s) => s.card.id),
@@ -783,8 +832,11 @@ export function Board({
           <div className="run-group">
             <RunLater
               set={startsAt}
-              start={(at) => void move(at)}
-              callOff={() => void stop(due)}
+              label={`${times.length > 1 ? "Next starts" : "Starts"} at ${clock(startsAt)}`}
+              start={(at) => void move(withTime(startsAt, later), at)}
+              callOff={() =>
+                void stop(withTime(startsAt, later).map((s) => s.card.id))
+              }
             />
           </div>
         )}

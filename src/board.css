@@ -470,23 +470,16 @@
   height: 28px;
   margin: auto 0;
 }
-.board-unsaved {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
+.board-draft {
+  flex-wrap: nowrap;
   color: var(--muted);
 }
-.board-unsaved span {
-  overflow-wrap: anywhere;
-}
-.board-unsaved strong {
+.board-draft strong {
   display: block;
   color: var(--ink);
   font-weight: 600;
-  margin-bottom: 2px;
 }
-.board-unsaved button {
+.board-draft button {
   flex: none;
 }
 .board-empty {

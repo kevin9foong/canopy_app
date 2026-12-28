@@ -140,32 +140,58 @@
 [data-ended] .tab-label {
   text-decoration: line-through;
 }
-.tab-done {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--tab-done);
-}
-/* The half of the circle that is filled goes round in four steps, and not
-   smoothly: a tab can work for hours, and each frame costs power. */
-.tab-working {
+/* The circle turns a quarter, rests, and turns again. A tab can work for
+   hours, so the turn is eased and not in steps: WebKit gives an eased turn to
+   the compositor, and draws each step itself. */
+:is(.tab-strip, .workspace nav) .tab-circle {
   flex: none;
   width: 13px;
   height: 13px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.3;
-  animation: tab-working 2s steps(4) infinite;
+  animation: tab-working 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
-.tab-working path {
+.tab-circle path {
   fill: currentColor;
   stroke: none;
+  transform-origin: 8px 8px;
 }
 @keyframes tab-working {
-  to {
-    transform: rotate(360deg);
+  0% {
+    rotate: 0deg;
   }
+  16%,
+  25% {
+    rotate: 90deg;
+  }
+  41%,
+  50% {
+    rotate: 180deg;
+  }
+  66%,
+  75% {
+    rotate: 270deg;
+  }
+  91%,
+  100% {
+    rotate: 360deg;
+  }
+}
+/* The work is done: the circle stops where it is, its open half closes, and it
+   settles into a dot of 7px. A tab that shows its dot from the start does not
+   play this, because nothing changes in it. */
+:is(.tab-strip, .workspace nav) .tab-done {
+  color: var(--tab-done);
+  scale: 0.7;
+  animation-play-state: paused;
+  transition:
+    color 0.2s 0.16s ease-out,
+    scale 0.3s 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.tab-done path:last-child {
+  rotate: 180deg;
+  transition: rotate 0.3s cubic-bezier(0.33, 1, 0.68, 1);
 }
 .tab-strip .tab-bell,
 .workspace nav .tab-bell {
@@ -267,15 +293,18 @@
   .tab-strip .tab {
     transition: none;
   }
-  .tab-working {
+  :is(.tab-strip, .workspace nav) .tab-circle {
     animation: none;
+    transition: color 0.2s ease-out;
+  }
+  .tab-circle path:last-child {
+    transition: none;
   }
 }
 @media (forced-colors: active) {
-  /* A plain background goes in forced colours, and the dot is one. */
-  .tab-done {
+  :is(.tab-strip, .workspace nav) .tab-done {
     forced-color-adjust: none;
-    background: Highlight;
+    color: Highlight;
   }
   .tab-strip .tab[data-current] {
     outline: 2px solid Highlight;

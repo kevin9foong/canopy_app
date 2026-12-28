@@ -1,17 +1,23 @@
+#[cfg(unix)]
+use std::time::Duration;
+use std::time::Instant;
+
 /// What the programs in a terminal say about their work. A tab shows three
-/// things from it: that an agent works, that work is done, and that a program
+/// things from it: that work goes on, that work is done, and that a program
 /// waits for a person.
 ///
 /// Programs report with OSC 7501, the Program Status Protocol:
 /// https://www.superlogical.com/rex/docs/build/program-status
-/// A shell says that a command ended with the marks OSC 133 C and A.
+/// A shell says that a command started and ended with the marks OSC 133 C and
+/// A.
 #[derive(Default)]
 pub(super) struct Status {
     // One record for each id, the least recently updated first. The root
     // record has an empty id.
     records: Vec<(String, State)>,
-    // The shell runs a command, and a command ended that no view has shown.
-    running: bool,
+    // When the command that the shell runs started, and whether a command
+    // ended that no view has shown.
+    running: Option<Instant>,
     ended: bool,
 }
 
@@ -26,10 +32,16 @@ enum State {
 const RECORDS: usize = 256;
 
 impl Status {
-    /// An agent works. A command that runs does not count, because the shell
-    /// runs one also while an agent in it is idle.
+    /// A program says that it works. A command that runs does not count here,
+    /// because the shell runs one also while an agent in it is idle.
     pub(super) fn working(&self) -> bool {
         self.any(State::Working)
+    }
+
+    /// How long the shell has run its command.
+    #[cfg(unix)]
+    pub(super) fn command(&self) -> Option<Duration> {
+        self.running.map(|start| start.elapsed())
     }
 
     /// Work ended since the last look at the terminal, and none goes on.
@@ -62,12 +74,12 @@ impl Status {
     pub(super) fn mark(&mut self, text: &[u8]) {
         match text.split(|b| *b == b';').next() {
             Some(b"C") => {
-                self.running = true;
+                self.running = Some(Instant::now());
                 self.ended = false;
             }
             // A prompt: the program that made these records is gone.
             Some(b"A") => {
-                self.ended |= std::mem::take(&mut self.running);
+                self.ended |= self.running.take().is_some();
                 self.records.retain(|(_, state)| *state == State::Done);
             }
             _ => {}

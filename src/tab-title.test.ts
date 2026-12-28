@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { tabLabel } from "./tab-title";
+import { tabLabel, withoutSpinner } from "./tab-title";
 
 test("an idle shell title shows its folder name", () => {
   expect(tabLabel({ title: "me@host:~/code/app" }, "Terminal 1")).toEqual({
@@ -19,6 +19,15 @@ test("a running command is shown as reported", () => {
   expect(tabLabel({ title: "ssh me@host" }, "Terminal 1").label).toBe(
     "ssh me@host",
   );
+});
+
+test("the spinner of an agent is not part of its title", () => {
+  // As Codex 0.180.0 sends them.
+  expect(withoutSpinner("⠹ Write a tree story | app")).toBe(
+    "Write a tree story | app",
+  );
+  expect(withoutSpinner("⠹")).toBe("⠹");
+  expect(withoutSpinner("Write ⠹ here")).toBe("Write ⠹ here");
 });
 
 test("a Windows shell path shows the program name", () => {

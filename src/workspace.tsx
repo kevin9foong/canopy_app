@@ -47,7 +47,7 @@ import {
   type Tab,
 } from "./tabs";
 import { intoField, typeAhead, type Typing } from "./type-ahead";
-import { tabLabel } from "./tab-title";
+import { tabLabel, withoutSpinner } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { SideEdge, terminalsSide, useSide } from "./side-edge";
 import { listKeys, loadNavigation, saveNavigation } from "./navigation";
@@ -987,7 +987,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // The pane a group last had in focus speaks for the whole group.
   const reportOf = (g: { id: number; ids: number[] }) => {
     const pane = g.ids.find((id) => id === active) ?? lastOf(g.ids) ?? g.id;
-    return titles.find((t) => t.id === pane);
+    const report = titles.find((t) => t.id === pane);
+    return report?.title && atWork.has(pane)
+      ? { ...report, title: withoutSpinner(report.title) }
+      : report;
   };
   // Every pane of a named tab holds the name.
   const nameOf = (g: { ids: number[] }) =>

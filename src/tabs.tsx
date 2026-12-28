@@ -10,7 +10,7 @@ export type Tab = {
   /** The folder of its project. */
   path?: string;
   current: boolean;
-  /** An agent in the tab works. */
+  /** An agent or a command in the tab works. */
   working: boolean;
   /** Work in the tab is done and waits to be seen. */
   done: boolean;
@@ -49,19 +49,35 @@ export const tabDescription = (tab: Tab) =>
     .join(", ") || undefined;
 
 /** The sign of a tab: a bell when it needs attention, a dot when it is done,
- * or a circle that turns while an agent works. */
+ * or a half-filled circle that turns while work goes on. The dot is the same
+ * circle, so the circle can close when the work ends. */
 export function TabSign({
   bell,
   done,
   working,
 }: Pick<Tab, "bell" | "done" | "working">) {
+  const circle = useRef<SVGSVGElement>(null);
+  const turns = working && !done && !bell;
+  // All circles turn on one beat, whenever their work started.
+  useLayoutEffect(() => {
+    if (turns)
+      for (const animation of circle.current!.getAnimations())
+        if (animation instanceof CSSAnimation) animation.startTime = 0;
+  }, [turns]);
   if (bell) return <TabBell />;
-  if (done) return <span className="tab-done" />;
   return (
-    working && (
-      <svg className="tab-working" aria-hidden="true" viewBox="0 0 16 16">
+    (done || working) && (
+      <svg
+        ref={circle}
+        className={"tab-circle " + (done ? "tab-done" : "tab-working")}
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+      >
         <circle cx="8" cy="8" r="5.5" />
-        <path d="M8 2.5a5.5 5.5 0 0 0 0 11Z" />
+        {/* Two halves, one over the other until the work is done. Each goes
+            a little past the middle, so that no line shows between them. */}
+        <path d="M8.3 2.5H8a5.5 5.5 0 0 0 0 11h.3Z" />
+        <path d="M8.3 2.5H8a5.5 5.5 0 0 0 0 11h.3Z" />
       </svg>
     )
   );

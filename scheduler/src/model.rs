@@ -52,10 +52,10 @@ pub struct Task {
     /// Empty for the usual summary.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub pass_on: String,
-    /// The tasks before this one only set its turn. It does not get what they
-    /// answered.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ignores_results: bool,
+    /// The tasks before this one that only set its turn. It does not get what
+    /// they answered. An ID that it does not wait for changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignores: Vec<Id>,
     pub workspace: Option<Id>,
     pub checks: Vec<String>,
     pub retries: u8,
@@ -74,7 +74,7 @@ impl Task {
             dependencies: vec![],
             inputs: BTreeMap::new(),
             pass_on: String::new(),
-            ignores_results: false,
+            ignores: vec![],
             workspace: None,
             checks: vec![],
             retries: 0,
@@ -97,7 +97,7 @@ impl Task {
     pub fn takes_result_of(&self, source: Id) -> bool {
         self.provider != "shell"
             && (self.inputs.values().any(|input| input.source == source)
-                || (!self.ignores_results && self.dependencies.contains(&source)))
+                || (self.dependencies.contains(&source) && !self.ignores.contains(&source)))
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(

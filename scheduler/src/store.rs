@@ -83,8 +83,18 @@ impl Store {
                     "“{}” uses the result of a task before it",
                     task.title
                 );
+                // The choice about a result stays with the place in the chain. A
+                // task that uses none goes on so. The old IDs stay for the
+                // swap that takes this one back.
+                let none = task.dependencies.iter().all(|id| task.ignores.contains(id));
+                let mut ignores = set(&task.ignores);
+                ignores.extend(task.ignores.iter().map(|id| swapped(*id)));
+                if none {
+                    ignores.extend(&dependencies);
+                }
                 let task = Task {
                     dependencies,
+                    ignores: ignores.into_iter().collect(),
                     ..task.clone()
                 };
                 edit(db, *key, &task)?;
@@ -123,6 +133,10 @@ impl Store {
             for id in gone.prerequisites() {
                 if !next.prerequisites().contains(&id) && !comes_before(id, &ahead, &tasks) {
                     next.dependencies.push(id);
+                    // It takes the place of the removed one.
+                    if next.ignores.contains(&task) {
+                        next.ignores.push(id);
+                    }
                 }
             }
             edits.push((*key, next));
@@ -640,6 +654,41 @@ mod board_tests {
         assert_eq!(waits(&store)?, [right.task]);
         store.remove(right.task)?;
         assert_eq!(waits(&store)?, [first.task]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_task_that_uses_no_result_goes_on_so_in_another_place() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        let after = |title: &str, id: Id, ignores: &[Id]| {
+            let mut task = Task::new(title, "work");
+            task.provider = "claude".into();
+            task.dependencies = vec![id];
+            task.ignores = ignores.to_vec();
+            task
+        };
+        let first = store.create(Task::new("First", "work"))?.task;
+        let middle = store.create(after("Middle", first, &[first]))?.task;
+        let last = store.create(after("Last", middle, &[]))?.task;
+        let uses = |store: &Store, id: Id, source: Id| -> Result<bool> {
+            let tasks = store.board_tasks()?;
+            let (_, task) = tasks.iter().find(|(key, _)| key.task == id).unwrap();
+            assert_eq!(task.dependencies, [source]);
+            Ok(task.takes_result_of(source))
+        };
+        let keys = |store: &Store| store.board().map(|keys| (keys[1], keys[2]));
+        let (one, other) = keys(&store)?;
+        store.swap(one, other, |_| false)?;
+        assert!(uses(&store, last, first)? && !uses(&store, middle, last)?);
+        let (one, other) = keys(&store)?;
+        store.swap(one, other, |_| false)?;
+        assert!(!uses(&store, middle, first)? && uses(&store, last, middle)?);
+        // The last task used the removed one, so it uses the one before that.
+        store.remove(middle)?;
+        assert!(uses(&store, last, first)?);
+        let end = store.create(after("End", last, &[last]))?.task;
+        store.remove(last)?;
+        assert!(!uses(&store, end, first)?);
         Ok(())
     }
 

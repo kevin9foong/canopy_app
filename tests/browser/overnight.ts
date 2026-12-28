@@ -380,7 +380,11 @@ export function overnight(
             return {
               ...card,
               revision,
-              draft: { ...card.draft, dependencies },
+              draft: {
+                ...card.draft,
+                dependencies,
+                ignores: card.draft.ignores?.filter((other) => other !== id),
+              },
             };
           });
       }

@@ -26,7 +26,7 @@ export async function taskForm(page, origin, capture) {
   await tasks.locator('[data-task="5"]').hover();
   await button("Add a task after Run the linter").click();
   const after = form.getByRole("group", { name: "Start after" });
-  const before = after.getByRole("checkbox");
+  const before = after.locator(".after-task label:first-child input");
   // The five tasks, and the open terminal.
   assert.equal(await before.count(), 6);
   assert(await before.first().isChecked());
@@ -39,34 +39,37 @@ export async function taskForm(page, origin, capture) {
   // The others are chain by chain, under the first task of the chain. It is
   // there once, also when it is the one that the form opened with.
   const group = after.getByRole("group", { name: "Chain of 4 tasks" });
-  const inChain = () => group.getByRole("checkbox").count();
+  const inChain = () => group.locator(".after-task").count();
   assert.equal(await inChain(), 4);
   await capture("task-start-after");
-  // The next task can wait without the result. Another choice for what runs
-  // it keeps that, and only an agent has something to choose here.
-  const uses = form.getByLabel("Use the result of “Run the linter”");
+  // The new task can wait for one task without its result, and use the result
+  // of another. Another choice for what runs it keeps that, and only an agent
+  // has something to choose here.
+  const uses = after.getByLabel("Use result", { exact: true });
   const passes = form.getByLabel("What should the next task know?");
+  assert.equal(await uses.count(), 1);
   assert(await uses.isChecked());
-  await uses.uncheck();
-  await passes.fill("The rules that still fail");
-  await uses.scrollIntoViewIfNeeded();
-  await capture("task-pass-on");
-  // It names what is chosen, and a first task has no result to use.
-  const any = form.getByLabel(/^Use the result/);
   await before.nth(1).check();
-  await form.getByLabel(/^Use the results of “.*” and “.*”$/).waitFor();
-  await before.nth(1).uncheck();
-  await before.first().uncheck();
-  await any.waitFor({ state: "hidden" });
-  assert(await passes.isVisible());
-  await before.first().check();
-  assert(!(await any.isChecked()));
+  assert.equal(await uses.count(), 2);
+  await uses.first().uncheck();
+  assert(await uses.last().isChecked());
+  await passes.fill("The rules that still fail");
+  await uses.first().scrollIntoViewIfNeeded();
+  await capture("task-use-result");
   await form.getByText("Command", { exact: true }).click();
-  await uses.waitFor({ state: "hidden" });
+  await uses.first().waitFor({ state: "detached" });
   await passes.waitFor({ state: "hidden" });
   await form.getByText("Claude Code", { exact: true }).click();
-  assert(!(await uses.isChecked()));
+  assert(!(await uses.first().isChecked()));
+  assert(await uses.last().isChecked());
   assert.equal(await passes.inputValue(), "The rules that still fail");
+  // A first task has no result to use.
+  await before.nth(1).uncheck();
+  await before.first().uncheck();
+  assert.equal(await uses.count(), 0);
+  assert(await passes.isVisible());
+  await before.first().check();
+  assert(!(await uses.isChecked()));
   await button("Cancel", form).click();
   await button("Discard", form).click();
   await tasks.locator('[data-task="1"]').hover();
@@ -80,7 +83,12 @@ export async function taskForm(page, origin, capture) {
   await tasks.locator('[data-task="4"]').hover();
   await button("Add a task after Review both").click();
   assert.equal(await inChain(), 4);
-  assert(await group.getByRole("checkbox").last().isChecked());
+  assert(
+    await group
+      .locator(".after-task label:first-child input")
+      .last()
+      .isChecked(),
+  );
   assert(await group.getByLabel("Review both").isChecked());
   // The next check starts with a form of its own, so nothing is changed here.
   assert.equal(await group.getByLabel("Review both").count(), 1);
@@ -88,7 +96,7 @@ export async function taskForm(page, origin, capture) {
   await page.setViewportSize({ width: 1120, height: 860 });
   // The first task of a chain.
   await button("New task").click();
-  await any.waitFor({ state: "hidden" });
+  assert.equal(await uses.count(), 0);
   await capture("task-first");
 
   const prompt = form.locator('textarea[name="instruction"]');
@@ -403,7 +411,9 @@ export async function taskForm(page, origin, capture) {
     await button("Add a task after " + last).click();
     const [list, row] = await Promise.all([
       after.boundingBox(),
-      after.locator("label", { has: page.locator(":checked") }).boundingBox(),
+      after
+        .locator(".after-task", { has: page.locator(":checked") })
+        .boundingBox(),
     ]);
     assert(row.y >= list.y && row.y + row.height <= list.y + list.height);
     if (at < 7) await prompt.fill(`Step ${at + 1}`);
@@ -548,8 +558,7 @@ export async function taskForm(page, origin, capture) {
     await tasks.locator('[data-task="4"]').hover();
     await button("Add a task after Review both").click();
     await prompt.fill("Tidy up");
-    await uses.waitFor({ state: "hidden" });
-    await form.getByLabel("Use the result of “Review both”").uncheck();
+    await uses.uncheck();
     await button("Save task", form).click();
     await tasks.locator('[data-task="4"]').click();
     await button("Edit").click();
@@ -561,6 +570,20 @@ export async function taskForm(page, origin, capture) {
     await tasks.locator('[data-task="1"]').click();
     await button("Edit").click();
     await asks.waitFor();
+    await button("Cancel", saved).click();
+    // Undo gives the task its place back, and the choice about its result.
+    await tasks.locator('[data-task="4"]').click();
+    await button("Remove", panel("Review both")).click();
+    await tasks.getByText("Removed “Review both”").waitFor();
+    await button("Undo").click();
+    await button("Undo").waitFor({ state: "detached" });
+    await tasks.locator(".step-card", { hasText: "Tidy up" }).click();
+    await button("Edit", panel("Tidy up")).click();
+    await saved.waitFor();
+    assert(await saved.getByLabel("Review both", { exact: true }).isChecked());
+    const kept = saved.getByLabel("Use result", { exact: true });
+    assert.equal(await kept.count(), 1);
+    assert(!(await kept.isChecked()));
   }
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

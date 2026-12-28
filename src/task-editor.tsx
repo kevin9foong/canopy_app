@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { before, flows, followers, named } from "./flow";
+import { before, flows, followers, named, onlyWaits } from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
@@ -106,8 +106,8 @@ export function draftFrom(
     provider: string;
     cwd: string;
     after: number[];
-    /** It gets what the tasks before it answered. */
-    usesResults: boolean;
+    /** The tasks before it whose result it does not need. */
+    ignored: number[];
     /** What the next tasks need from it. */
     passOn: string;
   },
@@ -115,7 +115,9 @@ export function draftFrom(
   old?: DraftV1,
 ): DraftV1 {
   const agent = form.provider !== "shell";
-  const usesResults = form.usesResults || !form.after.length;
+  const ignores = agent
+    ? form.ignored.filter((id) => form.after.includes(id))
+    : [];
   return {
     title: form.title.trim() || nameFrom(form),
     instruction: form.instruction,
@@ -126,12 +128,14 @@ export function draftFrom(
     mode: "new",
     session: "",
     dependencies: form.after,
-    inputs:
-      agent && usesResults
-        ? (old?.inputs ?? []).filter((i) => form.after.includes(i.source))
-        : [],
+    inputs: agent
+      ? (old?.inputs ?? []).filter(
+          ({ source }) =>
+            form.after.includes(source) && !ignores.includes(source),
+        )
+      : [],
     passOn: (agent && form.passOn.trim()) || undefined,
-    ignoresResults: (agent && !usesResults) || undefined,
+    ignores: ignores.length ? ignores : undefined,
     workspace: null,
     checks: agent ? [] : (old?.checks ?? []),
     // An agent that fails again is for the person to look at.
@@ -148,6 +152,9 @@ export const isSaved = (draft: DraftV1, old: DraftV1) =>
     (key) =>
       JSON.stringify(draft[key] ?? []) === JSON.stringify(old[key] ?? []),
   );
+
+/** What a person just chose, before the next render. */
+type Choice = { provider?: string; picked?: number[]; ignored?: number[] };
 
 /** Run the task, or open the form for the one after it. */
 export type Then = "run" | "next";
@@ -249,6 +256,9 @@ export function TaskEditor({
         : [after],
   );
   const picked = picks.map(idOf);
+  // It keeps what the person chose while a task or an agent is not chosen.
+  const [unused, setUnused] = useState(old?.ignores ?? []);
+  const ignored = unused.map(idOf);
   // The run can end while a person types, and it still had the old task.
   const [missed, setMissed] = useState(live);
   if (live && !missed) setMissed(true);
@@ -297,22 +307,41 @@ export function TaskEditor({
     (c) => kept.includes(c.id) && !mine.includes(c),
   );
   const choice = ({ id, draft }: CardV1) => (
-    <label key={id}>
-      <input
-        type="checkbox"
-        checked={picked.includes(id)}
-        onChange={(event) => {
-          const next = event.target.checked
-            ? [...picked, id]
-            : picked.filter((other) => other !== id);
-          setPicked(next);
-          touch({ provider, picked: next });
-        }}
-      />
-      <span dir="auto" title={draft.title}>
-        {draft.title}
-      </span>
-    </label>
+    <div className="after-task" key={id}>
+      <label>
+        <input
+          type="checkbox"
+          checked={picked.includes(id)}
+          onChange={(event) => {
+            const next = event.target.checked
+              ? [...picked, id]
+              : picked.filter((other) => other !== id);
+            setPicked(next);
+            touch({ picked: next });
+          }}
+        />
+        <span id={`after-${id}`} dir="auto" title={draft.title}>
+          {draft.title}
+        </span>
+      </label>
+      {agent && picked.includes(id) && (
+        <label className="use-result">
+          <input
+            type="checkbox"
+            aria-describedby={`after-${id}`}
+            checked={!ignored.includes(id)}
+            onChange={(event) => {
+              const next = event.target.checked
+                ? ignored.filter((other) => other !== id)
+                : [...ignored, id];
+              setUnused(next);
+              touch({ ignored: next });
+            }}
+          />
+          Use result
+        </label>
+      )}
+    </div>
   );
   const places = [
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
@@ -357,7 +386,7 @@ export function TaskEditor({
     return () => void checked.current++;
   }, []);
 
-  function read(next = { provider, picked }) {
+  function read(next: Choice = {}) {
     const data = new FormData(form.current!);
     const get = (name: string) => String(data.get(name) ?? "");
     return draftFrom(
@@ -365,10 +394,10 @@ export function TaskEditor({
         title: get("title"),
         instruction: get("instruction"),
         images: pasted.current,
-        provider: next.provider,
+        provider: next.provider ?? provider,
         cwd: get("cwd"),
-        after: next.picked,
-        usesResults: data.has("usesResults"),
+        after: next.picked ?? picked,
+        ignored: next.ignored ?? ignored,
         passOn: get("passOn"),
       },
       project,
@@ -378,7 +407,7 @@ export function TaskEditor({
   // Text from the terminal stays out of the backup until the person edits it.
   const edited = useRef(!initialText);
   const touched = useRef(!!restored);
-  function touch(next?: { provider: string; picked: number[] }) {
+  function touch(next?: Choice) {
     touched.current = true;
     changed(true);
     const draft = read(next);
@@ -434,7 +463,7 @@ export function TaskEditor({
       );
     chosen.current = name;
     setProvider(name);
-    touch({ provider: name, picked });
+    touch({ provider: name });
   }
   function setFolder(path: string) {
     cwd.current!.value = path;
@@ -519,9 +548,9 @@ export function TaskEditor({
   const nextKeys =
     platform === "mac" ? "Meta+Shift+Enter" : "Control+Shift+Enter";
   const wait = busy || adding > 0 || picking;
-  // A terminal that closed is not a task before this one any more.
-  const ahead = cards.filter((c) => picked.includes(c.id));
-  const follows = named(ahead.map((c) => c.draft.title));
+  const follows = named(
+    cards.filter((c) => picked.includes(c.id)).map((c) => c.draft.title),
+  );
   // Nobody knows yet what comes after the last task, so that one can say.
   const later = next
     ? [next]
@@ -529,7 +558,15 @@ export function TaskEditor({
   const unread =
     later.length > 0 &&
     later.every(
-      ({ draft }) => draft.provider === "shell" || draft.ignoresResults,
+      ({ draft }) =>
+        draft.provider === "shell" ||
+        onlyWaits(
+          draft,
+          // The new task takes the place of these.
+          card
+            ? [card.id]
+            : draft.dependencies.filter((id) => picked.includes(id)),
+        ),
     );
   return (
     <aside
@@ -726,52 +763,38 @@ export function TaskEditor({
             )
           )}
         </div>
-        <div className="start-after">
-          {elsewhere.length + chains.length > 0 && (
-            <fieldset className="after" ref={list}>
-              <legend>Start after</legend>
-              {elsewhere.map(choice)}
-              {chains.map(({ head, size, tasks }) =>
-                size === 1 ? (
-                  choice(head)
-                ) : (
-                  <div
-                    key={head.id}
-                    className="after-chain"
-                    role="group"
-                    aria-label={`Chain of ${size} tasks`}
-                  >
-                    {/* It names the chain, also when nobody can choose it. */}
-                    {tasks[0] !== head && (
-                      <p dir="auto" title={head.draft.title}>
-                        {head.draft.title}
-                      </p>
-                    )}
-                    {tasks.map(choice)}
-                  </div>
-                ),
-              )}
-            </fieldset>
-          )}
-          {card && late.size > 0 && elsewhere.length + chains.length > 0 && (
-            <p className="panel-quiet">
-              Tasks that wait for this one are not in the list. To start after
-              one of them, edit that task first.
-            </p>
-          )}
-          {/* Out of view it keeps what the person chose, for another agent. */}
-          <label className="uses-result" hidden={!agent || !follows}>
-            <input
-              type="checkbox"
-              name="usesResults"
-              defaultChecked={!old?.ignoresResults}
-              onChange={() => touch()}
-            />
-            <span dir="auto">
-              Use the {ahead.length > 1 ? "results" : "result"} of {follows}
-            </span>
-          </label>
-        </div>
+        {elsewhere.length + chains.length > 0 && (
+          <fieldset className="after" ref={list}>
+            <legend>Start after</legend>
+            {elsewhere.map(choice)}
+            {chains.map(({ head, size, tasks }) =>
+              size === 1 ? (
+                choice(head)
+              ) : (
+                <div
+                  key={head.id}
+                  className="after-chain"
+                  role="group"
+                  aria-label={`Chain of ${size} tasks`}
+                >
+                  {/* It names the chain, also when nobody can choose it. */}
+                  {tasks[0] !== head && (
+                    <p dir="auto" title={head.draft.title}>
+                      {head.draft.title}
+                    </p>
+                  )}
+                  {tasks.map(choice)}
+                </div>
+              ),
+            )}
+          </fieldset>
+        )}
+        {card && late.size > 0 && elsewhere.length + chains.length > 0 && (
+          <p className="panel-quiet">
+            Tasks that wait for this one are not in the list. To start after one
+            of them, edit that task first.
+          </p>
+        )}
         <label hidden={!agent || unread}>
           What should the next task know?
           <textarea

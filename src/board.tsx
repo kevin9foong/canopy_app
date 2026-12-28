@@ -26,6 +26,7 @@ import {
   fromHere,
   neighbour,
   named,
+  onlyWaits,
   phaseWord,
   startable,
   steps,
@@ -196,7 +197,10 @@ function moveAfter({ draft }: CardV1, { id, draft: added }: CardV1): DraftV1 {
   const kept = draft.dependencies.filter(
     (source) => !added.dependencies.includes(source),
   );
-  return { ...draft, dependencies: [...kept, id] };
+  const gone = draft.dependencies.filter((source) => !kept.includes(source));
+  const ignores = [...(draft.ignores ?? [])];
+  if (onlyWaits(draft, gone)) ignores.push(id);
+  return { ...draft, dependencies: [...kept, id], ignores };
 }
 
 /** How long a button of a task waits after the state of the task changed. */
@@ -581,9 +585,9 @@ type Removed = {
   project: string;
   /** In the order of the chain. */
   cards: CardV1[];
-  /** The tasks that waited for one of them: what they waited for before, and
-   * what they waited for after that. */
-  later: { id: number; was: number[]; is: number[] }[];
+  /** The tasks that waited for one of them: what they waited for before, what
+   * they waited for after that, and whose result they did not use. */
+  later: { id: number; was: number[]; is: number[]; ignored: number[] }[];
 };
 
 /** A task that changed places with the one before or after it. */
@@ -1083,6 +1087,7 @@ export function Board({
               draft: {
                 ...draft,
                 dependencies: draft.dependencies.filter((id) => id > 0),
+                ignores: draft.ignores?.filter((id) => id > 0),
               },
             },
           });
@@ -1310,10 +1315,12 @@ export function Board({
   async function save(draft: DraftV1, then?: Then) {
     const card = edit?.card;
     const joinsRun = joins(draft.dependencies);
-    const dependencies: number[] = [];
+    const ids = new Map<number, number>();
     for (const id of draft.dependencies)
-      dependencies.push(id > 0 ? id : await joinTerminal(-id));
-    draft = { ...draft, dependencies };
+      ids.set(id, id > 0 ? id : await joinTerminal(-id));
+    const dependencies = [...ids.values()];
+    const ignores = draft.ignores?.map((id) => ids.get(id)!);
+    draft = { ...draft, dependencies, ignores };
     const known = new Set([...(cards ?? []).map((c) => c.id), ...dependencies]);
     // A save makes a result out of date, also when it changes nothing.
     const result =
@@ -1689,6 +1696,7 @@ export function Board({
                 later: later.map(({ id, draft }) => ({
                   id,
                   was: draft.dependencies,
+                  ignored: draft.ignores ?? [],
                   is:
                     left.find((c) => c.id === id)?.draft.dependencies ??
                     draft.dependencies,
@@ -1721,11 +1729,15 @@ export function Board({
           all = await request({
             kind: "restore",
             id,
-            draft: { ...draft, dependencies },
+            draft: {
+              ...draft,
+              dependencies,
+              ignores: draft.ignores?.map(idNow),
+            },
           });
           renamed.current.set(id, all.find((c) => !known.has(c.id))!.id);
         }
-        for (const { id, was, is } of entry.later) {
+        for (const { id, was, is, ignored } of entry.later) {
           const card = all.find((c) => c.id === idNow(id));
           if (!card) continue;
           // A person can have changed it since, so only this change goes back.
@@ -1742,7 +1754,11 @@ export function Board({
             kind: "save",
             id: card.id,
             revision: card.revision,
-            draft: { ...card.draft, dependencies },
+            draft: {
+              ...card.draft,
+              dependencies,
+              ignores: [...(card.draft.ignores ?? []), ...ignored].map(idNow),
+            },
           });
         }
       } catch (reason) {

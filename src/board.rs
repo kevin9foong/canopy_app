@@ -38,9 +38,10 @@ pub struct DraftV1 {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[ts(as = "Option<_>", optional)]
     pub pass_on: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// The tasks in `dependencies` whose result it does not get.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<_>", optional)]
-    pub ignores_results: bool,
+    pub ignores: Vec<u32>,
     pub workspace: Option<u32>,
     pub checks: Vec<String>,
     pub retries: u8,
@@ -185,7 +186,7 @@ impl TryFrom<DraftV1> for Task {
             dependencies: d.dependencies.into_iter().map(i64::from).collect(),
             inputs,
             pass_on: d.pass_on,
-            ignores_results: d.ignores_results,
+            ignores: d.ignores.into_iter().map(i64::from).collect(),
             workspace: d.workspace.map(i64::from),
             checks: d.checks,
             retries: d.retries,
@@ -232,7 +233,11 @@ impl TryFrom<Task> for DraftV1 {
                 .collect::<Result<_, _>>()?,
             inputs,
             pass_on: t.pass_on,
-            ignores_results: t.ignores_results,
+            ignores: t
+                .ignores
+                .into_iter()
+                .map(u32::try_from)
+                .collect::<Result<_, _>>()?,
             workspace: t.workspace.map(u32::try_from).transpose()?,
             checks: t.checks,
             retries: t.retries,
@@ -350,6 +355,8 @@ fn cards(store: &Store) -> Result<Vec<CardV1>> {
         .map(|(key, mut task)| {
             // A task that used the result of a removed task keeps it.
             task.dependencies.retain(|id| here.contains(id));
+            let waits = task.dependencies.clone();
+            task.ignores.retain(|id| waits.contains(id));
             Ok(CardV1 {
                 id: key.task.try_into()?,
                 revision: key.revision.try_into()?,

@@ -263,11 +263,10 @@ pub struct Passed {
 /// result that the prompt names is not here.
 fn earlier(store: &Store, id: Id, task: &canopy_scheduler::Task) -> Result<Vec<Passed>> {
     let mut all = vec![];
-    if task.ignores_results {
-        return Ok(all);
-    }
     for &source in &task.dependencies {
-        if task.inputs.values().any(|input| input.source == source) {
+        if task.ignores.contains(&source)
+            || task.inputs.values().any(|input| input.source == source)
+        {
             continue;
         }
         let attempt = store.predecessor(id, source)?;
@@ -501,7 +500,7 @@ mod tests {
         assert!(own.ends_with("It must give: the failing tests"));
 
         let alone: [fn(&mut Task); 3] = [
-            |next| next.ignores_results = true,
+            |next| next.ignores = next.dependencies.clone(),
             |next| next.provider = "shell".into(),
             |next| next.dependencies.clear(),
         ];
@@ -514,13 +513,41 @@ mod tests {
 
     #[test]
     fn a_task_can_wait_without_the_result() -> Result<()> {
-        let (mut store, id) = chain("", |next| next.ignores_results = true)?;
+        let (mut store, id) = chain("", |next| next.ignores = next.dependencies.clone())?;
         store.finish(id, Outcome::success(4, "Use v2."))?;
         let run = store.attempt(id)?.run;
         let (next, _) = store.claim_next(run, 5)?.unwrap();
         assert_eq!(additions(&store, next)?, "");
         // So the page does not say that it used the reply.
         assert!(passed_on(&store, next)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_task_takes_the_result_of_one_and_not_of_the_other() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        let mut keys = vec![];
+        for title in ["Research", "Lint"] {
+            keys.push(store.create(Task::new(title, "Look"))?);
+        }
+        let mut task = Task::new("Build", "Build it");
+        task.provider = "claude".into();
+        task.dependencies = keys.iter().map(|key| key.task).collect();
+        task.ignores = vec![keys[1].task];
+        keys.push(store.create(task)?);
+        let run = store.start_selected(Selection::new(keys))?;
+        for now in [1, 5] {
+            let (id, _) = store.claim_next(run, now)?.unwrap();
+            store.begin_send(id, now + 1)?;
+            store.acknowledge(id, &id.to_string(), now + 2)?;
+            store.finish(id, Outcome::success(now + 3, "ok"))?;
+        }
+        let (id, _) = store.claim_next(run, 9)?.unwrap();
+        let used = passed_on(&store, id)?;
+        assert_eq!(used.len(), 1);
+        assert_eq!(used[0].title, "Research");
+        let text = additions(&store, id)?;
+        assert!(text.contains("Research") && !text.contains("Lint"));
         Ok(())
     }
 

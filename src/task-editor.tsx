@@ -19,6 +19,7 @@ import {
   swapWord,
   type TaskImages,
 } from "./task-images";
+import { ModelFields, type ListModels, type ModelChoice } from "./task-model";
 import { SureButton } from "./sure-button";
 import { useSuggestions, type Suggest } from "./task-suggest";
 
@@ -104,6 +105,7 @@ export function draftFrom(
     instruction: string;
     images: ImageV1[];
     provider: string;
+    choice?: ModelChoice;
     cwd: string;
     after: number[];
     /** The tasks before it whose result it does not need. */
@@ -125,6 +127,8 @@ export function draftFrom(
     project,
     cwd: form.cwd.trim(),
     provider: form.provider,
+    model: (agent && form.choice?.model) || undefined,
+    effort: (agent && form.choice?.effort) || undefined,
     mode: "new",
     session: "",
     dependencies: form.after,
@@ -154,7 +158,12 @@ export const isSaved = (draft: DraftV1, old: DraftV1) =>
   );
 
 /** What a person just chose, before the next render. */
-type Choice = { provider?: string; picked?: number[]; ignored?: number[] };
+type Choice = {
+  provider?: string;
+  choice?: ModelChoice;
+  picked?: number[];
+  ignored?: number[];
+};
 
 /** Run the task, or open the form for the one after it. */
 export type Then = "run" | "next";
@@ -199,6 +208,7 @@ export type EditorProps = {
   /** What is wrong with a folder, or "" when it can be used. */
   check?: (path: string) => Promise<string>;
   suggest?: Suggest;
+  listModels?: ListModels;
   listFolders?: ListFolders;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
@@ -235,6 +245,7 @@ export function TaskEditor({
   choose,
   check,
   suggest,
+  listModels,
   listFolders,
   localCodex,
   checkpoint,
@@ -250,6 +261,11 @@ export function TaskEditor({
   const prompt = useRef<HTMLTextAreaElement>(null);
   const [provider, setProvider] = useState(
     old?.provider ?? agentAfter(after, cards, agents),
+  );
+  // Each agent has its own models, and keeps the choice while another one is
+  // chosen.
+  const [choices, setChoices] = useState<Record<string, ModelChoice>>(
+    old ? { [old.provider]: { model: old.model, effort: old.effort } } : {},
   );
   const [picks, setPicked] = useState<number[]>(() =>
     old
@@ -392,12 +408,14 @@ export function TaskEditor({
   function read(next: Choice = {}) {
     const data = new FormData(form.current!);
     const get = (name: string) => String(data.get(name) ?? "");
+    const runner = next.provider ?? provider;
     return draftFrom(
       {
         title: get("title"),
         instruction: get("instruction"),
         images: pasted.current,
-        provider: next.provider ?? provider,
+        provider: runner,
+        choice: next.choice ?? choices[runner],
         cwd: get("cwd"),
         after: next.picked ?? picked,
         ignored: next.ignored ?? ignored,
@@ -700,6 +718,17 @@ export function TaskEditor({
               </label>
             ))}
           </fieldset>
+        )}
+        {agent && listModels && currentPlatform() === "mac" && (
+          <ModelFields
+            key={provider}
+            choice={choices[provider] ?? {}}
+            list={() => listModels(provider, cwd.current!.value.trim())}
+            choose={(choice) => {
+              setChoices({ ...choices, [provider]: choice });
+              touch({ choice });
+            }}
+          />
         )}
         <div className="task-folder">
           <label htmlFor="task-cwd">Folder</label>

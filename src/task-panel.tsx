@@ -23,6 +23,7 @@ import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
 import { Pictures } from "./picture-viewer";
 import { whyTask } from "./task-failures";
+import { effortName } from "./task-model";
 import { Thumbnails, type TaskImages } from "./task-images";
 
 /** What a new run does, for the buttons that start one. */
@@ -402,6 +403,18 @@ export function TaskPanel({
           <dd>
             <AgentMark provider={draft.provider} /> {agentName(draft.provider)}
           </dd>
+          {draft.model && (
+            <>
+              <dt>Model</dt>
+              <dd>{draft.model}</dd>
+            </>
+          )}
+          {draft.effort && (
+            <>
+              <dt>Effort</dt>
+              <dd>{effortName(draft.effort)}</dd>
+            </>
+          )}
           <dt>Folder</dt>
           <dd>{draft.cwd || "Not set"}</dd>
           <dt>Done when</dt>

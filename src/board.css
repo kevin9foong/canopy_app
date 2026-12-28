@@ -1192,7 +1192,8 @@
   height: 10px;
 }
 .task-images path,
-.folder-list path {
+.folder-list path,
+.task-model path {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -1252,6 +1253,46 @@
 }
 .agents {
   display: flex;
+}
+/* The names of models are longer than those of efforts. */
+.task-model {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 8px;
+}
+.task-model > p {
+  grid-column: 1 / -1;
+}
+/* The same arrow as in the field for the folder. */
+.task-model > div {
+  position: relative;
+  display: grid;
+  gap: 6px;
+}
+.task-board .task-model select {
+  width: 100%;
+  padding: 4px 28px 4px 9px;
+  background: var(--page);
+  color: var(--ink);
+  appearance: none;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.task-model svg {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.task-board .task-model select:hover:enabled {
+  border-color: var(--accent);
+}
+.task-board .task-model select:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 .agents label {
   position: relative;

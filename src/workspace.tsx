@@ -2244,6 +2244,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         chooseFolders={manager.chooseFolders}
         checkFolder={manager.checkFolder}
         suggest={manager.suggest}
+        listModels={manager.listModels}
         listFolders={manager.listFolders}
         projects={projects.projects}
         current={here?.name ?? ""}

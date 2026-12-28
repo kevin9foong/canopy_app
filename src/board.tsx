@@ -324,6 +324,10 @@ export function Board({
   // first, and a person has to check a task that Canopy lost.
   const failed = list.filter((s) => s.activity?.status === "failed");
   const again = new Set(failed.flatMap((s) => toRun(s.card.id, all)));
+  // At the last of their usage limits, every one of them can run.
+  const limit = failed
+    .flatMap((s) => limitEnds(s.activity!.summary) ?? [])
+    .sort((a, b) => nextTime(b, now) - nextTime(a, now))[0];
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -722,12 +726,15 @@ export function Board({
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space" />
         {failed.length > 1 && queue && (
-          <button
-            title="Run every task that failed again"
-            onClick={() => void run([...again])}
-          >
-            Run {again.size} again
-          </button>
+          <div className="run-group">
+            <button
+              title="Run every task that failed again"
+              onClick={() => void run([...again])}
+            >
+              Run {again.size} again
+            </button>
+            <RunLater usual={limit} start={(at) => void run([...again], at)} />
+          </div>
         )}
         {busy.length > 0 && (
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>

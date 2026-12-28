@@ -197,7 +197,7 @@
   position: relative;
   display: flex;
 }
-.task-board .run-group > .primary {
+.task-board .run-group > button {
   border-radius: var(--r-control) 0 0 var(--r-control);
 }
 .task-board .run-later > .icon {
@@ -205,9 +205,11 @@
   place-content: center;
   height: 100%;
   padding: 0 7px;
-  border-color: var(--accent);
   border-left: 0;
   border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.task-board .primary + .run-later > .icon {
+  border-color: var(--accent);
   color: var(--accent);
 }
 .task-board .run-later .phase {

@@ -5,7 +5,7 @@ import {
   named,
   phaseWord,
   stateWord,
-  unstarted,
+  takesBefore,
   type Flow,
   type Phase,
   type Step,
@@ -329,7 +329,7 @@ export const FlowChart = memo(function FlowChart({
                 select={select}
                 add={add}
               />
-              {unstarted(step) &&
+              {takesBefore(step) &&
                 flow.edges.map(([from, to]) => {
                   const source = places.get(from)!;
                   // A longer line passes other cards.

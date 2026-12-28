@@ -557,7 +557,11 @@ export function toRun(id: number, all: Map<number, Step>): number[] {
   return [...found].reverse();
 }
 
-/** Another task can still come before this one. */
+/** A new task can go before this one. One that is done must then run again. */
+export const takesBefore = (step?: Step) =>
+  unstarted(step) || step?.phase === "done";
+
+/** It has not run yet, or waits to run again. */
 export const unstarted = (step?: Step) =>
   step?.phase === "idle" || step?.phase === "next";
 

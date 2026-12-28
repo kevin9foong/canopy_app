@@ -31,6 +31,7 @@ import {
   steps,
   terminalSteps,
   toRun,
+  takesBefore,
   unstarted,
   type Flow,
   type OpenTerminal,
@@ -1246,7 +1247,7 @@ export function Board({
       .find((chain) => chain.some((s) => s.card.id === id))!;
   // The task that starts after the new one, until it starts by itself.
   const nextStep = edit?.next === undefined ? undefined : all.get(edit.next);
-  const next = unstarted(nextStep) ? nextStep?.card : undefined;
+  const next = takesBefore(nextStep) ? nextStep?.card : undefined;
   /** Let the chains take turns, or not. What still waits in a run does so too.
    * What runs goes on. */
   function takeTurns(on: boolean) {
@@ -2394,6 +2395,7 @@ export function Board({
             }
             joins={joins}
             next={next}
+            nextDone={nextStep?.phase === "done"}
             beside={beside}
             idOf={(id) => (id < 0 && stepIn(-id)?.card.id) || id}
             cards={nodes.filter(({ id }) => canFollow(id))}

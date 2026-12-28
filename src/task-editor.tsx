@@ -152,6 +152,8 @@ export type EditorProps = {
   after?: number;
   /** The task that starts after the new one. */
   next?: CardV1;
+  /** That task is done, and has to run again after the new one. */
+  nextDone: boolean;
   /** The saved task runs now, and that run goes on without the change. */
   live: boolean;
   /** That run can stop, so that the task runs with the change now. */
@@ -197,6 +199,7 @@ export function TaskEditor({
   initialText,
   after,
   next,
+  nextDone,
   live,
   stops,
   done,
@@ -552,6 +555,11 @@ export function TaskEditor({
             {follows && next && ", before "}
             {!follows && next && "Before "}
             {next && `“${next.draft.title}”`}
+          </p>
+        )}
+        {next && nextDone && (
+          <p className="editor-note" dir="auto">
+            “{next.draft.title}” is done. It must run again after this task.
           </p>
         )}
         {missed && (

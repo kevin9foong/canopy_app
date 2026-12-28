@@ -310,6 +310,22 @@ export async function taskChange(page, origin, capture) {
   await says(1, "Changed since it ran");
   assert.equal(await tasks.getByText("Out of date").count(), 0);
   await capture("task-changed-alone");
+  // A new task can go between two that are done. Only the one after it must
+  // run again.
+  await button(
+    "Add a task between “Build the client” and “Review both”",
+  ).click();
+  const fresh = panel("New task");
+  await fresh.getByText("“Review both” is done. It must run again").waitFor();
+  await capture("task-between-done");
+  await fresh.locator("textarea").fill("Check the client");
+  await fresh.getByRole("button", { name: /^Save task/ }).click();
+  await panel("Check the client").waitFor();
+  await phase(4, "idle");
+  await says(4, "Changed since it ran");
+  for (const id of [2, 3]) await phase(id, "done");
+  await capture("task-between-done-saved");
+  await open(1);
   // One press also runs a task that is done, with its change.
   await change("Research this schema.");
   await button("Save and run", form).click();

@@ -297,6 +297,27 @@ pub(crate) mod platform {
             child,
         })
     }
+    const SKIPPED: Duration = Duration::from_secs(5);
+
+    /// Waits until a group whose leader was reaped has no process. Its other
+    /// processes stay in it after their end, until the system reaps them.
+    fn gone(group: libc::pid_t, start: Instant) -> Result<()> {
+        loop {
+            // SAFETY: signal zero checks existence without signalling.
+            if unsafe { libc::kill(-group, 0) } == 0 {
+                anyhow::bail!("task process group still exists");
+            }
+            let probe = io::Error::last_os_error();
+            if probe.raw_os_error() == Some(libc::ESRCH) {
+                return Ok(());
+            }
+            if start.elapsed() > SKIPPED {
+                return Err(probe).context("probe task process group after EPERM");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     impl Owned {
         pub fn finished(&mut self) -> io::Result<bool> {
             // Keep the leader unreaped until group cleanup to prevent PID reuse.
@@ -318,18 +339,24 @@ pub(crate) mod platform {
             let Some(group) = self.group.take() else {
                 return Ok(());
             };
-            // SAFETY: this child's group is owned until the first wait.
-            if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
-                return Ok(());
-            }
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ESRCH) {
-                return Ok(());
-            }
-            #[cfg(target_os = "macos")]
-            if error.raw_os_error() == Some(libc::EPERM) {
-                // Darwin skips zombies when signalling a group and can report
-                // EPERM when the unreaped leader is its only member.
+            let start = Instant::now();
+            let error = loop {
+                // SAFETY: this child's group is owned until the first wait.
+                if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
+                    return Ok(());
+                }
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() == Some(libc::ESRCH) {
+                    return Ok(());
+                }
+                // Darwin skips a process that ended, or that starts another
+                // program at this moment. It gives EPERM when it skips all.
+                if !cfg!(target_os = "macos")
+                    || error.raw_os_error() != Some(libc::EPERM)
+                    || start.elapsed() > SKIPPED
+                {
+                    break error;
+                }
                 let exited = self
                     .finished()
                     .inspect_err(|_| {
@@ -340,17 +367,10 @@ pub(crate) mod platform {
                     // Child caches the status. The group ID can now be reused,
                     // so only probe it, even on error or during Drop.
                     self.child.wait().context("reap exited task shell")?;
-                    // SAFETY: signal zero checks existence without signalling.
-                    if unsafe { libc::kill(-group, 0) } < 0 {
-                        let probe = io::Error::last_os_error();
-                        if probe.raw_os_error() == Some(libc::ESRCH) {
-                            return Ok(());
-                        }
-                        return Err(probe).context("probe task process group after EPERM");
-                    }
-                    return Err(error).context("task process group still exists");
+                    return gone(group, start);
                 }
-            }
+                thread::sleep(Duration::from_millis(10));
+            };
             let _ = self.child.kill();
             Err(error.into())
         }

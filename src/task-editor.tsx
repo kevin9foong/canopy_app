@@ -335,6 +335,9 @@ export function TaskEditor({
     }
   }
   const title = card ? "Edit task" : "New task";
+  const follows = named(
+    cards.filter((c) => picked.includes(c.id)).map((c) => c.draft.title),
+  );
   return (
     <aside className="side" aria-label={title}>
       <header className="side-head">
@@ -359,9 +362,13 @@ export function TaskEditor({
           }
         }}
       >
-        {next && (
+        {/* The list of these can be out of view, and it covers the chart. */}
+        {!card && (follows || next) && (
           <p className="panel-quiet" dir="auto">
-            Before “{next.draft.title}”
+            {follows && `After ${follows}`}
+            {follows && next && ", before "}
+            {!follows && next && "Before "}
+            {next && `“${next.draft.title}”`}
           </p>
         )}
         {beside.length > 0 && picked.includes(after!) && (

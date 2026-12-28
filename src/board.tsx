@@ -12,6 +12,7 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  named,
   phaseWord,
   steps,
   toRun,
@@ -148,6 +149,31 @@ function moveAfter({ draft }: CardV1, { id, draft: added }: CardV1): DraftV1 {
     (source) => !added.dependencies.includes(source),
   );
   return { ...draft, dependencies: [...kept, id] };
+}
+
+/** The words for the branch at the corner of a card. */
+function AddBeside({
+  id,
+  all,
+  add,
+}: {
+  id: number;
+  all: Map<number, Step>;
+  add: (after: number) => void;
+}) {
+  const next = [...all.values()]
+    .filter((s) => s.phase !== "done" && before(s.card.draft).includes(id))
+    .map((s) => s.card.draft.title);
+  return (
+    next.length > 0 && (
+      <button
+        title={`Add a task beside ${named(next)}`}
+        onClick={() => add(id)}
+      >
+        Add a task beside the next {next.length > 1 ? "ones" : "one"}
+      </button>
+    )
+  );
 }
 
 /** The next time that the clock shows this, in milliseconds. */
@@ -943,6 +969,9 @@ export function Board({
                   )}
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
+                  )}
+                  {step.phase !== "needs" && (
+                    <AddBeside id={step.card.id} all={all} add={add} />
                   )}
                 </>
               }

@@ -256,7 +256,9 @@ export async function overnight(page, capture) {
   const between = button(`Add a task between “${draft}” and “${publish}”`);
   await between.focus();
   await page.keyboard.press("Enter");
-  await editor.getByText(`Before “${publish}”`).waitFor();
+  await editor
+    .getByText(`After “${draft}”, before “${publish}”`, { exact: true })
+    .waitFor();
   const after = editor.getByRole("group", { name: "Start after" });
   assert(await after.getByLabel(draft).isChecked());
   assert.equal(await after.getByLabel(publish).count(), 0);
@@ -302,8 +304,32 @@ export async function overnight(page, capture) {
     .getByText(`Runs at the same time as “${publish}”`, { exact: true })
     .waitFor();
   await capture("tasks-beside-form");
+  // The form says which task the new one follows, and changes with the list.
+  await editor.getByText(`After “${links}”`, { exact: true }).waitFor();
+  await after.getByLabel(draft).check();
+  await editor.getByText(`After “${draft}” and “${links}”`).waitFor();
+  await after.getByLabel(draft).uncheck();
+  await after.getByLabel(links).uncheck();
+  assert.equal(await editor.getByText(/^After “/).count(), 0);
+  await button("Cancel", editor).click();
+  if (await editor.isVisible()) await button("Discard", editor).click();
+  await editor.waitFor({ state: "detached" });
+  // The panel of the task says it in words.
+  await button("Add a task beside the next one", panel(links)).click();
+  await editor
+    .getByText(`Runs at the same time as “${publish}”`, { exact: true })
+    .waitFor();
   await button("Cancel", editor).click();
   await editor.waitFor({ state: "detached" });
+  // The last task of a chain has no next one.
+  await button(`${publish}, up next`).click();
+  await panel(publish).waitFor();
+  assert.equal(
+    await panel(publish)
+      .getByText(/^Add a task/)
+      .count(),
+    0,
+  );
   // The keyboard shows them too.
   await page.mouse.move(0, 0);
   await step(8).locator(".step-card").focus();

@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { resetTerminal } from "./terminal-reset";
 import { TerminalUtf8 } from "./terminal-utf8";
-import { Terminal, type ILink } from "@xterm/xterm";
+import { Terminal, type ILink, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { pixelLimit, sharpImages } from "./sharp-images";
@@ -164,6 +164,9 @@ export function App({
   // Find marks its matches in the text, which a drawing covers.
   useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
+  // The view is above the newest output, and "new" when more came since.
+  const [above, setAbove] = useState<"" | "old" | "new">("");
+  const toNewest = useRef<(() => void) | null>(null);
   const [notice, setNotice] = useState("");
   useLayoutEffect(() => {
     const node = host.current!;
@@ -353,6 +356,26 @@ export function App({
     });
     hideDrawings.current = diagrams.hide;
     const prompts = promptMarks(term);
+    // The row of the cursor when a person scrolled away from the output. A
+    // program that draws its last rows again comes back to it, and only new
+    // rows go past it.
+    let left: IMarker | undefined;
+    const place = () => {
+      const { viewportY, baseY, cursorY } = term.buffer.active;
+      if (viewportY >= baseY) {
+        left?.dispose();
+        left = undefined;
+        return setAbove("");
+      }
+      left ??= term.registerMarker();
+      setAbove(baseY + cursorY > left.line ? "new" : "old");
+    };
+    // xterm draws nothing when all that changed is below the view.
+    const placed = [term.onRender(place), term.onWriteParsed(place)];
+    toNewest.current = () => {
+      term.scrollToBottom();
+      term.focus();
+    };
     const applyPalette = () => {
       term.options.theme = currentTheme();
       term.options.minimumContrastRatio = chosenColours() ? namedContrast : 1;
@@ -844,6 +867,8 @@ export function App({
       term.textarea?.removeEventListener("blur", invalidatePaste);
       window.removeEventListener("canopy-palette", applyPalette);
       window.removeEventListener(settingsEvent, applySettings);
+      for (const one of placed) one.dispose();
+      toNewest.current = null;
       prompts.dispose();
       hideDrawings.current = null;
       diagrams.dispose();
@@ -946,6 +971,25 @@ export function App({
             </svg>
           </button>
         </div>
+        {/* Find moves the view itself. */}
+        {above && !finding && status === "Live" && (
+          <button
+            type="button"
+            className="to-newest"
+            tabIndex={-1}
+            data-new={above === "new" || undefined}
+            aria-label={
+              (above === "new" ? "New output. " : "") + "Scroll to bottom"
+            }
+            title={`Scroll to bottom (${shortcutLabel("terminal.scroll-bottom", platform, keys)})`}
+            onClick={() => toNewest.current?.()}
+          >
+            {above === "new" && "New output"}
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="M8 3v10m-4-4 4 4 4-4" />
+            </svg>
+          </button>
+        )}
       </main>
       {footer && (footerHost ? createPortal(footer, footerHost) : footer)}
     </>

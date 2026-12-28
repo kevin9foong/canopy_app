@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { currentPlatform, shortcutLabel } from "./commands";
 import { appCopies, PictureCopy } from "./copy-actions";
 import { CopyMenu } from "./copy-button";
 import { fenced } from "./copy-for";
 import { DiagramBlock, diagramPicture, useDiagram } from "./diagram";
+import { DocumentFind } from "./document-find";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
+import { defaults } from "./keymap";
 import {
   Files,
   Images,
@@ -89,6 +92,8 @@ export function Preview({
   const diagram = file
     ? file.kind === "diagram"
     : (source as ScreenText).origin === "Diagram" || isDiagram(text);
+  const find = useRef<() => void>(undefined);
+  const findable = !!text.trim() && !diagram;
   // The copies are for apps that do not know a bare diagram.
   const markdown = diagram ? fenced(text, "mermaid") : text;
   // The terminal can turn a diagram to the side. It opens as it was there,
@@ -206,6 +211,18 @@ export function Preview({
             </small>
           </h2>
           <div>
+            {findable && (
+              <button
+                type="button"
+                className="copy-button"
+                title={`Find in this document (${shortcutLabel("terminal.find", currentPlatform(), defaults)})`}
+                // The bar closes when its field loses the keys.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => find.current?.()}
+              >
+                Find
+              </button>
+            )}
             {alone && <ZoomControl view={view} />}
             {alone && picture ? (
               <PictureCopy picture={picture} size={view.size} />
@@ -228,6 +245,7 @@ export function Preview({
             </button>
           </div>
         </header>
+        {findable && <DocumentFind body={body} open={find} />}
         {lost && (
           <p role="alert" className="preview-lost">
             Could not open {lost}

@@ -29,6 +29,7 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
+import { FindBar } from "./find-bar";
 import { freshLinks } from "./fresh-links";
 import {
   linkedFile,
@@ -885,11 +886,6 @@ export function App({
     </footer>
   );
   const platform = currentPlatform();
-  const findKeys = {
-    next: shortcutLabel("terminal.find-next", platform, keys) || "Shift+Enter",
-    previous:
-      shortcutLabel("terminal.find-previous", platform, keys) || "Enter",
-  };
   return (
     <>
       <main
@@ -899,58 +895,21 @@ export function App({
         aria-keyshortcuts="Control+Shift+F Control+Shift+C Control+Shift+V Control+= Control+- Control+0"
         ref={host}
       >
-        <div
-          className="terminal-find"
+        <FindBar
+          label="Find terminal"
+          hint="A capital letter matches case · Enter previous · Shift+Enter next · Esc close"
+          field={find}
           hidden={!finding}
-          // A click on a button must not take the keys from the field: the
-          // bar closes when the field loses them.
-          onMouseDown={(event) => {
-            if (event.target !== find.current) event.preventDefault();
-          }}
-        >
-          <input
-            ref={find}
-            aria-label="Find terminal"
-            placeholder="Find"
-            title="A capital letter matches case · Enter previous · Shift+Enter next · Esc close"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <span aria-live="polite">{result}</span>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Previous match"
-            title={"Previous match (" + findKeys.previous + ")"}
-            onClick={() => findControl.current?.(-1)}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16">
-              <path d="m4 10 4-4 4 4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Next match"
-            title={"Next match (" + findKeys.next + ")"}
-            onClick={() => findControl.current?.(1)}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16">
-              <path d="m4 6 4 4 4-4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Close find"
-            title="Close (Esc)"
-            onClick={() => findControl.current?.("close")}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16">
-              <path d="m4.5 4.5 7 7m0-7-7 7" />
-            </svg>
-          </button>
-        </div>
+          result={result}
+          previous={
+            shortcutLabel("terminal.find-previous", platform, keys) || "Enter"
+          }
+          next={
+            shortcutLabel("terminal.find-next", platform, keys) || "Shift+Enter"
+          }
+          step={(by) => findControl.current?.(by)}
+          close={() => findControl.current?.("close")}
+        />
       </main>
       {footer && (footerHost ? createPortal(footer, footerHost) : footer)}
     </>

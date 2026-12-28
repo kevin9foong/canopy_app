@@ -10,6 +10,31 @@ const small = (text: string) =>
     return lower.length === letter.length ? lower : letter;
   });
 
+/** Where each match starts in a text. No match starts inside another. */
+export function textMatches(text: string, query: string, from = 0): number[] {
+  if (!/\p{Lu}/u.test(query)) text = small(text);
+  const found: number[] = [];
+  for (
+    let at = query ? text.indexOf(query, from) : -1;
+    at >= 0;
+    at = text.indexOf(query, at + query.length)
+  )
+    found.push(at);
+  return found;
+}
+
+/** What a search with no match says. A capital letter makes a search exact.
+ * When only that hides a match, this says what finds it. */
+export function noMatches(
+  query: string,
+  finds: (query: string) => boolean,
+): string {
+  const plain = small(query);
+  return plain !== query && finds(plain)
+    ? "No matches. Try small letters."
+    : "No matches";
+}
+
 // An accent can be a part of its letter or a mark of its own after it, and
 // both look the same. A search with such a letter takes the short form of
 // each cell, so that every match keeps its cells.
@@ -26,7 +51,6 @@ function scanMatches(
   skipped?: number[],
 ) {
   if (!query || top >= bottom) return;
-  const exact = /\p{Lu}/u.test(query);
   const composed = /[^\0-\x7f]/.test(query);
   const buffer = term.buffer.active;
   const cell = buffer.getNullCell();
@@ -77,14 +101,7 @@ function scanMatches(
       row++;
     } while (row < bottom + extra && buffer.getLine(row)?.isWrapped);
 
-    if (!exact) text = small(text);
-    for (
-      let i = text.indexOf(query, skip);
-      i >= 0;
-      i = text.indexOf(query, i + query.length)
-    ) {
-      visit(starts, ends, i);
-    }
+    for (const at of textMatches(text, query, skip)) visit(starts, ends, at);
   }
 }
 
@@ -218,7 +235,12 @@ export function findTerminal(
           : last;
   if (!hit) {
     term.clearSelection();
-    return "No matches";
+    return noMatches(query, (query) => {
+      let found = false;
+      const { length } = term.buffer.active;
+      scanMatches(term, query, 0, length, () => (found = true));
+      return found;
+    });
   }
   const row = Math.floor(hit.start / term.cols);
   term.select(hit.start % term.cols, row, hit.length);

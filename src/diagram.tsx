@@ -35,6 +35,19 @@ export async function drawMermaid(source: string) {
 export const drawingUrl = (svg: string) =>
   URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
 
+/** The words that a drawing shows, each label on a line of its own. A label
+ * that folds is in parts. */
+const drawnWords = (svg: string) =>
+  [
+    ...new DOMParser()
+      .parseFromString(svg, "image/svg+xml")
+      .querySelectorAll("text"),
+  ]
+    .map((label) =>
+      [...label.childNodes].map((part) => part.textContent).join(" "),
+    )
+    .join("\n");
+
 /**
  * Draws a Mermaid diagram. The library loads on first use. The drawing is
  * shown as an image, so nothing inside it can run or reach into the page.
@@ -165,6 +178,7 @@ export function DiagramBlock({
           src={drawn.url}
           width={drawn.width}
           alt={picture.name}
+          data-words={drawnWords(drawn.svg)}
           draggable={false}
         />
       </figure>

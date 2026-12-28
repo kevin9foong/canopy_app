@@ -23,6 +23,18 @@ export function textMatches(text: string, query: string, from = 0): number[] {
   return found;
 }
 
+/** What a search with no match says. A capital letter makes a search exact.
+ * When only that hides a match, this says what finds it. */
+export function noMatches(
+  query: string,
+  finds: (query: string) => boolean,
+): string {
+  const plain = small(query);
+  return plain !== query && finds(plain)
+    ? "No matches. Try small letters."
+    : "No matches";
+}
+
 // An accent can be a part of its letter or a mark of its own after it, and
 // both look the same. A search with such a letter takes the short form of
 // each cell, so that every match keeps its cells.
@@ -223,7 +235,12 @@ export function findTerminal(
           : last;
   if (!hit) {
     term.clearSelection();
-    return "No matches";
+    return noMatches(query, (query) => {
+      let found = false;
+      const { length } = term.buffer.active;
+      scanMatches(term, query, 0, length, () => (found = true));
+      return found;
+    });
   }
   const row = Math.floor(hit.start / term.cols);
   term.select(hit.start % term.cols, row, hit.length);

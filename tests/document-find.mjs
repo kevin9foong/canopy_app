@@ -121,6 +121,11 @@ export async function documentFind(page, origin, capture) {
   // A capital letter asks for the same case.
   await field.fill("Needle");
   await at("1 of 1", "Needle");
+  // When only that hides a word, the bar says so in the words of the terminal.
+  await field.fill("Echo");
+  await at("No matches. Try small letters.");
+  await field.fill("Haystack");
+  await at("No matches");
   // The words of the page around the document are not in it.
   await field.fill("copy");
   await at("No matches");

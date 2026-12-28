@@ -78,6 +78,13 @@ it("paints all literal hits including the selected one without moving it", () =>
   expect(term.getSelectionPosition()).toBeUndefined();
 });
 
+it("says when only a capital letter hides the match", () => {
+  const { term } = terminal(9, [line("an error")]);
+  expect(findTerminal(term, "Error", 0)).toBe("No matches. Try small letters.");
+  expect(findTerminal(term, "Errors", 0)).toBe("No matches");
+  expect(findTerminal(term, "error", 0)).toBe("1 of 1");
+});
+
 it("counts again without a move while its match is there", () => {
   const lines = [line("foo a"), line("foo b"), line("foo c")];
   const { term, active, select, scrollToLine } = terminal(5, lines);

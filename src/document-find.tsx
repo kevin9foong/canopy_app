@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
-import { textMatches } from "./find";
+import { noMatches, textMatches } from "./find";
 import { FindBar } from "./find-bar";
 import { defaults } from "./keymap";
 
 const blocks = "p, li, h3, h4, h5, h6, th, td, pre";
-// The words of a button or a caption are no part of the document.
-const labels = "button, figcaption";
+// The words of a button or a caption are no part of the document, and neither
+// is a part that shows for the second time.
+const labels = "button, figcaption, [inert]";
 
 /** Every match in the text that a document shows. A match can cross from
  * plain words into bold ones, and not from one paragraph into the next. A
@@ -93,11 +94,14 @@ function reveal(range: Range, body: HTMLElement) {
   }
   const { top, bottom } = range.getBoundingClientRect();
   const box = body.getBoundingClientRect();
+  // The Find bar, or the names of a table, lie over the start of the view.
+  const over = wide ? parseFloat(getComputedStyle(wide).scrollPaddingTop) : 0;
+  const clear = Math.max(48, over || 0);
   // A line goes to the middle. A drawing can be taller than the view, and
   // starts under the bar then.
-  if (top < box.top + 48 || bottom > box.bottom)
+  if (top < box.top + clear || bottom > box.bottom)
     body.scrollTop +=
-      top - box.top - Math.max(48, (box.height - (bottom - top)) / 2);
+      top - box.top - Math.max(clear, (box.height - (bottom - top)) / 2);
 }
 
 const marks = ["preview-match", "preview-current"];
@@ -175,7 +179,8 @@ export function DocumentFind({
       setResult(
         ranges.length
           ? `${current + 1} of ${ranges.length}`
-          : input.value && "No matches",
+          : input.value &&
+              noMatches(input.value, (query) => !!findIn(page, query).length),
       );
     };
     const search = () => {

@@ -73,7 +73,10 @@ export async function usage(page, origin, capture) {
   assert.equal(await panel.locator("h2 small").first().innerText(), "12m ago");
 
   // Claude Code is installed but does not report yet. The person connects it.
-  assert.match(await panel.innerText(), /only to a status line command/);
+  assert.match(
+    await panel.innerText(),
+    /adds one entry to the Claude Code settings file/,
+  );
   await panel.getByRole("button", { name: "Show Claude usage" }).click();
   await panel.getByText("Connected. The limits arrive").waitFor();
   assert.equal(

@@ -177,30 +177,35 @@ impl Sources {
             "claude" => (claude_reply, self.claude_logs()),
             _ => (codex_reply, self.codex_logs()),
         };
-        let recent = logs.into_iter().rev().filter(|(at, _)| *at >= since);
-        let session_id = |path: PathBuf| {
+        // The ID ends the name of each log.
+        let session_of = |path: &Path| {
             let name = path.file_stem()?.to_str()?;
-            let id = name.get(name.len().checked_sub(36)?..)?.to_owned();
-            Some((id, path))
+            Some(name.get(name.len().checked_sub(36)?..)?.to_owned())
         };
         // A log may arrive late. Never replace a known session with another
-        // one, even if its reply appears in the prompt of this task.
+        // one, even if its reply appears in the prompt of this task. Only a
+        // log that this turn left alone says that the person started another
+        // session here, as /clear does.
         if !session.is_empty() {
-            let (id, path) = recent
-                .filter_map(|(_, path)| session_id(path))
-                .find(|(id, _)| id == session)?;
-            let (_, text) = last_reply(&path, pick)?;
-            let shown = shown_at(screen, &text).is_some();
-            return Some((id, text, shown));
+            let mine = |path: &Path| session_of(path).as_deref() == Some(session);
+            let (at, path) = logs.iter().rfind(|(_, path)| mine(path))?;
+            if *at >= since {
+                let (_, text) = last_reply(path, pick)?;
+                let shown = shown_at(screen, &text).is_some();
+                return Some((session.to_owned(), text, shown));
+            }
         }
 
         // Without an ID, use the lowest reply on screen. Two sessions can
         // end with exactly the same words, so a tie identifies neither.
         let folder = real(folder);
-        let mut matches: Vec<_> = recent
+        let mut matches: Vec<_> = logs
+            .into_iter()
+            .rev()
+            .filter(|(at, _)| *at >= since)
             .take(LOGS)
             .filter_map(|(_, path)| {
-                let (id, path) = session_id(path)?;
+                let id = session_of(&path)?;
                 let (place, text) = last_reply(&path, pick)?;
                 let shown = shown_at(screen, &text)?;
                 real(&place)
@@ -1035,6 +1040,36 @@ mod tests {
         assert_eq!(
             s.answer("claude", mine, &app, 0, "Other task"),
             Some((mine.into(), "My reply".into(), false))
+        );
+        done(s);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_cleared_conversation_goes_on_in_its_new_session() {
+        let s = sources("cleared-session");
+        let app = s.profile.join("app");
+        let old = "11111111-1111-1111-1111-111111111111";
+        let new = "22222222-2222-2222-2222-222222222222";
+        for (id, text, at) in [(old, "Old reply", 1), (new, "New reply", 9)] {
+            log(
+                s.claude.join(format!("projects/app/{id}.jsonl")),
+                &[&said(&app, text)],
+                at,
+            );
+        }
+        let find =
+            |since: u32, screen| s.answer("claude", old, &app, 1_800_000_000 + since, screen);
+        assert_eq!(
+            find(5, "New reply"),
+            Some((new.into(), "New reply".into(), true))
+        );
+        // Another terminal wrote it, because this screen does not have it.
+        assert_eq!(find(5, "Something else"), None);
+        // This turn wrote to the known session, so that one counts.
+        assert_eq!(
+            find(0, "New reply"),
+            Some((old.into(), "Old reply".into(), false))
         );
         done(s);
     }

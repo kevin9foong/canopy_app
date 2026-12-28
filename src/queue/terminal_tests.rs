@@ -30,6 +30,7 @@ turn() {
   Quit*) exit 3;;
   Error*) state error; return;;
   Link*) answer='See the pull request (https://example.com/a/long/address/12)'; shown='See the pull request';;
+  Clear*) session=33333333-3333-3333-3333-333333333333; answer="New session";;
   Leave*) sleep 1; state idle; sleep 1; exit 0;;
   *BRAVO*) answer="after BRAVO";;
   *) answer="$said";;
@@ -625,6 +626,32 @@ fn a_newer_reply_counts_until_the_task_changes() -> Result<()> {
     registry.press(pane(&row), "thanks\r");
     stays(&page, id, |row| row["status"] == "stale")?;
     assert!(page.row(id)?["terminal"].is_null());
+    page.end(&registry)
+}
+
+// As /clear does, the agent goes on in another session in the same terminal.
+#[test]
+fn a_task_follows_its_agent_into_a_new_session() -> Result<()> {
+    let (page, registry) = page("cleared")?;
+    let id = page.agent("Hello", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "done", "Hello")?;
+    let session = || -> Result<String> {
+        let details = crate::progress::ProgressActionV1::Details { id: id as u32 };
+        let session = page.read(details)?["history"][0]["session"].take();
+        Ok(session.as_str().context("No session")?.to_owned())
+    };
+    let old = page
+        .dir
+        .join(format!("logs/projects/p/{}.jsonl", session()?));
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(old)?
+        .set_modified(earlier)?;
+    registry.press(pane(&row), "Clear\r");
+    page.shows(id, "done", "New session")?;
+    assert_eq!(session()?, "33333333-3333-3333-3333-333333333333");
     page.end(&registry)
 }
 

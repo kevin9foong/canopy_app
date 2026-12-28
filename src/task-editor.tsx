@@ -1,10 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { before, flows, followers, named, onlyWaits } from "./flow";
+import {
+  before,
+  flows,
+  followers,
+  named,
+  onlyWaits,
+  stateWord,
+  type Step,
+} from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
-import { AgentMark } from "./flow-chart";
+import { AgentMark, PhaseIcon } from "./flow-chart";
 import { taskKeys } from "./shortcut-rows";
 import { agentName } from "./task-panel";
 import { taskFailed } from "./task-failures";
@@ -190,6 +198,8 @@ export type EditorProps = {
   /** A terminal can become a task while the form is open. */
   idOf: (id: number) => number;
   cards: CardV1[];
+  /** Where each of the cards is now. */
+  steps: Map<number, Step>;
   project: string;
   folders: string[];
   /** The folder that the terminal in use is in. */
@@ -228,6 +238,7 @@ export function TaskEditor({
   joins,
   idOf,
   cards,
+  steps,
   project,
   folders,
   here,
@@ -309,11 +320,35 @@ export function TaskEditor({
   const elsewhere = cards.filter(
     (c) => kept.includes(c.id) && !mine.includes(c),
   );
+  const state = (id: number) => {
+    const step = steps.get(id);
+    return (
+      step && (
+        <span
+          id={`state-${id}`}
+          className="after-state"
+          role="img"
+          aria-label={stateWord(step)}
+          title={stateWord(step)}
+        >
+          {/* The circle of a task that did not start looks like a choice. */}
+          {(step.phase !== "idle" || step.stopped) && (
+            <PhaseIcon
+              phase={step.phase}
+              fresh={step.fresh}
+              stopped={step.stopped}
+            />
+          )}
+        </span>
+      )
+    );
+  };
   const choice = ({ id, draft }: CardV1) => (
     <div className="after-task" key={id}>
       <label>
         <input
           type="checkbox"
+          aria-describedby={`state-${id}`}
           checked={picked.includes(id)}
           onChange={(event) => {
             const next = event.target.checked
@@ -344,6 +379,7 @@ export function TaskEditor({
           Use result
         </label>
       )}
+      {state(id)}
     </div>
   );
   const places = [

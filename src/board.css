@@ -99,6 +99,53 @@
 .task-board button:enabled {
   cursor: pointer;
 }
+/* The box of the browser has a grey of its own. This one has the colours of
+   the fields, and blue when it is on. */
+.task-board input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--page);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.task-board input[type="checkbox"]:hover {
+  border-color: var(--accent);
+}
+.task-board input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+/* The shape is the tick. Its colour fills it from the left, as a pen does. */
+.task-board input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  clip-path: polygon(
+    27.7% 47.7%,
+    41.2% 61.2%,
+    72% 26.4%,
+    81.8% 35.1%,
+    41.8% 80.3%,
+    18.5% 56.9%
+  );
+  background: linear-gradient(var(--on-accent), var(--on-accent)) no-repeat;
+  background-size: 0% 100%;
+  transition: background-size 0.08s;
+}
+.task-board input[type="checkbox"]:checked::before {
+  background-size: 100% 100%;
+  transition: background-size 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
 .task-board button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
 }
@@ -1222,6 +1269,13 @@
 .agents label:last-child {
   border-radius: 0 var(--r-control) var(--r-control) 0;
 }
+.agents label,
+.side form button {
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
 .agents label:hover {
   background: var(--hover);
 }
@@ -1241,8 +1295,12 @@
   min-height: 0;
   pointer-events: none;
 }
-.after {
+.side .after {
   flex: none;
+  /* A row has colour on both sides of its text, which stays in line with the
+     other fields. */
+  margin-inline: -6px;
+  padding-inline: 6px;
   /* Half a task at the end shows that the list goes on. */
   max-height: 180px;
   overflow: auto;
@@ -1251,7 +1309,7 @@
   display: flex;
   align-items: start;
   gap: 8px;
-  padding: 4px 2px;
+  padding: 3px 2px;
   cursor: pointer;
 }
 /* The first task names its chain, and the others are under it. */
@@ -1275,15 +1333,59 @@
 .side form label[hidden] {
   display: none;
 }
-/* The choice about a result is beside its task. */
+/* The choice about a result is beside its task, and the state of the task is
+   at the end, one under the other. */
 .after-task {
   display: flex;
-  justify-content: space-between;
   gap: 12px;
+  margin-inline: -6px;
+  padding-inline: 6px;
+  /* It keeps two chosen tasks apart. */
+  border-block: 1px solid transparent;
+  border-radius: var(--r-control);
+  background-clip: padding-box;
+  transition: background 0.12s;
+}
+.after-task > label:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.after-task:hover {
+  background-color: var(--hover);
+}
+/* The same blue as the agent that is chosen above the list. */
+.after-task:has(> label:first-child :checked) {
+  background-color: color-mix(in srgb, var(--accent), transparent 86%);
+}
+.after-task:has(> label:first-child :checked):hover {
+  background-color: color-mix(in srgb, var(--accent), transparent 80%);
+}
+.after-task:has(> label:first-child :checked) > label:first-child {
+  color: var(--ink);
 }
 .after .use-result {
   flex: none;
   color: var(--muted);
+  animation: from-task 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.after .use-result:has(:checked) {
+  color: var(--text);
+}
+/* It comes from the task that the person chose. */
+@keyframes from-task {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.after-state {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+}
+.after:not(:has(.phase)) .after-state {
+  display: none;
 }
 /* It grows with its text. */
 .side .one-line {
@@ -1291,12 +1393,7 @@
   max-height: 12em;
 }
 .task-board .after input {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  min-height: 0;
-  margin: 1px 0 0;
-  accent-color: var(--accent);
+  margin-top: 1px;
 }
 .editor-note {
   line-height: 1.5;
@@ -1325,6 +1422,13 @@
 .task-board .editor-bar button {
   flex: none;
   padding-inline: 8px;
+}
+/* The second press loses the text, so the button is not like the others. */
+.task-board .editor-bar .danger {
+  background: color-mix(in srgb, var(--danger), transparent 88%);
+}
+.task-board .editor-bar .danger:enabled:hover {
+  background: color-mix(in srgb, var(--danger), transparent 80%);
 }
 .editor-bar kbd {
   margin-left: 5px;
@@ -1485,8 +1589,31 @@
   }
   .step-card,
   .step-add,
-  .line-add {
+  .line-add,
+  .task-board input[type="checkbox"]::before,
+  .task-board input[type="checkbox"]:checked::before {
     transition: none;
+  }
+  /* It only fades. Colours still change softly, because nothing moves. */
+  .after .use-result {
+    animation-name: surface-in;
+  }
+}
+/* A contrast theme of Windows has its own colours, so its own box is there. */
+@media (forced-colors: active) {
+  .task-board input[type="checkbox"] {
+    appearance: auto;
+  }
+  .task-board input[type="checkbox"]::before {
+    content: none;
+  }
+  .after-task {
+    border-color: Canvas;
+  }
+  .after-state .phase[data-phase] {
+    --on-done: Canvas;
+    --on-needs: Canvas;
+    color: CanvasText;
   }
 }
 /* The button that opens this page, in the footer of the window. */

@@ -32,6 +32,11 @@ export async function taskChange(page, origin, capture) {
   const save = form.getByRole("button", { name: /^Save( task)?$/ });
   const now = form.getByRole("button", { name: /^Stop and run/ });
   const later = form.getByRole("button", { name: /^Save for next run/ });
+  const sure = button("Stop and start over", form);
+  const stopAndRun = async () => {
+    await now.click();
+    await sure.click();
+  };
   const change = async (text) => {
     await button("Edit").click();
     await form.locator("textarea").fill(text);
@@ -41,19 +46,35 @@ export async function taskChange(page, origin, capture) {
   await button("Run 5 tasks").click();
   await phase(1, "running");
 
-  // One press stops the agent and starts it over with the new prompt. The
-  // tasks after it wait for the new run.
+  // The key that saves a task saves this one too, and the agent goes on.
   await open(1);
   await change("Research the schema of the forms.");
   await form
-    .getByText("Stop and run uses it now, with a fresh context.")
+    .getByText("or stop it now and start over with a fresh context.")
     .waitFor();
   await capture("task-stop-and-run");
-  assert.equal(
-    await form.locator("button.primary").innerText(),
-    "Stop and run",
-  );
   await page.keyboard.press("Control+Enter");
+  await schema.getByText("before the last change").waitFor();
+  assert.deepEqual(await runs(1), ["running"]);
+
+  // Two presses stop the agent and start it over with the new prompt. The
+  // tasks after it wait for the new run.
+  await button("Edit").click();
+  await now.dblclick();
+  await sure.waitFor();
+  await capture("task-stop-and-run-asks");
+  await page.keyboard.press("Escape");
+  await now.waitFor();
+  // The key of this button, when it has one, asks as well.
+  if (await now.getAttribute("aria-keyshortcuts")) {
+    await form.locator("textarea").focus();
+    await page.keyboard.press("Control+Shift+Enter");
+    await sure.waitFor();
+    await page.keyboard.press("Escape");
+    await now.waitFor();
+  }
+  assert.deepEqual(await runs(1), ["running"]);
+  await stopAndRun();
   await ran(1, 2);
   assert.deepEqual(await runs(1), ["cancelled", "running"]);
   assert.equal(
@@ -67,7 +88,7 @@ export async function taskChange(page, origin, capture) {
   // While the agent ends, the panel says what comes. Nothing runs twice.
   await holdStop();
   await change("Research the schema of the responses.");
-  await now.click();
+  await stopAndRun();
   await schema.getByText("This run stops now.").waitFor();
   await capture("task-stops-to-run");
   await page.waitForTimeout(700);
@@ -82,7 +103,7 @@ export async function taskChange(page, origin, capture) {
   // with a result of the old prompt.
   await holdStop();
   await change("Research both schemas.");
-  await now.click();
+  await stopAndRun();
   await schema.getByText("This run stops now.").waitFor();
   await finish(1, "done", "An answer to the old prompt");
   await ran(1, 4);
@@ -94,11 +115,11 @@ export async function taskChange(page, origin, capture) {
   // A person who stops everything meanwhile gets no new run.
   await holdStop();
   await change("Research all schemas.");
-  await now.click();
+  await stopAndRun();
   await schema.getByText("This run stops now.").waitFor();
   await button("Stop all").click();
-  const sure = tasks.getByRole("button", { name: /^Stop \d/ });
-  if (await sure.count()) await sure.click();
+  const all = tasks.getByRole("button", { name: /^Stop \d/ });
+  if (await all.count()) await all.click();
   await letStop();
   await phase(1, "idle");
   await page.waitForTimeout(700);
@@ -164,6 +185,14 @@ export async function taskChange(page, origin, capture) {
   await change("Research one schema.");
   await save.click();
   for (const id of [1, 2, 3, 4]) await phase(id, "idle");
+  // One press also runs a task that is done, with its change.
+  await change("Research this schema.");
+  await button("Save and run", form).click();
+  await phase(1, "running");
+  assert.equal(
+    await page.evaluate(() => window.agents.saved(1).instruction),
+    "Research this schema.",
+  );
   await open(4);
   assert.equal(await panel("Review both").getByText("must also").count(), 0);
   console.log("Browser passed a change to a task that runs or is done");

@@ -17,6 +17,7 @@ import {
   swapWord,
   type TaskImages,
 } from "./task-images";
+import { SureButton } from "./sure-button";
 import { useSuggestions, type Suggest } from "./task-suggest";
 
 const HOUR = 3600;
@@ -120,6 +121,8 @@ export type EditorProps = {
   doneAfter: number;
   /** The saved task ran and did not end well, so it must run again. */
   again: boolean;
+  /** The saved task has a result, so it can run again. */
+  ran: boolean;
   /** The tasks before it already run, so this one joins them when saved. */
   joins: (after: number[]) => boolean;
   cards: CardV1[];
@@ -149,6 +152,7 @@ export function TaskEditor({
   stops,
   doneAfter,
   again,
+  ran,
   joins,
   cards,
   project,
@@ -187,7 +191,8 @@ export function TaskEditor({
   const [missed, setMissed] = useState(live);
   if (live && !missed) setMissed(true);
   // A result of the old task does not count, so the likely step is a new run.
-  const runs = again || (missed && (!live || stops));
+  // The key of the form does that step, and never ends a run.
+  const runs = !live && (again || missed);
   const [busy, setBusy] = useState(false);
   const cwd = useRef<HTMLInputElement>(null);
   // The ref has the images before the next render, for a backup.
@@ -384,13 +389,11 @@ export function TaskEditor({
       >
         {missed && (
           <p className="editor-note">
-            {!live
-              ? "This run ended without your change. Save and run to use it."
-              : stops
-                ? "This run does not get your change. Stop and run uses it now" +
-                  (agent ? ", with a fresh context" : "") +
-                  ". If you save for the next run, run the task again when this one ends."
-                : "This run does not get your change. When it ends, run the task again."}
+            {live
+              ? "This run does not get your change. When it ends, run the task again" +
+                (stops ? ", or stop it now and start over" : "") +
+                (stops && agent ? " with a fresh context." : ".")
+              : "This run ended without your change. Save and run to use it."}
             {live && late.size > 0 && " The tasks after it wait for that."}
           </p>
         )}
@@ -545,29 +548,34 @@ export function TaskEditor({
           <button
             type="submit"
             className="primary"
-            title={
-              runs && live
-                ? "Start over with this change. What the run did in the folder stays."
-                : undefined
-            }
             disabled={busy || adding > 0 || picking}
           >
             {runs
-              ? live
-                ? "Stop and run"
-                : "Save and run"
-              : !card && joins(picked)
-                ? "Add and run"
-                : "Save task"}
+              ? "Save and run"
+              : live
+                ? "Save for next run"
+                : !card && joins(picked)
+                  ? "Add and run"
+                  : "Save task"}
           </button>
-          {runs && (
-            <button
-              type="button"
+          {live && stops ? (
+            <SureButton
+              label="Stop and run"
+              sureLabel="Stop and start over"
+              title="Start over with this change. What the run did in the folder stays."
               disabled={busy || adding > 0 || picking}
-              onClick={() => void submit(false)}
-            >
-              {live ? "Save for next run" : "Save task"}
-            </button>
+              act={() => void submit(true)}
+            />
+          ) : (
+            (runs || ran) && (
+              <button
+                type="button"
+                disabled={busy || adding > 0 || picking}
+                onClick={() => void submit(!runs)}
+              >
+                {runs ? "Save task" : "Save and run"}
+              </button>
+            )
           )}
           <button type="button" disabled={busy} onClick={cancel}>
             Cancel

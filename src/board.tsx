@@ -911,6 +911,10 @@ export function Board({
             again={
               !live && (edited?.phase === "needs" || edited?.stopped === true)
             }
+            ran={
+              !!edited?.activity?.attempt &&
+              ["done", "idle"].includes(edited.phase)
+            }
             joins={joins}
             cards={cards}
             project={project}

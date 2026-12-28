@@ -11,6 +11,8 @@ export type Tab = {
   /** The folder of its project. */
   path?: string;
   current: boolean;
+  /** An agent or a command in the tab works. */
+  working: boolean;
   /** Work in the tab is done and waits to be seen. */
   done: boolean;
   /** A program in the tab waits for a person, or rang the bell. */
@@ -48,7 +50,11 @@ export const tabHint = ({ path, ...tab }: Tab) =>
 /** What the signs of a tab say, for a screen reader and for its tooltip. */
 export const tabDescription = (tab: Tab) =>
   [
-    tab.bell ? bellWords[tab.bell] : tab.done && "Done",
+    tab.bell
+      ? bellWords[tab.bell]
+      : tab.done
+        ? "Done"
+        : tab.working && "Working",
     tab.ended && "Session ended",
     tab.panes > 1 && tab.panes + " panes",
     tab.path,
@@ -56,11 +62,39 @@ export const tabDescription = (tab: Tab) =>
     .filter(Boolean)
     .join(", ") || undefined;
 
-/** The sign of a tab that wants a look: a bell when it needs attention, or a
- * dot when it is done. A tab that works shows no sign. */
-export function TabSign({ bell, done }: Pick<Tab, "bell" | "done">) {
+/** The sign of a tab: a bell when it needs attention, a dot when it is done,
+ * or a half-filled circle that turns while work goes on. The dot is the same
+ * circle, so the circle can close when the work ends. */
+export function TabSign({
+  bell,
+  done,
+  working,
+}: Pick<Tab, "bell" | "done" | "working">) {
+  const circle = useRef<SVGSVGElement>(null);
+  const turns = working && !done && !bell;
+  // All circles turn on one beat, whenever their work started.
+  useLayoutEffect(() => {
+    if (turns)
+      for (const animation of circle.current!.getAnimations())
+        if (animation instanceof CSSAnimation) animation.startTime = 0;
+  }, [turns]);
   if (bell) return <TabBell />;
-  return done && <span className="tab-done" />;
+  return (
+    (done || working) && (
+      <svg
+        ref={circle}
+        className={"tab-circle " + (done ? "tab-done" : "tab-working")}
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+      >
+        <circle cx="8" cy="8" r="5.5" />
+        {/* Two halves, one over the other until the work is done. Each goes
+            a little past the middle, so that no line shows between them. */}
+        <path d="M8.3 2.5H8a5.5 5.5 0 0 0 0 11h.3Z" />
+        <path d="M8.3 2.5H8a5.5 5.5 0 0 0 0 11h.3Z" />
+      </svg>
+    )
+  );
 }
 
 /** How many panes a tab has, when it has more than one. The picture of a split

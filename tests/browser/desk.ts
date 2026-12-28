@@ -16,7 +16,12 @@ type Fixture = {
     inspect(): { requests: { kind: string; data?: string }[] };
   };
 };
-type Shell = Fixture & { ended: boolean; done: boolean; bell: BellV1 | false };
+type Shell = Fixture & {
+  ended: boolean;
+  working: boolean;
+  done: boolean;
+  bell: BellV1 | false;
+};
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -48,7 +53,12 @@ export function createDesk(shell: () => Fixture) {
     agents: {
       agent: string;
       age: number;
-      limits: { minutes: number; used: number; resetsIn?: number }[];
+      limits: {
+        model?: string;
+        minutes?: number;
+        used: number;
+        resetsIn?: number;
+      }[];
     }[];
   };
   let report: Report = { claude: "missing", agents: [] };
@@ -63,8 +73,9 @@ export function createDesk(shell: () => Fixture) {
       agents: report.agents.map(({ agent, age, limits }) => ({
         agent,
         updated: now - age,
-        limits: limits.map(({ minutes, used, resetsIn }) => ({
-          minutes,
+        limits: limits.map(({ model, minutes, used, resetsIn }) => ({
+          ...(model && { model }),
+          ...(minutes && { minutes }),
           used,
           ...(resetsIn !== undefined && { resetsAt: now + resetsIn }),
         })),
@@ -127,6 +138,7 @@ export function createDesk(shell: () => Fixture) {
     shells.set(++last, {
       ...shell(),
       ended: false,
+      working: false,
       done: false,
       bell: false,
     });
@@ -204,9 +216,10 @@ export function createDesk(shell: () => Fixture) {
     groups: structuredClone(groups),
     sessions: [...shells]
       .filter(([id]) => !away.includes(id))
-      .map(([id, { ended, done, bell }]) => ({
+      .map(([id, { ended, working, done, bell }]) => ({
         id,
         ended,
+        ...(working && { working }),
         ...(done && { done }),
         ...(asking.has(id) ? { bell: "asks" } : bell && { bell }),
       })),
@@ -581,7 +594,12 @@ export function createDesk(shell: () => Fixture) {
     },
     checks: () => checks,
     installs: () => [...installs],
+    /** The agent in a pane works, or stops. */
+    working(id: number, yes = true) {
+      shells.get(id)!.working = yes;
+    },
     done(id: number) {
+      shells.get(id)!.working = false;
       shells.get(id)!.done = true;
     },
     /** A program in a pane that is not in view needs attention. */

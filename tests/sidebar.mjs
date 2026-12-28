@@ -60,8 +60,11 @@ export async function sidebar(page, origin) {
   assert.equal(before.height, tall);
   await desk("bell", 2);
   await desk("done", 1);
+  await desk("working", 3);
   await row(2).locator(".tab-bell").waitFor();
   await row(1).locator(".tab-done").waitFor();
+  // An agent that works says so in the tab in view too.
+  await row(3).locator(".tab-working").waitFor();
   assert.deepEqual(await row(2).boundingBox(), before);
   assert.equal(
     await row(2).getAttribute("title"),
@@ -77,12 +80,14 @@ export async function sidebar(page, origin) {
         hint: node.title,
         bell: node.querySelectorAll(".tab-bell").length,
         dot: node.querySelectorAll(".tab-done").length,
+        working: node.querySelectorAll(".tab-working").length,
       })),
     );
   const listed = await facts(nav.locator("[data-tab]"));
   await press("Meta+b");
   assert.deepEqual(await facts(strip.getByRole("tab")), listed);
   assert.equal(listed[1].about, "Needs attention, /code/atlas-web");
+  assert.equal(listed[2].about, "Working, /code/atlas-web");
   await press("Meta+b");
   await row(1).click();
   await row(2).click();

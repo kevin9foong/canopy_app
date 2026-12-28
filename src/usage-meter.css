@@ -78,6 +78,8 @@
   z-index: 30;
   box-sizing: border-box;
   width: min(340px, calc(100vw - 8px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   padding: 6px 14px 12px;
   background: var(--box);
   border: 1px solid var(--box-line);
@@ -100,6 +102,13 @@
   font-size: 13px;
   font-weight: 600;
   color: inherit;
+}
+.usage-panel h3 {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #c3cad6;
+  overflow-wrap: anywhere;
 }
 .usage-panel small {
   font-size: 12px;
@@ -179,7 +188,7 @@
   .usage-panel section + section {
     border-color: #dde4ec;
   }
-  .usage-panel :is(small, p:not([role="alert"]), button.quiet) {
+  .usage-panel :is(small, h3, p:not([role="alert"]), button.quiet) {
     color: #49596f;
   }
   .usage-panel button {

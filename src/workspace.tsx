@@ -49,7 +49,7 @@ import {
   type Tab,
 } from "./tabs";
 import { intoField, typeAhead, type Typing } from "./type-ahead";
-import { tabLabel } from "./tab-title";
+import { tabLabel, withoutSpinner } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { SideEdge, terminalsSide, useSide } from "./side-edge";
 import { listKeys, loadNavigation, saveNavigation } from "./navigation";
@@ -280,6 +280,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   ];
   const group = groups.find((g) => g.ids.includes(active!));
   const inView = zoom ? [active] : (group?.ids ?? []);
+  const atWork = new Set(
+    catalog?.sessions.filter((s) => s.working && !s.ended).map((s) => s.id),
+  );
   const done = new Set(
     catalog?.sessions.filter((s) => s.done && !s.ended).map((s) => s.id),
   );
@@ -1012,7 +1015,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       g.ids.find((id) => waiting.includes(id)) ??
       lastOf(g.ids) ??
       g.id,
-  ) => titles.find((t) => t.id === pane);
+  ) => {
+    const report = titles.find((t) => t.id === pane);
+    return report?.title && atWork.has(pane)
+      ? { ...report, title: withoutSpinner(report.title) }
+      : report;
+  };
   // Every pane of a named tab holds the name.
   const nameOf = (g: { ids: number[] }) =>
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
@@ -1140,6 +1148,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         binding!.folder
       ],
       current: g === group,
+      working: g.ids.some((pane) => atWork.has(pane)),
       done: g.ids.some((pane) => finished.includes(pane)),
       bell:
         reasons.find(({ panes }) => g.ids.some((id) => panes.includes(id)))

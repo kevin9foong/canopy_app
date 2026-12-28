@@ -1,7 +1,15 @@
 name: Canopy verification
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
+# A new push to a pull request stops the run for the push before it.
+# On main, one run finishes while only the newest push waits its turn.
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   windows:
     # Exercise the same release controls on Server 2022 while investigating
@@ -22,6 +30,13 @@ jobs:
         shell: pwsh
         run: ./tests/restart-bounds.ps1
       - run: rustup component add rustfmt clippy
+      # Keeps compiled dependencies, but not Canopy's own crates or executables,
+      # so each run tests the app it built. Only main saves a cache, because
+      # pull requests would push each other's out of the 10 GB limit.
+      # Pinned to a commit. This is v2.9.3.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fetch --locked
       - name: Check Windows desktop prerequisites
         shell: pwsh
@@ -56,6 +71,10 @@ jobs:
           node-version: 24
       - run: npm ci --no-audit --no-fund
       - run: rustup component add rustfmt clippy
+      # The same cache rules as in the windows job. This is v2.9.3.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: node tests/ipc-check.mjs
       - run: npm run build
       - run: npm test

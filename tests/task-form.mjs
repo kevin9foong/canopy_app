@@ -42,6 +42,13 @@ export async function taskForm(page, origin, capture) {
   assert.equal(await inChain(), 4);
   assert(await group.getByLabel("Research the schema").isChecked());
   assert.equal(await after.getByText("Research the schema").count(), 1);
+  // A task that is chosen stays at its place in the chain.
+  await button("Cancel", form).click();
+  await tasks.locator('[data-task="4"]').hover();
+  await button("Add a task after Review both").click();
+  assert.equal(await inChain(), 4);
+  assert(await group.getByRole("checkbox").last().isChecked());
+  assert(await group.getByLabel("Review both").isChecked());
   // The next check starts with a form of its own, so nothing is changed here.
   assert.equal(await group.getByLabel("Review both").count(), 1);
   await button("Cancel", form).click();
@@ -336,6 +343,21 @@ export async function taskForm(page, origin, capture) {
   await edit.getByLabel("Review both").waitFor();
   assert.equal(await edit.getByText("Tasks that wait for this").count(), 0);
   await button("Cancel", edit).click();
+
+  // The list opens at the task that the new one follows, also when that is the
+  // last one of a long chain.
+  for (let at = 1, last = "Run the linter"; at < 8; at++, last = `Step ${at}`) {
+    await tasks.locator(".step", { hasText: last }).last().hover();
+    await button("Add a task after " + last).click();
+    const [list, row] = await Promise.all([
+      after.boundingBox(),
+      after.locator("label", { has: page.locator(":checked") }).boundingBox(),
+    ]);
+    assert(row.y >= list.y && row.y + row.height <= list.y + list.height);
+    if (at < 7) await prompt.fill(`Step ${at + 1}`);
+    await button(at < 7 ? "Save task" : "Cancel", form).click();
+    await form.waitFor({ state: "detached" });
+  }
 
   // With no terminal and no folder in the project, a task starts at home.
   await tasks.getByLabel("Project").selectOption("Notes");

@@ -180,23 +180,22 @@ export function TaskEditor({
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
   const [kept] = useState(picked);
-  // Those that the form opened with come first, and stay there. The others
-  // are chain by chain, because tasks of two chains often have similar names.
-  const opened = cards.filter((c) => c.id !== card?.id && kept.includes(c.id));
+  // Chain by chain, because tasks of two chains often have similar names. The
+  // chain of this task comes first.
+  const near = [card?.id, after, ...kept];
   const chains = flows(mine)
     .map(({ places }) => places.map((p) => mine.find((c) => c.id === p.id)!))
     .map((chain) => ({
       head: chain[0],
       size: chain.length,
-      first: opened.includes(chain[0]),
-      tasks: chain.filter(
-        (c) => c.id !== card?.id && !late.has(c.id) && !kept.includes(c.id),
-      ),
+      own: chain.some((c) => near.includes(c.id)),
+      tasks: chain.filter((c) => c.id !== card?.id && !late.has(c.id)),
     }))
     .filter(({ tasks }) => tasks.length > 0)
-    .sort((a, b) => Number(b.first) - Number(a.first));
-  // The first task of a chain is over the others of its chain, and only there.
-  const alone = opened.filter((c) => !chains.some(({ head }) => head === c));
+    .sort((a, b) => Number(b.own) - Number(a.own));
+  const elsewhere = cards.filter(
+    (c) => kept.includes(c.id) && !mine.includes(c),
+  );
   const choice = ({ id, draft }: CardV1) => (
     <label key={id}>
       <input
@@ -220,6 +219,17 @@ export function TaskEditor({
   ].filter(Boolean);
 
   useLayoutEffect(() => prompt.current?.focus(), []);
+
+  // The end of a long chain is not in view at first.
+  const list = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    const box = list.current;
+    const one = box?.querySelector(":checked")?.closest("label");
+    if (!box || !one) return;
+    const under =
+      one.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    if (under > 0) box.scrollTop = under + one.offsetHeight / 2;
+  }, []);
 
   const checked = useRef(0);
   function uncheckFolder() {
@@ -483,11 +493,11 @@ export function TaskEditor({
             </p>
           )}
         </div>
-        {opened.length + chains.length > 0 && (
-          <fieldset className="after">
+        {elsewhere.length + chains.length > 0 && (
+          <fieldset className="after" ref={list}>
             <legend>Start after</legend>
-            {alone.map(choice)}
-            {chains.map(({ head, size, first, tasks }) =>
+            {elsewhere.map(choice)}
+            {chains.map(({ head, size, tasks }) =>
               size === 1 ? (
                 choice(head)
               ) : (
@@ -498,20 +508,18 @@ export function TaskEditor({
                   aria-label={`Chain of ${size} tasks`}
                 >
                   {/* It names the chain, also when nobody can choose it. */}
-                  {first
-                    ? choice(head)
-                    : tasks[0] !== head && (
-                        <p dir="auto" title={head.draft.title}>
-                          {head.draft.title}
-                        </p>
-                      )}
+                  {tasks[0] !== head && (
+                    <p dir="auto" title={head.draft.title}>
+                      {head.draft.title}
+                    </p>
+                  )}
                   {tasks.map(choice)}
                 </div>
               ),
             )}
           </fieldset>
         )}
-        {card && late.size > 0 && opened.length + chains.length > 0 && (
+        {card && late.size > 0 && elsewhere.length + chains.length > 0 && (
           <p className="panel-quiet">
             Tasks that wait for this one are not in the list. To start after one
             of them, edit that task first.

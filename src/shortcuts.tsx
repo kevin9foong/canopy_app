@@ -90,7 +90,8 @@ export function ShortcutHelp({
           </p>
         )}
         <p role="status" className="shortcut-none">
-          {!found.length && `No shortcut has “${query.trim()}”.`}
+          {!found.length &&
+            `No shortcut has “${query.trim()}”. Settings (${shortcutLabel("settings.open", platform, keys)}) has the theme and the font. For more actions, right-click a tab or a pane.`}
         </p>
         <div className="shortcut-groups">
           {found.map(({ group, shown }) => (

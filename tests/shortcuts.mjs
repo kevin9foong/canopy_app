@@ -84,7 +84,14 @@ export async function shortcuts(page, origin) {
     ]);
     assert.equal(await tall(), full);
     await page.keyboard.type("x");
-    await help.getByText("No shortcut has “Split panex”.").waitFor();
+    // With none, the list names the other places to look.
+    const opens = platform === "mac" ? "⌘," : "Ctrl+,";
+    await help
+      .getByText(
+        `No shortcut has “Split panex”. Settings (${opens}) has the theme and the font. For more actions, right-click a tab or a pane.`,
+        { exact: true },
+      )
+      .waitFor();
     assert.equal(await help.locator("dt").count(), 0);
     await press("Escape");
     await focused(1);

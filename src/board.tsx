@@ -204,7 +204,7 @@ function RunLater({
         aria-expanded={open}
         onClick={() => {
           // The box shows the time that is set, not one that was only typed.
-          setTime(undefined);
+          if (set) setTime(undefined);
           setOpen(!open);
         }}
       >
@@ -215,6 +215,7 @@ function RunLater({
           onSubmit={(event) => {
             event.preventDefault();
             setOpen(false);
+            setTime(undefined);
             start(at);
           }}
         >

@@ -555,13 +555,18 @@ export function TaskEditor({
           </p>
         )}
         {missed && (
-          <p className="editor-note">
+          <p className="run-note">
+            <strong>
+              {live
+                ? "This run does not get your change."
+                : "This run ended without your change."}
+            </strong>{" "}
             {live
-              ? "Your change takes effect on the next run, not this one. When it ends, run the task again" +
+              ? "When it ends, run the task again" +
                 (stops ? ", or stop it now and start over" : "") +
                 (stops && agent ? " with a fresh context." : ".")
-              : "This run ended without your change. Save and run to use it."}
-            {live && late.size > 0 && " The tasks after it wait for that."}
+              : "Save and run to use it."}
+            {live && late.size > 0 && " Later tasks wait for the new run."}
           </p>
         )}
         {doneAfter > 0 && !missed && (

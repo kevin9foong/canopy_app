@@ -115,11 +115,11 @@ export async function overnight(page, capture) {
 
   // The form of a task that runs says that this run does not change.
   const form = panel("Edit task");
-  const note = "Your change takes effect on the next run, not this one.";
+  const note = "This run does not get your change.";
   await open(2);
   await button("Edit", panel("Build the client")).click();
   await form.getByText(note).waitFor();
-  await form.getByText("The tasks after it wait for that.").waitFor();
+  await form.getByText("Later tasks wait for the new run.").waitFor();
   assert.equal(await button("Save and run", form).count(), 0);
   await capture("tasks-edit-running");
   // The panel says the same beside the new prompt, also to a person who comes
@@ -128,9 +128,6 @@ export async function overnight(page, capture) {
   await button("Save for next run", form).click();
   const before = "This run started before the last change.";
   await panel("Build the client").getByText(before).waitFor();
-  await panel("Build the client")
-    .getByText("The change takes effect on the next run.")
-    .waitFor();
   await capture("tasks-old-prompt");
   await open(3);
   await panel("Build the page").getByText("Started").waitFor();

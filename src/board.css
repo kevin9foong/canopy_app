@@ -968,8 +968,20 @@
   color: var(--muted);
   line-height: 1.5;
 }
-.panel-quiet + pre {
+.panel-quiet + pre,
+.run-note + pre {
   margin-top: 8px;
+}
+/* Blue is the colour of a run. Yellow is only for what needs the person. */
+.run-note {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent), transparent 60%);
+  border-radius: var(--r-control);
+  background: color-mix(in srgb, var(--accent), transparent 90%);
+  line-height: 1.5;
+}
+.run-note strong {
+  color: var(--accent);
 }
 .side dl {
   display: grid;

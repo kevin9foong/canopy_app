@@ -225,6 +225,124 @@ export async function documentFind(page, origin, capture) {
   await press("Escape");
   await dialog.waitFor({ state: "detached" });
 
+  // A diagram on its own goes to the label with the word, and frames it. This
+  // one is far wider than the window.
+  const steps = Array.from({ length: 30 }, (_, at) =>
+    [1, 2].map((by) => `  N${at}[Step ${at}] --> N${2 * at + by}`),
+  );
+  const tree = ["flowchart TD", ...steps.flat(), "  N60[The last step]"];
+  await open("?platform=mac", "Meta+Shift+R", tree.join("\r\n"));
+  const stage = dialog.locator(".picture-stage");
+  const within = dialog.getByLabel("Find in diagram");
+  const found = dialog.locator('[data-found="current"]');
+  const counts = (text) =>
+    dialog.locator(".terminal-find").getByText(text, { exact: true }).waitFor();
+  const zoom = () => dialog.locator(".zoom-scale").innerText();
+  await stage.locator("img").waitFor();
+  assert.equal(await zoom(), "100%");
+  assert.equal(
+    await button("Find").getAttribute("title"),
+    "Find in this diagram (⌘F)",
+  );
+  await press("Meta+f");
+  await within.waitFor();
+  await page.keyboard.type("step 2");
+  await counts("1 of 11");
+  await page.keyboard.type("9");
+  await counts("1 of 1");
+  // A digit is a part of the word, and no key of the zoom.
+  await page.keyboard.type("0");
+  await counts("No matches");
+  await press("Backspace");
+  await counts("1 of 1");
+  assert.equal(await zoom(), "100%");
+  // The frame is in view, and over the box of that step in the drawing.
+  const framed = async () => {
+    const [mark, seen] = await Promise.all([
+      found.boundingBox(),
+      stage.boundingBox(),
+    ]);
+    assert.ok(
+      mark.x >= seen.x &&
+        mark.y >= seen.y &&
+        mark.x + mark.width <= seen.x + seen.width &&
+        mark.y + mark.height <= seen.y + seen.height,
+      "the label is out of view",
+    );
+    const sheet = await stage.locator("img").boundingBox();
+    return (mark.x + mark.width / 2 - sheet.x) / sheet.width;
+  };
+  const place = await framed();
+  await button("More ways to copy").click();
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => void (window.copied = text) },
+    }),
+  );
+  await dialog.getByRole("menuitem", { name: "Copy SVG" }).click();
+  await page.waitForFunction(() => window.copied?.startsWith("<svg"));
+  const middle = await page.evaluate(() => {
+    const drawing = new DOMParser().parseFromString(
+      window.copied,
+      "image/svg+xml",
+    );
+    const box = [...drawing.querySelectorAll(".node")].find(
+      (node) => node.textContent.trim() === "Step 29",
+    );
+    const x = /translate\(([\d.]+)/.exec(box.getAttribute("transform"))[1];
+    const [, , width] = drawing.documentElement
+      .getAttribute("viewBox")
+      .split(" ");
+    return { part: x / width, width: Number(width) };
+  });
+  assert.ok(middle.width > 3000, `the drawing is ${middle.width} px wide`);
+  // The image has the size of the drawing, so its boxes are where they were.
+  const own = await stage
+    .locator("img")
+    .evaluate((image) => image.naturalWidth);
+  assert.ok(Math.abs(own - middle.width) <= 1, `the image is ${own} px wide`);
+  assert.ok(
+    Math.abs(place - middle.part) * middle.width < 2,
+    `the frame is at ${place * middle.width} px, and the box at ${middle.part * middle.width} px`,
+  );
+  // The word is still there, also after the zoom changes. Esc leaves the
+  // diagram open, with the keyboard and no frame.
+  await press("Meta+f");
+  await counts("1 of 1");
+  await button("Zoom in").click();
+  assert.equal(await zoom(), "125%");
+  assert.equal(await found.count(), 1);
+  await press("Meta+0");
+  await framed();
+  await press("Escape");
+  await within.waitFor({ state: "hidden" });
+  assert.equal(await dialog.locator("[data-found]").count(), 0);
+  assert.ok(await stage.evaluate((node) => node === document.activeElement));
+  await press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  // So does a diagram that a person enlarged from a document.
+  await open(
+    "?platform=mac",
+    "Meta+Shift+R",
+    "# Steps\r\n\r\n```mermaid\r\nflowchart LR\r\n  A[Plan it] --> B[Ship it]\r\n```\r\n\r\nThe end.",
+  );
+  await button("Enlarge").click();
+  const large = page.getByRole("dialog", { name: "Flowchart" });
+  await large.getByRole("button", { name: "Find", exact: true }).click();
+  await page.keyboard.type("ship");
+  await large.getByText("1 of 1", { exact: true }).waitFor();
+  assert.equal(
+    await large.locator('[data-found="current"]').getAttribute("data-words"),
+    "Ship it",
+  );
+  for (const open of [large, dialog]) {
+    if (open === large) await press("Escape");
+    await press("Escape");
+    await open.waitFor({ state: "detached" });
+  }
+
   // Ctrl+F is the key of every other app on Windows.
   await open("", "Control+Shift+R");
   await press("Control+f");

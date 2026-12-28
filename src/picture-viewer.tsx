@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -11,6 +12,8 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { PictureCopy } from "./copy-actions";
+import { DocumentFind, FindButton } from "./document-find";
+import { drawnLabels } from "./drawn-words";
 import "./picture-viewer.css";
 
 /** A picture that a person can zoom and move around. */
@@ -228,6 +231,8 @@ export function usePictureView(picture: Picture | undefined): PictureView {
     onKeyDown: (event) => {
       if (event.altKey) return;
       const command = event.ctrlKey || event.metaKey;
+      // A digit in the field of Find is a part of the word.
+      if (!command && event.target instanceof HTMLInputElement) return;
       const act = {
         "+": () => zoomTo(scale * zoomStep),
         "=": () => zoomTo(scale * zoomStep),
@@ -248,7 +253,13 @@ export function ZoomControl({ view }: { view: PictureView }) {
   const { min, max } = zoomRange(fit);
   const next = scale === fit ? "Actual size" : "Fit to window";
   return (
-    <div className="zoom-control" role="group" aria-label="Zoom">
+    <div
+      className="zoom-control"
+      role="group"
+      aria-label="Zoom"
+      // Find stays open, so that a person can enlarge what it found.
+      onMouseDown={(event) => event.preventDefault()}
+    >
       <button
         type="button"
         aria-label="Zoom out"
@@ -304,6 +315,13 @@ export function PictureStage({
   };
   const overflows =
     !!shown && (shown.width > room.width || shown.height > room.height);
+  // The words of an image cannot be marked, so Find marks a box over each.
+  const svg = picture?.diagram?.svg;
+  const width = size?.width;
+  const labels = useMemo(
+    () => (svg && width ? drawnLabels(svg, width) : []),
+    [svg, width],
+  );
 
   useLayoutEffect(() => {
     const element = stage.current!;
@@ -453,18 +471,32 @@ export function PictureStage({
       }}
     >
       {picture && (
-        <img
-          key={picture.url}
-          src={picture.url}
-          alt={picture.name}
-          className={picture.diagram ? undefined : "picture-checked"}
-          style={shown ?? { visibility: "hidden" }}
-          draggable={false}
-          onLoad={(event) =>
-            setSize(ownSize(event.currentTarget, picture.width))
-          }
-          onError={onError}
-        />
+        <div className="picture-sheet">
+          <img
+            key={picture.url}
+            src={picture.url}
+            alt={picture.name}
+            className={picture.diagram ? undefined : "picture-checked"}
+            style={shown ?? { visibility: "hidden" }}
+            draggable={false}
+            onLoad={(event) =>
+              setSize(ownSize(event.currentTarget, picture.width))
+            }
+            onError={onError}
+          />
+          {labels.map(({ words, ...box }, at) => (
+            <span
+              key={at}
+              data-words={words}
+              style={Object.fromEntries(
+                Object.entries(box).map(([side, part]) => [
+                  side,
+                  100 * part + "%",
+                ]),
+              )}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -478,6 +510,7 @@ function PictureViewer({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const find = useRef<() => void>(undefined);
   const view = usePictureView(picture);
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -508,6 +541,7 @@ function PictureViewer({
           {picture.name}
         </h2>
         <div>
+          {picture.diagram && <FindButton find={find} where="diagram" />}
           <ZoomControl view={view} />
           <PictureCopy picture={picture} size={view.size} />
           <button
@@ -520,6 +554,9 @@ function PictureViewer({
           </button>
         </div>
       </header>
+      {picture.diagram && (
+        <DocumentFind body={view.stage} where="diagram" open={find} />
+      )}
       <PictureStage view={view} label="Picture" />
     </dialog>
   );

@@ -22,13 +22,13 @@ function findIn(body: HTMLElement, query: string): Range[] {
         : NodeFilter.FILTER_ACCEPT,
   );
   let text = "";
-  const parts: { node: Text | HTMLImageElement; start: number }[] = [];
+  const parts: { node: Text | HTMLElement; start: number }[] = [];
   let block: Element | null | undefined;
   while (walker.nextNode()) {
     const node = walker.currentNode;
     if (!(node instanceof Text)) {
       if (node instanceof HTMLBRElement) text += "\n";
-      if (node instanceof HTMLImageElement && node.dataset.words) {
+      if (node instanceof HTMLElement && node.dataset.words) {
         parts.push({ node, start: text.length });
         text += `\n${node.dataset.words}\n`;
       }
@@ -53,7 +53,7 @@ function findIn(body: HTMLElement, query: string): Range[] {
   for (const at of textMatches(text, query)) {
     const range = document.createRange();
     const first = holding(at);
-    if (first.node instanceof HTMLImageElement) {
+    if (first.node instanceof HTMLElement) {
       if (seen === first.node) continue;
       seen = first.node;
       range.selectNode(first.node);
@@ -67,10 +67,11 @@ function findIn(body: HTMLElement, query: string): Range[] {
   return ranges;
 }
 
-/** The drawing that a match is, or nothing for a match in the text. */
-function drawingOf(range: Range): HTMLImageElement | undefined {
+/** The drawing that a match is, or the label of the diagram that a dialog
+ * shows. It is nothing for a match in the text. */
+function drawingOf(range: Range): HTMLElement | undefined {
   const node = range.startContainer.childNodes[range.startOffset];
-  return node instanceof HTMLImageElement ? node : undefined;
+  return node instanceof HTMLElement ? node : undefined;
 }
 
 /** Scrolls to a match that is out of view, or under the Find bar. */
@@ -92,8 +93,11 @@ function reveal(range: Range, body: HTMLElement) {
     )
       wide.scrollTop += top - box.top - box.height / 2;
   }
-  const { top, bottom } = range.getBoundingClientRect();
+  const { left, right, top, bottom } = range.getBoundingClientRect();
   const box = body.getBoundingClientRect();
+  // A diagram goes to the side too.
+  if (left < box.left || right > box.right)
+    body.scrollLeft += left - box.left - (box.width - (right - left)) / 2;
   // The Find bar, or the names of a table, lie over the start of the view.
   const over = wide ? parseFloat(getComputedStyle(wide).scrollPaddingTop) : 0;
   const clear = Math.max(48, over || 0);
@@ -137,14 +141,39 @@ const findsInBrowser = (event: KeyboardEvent) =>
   !(event.shiftKey || event.altKey || event.metaKey) &&
   event.key.toLowerCase() === "f";
 
+/** Opens Find. The words say where it looks. */
+export function FindButton({
+  find,
+  where,
+}: {
+  find: RefObject<(() => void) | undefined>;
+  where: "document" | "diagram";
+}) {
+  const key = shortcutLabel("terminal.find", currentPlatform(), defaults);
+  return (
+    <button
+      type="button"
+      className="copy-button"
+      title={`Find in this ${where} (${key})`}
+      // The bar closes when its field loses the keys.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => find.current?.()}
+    >
+      Find
+    </button>
+  );
+}
+
 // Find in a document of Preview, with the keys and the bar of Find in the
 // terminal. A document is read down, so the search starts at the first match
 // from the place in view, and Enter goes on to the next one.
 export function DocumentFind({
   body,
+  where = "document",
   open: opener,
 }: {
   body: RefObject<HTMLElement | null>;
+  where?: "document" | "diagram";
   /** Opens the bar, for a button. */
   open: RefObject<(() => void) | undefined>;
 }) {
@@ -292,7 +321,7 @@ export function DocumentFind({
   const platform = currentPlatform();
   return (
     <FindBar
-      label="Find in document"
+      label={`Find in ${where}`}
       hint="A capital letter matches case · Enter next · Shift+Enter previous · Esc close"
       field={field}
       hidden={!finding}

@@ -81,9 +81,22 @@
 }
 /* Auto margins centre a small picture, and are zero for a large one, so that
    its top and left stay in reach. */
-.picture-stage img {
+.picture-sheet {
+  position: relative;
   flex-shrink: 0;
   margin: auto;
+}
+.picture-stage img {
+  display: block;
+}
+/* The place of a label, which Find marks. */
+.picture-sheet > span {
+  position: absolute;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.preview .picture-sheet > [data-found] {
+  outline-offset: 2px;
 }
 /* A pattern behind transparent images, so that light and dark art shows. */
 .picture-checked {

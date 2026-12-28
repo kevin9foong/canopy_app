@@ -356,19 +356,20 @@
   border-radius: 4px;
   vertical-align: middle;
 }
-/* A drawing with the word of Find in it. */
-.preview-body [data-found] {
+/* A drawing with the word of Find in it, or a label of the diagram that the
+   dialog shows. */
+.preview [data-found] {
   outline: 2px solid rgb(255 199 80 / 45%);
   outline-offset: -2px;
 }
-.preview-body [data-found="current"] {
+.preview [data-found="current"] {
   outline: 3px solid #efcb82;
   outline-offset: -3px;
 }
-:root[data-palette="light"] .preview-body [data-found] {
+:root[data-palette="light"] .preview [data-found] {
   outline-color: rgb(178 123 0 / 45%);
 }
-:root[data-palette="light"] .preview-body [data-found="current"] {
+:root[data-palette="light"] .preview [data-found="current"] {
   outline-color: #b27b00;
 }
 /* Find, as over the terminal. */

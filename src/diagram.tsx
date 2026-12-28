@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { isLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
+import { drawnWords } from "./drawn-words";
 import { diagramName } from "./preview-text";
 import { Enlarge, type Picture } from "./picture-viewer";
 
@@ -31,22 +32,17 @@ export async function drawMermaid(source: string) {
   return { svg, width };
 }
 
-/** The address of a drawing as an image, in which nothing can run. */
-export const drawingUrl = (svg: string) =>
-  URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-
-/** The words that a drawing shows, each label on a line of its own. A label
- * that folds is in parts. */
-const drawnWords = (svg: string) =>
-  [
-    ...new DOMParser()
-      .parseFromString(svg, "image/svg+xml")
-      .querySelectorAll("text"),
-  ]
-    .map((label) =>
-      [...label.childNodes].map((part) => part.textContent).join(" "),
-    )
-    .join("\n");
+/** The address of a drawing as an image, in which nothing can run. Without its
+ * size an engine gives it one in whole pixels, which moves the parts of a long
+ * drawing. */
+export function drawingUrl(svg: string) {
+  const [, width, height] =
+    /\sviewBox="\S+ \S+ ([\d.]+) ([\d.]+)"/.exec(svg) ?? [];
+  const sized = width
+    ? svg.replace(' width="100%"', ` width="${width}" height="${height}"`)
+    : svg;
+  return URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
+}
 
 /**
  * Draws a Mermaid diagram. The library loads on first use. The drawing is

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [3.0.2](https://github.com/kevin9foong/canopy_app/compare/v3.0.1...v3.0.2) (2026-12-28)
+
+### Bug Fixes
+
+* **tasks:** clarify how to reopen a recovered task draft ([#277](https://github.com/kevin9foong/canopy_app/issues/277)) ([fc33ade](https://github.com/kevin9foong/canopy_app/commit/fc33ade5c2aca91f7fb0b1d50fa180371f8dac10))
+
 ## [3.0.1](https://github.com/kevin9foong/canopy_app/compare/v3.0.0...v3.0.1) (2026-12-28)
 
 ### Bug Fixes

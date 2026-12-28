@@ -1110,8 +1110,12 @@ impl Runner {
         action: crate::board::BoardActionV1,
     ) -> Result<Vec<crate::board::CardV1>> {
         let mut store = self.open(path)?;
-        if let crate::board::BoardActionV1::Remove { id } = action {
-            self.idle(id.into())?;
+        let removed = match action {
+            crate::board::BoardActionV1::Remove { id } => Some(Id::from(id)),
+            _ => None,
+        };
+        if let Some(id) = removed {
+            self.idle(id)?;
         }
         let cards = if let crate::board::BoardActionV1::Swap { task, with } = action {
             // No task may start while its place changes.
@@ -1120,6 +1124,10 @@ impl Runner {
         } else {
             crate::board::apply(&mut store, action)?
         };
+        #[cfg(target_os = "macos")]
+        if let (Some(id), Some(terminals)) = (removed, self.shared.terminals.get()) {
+            terminals.forget(id);
+        }
         self.wake(path);
         Ok(cards)
     }

@@ -85,6 +85,8 @@ type BoardProps = Pick<
   at?: { project: string; task: number };
   terminals: OpenTerminal[];
   showTerminal: (id: number) => void;
+  /** Read the terminals again now. */
+  lookAtTerminals: () => Promise<void>;
   openLink: (url: string) => void;
   close: () => void;
 };
@@ -554,6 +556,9 @@ function removal(id: number, all: Map<number, Step>) {
     "Press again to remove this task" +
     (gone.activity?.attempt ? " and its results" : "") +
     " for good." +
+    (gone.terminal !== undefined && !isTerminal(gone.card.draft)
+      ? " Its terminal closes too, unless something runs in it."
+      : "") +
     (start.length ? ` ${titlesOf(start)} can then start without it.` : "") +
     (open.length && later.length
       ? ` ${titlesOf(later)} then ${later.length > 1 ? "wait" : "waits"} for ${titlesOf(open)} instead.`
@@ -614,6 +619,7 @@ export function Board({
   at,
   terminals,
   showTerminal,
+  lookAtTerminals,
   openLink,
   close,
 }: BoardProps) {
@@ -1644,6 +1650,8 @@ export function Board({
     void act(async () => {
       setCards(await request({ kind: "remove", id }));
       setSelected(undefined);
+      // Its terminal went too, and must not show as one that no task has.
+      await lookAtTerminals();
     }, "Could not remove the task");
   }
   /** The tasks that wait for one of these. */
@@ -1881,6 +1889,7 @@ export function Board({
           if (gone.has(id)) await request({ kind: "remove", id });
       } finally {
         setCards(await request({ kind: "list" }));
+        await lookAtTerminals();
       }
     }, "Could not remove all of the tasks");
   }

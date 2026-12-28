@@ -104,6 +104,8 @@ export function overnight(
 
   // The terminal of each task. A task that joined one has its card from there.
   const terminals = new Map<number, number>();
+  /** The ones that Canopy opened for a task. */
+  const own = new Set<number>();
   const terminalOf = (id: number) => {
     const pane = terminals.get(id);
     return desk?.state().sessions.find((s) => s.id === pane && !s.ended);
@@ -230,6 +232,7 @@ export function overnight(
       if (desk && agent && !apart) {
         const pane = desk.openBehind(title, project);
         terminals.set(id, pane);
+        own.add(pane);
         desk.work(pane, {
           working: true,
           agent: provider,
@@ -341,6 +344,9 @@ export function overnight(
           .map((chain) => chain.filter((id) => id !== action.id))
           .filter((chain) => chain.length > 0);
         const { id } = action;
+        const session = terminalOf(id);
+        if (session && own.has(session.id) && !session.working)
+          desk!.remove(session.id);
         const card = cards.find((c) => c.id === id)!;
         const known = cards;
         nextOf.set(id, cards[cards.indexOf(card) + 1]?.id);
@@ -524,6 +530,7 @@ export function overnight(
         const { title, project } = cards.find((c) => c.id === action.id)!.draft;
         const pane = desk!.openBehind(title, project);
         terminals.set(action.id, pane);
+        own.add(pane);
         return pane;
       }
       if (action.kind === "run") goOn(action.ids, Number(action.at ?? 0));

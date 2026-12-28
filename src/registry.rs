@@ -1024,6 +1024,12 @@ impl Registry {
         self.session(id, Session::work)
     }
 
+    /// Whether a program runs in the shell of a live terminal.
+    #[cfg(target_os = "macos")]
+    pub fn runs(&self, id: u32) -> bool {
+        self.session(id, Session::busy) == Some(true)
+    }
+
     #[cfg(target_os = "macos")]
     pub fn screen(&self, id: u32) -> Option<(String, Option<PathBuf>)> {
         self.session(id, |session| (session.screen(), session.cwd()))

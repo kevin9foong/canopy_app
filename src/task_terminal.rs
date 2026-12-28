@@ -241,8 +241,28 @@ impl Terminals {
     fn put_away(&self, pane: u32) {
         let rests = |work: &Work| work.now == Now::Rest && work.agent.is_some();
         if self.registry.work(pane).as_ref().is_some_and(rests) {
-            self.registry.end(pane);
-            let _ = self.registry.close(pane);
+            self.close(pane);
+        }
+    }
+
+    fn close(&self, pane: u32) {
+        self.registry.end(pane);
+        let _ = self.registry.close(pane);
+    }
+
+    /// The task is removed. Its terminal goes too when nothing runs there. One
+    /// that the person opened stays.
+    pub fn forget(&self, id: Id) {
+        let bound = self.bound().remove(&id);
+        let Some(Bound { pane, .. }) = bound.filter(|bound| bound.own) else {
+            return;
+        };
+        let rests = |work: Work| {
+            // An agent that left gave its place to a shell.
+            work.now == Now::Rest && (work.agent.is_some() || !self.registry.runs(pane))
+        };
+        if self.registry.work(pane).is_some_and(rests) {
+            self.close(pane);
         }
     }
 

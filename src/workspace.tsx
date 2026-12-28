@@ -563,11 +563,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }, [manager]);
 
   // Hidden terminals have no renderer. Refresh only their list metadata.
+  const lookNow = useRef(async () => {});
   useEffect(() => {
     if (switching || !catalog) return;
     let disposed = false;
     let timer: number;
-    const refresh = async () => {
+    const look = async () => {
       try {
         await writes.current;
         if (disposed || busy.current) return;
@@ -602,8 +603,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       } catch {
         // A transient failure shouldn't interrupt the foreground shell.
       }
+    };
+    const refresh = async () => {
+      await look();
       if (!disposed) timer = window.setTimeout(refresh, 1000);
     };
+    lookNow.current = look;
     timer = window.setTimeout(refresh, 1000);
     return () => {
       disposed = true;
@@ -2247,6 +2252,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           if (id === active) focus();
           else void change(id);
         }}
+        lookAtTerminals={() => lookNow.current()}
         openLink={(url) => void manager.open?.(url)}
         initialText={board.initialText}
         close={() => setBoard({ hidden: true })}

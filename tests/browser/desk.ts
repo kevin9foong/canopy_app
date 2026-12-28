@@ -224,6 +224,11 @@ export function createDesk(shell: () => Fixture) {
     if (pane) focus(pane);
     else active = 0;
   };
+  const remove = (id: number) => {
+    leave(id);
+    shells.delete(id);
+    titles.delete(id);
+  };
   const state = (): WindowStateV1 => ({
     window: 1,
     active,
@@ -431,9 +436,7 @@ export function createDesk(shell: () => Fixture) {
           shells.get(active)!.bell = false;
           break;
         case "close":
-          leave(action.id);
-          shells.delete(action.id);
-          titles.delete(action.id);
+          remove(action.id);
           break;
         case "move": {
           // A move to a new window, or to a tab of this one. As on the
@@ -648,6 +651,8 @@ export function createDesk(shell: () => Fixture) {
     ) {
       Object.assign(shells.get(id)!, work);
     },
+    /** Canopy closes the terminal of a task. */
+    remove,
     /** A tab that Canopy opens behind the tab in use, for a task. */
     openBehind(name: string, project: string) {
       const id = open();

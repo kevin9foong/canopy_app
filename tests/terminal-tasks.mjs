@@ -232,6 +232,28 @@ export async function terminalTasks(page, origin, capture) {
   await panel("Check the docs").getByText("docs", { exact: true }).waitFor();
   await back();
 
+  // A removed task takes its tab or its row along, and does not come back as
+  // a terminal that no task has.
+  const its = nav.locator("[data-tab]", { hasText: "Research the schema" });
+  await its.waitFor();
+  await footer.click();
+  await card("Research the schema, done").click();
+  await button("Remove", research).click();
+  await research.getByText("Its terminal closes too").waitFor();
+  await button("Remove for good", research).click();
+  const left = tasks.locator("[data-step]", { hasText: "Research the schema" });
+  await left.waitFor({ state: "detached" });
+  assert.equal(await its.count(), 0);
+  await page.waitForTimeout(1200);
+  assert.equal(await left.count(), 0);
+  await card("Run the linter, needs you").click();
+  const linter = panel("Run the linter");
+  await button("Remove", linter).click();
+  assert.equal(await linter.getByText("Its terminal").count(), 0);
+  await button("Remove for good", linter).click();
+  await back();
+  await row("Run the linter, needs you").waitFor({ state: "detached" });
+
   await page.setViewportSize(size);
   console.log("Browser passed terminals and tasks as one kind of step");
 }

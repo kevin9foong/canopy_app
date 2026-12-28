@@ -213,7 +213,7 @@ To take out a task that has not run, select it and choose **Remove**. **Remove c
 - **Mark as done** accepts the work as it is, and the next tasks start. After a run that failed, it asks for a second press when another task waits for this one.
 - **Show terminal** goes to the agent, for example to answer its question or to correct it. When that tab is closed, **Continue in terminal** goes on with the same conversation in a new tab. The agent still knows what it did. When it ends its turn, the task takes that reply as its result. Both are for macOS.
 - **Edit** changes the prompt first. **Save and run** then starts it over with the new prompt. When a folder has moved, choose the new one in one task. Canopy then offers it for the other tasks that use the old one.
-- **Remove** takes the task off the page. It first says which tasks can then start without it, and a second press removes it.
+- **Remove** takes the task off the page. It first says which tasks can then start without it, and a second press removes it. A terminal that Canopy opened for the task closes too, unless something runs in it. A terminal that you opened yourself stays.
 
 You can also edit a task that runs. That run does not get the change. **Save for next run** lets it go on. When it ends, the task needs you if other tasks wait for it: choose **Run again**, or **Mark as done** to keep the result that it has. **Stop and run**, pressed twice, stops the agent and starts it over with the new prompt. What it did in the folder stays.
 
@@ -229,7 +229,7 @@ A task for **Claude Code** or **Codex** runs the command line tool that you inst
 
 - To ask you less, Claude Code works in [auto mode](https://code.claude.com/docs/en/permission-modes). An automatic check allows or blocks each action, including commands and changes outside the folder. The deny rules in your settings still apply. Where auto mode is not available, Claude Code can edit files in its folder, and asks before it runs a command that your settings do not allow. Codex uses the sandbox and approvals of your settings.
 - When an agent asks a question, the task needs you. Choose **Show terminal** and answer there. In a folder that is new to the tool, the first question is whether you trust it.
-- An agent task has no time limit, and its tab stays open when it is done. Canopy has room for 32 terminals. **Run again** opens a new tab, and closes the old one when its agent is at rest.
+- An agent task has no time limit, and its tab stays open when it is done. It closes when you remove the task. Canopy has room for 32 terminals. **Run again** opens a new tab, and closes the old one when its agent is at rest.
 - Two agents can work in one folder at the same time. They see each other's changes, so give them separate files, or run one after the other. A command has the folder to itself.
 - Canopy leaves out an earlier result that looks like it holds a credential, and cuts a long one. The next agent can read the files.
 

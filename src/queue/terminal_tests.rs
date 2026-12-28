@@ -70,7 +70,8 @@ fn page(name: &str) -> Result<(Page, Arc<Registry>)> {
 
 fn with_terminals(page: &Page, sources: Option<Sources>) -> Result<Arc<Registry>> {
     let registry = Arc::new(Registry::open(Launch {
-        shell: "/bin/sh".into(),
+        // Not /bin/sh, which gives its process to another shell on macOS.
+        shell: "/bin/bash".into(),
         cwd: page.dir.clone(),
     })?);
     page.runner
@@ -534,6 +535,48 @@ fn a_chain_goes_on_after_the_person_finishes_a_task() -> Result<()> {
     let row = page.shows(failed, "failed", "Claude Code stopped with an error")?;
     registry.press(pane(&row), "BRAVO\r");
     page.shows(next, "done", "after BRAVO")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_removed_task_takes_its_terminal_along() -> Result<()> {
+    let (page, registry) = page("removed")?;
+    let open = |pane: u32| registry.work(pane).is_some();
+    // Its agent is at rest, or has left the shell.
+    for (prompt, status) in [("Hello", "done"), ("Quit", "failed")] {
+        let id = page.agent(prompt, &[])?;
+        page.run(&[id], None)?;
+        let terminal = pane(&page.becomes(id, status)?);
+        assert!(open(terminal));
+        // The shell takes the place of an agent that left.
+        while status == "failed" && registry.runs(terminal) {
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+        page.remove(id)?;
+        assert!(!open(terminal), "{prompt} left its terminal");
+        let tabs = registry.list(1)?.sessions;
+        assert!(tabs.iter().all(|tab| tab.id != terminal));
+    }
+
+    // A later task has its result, and the person asks for more there.
+    let first = page.agent("First", &[])?;
+    let next = page.agent("Next", &[first])?;
+    page.run(&[first, next], None)?;
+    let terminal = pane(&page.shows(first, "done", "First")?);
+    page.becomes(next, "done")?;
+    registry.press(terminal, "Ask me\r");
+    while registry.work(terminal).unwrap().now == crate::session::Now::Rest {
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    page.remove(first)?;
+    assert!(open(terminal), "work was lost");
+
+    // The person opened this one.
+    let mine = page.terminal(&registry, &["claude", "Mine"])?;
+    let work = page.join(mine)?;
+    page.shows(work, "done", "Mine")?;
+    page.remove(work)?;
+    assert!(open(mine));
     page.end(&registry)
 }
 

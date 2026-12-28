@@ -16,6 +16,7 @@ use ts_rs::TS;
 use windows_sys::Win32::System::JobObjects::*;
 
 mod control;
+pub use control::local_name;
 #[cfg(test)]
 mod control_tests;
 #[cfg(target_os = "macos")]
@@ -23,9 +24,9 @@ mod mac;
 #[cfg(test)]
 mod resize_tests;
 mod status;
+pub use status::Work;
 #[cfg(target_os = "macos")]
-pub use status::End;
-pub use status::{Now, Work};
+pub use status::{End, Now};
 #[cfg(test)]
 mod wrap_tests;
 

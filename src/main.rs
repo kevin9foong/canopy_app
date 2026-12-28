@@ -915,7 +915,10 @@ fn show_window(app: &tauri::AppHandle, id: u32, focus: bool) -> tauri::Result<()
     // A tear-off must not activate until pane_ready accepts the transfer.
     // Native show() can activate even a window built with focused(false).
     let show_on_build = placement.is_none() && !focus;
+    // A link in a terminal can name the computer that its file is on.
+    let computer = serde_json::json!(session::local_name());
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+        .initialization_script(format!("window.canopyComputer = {computer};"))
         .visible(show_on_build)
         .focused(focus)
         .title(title)

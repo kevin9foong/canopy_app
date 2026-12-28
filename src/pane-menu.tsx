@@ -23,6 +23,9 @@ export type LinkHere = {
   text: string;
   /** Missing for a file that Preview does not open. */
   open?: () => void;
+  /** A program linked the text to an image. A plain click opens it where the
+   * program has the mouse. */
+  picture?: boolean;
 };
 export type PaneAction =
   | "right"

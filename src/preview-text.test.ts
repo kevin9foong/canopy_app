@@ -369,12 +369,12 @@ test("a line of a program stays a line, and folded prose stays one", () => {
       "PASS tests/export.test.ts\n  reads in pages (12 ms)\n  writes each page (9 ms)\nPASS tests/mail.test.ts",
     ),
   ).toEqual([0, 1, 2]);
-  // Columns, also when each line is about as long as the others.
+  // One name before each colon, also when a line is longer than the others.
   expect(
     kept(
-      "-rw-r--r--  1 ann  staff   1204 Dec 28 09:12 the-plan-of-the-export.md\n-rw-r--r--  1 ann  staff  88012 Dec 28 09:14 the-pages-of-the-export.csv",
+      "commit 4c1a09f\nAuthor: Ann of the export team <ann@example.com>\nDate:   Mon Dec 28 09:12:44 2026 +0800",
     ),
-  ).toEqual([0]);
+  ).toEqual([0, 1]);
   // A log has a line for each entry, however long it is.
   const log = [
     "4c1a09f fix(export): read each page three times before the export stops at that page",
@@ -418,4 +418,37 @@ test("a line of a program stays a line, and folded prose stays one", () => {
     "│ a │\n│ b │",
   ])
     expect(kept(text), text).toEqual([]);
+});
+
+test("columns that a program printed keep their spaces", () => {
+  const code = (text: string) => "```\n" + text + "\n```";
+  const shown = (text: string) => keepLines(text, 120);
+  for (const text of [
+    "total 848\n-rw-r--r--@  1 ann  staff    1204 Dec 28 09:12 plan.md\n-rw-r--r--@ 12 ann  staff  119040 Dec 28 09:14 pages.csv",
+    // The longest number has one space before it.
+    "total 48\n-rw-r--r-- 1 ann staff  3840 Dec 28 00:21 plan.md\n-rw-r--r-- 1 ann staff 38019 Dec 28 00:21 pages.csv\n-rw-r--r-- 1 ann staff   392 Dec 28 00:21 both.py",
+    "CONTAINER ID   IMAGE         STATUS       NAMES\n4c1a09f3b2d1   postgres:16   Up 2 hours   db",
+    "Test Files  2 passed (2)\n     Tests  58 passed (58)\n  Duration  484ms",
+    // One of the lines starts as an item of a list does.
+    "* main         d089552 ci: check each change once\n  agents-md    a203ad9 docs: add a guide\n  check-fast   df69279 feat: add a fast check",
+  ])
+    expect(shown(text)).toBe(code(text));
+  // A heading over them stays a heading, and an item keeps its block.
+  const rows = "NAME   AGE\ndb     2h\ncache  9h";
+  expect(shown("# Pods\n" + rows)).toBe("# Pods\n" + code(rows));
+  expect(shown("- Pods:\n\n  " + rows.replaceAll("\n", "\n  "))).toBe(
+    "- Pods:\n\n  " + code(rows).replaceAll("\n", "\n  "),
+  );
+  // Markdown with wide spaces stays a document.
+  for (const text of [
+    "| Name   | Owner    |\n| ------ | -------- |\n| api    | Platform |\n| worker | Growth   |",
+    "Name   | Owner\n------ | --------\napi    | Platform\nworker | Growth",
+    "- **Speed**    fast\n- **Cost**     low\n- **Risk**     none",
+    "1. Read   it\n2. Test   it\n3. Ship   it",
+    "> Speed   fast\n> Cost    low\n> Risk    none",
+    "[a]:   https://a.test\n[bc]:  https://b.test\n[def]: https://c.test",
+    "The export  reads a form in pages.  It keeps 500\nrows  in memory, and it  needs no more.",
+    "It reads in pages.  Then\nit writes a page.  Then\nit sends a mail.  Then",
+  ])
+    expect(shown(text), text).not.toContain("```");
 });

@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { currentPlatform } from "./commands";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
@@ -182,7 +189,7 @@ export function Preview({
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
   // Why the file that a person asked for does not open.
-  const [lost, setLost] = useState("");
+  const [lost, setLost] = useState<ReactNode>("");
   // Another file in the same dialog starts at its top. The link that
   // opened it is gone, and it had the keyboard: the document takes it.
   useLayoutEffect(() => {
@@ -210,12 +217,14 @@ export function Preview({
     },
     [file],
   );
-  // The message goes away by itself, after as long as a message of the footer.
+  // The message goes away by itself, after as long as a message of the footer,
+  // and not while its button has the keyboard.
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (!lost) return;
+    if (!lost || held) return;
     const timer = setTimeout(() => setLost(""), 8000);
     return () => clearTimeout(timer);
-  }, [lost]);
+  }, [lost, held]);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -303,7 +312,13 @@ export function Preview({
           if (getSelection()?.toString()) return;
           const link = (target as Element).closest<HTMLElement>("[data-other]");
           const path = link?.dataset.other ?? otherFileAt(clientX, clientY);
-          if (path) setLost(openElsewhere(path, !!link));
+          if (path)
+            setLost(
+              <>
+                <span>{openElsewhere(path, !!link)}</span>
+                <CopyButton label="Copy path" text={path} />
+              </>,
+            );
         }}
       >
         {"cut" in source && source.cut && (
@@ -361,7 +376,14 @@ export function Preview({
           </p>
         )}
         {lost && (
-          <p role="alert" className="preview-lost">
+          <p
+            role="alert"
+            className="preview-lost"
+            // A press on its button leaves the keyboard with the document.
+            onMouseDown={(event) => event.preventDefault()}
+            onFocus={() => setHeld(true)}
+            onBlur={() => setHeld(false)}
+          >
             {lost}
           </p>
         )}

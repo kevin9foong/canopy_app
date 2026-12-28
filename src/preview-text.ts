@@ -40,6 +40,7 @@ export type ScreenText = {
 
 /** Why Preview shows the screen of an agent. */
 export const lastWords = {
+  looking: "This is the screen. Looking for the last reply…",
   above: "This is the screen. The last reply is further up.",
   late: "This is the screen. The last reply is ready now.",
   whole: "This is the whole screen, not only the last reply.",
@@ -109,8 +110,9 @@ export function screenText(
 // A line that Markdown reads as more than text: a heading, an item of a list,
 // a quote or a row of a table. Its end is a line end already.
 const blockLine = /^\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||`{3}|~{3})/;
-// Text in columns: two spaces inside a line, and not after a sentence.
-const inColumns = /[^\s.?!:] {2,}\S/;
+// Text in columns: two spaces inside a line, and not after a sentence. A name
+// before a colon has more, as in "Date:   Mon".
+const inColumns = /[^\s.?!:] {2,}\S|: {3,}\S/;
 
 // The first word of a line in a log: the short name of a commit, a date or a
 // time, which can stand in brackets.
@@ -127,6 +129,49 @@ function isLog(lines: string[]) {
   );
 }
 
+// The row under the names of a Markdown table, which needs no bar at its ends.
+const tableRow = /^[\s|:-]*-[\s|:-]*$/;
+
+/**
+ * The lines of a paragraph that a program set in columns: the first of them
+ * and the one after the last. A word after a wide space starts or ends where
+ * one of another line does. Two lines of prose with wide spaces in them can
+ * have that once, so it takes three. A list, a heading, a Markdown table
+ * and the addresses of links stay what they are.
+ */
+function columnsIn(part: string[]): [number, number] | undefined {
+  if (part.some((line) => line.includes("|") && tableRow.test(line))) return;
+  const edges = new Map<string, Set<number>>();
+  part.forEach((line, at) => {
+    for (const { 0: gap, 1: word, index } of line.matchAll(
+      /(?<=[^\s.?!]) {2,}(\S+)/g,
+    )) {
+      const start = index + gap.length - word.length;
+      for (const edge of ["from " + start, "to " + (start + word.length)])
+        edges.set(edge, (edges.get(edge) ?? new Set()).add(at));
+    }
+  });
+  const shared = [...edges].flatMap(([edge, lines]) => {
+    if (lines.size < 2) return [];
+    // The longest word of a column can have one space before it.
+    const [side, column] = edge.split(" ");
+    const [word, gap] = side === "from" ? [0, -1] : [-1, 0];
+    part.forEach((line, at) => {
+      const char = (by: number) => line[Number(column) + by] ?? " ";
+      if (char(gap) === " " && char(word) !== " ") lines.add(at);
+    });
+    return [lines];
+  });
+  if (shared.reduce((sum, lines) => sum + lines.size, 0) < 3) return;
+  const set = new Set(shared.flatMap((lines) => [...lines]));
+  const isBlock = (at: number) =>
+    blockLine.test(part[at]) || /^\s*\[[^\]]+\]:\s+\S+$/.test(part[at]);
+  if ([...set].filter(isBlock).length * 2 > set.size) return;
+  return part.some((_, at) => isBlock(at) && !set.has(at))
+    ? [Math.min(...set), Math.max(...set) + 1]
+    : [0, part.length];
+}
+
 /**
  * Text of a terminal, in which a line that ended early still ends there.
  * Markdown joins the lines of a paragraph. That is right for prose that was
@@ -135,6 +180,7 @@ function isLog(lines: string[]) {
  * terminal, or at the width of its paragraph. When most lines of a paragraph
  * end early, or stand in columns, a program printed them. Each line of a log
  * is one, however long it is. Two spaces at its end keep a line in Markdown.
+ * Columns need their spaces too, so they become a block of code.
  */
 export function keepLines(text: string, cols: number): string {
   const lines = text.split("\n");
@@ -162,7 +208,20 @@ export function keepLines(text: string, cols: number): string {
           !blockLine.test(lines[at + 1]) &&
           !/^#/.test(lines[at]),
       );
-    if (isLog(part)) {
+    const log = isLog(part);
+    // A log with lines longer than the terminal is for reading, line by line.
+    const columns =
+      log && part.some((line) => line.length > cols)
+        ? undefined
+        : columnsIn(part);
+    if (columns) {
+      const [from, to] = columns;
+      const mark = " ".repeat(sharedIndent(part.slice(from, to))) + "```";
+      lines[start + from] = mark + "\n" + lines[start + from];
+      lines[start + to - 1] += "\n" + mark;
+      continue;
+    }
+    if (log) {
       for (const at of ends) lines[at] += "  ";
       continue;
     }

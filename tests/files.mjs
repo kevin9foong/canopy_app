@@ -466,6 +466,18 @@ export async function files(page, origin, capture) {
     await elsewhere(".rs", ": ../src/main.rs").waitFor();
     await pathLine.locator("code").click();
     await elsewhere(".ts", ".").waitFor();
+    // The path is one press away, and the keyboard stays with the document.
+    await dialog.getByRole("button", { name: "Copy path" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.copied),
+      "src/export/stream.ts",
+    );
+    assert.ok(
+      await dialog
+        .getByRole("region")
+        .evaluate((node) => node === document.activeElement),
+    );
     const words = await pathLine.evaluate((line) => {
       const text = line.lastChild;
       const range = document.createRange();

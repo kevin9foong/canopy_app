@@ -123,7 +123,7 @@
   padding: 4px 10px;
 }
 /* Every button of the header has the line of Close. */
-:is(.preview header, .preview-why) .copy-button {
+:is(.preview header, .preview-why, .preview-lost) .copy-button {
   border-color: var(--control);
 }
 .copy-button:is(:hover, [aria-expanded="true"]):enabled {
@@ -169,6 +169,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
+  /* As high as its button, which can come later: a line and its edges. */
+  min-height: calc(1lh + 10px);
   user-select: none;
 }
 .preview-body :is(h3, h4, h5, h6) {
@@ -341,6 +343,9 @@
   background: var(--raised);
   border-top: 1px solid var(--line);
   color: var(--danger);
+}
+.preview-lost .copy-button {
+  margin-left: 12px;
 }
 
 .preview-body .md-image {

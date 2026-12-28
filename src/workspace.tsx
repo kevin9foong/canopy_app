@@ -777,9 +777,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // The selection of a pane, or the output of its last command, or its
   // screen, as a document.
   const showScreen = (pane: number) => {
+    const screen: ScreenText = view(pane).screen.current?.() ?? {
+      text: "",
+      origin: "Screen",
+    };
     const shown: PreviewSource = {
-      ...(view(pane).screen.current?.() ?? { text: "", origin: "Screen" }),
+      ...screen,
       pane,
+      // A line that comes later would move the text that the person reads.
+      last:
+        screen.origin === "Screen" &&
+        manager.agentReplies &&
+        agentDrew(screen.text)
+          ? { why: "looking" }
+          : undefined,
     };
     setPreview(shown);
     if (!("origin" in shown)) return;
@@ -799,6 +810,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (shown.origin !== "Screen") return;
     const instead = (next: typeof shown) =>
       setPreview((now) => (now === shown ? next : now));
+    const none = () => {
+      const plain = { ...shown, last: undefined };
+      instead(plain);
+      restore(plain);
+    };
     // An agent draws its reply without the Markdown that it wrote. Its
     // session file has the reply as written: the code in its fences and
     // the diagram as a diagram. Preview is open by now, and takes the
@@ -814,7 +830,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           reply ??
           replyAbove(replies, view(pane).screen.current?.(true).text ?? "");
         if (!offered && !(replies.length && agentDrew(shown.text)))
-          return restore();
+          return none();
         const why = reply ? "late" : offered ? "above" : "whole";
         const said: typeof shown = {
           ...shown,

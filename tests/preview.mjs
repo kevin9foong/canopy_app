@@ -654,7 +654,13 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await page.keyboard.press("Control+Comma");
   await dialog.locator("h2 small").filter({ hasText: "Screen" }).waitFor();
+  // Until then a line says that Canopy looks for the reply, and the answer
+  // takes its place: the text under it stays where it is.
+  await body.getByText("Looking for the last reply…").waitFor();
+  const reading = body.getByText("Run cargo test", { exact: false }).first();
+  const { y: before } = await reading.boundingBox();
   await page.waitForTimeout(1600);
+  assert.equal((await reading.boundingBox()).y, before);
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   assert.equal(await page.getByRole("dialog").count(), 1);
   // It says that the reply is there, one press away.
@@ -746,6 +752,34 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+A");
   await page.keyboard.press("Control+Shift+R");
   await dialog.locator("h2 small").filter({ hasText: "Selection" }).waitFor();
+  await close();
+  // The words of a column stand under its name, as in the terminal.
+  await print(
+    ran([
+      "CONTAINER ID   IMAGE         NAMES",
+      "4c1a09f3b2d1   postgres:16   db",
+      "9ee71c2aa010   redis:7       cache",
+    ]),
+    "redis",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("redis", { exact: false }).waitFor();
+  const starts = await body.evaluate((node) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const found = [];
+    while (walker.nextNode())
+      for (const { index } of walker.currentNode.data.matchAll(
+        /NAMES|db|cache/g,
+      )) {
+        range.setStart(walker.currentNode, index);
+        range.setEnd(walker.currentNode, index + 1);
+        found.push(Math.round(range.getBoundingClientRect().x));
+      }
+    return found;
+  });
+  assert.equal(starts.length, 3);
+  assert.equal(new Set(starts).size, 1, `the column starts at ${starts}`);
   await close();
   // A diagram alone is copied with the fence that other apps need. In
   // the narrowest window each button shows whole, clear of the others and of

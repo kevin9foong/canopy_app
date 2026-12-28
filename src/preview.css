@@ -312,6 +312,9 @@
   width: fit-content;
   max-width: 100%;
   margin: 2px 0 0.7em;
+  /* The names at the top go no further down than the table. The other sides
+     have room for a ring. */
+  clip-path: inset(-9px -9px -2px);
 }
 .preview-body .md-table-block[data-fills] {
   width: auto;

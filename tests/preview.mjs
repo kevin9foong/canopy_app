@@ -805,6 +805,31 @@ export async function preview(page, origin) {
       .evaluate((cell) => cell.offsetHeight);
   assert.ok((await height("row-29")) < 40, "a short cell folds");
   await close();
+  // With the end of the table at the top, the names cover none of what is
+  // after it.
+  await shows(
+    [
+      `| Name | ${names.join(" | ")} |`,
+      `| ---${" | ---".repeat(names.length)} |`,
+      ...rows(() => names.map((name) => `${name} of the export`).join(" | ")),
+      "",
+      "## The next part",
+      ...Array(40).fill("\nIt has text of its own."),
+    ],
+    "After the next part.",
+  );
+  const part = body.getByRole("heading", { name: "The next part" });
+  await part.evaluate((heading) => heading.scrollIntoView());
+  await page.waitForTimeout(250);
+  const { x, y, height: high } = await part.boundingBox();
+  const picture = () =>
+    page.screenshot({ clip: { x, y, width: 200, height: high } });
+  const covered = await picture();
+  await body
+    .locator(".md-names")
+    .evaluate((names) => (names.style.visibility = "hidden"));
+  assert.ok(covered.equals(await picture()), "the names cover the heading");
+  await close();
   await page.setViewportSize(narrow);
   // A new size takes away a selection, so the terminal must have it first.
   await page.waitForFunction(

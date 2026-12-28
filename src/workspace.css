@@ -228,8 +228,8 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* It says why some tabs are not offered, so it is not an item. */
-.pane-menu .move-note {
+/* It says what the menu does not offer, and why. It is not an item. */
+.pane-menu .menu-note {
   margin: 2px 10px 6px;
   color: var(--muted);
   font-size: 12px;

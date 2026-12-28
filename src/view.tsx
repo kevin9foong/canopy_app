@@ -67,6 +67,8 @@ export type MenuActions = {
   paste(): void;
   find(): void;
   previousPrompt(): void;
+  /** The program gets the mouse, and a drag selects text only with a key. */
+  hasMouse(): boolean;
 };
 
 export function App({
@@ -343,6 +345,23 @@ export function App({
     // terminal that the pointer came from the cell beside it. A program
     // that reads the pointer gets only the real events.
     const screen = node.querySelector<HTMLElement>(".xterm-screen");
+    // Option selects text on macOS where a program has the mouse, as Shift does
+    // on Windows. In a shell Option keeps its own uses: a drag selects a block
+    // of columns, and a click moves the cursor. The arrow keys of that click
+    // are not for a program that has the mouse.
+    const hasMouse = () => term.modes.mouseTrackingMode !== "none";
+    // The terminal drops a selection when the program hears of the pointer. The
+    // way to the menu and to Copy is not for the program.
+    const onSelected = (event: MouseEvent) => {
+      if (event.type === "mousedown") {
+        term.options.macOptionClickForcesSelection = hasMouse();
+        term.options.altClickMovesCursor = !hasMouse();
+        if (event.button !== 2) return;
+      } else if (event.buttons) return;
+      if (hasMouse() && term.hasSelection()) event.stopPropagation();
+    };
+    for (const type of ["mousedown", "mousemove"] as const)
+      node.addEventListener(type, onSelected, true);
     let away = false;
     const onLeave = () => void (away = true);
     const onReturn = ({ clientX, clientY }: MouseEvent) => {
@@ -676,6 +695,7 @@ export function App({
           enqueue(() => clipboard("paste"));
         },
         find: () => openFind(),
+        hasMouse,
         // It does what the key does, also where there is no prompt.
         previousPrompt: () => {
           term.focus();
@@ -889,6 +909,8 @@ export function App({
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
       node.removeEventListener("paste", onPaste, true);
+      for (const type of ["mousedown", "mousemove"] as const)
+        node.removeEventListener(type, onSelected, true);
       node.removeEventListener("mousemove", onReturn, true);
       node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);

@@ -337,9 +337,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const fit = others.filter((g) => compatible(g.id));
     if (fit.length === others.length) return;
     return (
-      (fit.length ? "Only tabs " : "No other tab ") +
-      (placeOf(active!) ? "in this folder" : "with no project") +
-      " can take this pane"
+      "This pane can move only to tabs " +
+      (placeOf(active!) ? "in the same folder" : "outside a project")
     );
   };
   const views = useMemo(
@@ -2179,6 +2178,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           zoom={zoom}
           canZoom={multiple}
           selection={() => view(menu.id).selection.current?.() ?? ""}
+          hasMouse={() => !!view(menu.id).menu.current?.hasMouse()}
           rename={!!manager.rename}
           destinations={
             native

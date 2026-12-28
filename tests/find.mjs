@@ -697,7 +697,7 @@ export async function find(page, origin, capture = async () => {}) {
       await actions.click();
       assert.match(
         await text(),
-        /No other tab in this folder can take this pane/,
+        /This pane can move only to tabs in the same folder/,
       );
       await press("Escape");
       await nav.locator('[data-tab="2"]').click();
@@ -705,7 +705,7 @@ export async function find(page, origin, capture = async () => {}) {
       await actions.click();
       assert.match(
         await text(),
-        /Move to “.+”\n+Only tabs with no project can take this pane/,
+        /Move to “.+”\n+This pane can move only to tabs outside a project/,
       );
       await press("Escape");
       // The menu of a tab has one item for many projects, so Close tab is in a
@@ -765,11 +765,76 @@ export async function find(page, origin, capture = async () => {}) {
       await paste.click();
       await typed("npm test");
       await focused(1);
-      // On macOS the menu bar has it, and the page would have to ask first.
+      // On macOS the page would have to ask first. The menu names the key.
       await open();
       await screen.click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Split right" }).waitFor();
+      await page.getByText("⌘V pastes here.", { exact: true }).waitFor();
       assert.equal(await paste.count(), 0);
+    },
+    async "a key and a drag select text where a program has the mouse"() {
+      // xterm takes the platform from the browser, and Canopy from the page.
+      const mac = await page.evaluate(() => /^Mac/.test(navigator.platform));
+      const key = mac ? "Alt" : "Shift";
+      const typed = () => page.evaluate(() => window.canopyDesk.typed(1));
+      const menu = page.getByRole("menu");
+      const drag = async (key) => {
+        const { x, y, height } = await rows
+          .locator("div")
+          .filter({ hasText: "alpha beta" })
+          .boundingBox();
+        if (key) await page.keyboard.down(key);
+        await page.mouse.move(x + 2, y + height / 2);
+        await page.mouse.down();
+        await page.mouse.move(x + 90, y + height / 2, { steps: 4 });
+        await page.mouse.up();
+        if (key) await page.keyboard.up(key);
+        await page.mouse.click(x + 40, y + height / 2, { button: "right" });
+        await menu.waitFor();
+        return (await menu.innerText()).split("\n")[0].trim();
+      };
+      const click = async ({ x, y }) => {
+        await page.keyboard.down("Alt");
+        await page.mouse.click(x + 20, y + 8);
+        await page.keyboard.up("Alt");
+      };
+      await open(mac);
+      await send(
+        "\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[Halpha beta gamma",
+      );
+      await rows.filter({ hasText: "alpha beta" }).waitFor();
+      // The program gets a plain drag. The menu names the key.
+      assert.equal(
+        await drag(),
+        mac
+          ? "Hold ⌥ and drag to select text. ⌘V pastes here."
+          : "Hold Shift and drag to select text.",
+      );
+      assert.match(await typed(), /\x1b\[<0;/);
+      await press("Escape");
+      const before = await typed();
+      assert.match(await drag(key), /^Copy/);
+      await press("Escape");
+      // The program heard of the pointer only before the drag.
+      const got = (await typed()).slice(before.length);
+      assert.doesNotMatch(got, /\x1b\[<(0|2|32);/);
+      if (mac) {
+        const { x, y } = await rows.boundingBox();
+        await click({ x, y: y + 80 });
+        await page.waitForTimeout(200);
+        assert.doesNotMatch(await typed(), /\x1b(\[|O)[A-D]/);
+      }
+      // In a shell a click with Option still moves the cursor.
+      await open(mac);
+      await send("\r\n\r\n12345678 90");
+      await rows.filter({ hasText: "12345678" }).waitFor();
+      const line = await rows
+        .locator("div")
+        .filter({ hasText: "12345678" })
+        .boundingBox();
+      await click(line);
+      await page.waitForFunction(() =>
+        /\x1b(\[|O)D/.test(window.canopyDesk.typed(1)),
+      );
     },
     async "a copy in the find field takes its selected text or the match"() {
       await open();

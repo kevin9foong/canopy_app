@@ -165,7 +165,7 @@ function MoveList({
         </button>
       ))}
       {note && (
-        <p role="none" className="move-note">
+        <p role="none" className="menu-note">
           {note}
         </p>
       )}
@@ -300,6 +300,7 @@ export function PaneMenu({
   zoom,
   canZoom,
   selection,
+  hasMouse,
   rename,
   destinations,
   choose,
@@ -311,6 +312,8 @@ export function PaneMenu({
   canZoom: boolean;
   /** The text that is selected in the pane. */
   selection: () => string;
+  /** The program in the pane gets the mouse, so a drag selects no text. */
+  hasMouse: () => boolean;
   // The tab of the pane can take a name.
   rename?: boolean;
   destinations?: {
@@ -328,9 +331,14 @@ export function PaneMenu({
   const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   // An agent can draw over the selected rows while the menu is open.
   const [copy] = useState(selection);
-  // On macOS the page would have to ask before it reads the clipboard. Paste is
-  // in the menu bar there.
+  const [drags] = useState(hasMouse);
+  // On macOS the page would have to ask before it reads the clipboard. The key
+  // and the menu bar do not ask, so the menu names the key.
   const paste = platform !== "mac";
+  const select =
+    !copy && drags
+      ? `Hold ${paste ? "Shift" : "⌥"} and drag to select text.`
+      : "";
   const listed = destinations && destinations.groups.length > FEW_PLACES;
   const [moving, setMoving] = useState(false);
   const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
@@ -371,7 +379,13 @@ export function PaneMenu({
           Paste <kbd>{hint("terminal.paste")}</kbd>
         </button>
       )}
-      {(copy || paste) && <hr />}
+      {(select || !paste) && (
+        <p role="none" className="menu-note">
+          {select}
+          {!paste && ` ${hint("terminal.paste")} pastes here.`}
+        </p>
+      )}
+      <hr />
       <button
         role="menuitem"
         aria-label="Split right"
@@ -458,7 +472,7 @@ export function PaneMenu({
             </button>
           ))}
           {!listed && destinations.note && (
-            <p role="none" className="move-note">
+            <p role="none" className="menu-note">
               {destinations.note}
             </p>
           )}

@@ -46,6 +46,11 @@ export const rows: Record<string, Row[]> = {
     "terminal.copy",
     "terminal.paste",
     "terminal.select-all",
+    {
+      label: "Select while a program has the mouse",
+      mac: "⌥ and drag",
+      other: "Shift and drag",
+    },
     "terminal.clear",
     "terminal.scroll-top",
     "terminal.scroll-bottom",

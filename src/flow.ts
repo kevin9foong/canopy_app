@@ -28,6 +28,7 @@ const phases: Record<string, Phase> = {
   failed: "needs",
   interrupted: "needs",
   review: "needs",
+  missed: "needs",
   running: "running",
   queued: "next",
   done: "done",
@@ -234,4 +235,70 @@ export function followers(id: number, cards: CardV1[]): Set<number> {
       if (before(card.draft).includes(next)) found.add(card.id);
   found.delete(id);
   return found;
+}
+
+/** What the page says about the tasks that waited when Canopy closed. */
+export function missedWords(
+  missed: Step[],
+  all: Map<number, Step>,
+  /** The project of the page. */
+  project: string,
+  now: number,
+) {
+  const one = missed.length === 1;
+  const [they, wait] = one ? ["It", "waits"] : ["They", "wait"];
+  const homes = new Set(missed.map((step) => step.card.draft.project));
+  const [home] = homes;
+  const where =
+    homes.size > 1
+      ? ` in ${homes.size} projects`
+      : home !== project
+        ? ` in ${home || "No project"}`
+        : "";
+  const name = one
+    ? quote(missed[0].card.draft.title)
+    : `${missed.length} tasks`;
+  const at = (step: Step) => Number(step.activity!.started);
+  const due = missed.filter((step) => at(step) <= now);
+  const ahead = [...new Set(missed.map(at).filter((time) => time > now))];
+  const sources = (step: Step) =>
+    before(step.card.draft).flatMap((id) => all.get(id) ?? []);
+  // Nothing runs these by themselves either.
+  const first = new Set(
+    missed
+      .flatMap(sources)
+      .filter(
+        (s) => ["needs", "idle"].includes(s.phase) && !missed.includes(s),
+      ),
+  );
+  const [other] = first;
+  const free = missed.some((step) =>
+    sources(step).every((s) => s.phase === "done"),
+  );
+  // The others can start before those are done.
+  const those = free ? "Some wait" : `${they} ${wait}`;
+  const so = (what: string) =>
+    free ? `so check ${what} too` : `so start with ${what}`;
+  const time = !ahead.length
+    ? !first.size &&
+      due.some(at) &&
+      `${one ? "Its" : "Their"} start time has passed.`
+    : due.length
+      ? `${due.length} can start now, and the others keep their start time.`
+      : ahead.length > 1
+        ? "They keep their start times."
+        : `${they} can still start at ${clock(ahead[0])}.`;
+  const check =
+    first.size > 0 &&
+    (first.size > 1
+      ? `${those} for ${first.size} other tasks, ${so("those")}.`
+      : `${those} for ${quote(other.card.draft.title)}, ${so("that one")}.`);
+  return {
+    what: `${name}${where} did not run, because Canopy closed.`,
+    then: [time, check].filter(Boolean).join(" "),
+    /** Some start as soon as the person puts them back, and none starts later. */
+    starts: !ahead.length && free,
+    /** Another start time makes a difference. */
+    due: due.length > 0,
+  };
 }

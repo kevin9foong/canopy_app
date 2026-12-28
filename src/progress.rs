@@ -65,6 +65,7 @@ fn status(db: &Store, id: Id, result: Option<&Status>, active: bool) -> Result<&
         None => "running",
     })
 }
+const MISSED: &str = "Canopy closed before this ran";
 /// The first line that says something, without the marks of a heading or list.
 fn first_line(text: &str) -> String {
     text.lines()
@@ -186,6 +187,8 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         }
         if let Some(at) = now.waiting.remove(&task) {
             (state, summary, started) = ("queued", String::new(), at);
+        } else if let Some(at) = now.missed.remove(&task) {
+            (state, summary, started) = ("missed", MISSED.into(), at);
         } else if now.live.remove(&task) && !live {
             (state, summary) = ("queued", String::new());
         }
@@ -203,6 +206,10 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         .waiting
         .into_iter()
         .map(|(id, at)| (id, "queued", String::new(), at));
+    let missed = now
+        .missed
+        .into_iter()
+        .map(|(id, at)| (id, "missed", MISSED.into(), at));
     let starting = now
         .live
         .into_iter()
@@ -211,7 +218,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         .problems
         .into_iter()
         .map(|(id, why)| (id, "failed", why, 0));
-    for (id, state, summary, at) in waiting.chain(starting).chain(failed) {
+    for (id, state, summary, at) in waiting.chain(missed).chain(starting).chain(failed) {
         activity.push(ActivityV1 {
             id: id.try_into()?,
             status: state.into(),

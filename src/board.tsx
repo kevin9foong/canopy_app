@@ -18,8 +18,10 @@ import {
   type Flow,
   type Phase,
   type Step,
+  missedWords,
 } from "./flow";
 import { FlowChart, PhaseIcon } from "./flow-chart";
+import { SureButton } from "./sure-button";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
@@ -199,6 +201,47 @@ function RunLater({ start }: { start: (at: number) => void }) {
   );
 }
 
+/** The tasks of every project that waited when Canopy closed. Nothing runs them
+ * by itself, so this says what happens before the person puts them back. */
+function Missed({
+  words,
+  count,
+  first,
+  putBack,
+  drop,
+}: {
+  words: ReturnType<typeof missedWords>;
+  count: number;
+  /** It is the next step. Otherwise the open task or form has that. */
+  first: boolean;
+  putBack: (at?: number) => void;
+  drop: () => void;
+}) {
+  return (
+    <div className="board-missed" role="status">
+      <p>
+        <strong>{words.what}</strong> {words.then}
+      </p>
+      <div className={words.due ? "run-group" : undefined}>
+        <button
+          className={first ? "primary" : undefined}
+          onClick={() => putBack()}
+        >
+          {words.starts ? "Run now" : "Put back in the queue"}
+        </button>
+        {words.due && <RunLater start={putBack} />}
+      </div>
+      {/* The start times of them all go with it. */}
+      <SureButton
+        label={count > 1 ? "Don’t run them" : "Don’t run"}
+        sureLabel={`Don’t run ${count} tasks`}
+        loses={() => count > 1}
+        act={drop}
+      />
+    </div>
+  );
+}
+
 /** It cannot be undone, so it takes two presses. */
 function RemoveButton({
   count = 1,
@@ -313,7 +356,16 @@ export function Board({
   )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
+  const missed = [...all.values()].filter(
+    (s) => s.activity?.status === "missed",
+  );
   const step = selected === undefined ? undefined : all.get(selected);
+  // One button is filled. A form has its own, and so has a task that needs the
+  // person or did not start, but not one that waited with the others.
+  const offer =
+    !edit &&
+    (step?.activity?.status === "missed" ||
+      !["needs", "idle"].includes(step?.phase ?? ""));
 
   const refresh = useCallback(async () => {
     if (!progress) return;
@@ -530,7 +582,7 @@ export function Board({
     const attemptId = item?.attempt;
     const again = (label: string) => (
       <button
-        className="primary"
+        className={item?.status === "missed" ? undefined : "primary"}
         onClick={() =>
           void act(async () => {
             if (item?.status === "review" && attemptId)
@@ -557,8 +609,11 @@ export function Board({
       <>
         {phase === "needs" && (
           <>
-            {again("Run again")}
-            {attemptId && item?.status !== "review" && (
+            {again(item?.status === "missed" ? "Run" : "Run again")}
+            {item?.status === "missed" && (
+              <button onClick={() => void stop([id])}>Don’t run</button>
+            )}
+            {attemptId && !["review", "missed"].includes(item!.status) && (
               <button
                 title="Go on with the next tasks"
                 onClick={() =>
@@ -706,7 +761,7 @@ export function Board({
         {idle.length > 0 && queue && (
           <div className="run-group">
             <button
-              className="primary"
+              className={missed.length ? undefined : "primary"}
               onClick={() => void run(idle.map((s) => s.card.id))}
             >
               {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
@@ -722,7 +777,7 @@ export function Board({
           </div>
         )}
         <button
-          className={idle.length ? undefined : "primary"}
+          className={idle.length || missed.length ? undefined : "primary"}
           aria-keyshortcuts="N"
           title="New task (N)"
           disabled={!cards}
@@ -731,6 +786,19 @@ export function Board({
           New task
         </button>
       </header>
+      {missed.length > 0 && queue && (
+        <Missed
+          words={missedWords(missed, all, project, now)}
+          count={missed.length}
+          first={offer}
+          putBack={(at) =>
+            void act(() =>
+              queue({ kind: "putBack", at: at ? String(at) : null }),
+            )
+          }
+          drop={() => void stop(missed.map((s) => s.card.id))}
+        />
+      )}
       <div
         className="board-main"
         style={{ "--side-width": side.width + "px" } as React.CSSProperties}
@@ -939,7 +1007,7 @@ export function TasksButton({
   }, [progress, watching]);
   const count = (list: string[]) =>
     activity.filter((item) => list.includes(item.status)).length;
-  const needs = count(["waiting", "failed", "interrupted", "review"]);
+  const needs = count(["waiting", "failed", "interrupted", "review", "missed"]);
   const running = count(["running"]);
   const note = needs
     ? `${needs} ${needs === 1 ? "needs" : "need"} you`

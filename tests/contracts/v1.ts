@@ -72,7 +72,8 @@ export type BoardActionV1 =
   | { kind: "remove"; id: number };
 export type QueueActionV1 =
   | { kind: "run"; ids: Array<number>; at: string | null }
-  | { kind: "stop"; ids: Array<number> };
+  | { kind: "stop"; ids: Array<number> }
+  | { kind: "putBack"; at: string | null };
 export type ProgressActionV1 =
   { kind: "list" } | { kind: "details"; id: number };
 export type OutputV1 = { name: string; text: string };

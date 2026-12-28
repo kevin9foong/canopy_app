@@ -197,7 +197,7 @@
   position: relative;
   display: flex;
 }
-.task-board .run-group > .primary {
+.task-board .run-group > button {
   border-radius: var(--r-control) 0 0 var(--r-control);
 }
 .task-board .run-later > .icon {
@@ -205,9 +205,11 @@
   place-content: center;
   height: 100%;
   padding: 0 7px;
-  border-color: var(--accent);
   border-left: 0;
   border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.task-board .primary + .run-later > .icon {
+  border-color: var(--accent);
   color: var(--accent);
 }
 .task-board .run-later .phase {
@@ -304,6 +306,25 @@
   display: grid;
   justify-items: start;
   gap: 12px;
+}
+.board-missed {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px var(--gutter);
+  border-bottom: 1px solid var(--edge);
+  background: var(--needs-fill);
+  line-height: 1.45;
+}
+.board-missed p {
+  flex: 1 1 280px;
+  overflow-wrap: anywhere;
+}
+.board-missed strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 .board-unsaved {
   display: flex;

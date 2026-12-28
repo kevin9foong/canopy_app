@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  clock,
+  flows,
+  followers,
+  missedWords,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +128,64 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+test("tasks that waited when Canopy closed say when they would start", () => {
+  const words = (cards: CardV1[], activity: ActivityV1[], project = "") => {
+    const all = steps(cards, activity, new Set(), 100);
+    const missed = [...all.values()].filter(
+      (step) => step.activity?.status === "missed",
+    );
+    return missedWords(missed, all, project, 100);
+  };
+  const missed = (id: number, at = "0") => did(id, "missed", at);
+  // The time of each task, and what can start at once.
+  expect(words([card(1)], [missed(1)])).toEqual({
+    what: "“T1” did not run, because Canopy closed.",
+    then: "",
+    starts: true,
+    due: true,
+  });
+  expect(words([card(1)], [missed(1, "50")]).then).toBe(
+    "Its start time has passed.",
+  );
+  const chain = [card(1), card(2, [1])];
+  expect(words(chain, [missed(1, "500"), missed(2, "500")])).toEqual({
+    what: "2 tasks did not run, because Canopy closed.",
+    then: `They can still start at ${clock(500)}.`,
+    starts: false,
+    due: false,
+  });
+  expect(words(chain, [missed(1, "500"), missed(2, "600")]).then).toBe(
+    "They keep their start times.",
+  );
+  expect(words(chain, [missed(1), missed(2, "600")])).toMatchObject({
+    then: "1 can start now, and the others keep their start time.",
+    starts: false,
+    due: true,
+  });
+  // A task before them that nothing runs either.
+  expect(words(chain, [did(1, "review"), missed(2, "50")])).toMatchObject({
+    then: "It waits for “T1”, so start with that one.",
+    starts: false,
+  });
+  expect(
+    words([...chain, card(3)], [did(1, "review"), missed(2), missed(3)]),
+  ).toMatchObject({
+    then: "Some wait for “T1”, so check that one too.",
+    starts: true,
+  });
+  expect(words(chain, [did(1, "done"), missed(2)])).toMatchObject({
+    then: "",
+    starts: true,
+  });
+  // The page shows one project, and the queue has them all.
+  const other = card(3);
+  other.draft.project = "Notes";
+  expect(words([other], [missed(3)]).what).toBe(
+    "“T3” in Notes did not run, because Canopy closed.",
+  );
+  expect(words([card(1), other], [missed(1), missed(3)]).what).toBe(
+    "2 tasks in 2 projects did not run, because Canopy closed.",
+  );
 });

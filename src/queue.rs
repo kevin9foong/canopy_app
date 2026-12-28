@@ -25,6 +25,9 @@ pub enum QueueActionV1 {
     Run { ids: Vec<u32>, at: Option<String> },
     /// Take tasks out of the queue and stop the ones that run.
     Stop { ids: Vec<u32> },
+    /// Put the tasks that never ran because Canopy closed back in the queue, in
+    /// their old order. Each keeps its start time, and none starts before `at`.
+    PutBack { at: Option<String> },
 }
 
 struct Live {
@@ -37,16 +40,45 @@ struct Live {
 struct Work {
     waiting: Vec<(Id, i64)>,
     live: BTreeMap<Id, Live>,
+    /// The tasks that waited when Canopy closed, in order, each with its start
+    /// time. The person says whether they still run.
+    missed: Vec<(Id, i64)>,
+    /// What the file of the queue has now.
+    saved: Vec<(Id, i64)>,
     /// Why a task could not start, until it is asked to run again.
     problems: BTreeMap<Id, String>,
     driver: Option<JoinHandle<()>>,
     driving: bool,
     stopped: bool,
 }
+impl Work {
+    /// Keep what has not run yet, for when Canopy ends before it does. Quit
+    /// empties the queue, and that is no change of plan.
+    fn save(&mut self, db: &Store, path: &Path) {
+        if self.stopped {
+            return;
+        }
+        let starts = |live: &Live| live.run.is_none() && !live.stop.load(Ordering::Acquire);
+        let starting = self.live.iter().filter(|(_, live)| starts(live));
+        let left: Vec<_> = starting
+            .map(|(id, _)| (*id, 0))
+            .chain(self.waiting.iter().chain(&self.missed).copied())
+            .collect();
+        if left == self.saved {
+            return;
+        }
+        match crate::saved_queue::save(path, db, &left) {
+            Ok(()) => self.saved = left,
+            // The tasks run all the same. The next change tries again.
+            Err(error) => eprintln!("The queue was not saved: {error:#}"),
+        }
+    }
+}
 /// What the page shows about tasks that wait or run now.
 #[derive(Default)]
 pub struct Now {
     pub waiting: BTreeMap<Id, i64>,
+    pub missed: BTreeMap<Id, i64>,
     pub live: BTreeSet<Id>,
     pub runs: BTreeSet<Id>,
     pub problems: BTreeMap<Id, String>,
@@ -154,6 +186,38 @@ fn ready(
         .folder_free(&folder, agent)?
         .then_some((selection, folder.into())))
 }
+/// Put back what waited in the chains of these tasks when Canopy closed, and
+/// starts no sooner than `at`. The person goes on with those chains. The others
+/// keep their offer.
+fn go_on(db: &Store, work: &mut Work, tasks: &[Id], at: i64) -> Result<()> {
+    if work.missed.is_empty() {
+        return Ok(());
+    }
+    let board = db.board_tasks()?;
+    let here: BTreeSet<_> = board.iter().map(|(key, _)| key.task).collect();
+    let mut chains: BTreeSet<_> = tasks.iter().copied().collect();
+    loop {
+        let known = chains.len();
+        for (key, task) in &board {
+            let mut near = task.prerequisites();
+            near.retain(|id| here.contains(id));
+            near.insert(key.task);
+            if !near.is_disjoint(&chains) {
+                chains.extend(near);
+            }
+        }
+        if chains.len() == known {
+            break;
+        }
+    }
+    let (back, left): (Vec<_>, Vec<_>) = std::mem::take(&mut work.missed)
+        .into_iter()
+        .partition(|(id, _)| chains.contains(id));
+    work.missed = left;
+    let back = back.into_iter().map(|(id, own)| (id, own.max(at)));
+    work.waiting.extend(back);
+    Ok(())
+}
 fn head(db: &Store, task: Id) -> Result<Key> {
     let board = db.board()?;
     let key = board.into_iter().find(|key| key.task == task);
@@ -255,6 +319,11 @@ fn drive(db: &mut Store, path: &Path, run: Id, cancel: &AtomicBool) -> Result<()
         }
         loop {
             if cancel.load(Ordering::Acquire) {
+                // Each worker writes down how its task ended. A run that is
+                // cancelled first can refuse that, and the task looks lost.
+                for _ in 0..running {
+                    let _ = receiver.recv();
+                }
                 db.cancel(run, now())?;
                 return Ok(());
             }
@@ -387,6 +456,7 @@ fn dispatch(shared: Shared, path: PathBuf) {
                     let (shared, path) = (shared.clone(), path.clone());
                     thread::spawn(move || work_on(shared, path, task, selection, stop));
                 }
+                work.save(&db, &path);
             }
             Err(error) => {
                 for (task, _) in std::mem::take(&mut work.waiting) {
@@ -415,6 +485,11 @@ impl Runner {
         if !*init {
             db.recover(now())?;
             *init = true;
+            let missed = crate::saved_queue::load(path, &db);
+            let mut work = self.work.0.lock().unwrap();
+            work.saved = missed.clone();
+            work.missed = missed;
+            drop(work);
             // An image that stays by mistake does no harm.
             if let Some(profile) = path.parent() {
                 let _ = crate::task_images::sweep(profile, &db);
@@ -427,6 +502,7 @@ impl Runner {
         let mut work = self.work.0.lock().unwrap();
         ensure!(!work.live.contains_key(&task), "Stop the task first");
         work.waiting.retain(|(id, _)| *id != task);
+        work.missed.retain(|(id, _)| *id != task);
         work.problems.remove(&task);
         Ok(())
     }
@@ -434,6 +510,7 @@ impl Runner {
         let work = self.work.0.lock().unwrap();
         Now {
             waiting: work.waiting.iter().copied().collect(),
+            missed: work.missed.iter().copied().collect(),
             live: work.live.keys().copied().collect(),
             runs: work.live.values().filter_map(|live| live.run).collect(),
             problems: work.problems.clone(),
@@ -516,7 +593,9 @@ impl Runner {
                         db.task(head(&db, id)?)?.title
                     );
                 }
-                for id in ids.into_iter().map(Id::from) {
+                let ids: Vec<_> = ids.into_iter().map(Id::from).collect();
+                work.missed.retain(|(task, _)| !ids.contains(task));
+                for &id in &ids {
                     if work.live.contains_key(&id) {
                         continue;
                     }
@@ -526,6 +605,8 @@ impl Runner {
                         None => work.waiting.push((id, at)),
                     }
                 }
+                go_on(&db, &mut work, &ids, at)?;
+                work.save(&db, &path);
                 drop(work);
                 self.wake(&path);
             }
@@ -533,21 +614,36 @@ impl Runner {
                 let mut work = self.work.0.lock().unwrap();
                 for id in ids.into_iter().map(Id::from) {
                     work.waiting.retain(|(task, _)| *task != id);
+                    work.missed.retain(|(task, _)| *task != id);
                     if let Some(live) = work.live.get(&id) {
                         live.stop.store(true, Ordering::Release);
                     }
                 }
+                work.save(&db, &path);
                 self.work.1.notify_all();
+            }
+            // A task that cannot run any more says so by itself, and does not
+            // hold back the others.
+            QueueActionV1::PutBack { at } => {
+                let at = at.map_or(Ok(0), |at| at.parse())?;
+                let mut work = self.work.0.lock().unwrap();
+                ensure!(!work.stopped, "Canopy is closing");
+                let missed = std::mem::take(&mut work.missed);
+                let missed = missed.into_iter().map(|(id, own)| (id, own.max(at)));
+                work.waiting.extend(missed);
+                work.save(&db, &path);
+                drop(work);
+                self.wake(&path);
             }
         }
         Ok(())
     }
 
     /// The person finished the work, or accepts it as it is. The tasks after
-    /// this one can start.
+    /// this one can start, also those that Canopy closed before.
     pub(crate) fn accept(&self, path: &Path, task: Id) -> Result<()> {
         let mut db = self.open(path)?;
-        let work = self.work.0.lock().unwrap();
+        let mut work = self.work.0.lock().unwrap();
         ensure!(!work.live.contains_key(&task), "The task still runs");
         let key = head(&db, task)?;
         let body = db.task(key)?;
@@ -571,8 +667,10 @@ impl Runner {
         outcome.evidence = vec!["Marked as done by you".into()];
         outcome.checks = body.checks.into_iter().map(|c| (c, true)).collect();
         db.finish(id, outcome)?;
+        work.problems.remove(&task);
+        go_on(&db, &mut work, &[task], 0)?;
+        work.save(&db, path);
         drop(work);
-        self.work.0.lock().unwrap().problems.remove(&task);
         self.wake(path);
         Ok(())
     }
@@ -1099,5 +1197,232 @@ fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
     page.settle()?;
     page.run(&[last], None)?;
     assert_eq!(page.settle()?, states(&[(1, "done"), (3, "failed")]));
+    Ok(())
+}
+
+#[cfg(test)]
+impl Page {
+    /// Another start of Canopy, on the same profile.
+    fn restart(&mut self) {
+        self.runner = Runner::default();
+    }
+    /// When a task of the page may start.
+    fn starts(&self, id: Id) -> Result<String> {
+        let list = crate::progress::ProgressActionV1::List;
+        let list = serde_json::to_value(self.runner.progress(self.path.clone(), list)?)?;
+        let rows = list["activity"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["id"] == id).context("No row")?;
+        Ok(row["started"].as_str().unwrap().to_owned())
+    }
+    fn put_back(&self, at: Option<i64>) -> Result<()> {
+        let at = at.map(|at| at.to_string());
+        self.runner
+            .request(self.path.clone(), QueueActionV1::PutBack { at })
+    }
+}
+
+#[cfg(test)]
+const KILLED: &str = "QUEUE_TEST_FOLDER";
+/// The process that the next test kills. It does nothing by itself.
+#[test]
+fn a_process_with_a_queue_that_is_killed() -> Result<()> {
+    let Some(dir) = std::env::var_os(KILLED).map(PathBuf::from) else {
+        return Ok(());
+    };
+    let page = Page {
+        path: dir.join("tasks.sqlite"),
+        runner: Runner::default(),
+        dir,
+    };
+    let failed = page.add("cd ready", &[])?;
+    let next = page.add("echo next>>trace", &[failed])?;
+    let last = page.add("echo last>>trace", &[next])?;
+    let later = page.add("echo later", &[])?;
+    page.run(&[later], Some(4_000_000_000_000))?;
+    page.run(&[failed, next, last], None)?;
+    while page.states()?.get(&1).is_none_or(|s| s != "failed") {
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::fs::write(page.dir.join("queued"), "")?;
+    loop {
+        thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+#[test]
+fn tasks_that_waited_when_canopy_was_killed_wait_for_the_person() -> Result<()> {
+    let mut page = Page::new("killed")?;
+    let mut canopy = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "queue::a_process_with_a_queue_that_is_killed"])
+        .env(KILLED, &page.dir)
+        .spawn()?;
+    for _ in 0..600 {
+        if page.dir.join("queued").exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    canopy.kill()?;
+    canopy.wait()?;
+    assert!(page.dir.join("queued").exists());
+
+    // Nothing starts by itself. A chain goes on when the person runs the task
+    // that it stopped at, and the others still wait for the person.
+    let missed = ["missed"; 3];
+    let all =
+        |first, rest: [&str; 3]| states(&[(1, first), (2, rest[0]), (3, rest[1]), (4, rest[2])]);
+    assert_eq!(page.settle()?, all("failed", missed));
+    assert!(!page.dir.join("trace").exists());
+    std::fs::create_dir(page.dir.join("ready"))?;
+    page.run(&[1], None)?;
+    assert_eq!(page.settle()?, all("done", ["done", "done", "missed"]));
+
+    page.put_back(None)?;
+    for _ in 0..200 {
+        if page.states()?[&3] == "done" {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let left = states(&[(1, "done"), (2, "done"), (3, "done"), (4, "queued")]);
+    assert_eq!(page.states()?, left);
+    assert_eq!(page.starts(4)?, "4000000000000");
+    let trace = std::fs::read_to_string(page.dir.join("trace"))?;
+    let trace: Vec<_> = trace.lines().map(str::trim).collect();
+    assert_eq!(trace, ["next", "last"]);
+
+    // Quit keeps the plan as well. The person can say no, for good.
+    page.runner.shutdown();
+    page.restart();
+    assert_eq!(page.states()?[&4], "missed");
+    page.put_back(Some(4_000_000_000_001))?;
+    assert_eq!(page.starts(4)?, "4000000000001");
+    page.runner.shutdown();
+    page.restart();
+    assert_eq!(page.states()?[&4], "missed");
+    page.runner
+        .request(page.path.clone(), QueueActionV1::Stop { ids: vec![4] })?;
+    page.restart();
+    assert!(!page.states()?.contains_key(&4));
+    Ok(())
+}
+
+// One chain has two starts, and another has a start time of its own.
+#[cfg(unix)]
+#[test]
+fn a_task_that_was_cut_off_takes_its_chain_along() -> Result<()> {
+    let mut page = Page::new("along")?;
+    let cut = page.add("echo cut", &[])?;
+    let beside = page.add("echo beside", &[])?;
+    let next = page.add("echo next", &[cut, beside])?;
+    let other = page.add("echo other", &[])?;
+    let after = page.add("echo after", &[other])?;
+    let waited: Vec<_> = [beside, next, other, after]
+        .into_iter()
+        .map(|id| (id, 1))
+        .collect();
+    page.crash(cut)?;
+    let mut db = page.runner.open(&page.path)?;
+    crate::saved_queue::save(&page.path, &db, &waited)?;
+    page.restart();
+    assert_eq!(page.settle()?[&1], "review");
+    let last = db.attempt_ids(cut)?[0];
+    db.confirm_interrupted(last, now())?;
+
+    page.runner.accept(&page.path, cut)?;
+    let ended = states(&[
+        (1, "done"),
+        (2, "done"),
+        (3, "done"),
+        (4, "missed"),
+        (5, "missed"),
+    ]);
+    assert_eq!(page.settle()?, ended);
+    // The file does not offer them again.
+    page.runner.shutdown();
+    page.restart();
+    assert_eq!(page.settle()?, ended);
+    Ok(())
+}
+
+#[test]
+fn a_saved_queue_offers_only_what_never_ran() -> Result<()> {
+    let mut page = Page::new("offer")?;
+    let ids: Vec<_> = ["ran", "claimed", "removed", "waited"]
+        .into_iter()
+        .map(|name| page.add(&format!("echo {name}"), &[]))
+        .collect::<Result<_>>()?;
+    let mut db = page.runner.open(&page.path)?;
+    let waited: Vec<_> = ids.iter().map(|id| (*id, 1)).collect();
+    crate::saved_queue::save(&page.path, &db, &waited)?;
+    let file = page.dir.join("queue.json");
+    let saved = std::fs::read(&file)?;
+    // An older Canopy, which leaves the file as it is, runs one and removes
+    // one. The computer stops before another one gets its command.
+    page.run(&ids[..1], None)?;
+    page.settle()?;
+    let run = db.start_selected(Selection::new(vec![head(&db, ids[1])?]))?;
+    db.claim_next(run, now())?.context("Not claimed")?;
+    db.remove(ids[2])?;
+    std::fs::write(&file, saved)?;
+    page.restart();
+    let offer = states(&[(1, "done"), (2, "missed"), (4, "missed")]);
+    assert_eq!(page.states()?, offer);
+
+    // The tasks are in the database, so a damaged file takes none of them.
+    for damage in ["", "{", "[]", r#"{"tasks":[{"task":"x"}]}"#] {
+        std::fs::write(&file, damage)?;
+        page.restart();
+        assert_eq!(page.states()?, states(&[(1, "done"), (2, "cancelled")]));
+        assert_eq!(page.board(crate::board::BoardActionV1::List)?.len(), 3);
+    }
+    Ok(())
+}
+
+// The end of a run and the stop of it meet at the database, which something
+// else holds for a moment.
+#[cfg(unix)]
+#[test]
+fn a_task_that_is_stopped_does_not_look_lost() -> Result<()> {
+    let mut page = Page::new("stopped")?;
+    let mut ids = vec![];
+    for name in ["a", "b", "c", "d"] {
+        let cwd = page.dir.join(name);
+        std::fs::create_dir(&cwd)?;
+        let mut task = canopy_scheduler::Task::new(name, "touch started; sleep 60");
+        task.cwd = cwd.to_string_lossy().into_owned();
+        ids.push(page.runner.open(&page.path)?.create(task)?.task);
+    }
+    for _ in 0..3 {
+        page.run(&ids, None)?;
+        for name in ["a", "b", "c", "d"] {
+            let started = page.dir.join(name).join("started");
+            for _ in 0..200 {
+                if started.exists() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(50));
+            }
+            std::fs::remove_file(started)?;
+        }
+        let mut db = Store::open(&page.path)?;
+        let (held, holds) = std::sync::mpsc::channel();
+        thread::scope(|scope| -> Result<()> {
+            // The clock of a send is read while the database is held.
+            let hold = scope.spawn(move || {
+                db.begin_send_at(0, || {
+                    let _ = held.send(());
+                    thread::sleep(std::time::Duration::from_millis(600));
+                    now()
+                })
+            });
+            holds.recv()?;
+            page.runner.shutdown();
+            hold.join().unwrap()?;
+            Ok(())
+        })?;
+        page.restart();
+        let stopped = states(&[1, 2, 3, 4].map(|id| (id, "cancelled")));
+        assert_eq!(page.states()?, stopped);
+    }
     Ok(())
 }

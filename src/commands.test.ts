@@ -322,6 +322,10 @@ test("nothing matches while an input method is composing", () => {
   ).toBeUndefined();
 });
 
+test("the key that goes on to the tasks says so in the list", () => {
+  expect(commands["pane.attention"].label).toMatch(/agent or task/);
+});
+
 test("labels read the way each platform writes shortcuts", () => {
   const label = (id: CommandId, platform: Platform) =>
     shortcutLabel(id, platform, defaults);

@@ -79,7 +79,7 @@ const specs = {
     shared: ["Ctrl+PageDown", "Ctrl+Tab"],
   },
   "pane.attention": {
-    label: "Next agent that waits or is done",
+    label: "Next agent or task that waits or is done",
     group: "Workspace",
     mac: ["Cmd+Shift+U"],
     other: ["Ctrl+Shift+U"],

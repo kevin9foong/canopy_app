@@ -93,7 +93,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Close window | ⇧⌘W |
 | Previous tab | ⇧⌘[ |
 | Next tab | ⇧⌘] |
-| Next agent that waits or is done | ⇧⌘U |
+| Next agent or task that waits or is done | ⇧⌘U |
 | Move tab back | ⌃⇧Page Up |
 | Move tab forward | ⌃⇧Page Down |
 | Go to tab 1 to 8 | ⌘1 – ⌘8 |

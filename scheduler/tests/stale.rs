@@ -8,7 +8,7 @@ fn succeed(s: &mut Store, id: Id, now: i64) -> Result<()> {
 }
 
 #[test]
-fn newer_success_marks_consumers_stale_without_rewriting_or_rerunning() -> Result<()> {
+fn a_newer_success_leaves_the_results_that_used_the_old_one() -> Result<()> {
     let mut s = Store::open(":memory:")?;
     let a = s.create(Task::new("a", "draft"))?;
     let mut t = Task::new("b", "critique");
@@ -27,10 +27,13 @@ fn newer_success_marks_consumers_stale_without_rewriting_or_rerunning() -> Resul
     let fresh = s.start_selected(Selection::new(vec![a]))?;
     let (new, _) = s.claim_next(fresh, 5)?.unwrap();
     succeed(&mut s, new, 6)?;
-    assert!(s.is_stale(consumer)?);
-    assert_eq!(s.plan(run, 7)?.blocked[&c.task], Block::Stale);
-    assert!(s.claim_next(run, 7)?.is_none());
+    assert!(!s.is_stale(consumer)?);
     assert_eq!(s.outcome(consumer)?, old);
+    // It keeps what it used, and the task after it can start.
+    assert_eq!(s.predecessor(consumer, a.task)?, first);
+    assert_eq!(s.claim_next(run, 7)?.unwrap().1.key, c);
+    s.edit(b, Task::new("b", "other words"))?;
+    assert!(s.is_stale(consumer)?);
     Ok(())
 }
 
@@ -55,7 +58,7 @@ fn nested_writers_remain_exclusive_through_uncertain_send() -> Result<()> {
 }
 
 #[test]
-fn stale_grandparent_retires_unsent_descendant() -> Result<()> {
+fn a_change_further_back_does_not_hold_a_task() -> Result<()> {
     let mut s = Store::open(":memory:")?;
     let a = s.create(Task::new("a", "original"))?;
     let mut t = Task::new("b", "middle");
@@ -71,7 +74,6 @@ fn stale_grandparent_retires_unsent_descendant() -> Result<()> {
     }
     let (last, _) = s.claim_next(run, 5)?.unwrap();
     s.edit(a, Task::new("a", "changed"))?;
-    assert!(!s.begin_send(last, 6)?);
-    assert!(s.pending()?.is_empty());
+    assert!(s.begin_send(last, 6)?);
     Ok(())
 }

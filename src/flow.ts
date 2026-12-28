@@ -196,6 +196,12 @@ export function clock(ms: number) {
   });
 }
 
+/** A time that has passed, with its day unless that is today. */
+export const moment = (ms: number, now: number) =>
+  new Date(ms).toDateString() === new Date(now).toDateString()
+    ? clock(ms)
+    : `${new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" })}, ${clock(ms)}`;
+
 /** When a task starts, which is at most a day ahead. */
 export const startTime = (ms: number, now: number) =>
   (new Date(ms).getDate() === new Date(now).getDate() ? "" : "tomorrow ") +
@@ -551,7 +557,11 @@ export function toRun(id: number, all: Map<number, Step>): number[] {
   return [...found].reverse();
 }
 
-/** Another task can still come before this one. */
+/** A new task can go before this one. One that is done must then run again. */
+export const takesBefore = (step?: Step) =>
+  unstarted(step) || step?.phase === "done";
+
+/** It has not run yet, or waits to run again. */
 export const unstarted = (step?: Step) =>
   step?.phase === "idle" || step?.phase === "next";
 
@@ -646,8 +656,7 @@ const after = (id: number, all: Map<number, Step>) =>
     ),
   ].map((after) => all.get(after)!);
 
-/** How many tasks after this one are done. When it runs again, their results
- * no longer count. */
+/** How many tasks after this one are done. */
 export const doneAfter = (id: number, all: Map<number, Step>) =>
   after(id, all).filter((step) => step.phase === "done").length;
 

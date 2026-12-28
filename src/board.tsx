@@ -31,6 +31,7 @@ import {
   steps,
   terminalSteps,
   toRun,
+  takesBefore,
   unstarted,
   type Flow,
   type OpenTerminal,
@@ -46,13 +47,7 @@ import type { ActivityV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { folderLabel } from "./project-ui";
 import { restart } from "./restart";
-import {
-  TaskEditor,
-  alsoAgain,
-  isSaved,
-  nameOf,
-  type Then,
-} from "./task-editor";
+import { TaskEditor, isSaved, nameOf, type Then } from "./task-editor";
 import { taskFailed, whyTask } from "./task-failures";
 import { SideEdge, taskSide, useCovered, useSide } from "./side-edge";
 import { SureButton } from "./sure-button";
@@ -1252,7 +1247,7 @@ export function Board({
       .find((chain) => chain.some((s) => s.card.id === id))!;
   // The task that starts after the new one, until it starts by itself.
   const nextStep = edit?.next === undefined ? undefined : all.get(edit.next);
-  const next = unstarted(nextStep) ? nextStep?.card : undefined;
+  const next = takesBefore(nextStep) ? nextStep?.card : undefined;
   /** Let the chains take turns, or not. What still waits in a run does so too.
    * What runs goes on. */
   function takeTurns(on: boolean) {
@@ -2387,8 +2382,8 @@ export function Board({
               )
             }
             stops={edited?.phase === "running" && !leads(edited)}
-            doneAfter={
-              edited?.phase === "done" ? doneAfter(edited.card.id, all) : 0
+            done={
+              edited?.phase === "done" && doneAfter(edited.card.id, all) > 0
             }
             again={
               !live && (edited?.phase === "needs" || edited?.stopped === true)
@@ -2406,6 +2401,7 @@ export function Board({
             }
             joins={joins}
             next={next}
+            nextDone={nextStep?.phase === "done"}
             beside={beside}
             idOf={(id) => (id < 0 && stepIn(-id)?.card.id) || id}
             cards={nodes.filter(({ id }) => canFollow(id))}
@@ -2497,14 +2493,6 @@ export function Board({
                     {step.phase !== "needs" && (
                       <AddBeside id={step.card.id} all={all} add={add} />
                     )}
-                    {step.phase === "done" &&
-                      !isTerminal(step.card.draft) &&
-                      doneAfter(step.card.id, all) > 0 && (
-                        <small className="panel-quiet">
-                          If it runs again,{" "}
-                          {alsoAgain(doneAfter(step.card.id, all))}.
-                        </small>
-                      )}
                   </>
                 )
               }

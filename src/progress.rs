@@ -1,5 +1,5 @@
 use crate::queue::Now;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use canopy_scheduler::{Dispatch, Id, Status, Store};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -10,6 +10,19 @@ use ts_rs::TS;
 pub enum ProgressActionV1 {
     List,
     Details { id: u32 },
+}
+/// A result that a task before this one passed on.
+#[derive(Serialize, TS)]
+pub struct UsedV1 {
+    task: u32,
+    title: String,
+    /// "output" is the reply of an agent, "stdout" what a command printed.
+    output: String,
+    finished: String,
+    /// When that task gave other words since, or nothing.
+    newer: Option<String>,
+    /// The words that the agent got.
+    text: String,
 }
 #[derive(Serialize, TS)]
 pub struct OutputV1 {
@@ -34,6 +47,8 @@ pub struct AttemptV1 {
     outputs: Vec<OutputV1>,
     artifacts: Vec<String>,
     inputs: Vec<String>,
+    /// What it got from the tasks before it.
+    used: Vec<UsedV1>,
 }
 #[derive(Serialize, TS)]
 pub struct ActivityV1 {
@@ -127,6 +142,7 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
             .into_iter()
             .map(|(k, v)| format!("{k} ← attempt #{v}"))
             .collect(),
+        used: vec![],
         outputs: vec![],
         evidence: vec![],
         checks: vec![],
@@ -155,6 +171,23 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
             .into_iter()
             .map(|(n, v)| format!("{n} · {}", if v { "passed" } else { "failed" }))
             .collect();
+    }
+    for passed in canopy_orchestration::passed_on(db, id).unwrap_or_default() {
+        let source = db.outcome(passed.attempt)?.context("Missing result")?;
+        let newest = db.latest_success(passed.source)?.unwrap_or(passed.attempt);
+        let newest = db.outcome(newest)?.context("Missing result")?;
+        let words = newest.outputs.get(&passed.output);
+        let newer = words.is_some_and(|words| {
+            !words.trim().is_empty() && Some(words) != source.outputs.get(&passed.output)
+        });
+        row.used.push(UsedV1 {
+            newer: newer.then(|| newest.finished_ms.to_string()),
+            task: passed.source.try_into()?,
+            title: passed.title,
+            output: passed.output,
+            finished: source.finished_ms.to_string(),
+            text: passed.text.unwrap_or_default(),
+        });
     }
     let reuse = db.selection(attempt.run)?.reuse;
     if !reuse.is_empty() {
@@ -220,16 +253,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         }
         let mut summary = match state {
             _ if doing.is_some() => doing.unwrap_or_default().1,
-            // A change to this task, or something new in one before it.
-            "stale" | "changed" => {
-                let same = board.contains(&db.attempt(item.attempt)?.key);
-                if same {
-                    "Out of date"
-                } else {
-                    "Changed since it ran"
-                }
-                .into()
-            }
+            "stale" | "changed" => "Edited since it ran".into(),
             "stopped" => "Stopped".into(),
             "running" => String::new(),
             "waiting" => "Wants to run a command".into(),
@@ -314,6 +338,7 @@ fn progress_bindings_match() {
     let mut source = "// Generated from src/progress.rs\n".to_string();
     for decl in [
         ProgressActionV1::decl(),
+        UsedV1::decl(),
         OutputV1::decl(),
         AttemptV1::decl(),
         ActivityV1::decl(),

@@ -301,7 +301,6 @@ impl Store {
                 "INSERT INTO results(attempt, body) VALUES (?, ?)",
                 params![id, to_string(&outcome)?],
             )?;
-            if outcome.status==Status::Succeeded {control::invalidate_reservations(db)?;}
             Ok(())
         })
     }
@@ -318,15 +317,14 @@ impl Store {
 }
 
 fn successful(db: &Connection, source: Id, id: Id) -> Result<(Id, Outcome)> {
-    ensure!(!stale(db, id)?, "Stale predecessor result");
     let (run, body): (Id, String) = db
         .query_row(
             "SELECT a.run,r.body FROM attempts a JOIN results r ON r.attempt=a.id
-         JOIN tasks t ON t.id=a.task AND t.revision=a.revision WHERE a.id=? AND a.task=?",
+         WHERE a.id=? AND a.task=?",
             [id, source],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .context("Missing or stale prerequisite")?;
+        .context("Missing prerequisite")?;
     let result: Outcome = from_str(&body)?;
     result.validate()?;
     ensure!(
@@ -521,46 +519,14 @@ pub(crate) fn occupied(db: &Connection, resource: &str, agent: bool) -> Result<b
     Ok(false)
 }
 
-/// Reconstruct lineage from immutable snapshots. A later verified result or
-/// an edit makes downstream data stale without modifying an existing result.
+/// The task changed after this attempt. What the tasks before it did since does
+/// not matter: a new result can be of use to one task and not to another.
 pub(crate) fn stale(db: &Connection, id: Id) -> Result<bool> {
-    let mut pending = vec![id];
-    let mut visited = BTreeSet::new();
-    while let Some(current) = pending.pop() {
-        if !visited.insert(current) {
-            continue;
-        }
-        let (run, source, body, snapshot, head, revision): (Id, Id, String, String, i64, i64) = db
-            .query_row(
-                "SELECT a.run,a.task,v.body,r.body,t.revision,a.revision FROM attempts a
-            JOIN runs r ON r.id=a.run JOIN tasks t ON t.id=a.task
-            JOIN revisions v ON v.task=a.task AND v.revision=a.revision WHERE a.id=?",
-                [current],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                    ))
-                },
-            )?;
-        if revision!=head || db.prepare_cached("SELECT 1 FROM attempts a JOIN results r ON a.id=r.attempt WHERE a.task=? AND a.id>? AND json_extract(r.body,'$.status')='Succeeded'")?.exists([source,current])? {return Ok(true);}
-        let task: Task = from_str(&body)?;
-        let selection: Selection = from_str(&snapshot)?;
-        for parent in task.prerequisites() {
-            let prior=match selection.reuse.get(&parent){
-               Some(&pin)=>pin,
-               None=>db.query_row("SELECT id FROM attempts WHERE run=? AND task=? AND id<? ORDER BY id DESC LIMIT 1",
-                [run,parent,current],|r|r.get(0))?,
-          };
-            ensure!(prior < current, "Invalid history");
-            pending.push(prior);
-        }
-    }
-    Ok(false)
+    Ok(db.query_row(
+        "SELECT a.revision<>t.revision FROM attempts a JOIN tasks t ON t.id=a.task WHERE a.id=?",
+        [id],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn start_selected(db: &Connection, selection: Selection) -> Result<Id> {

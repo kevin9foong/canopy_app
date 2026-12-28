@@ -12,6 +12,7 @@ import {
   clock,
   holds,
   isTerminal,
+  moment,
   plain,
   reason,
   span,
@@ -123,6 +124,46 @@ function Result({
   );
 }
 
+/** What the agent got from the tasks before it, each on one line that opens to
+ * the exact words. It says when that task has other words since. */
+function Used({
+  attempt,
+  nameOf,
+  now,
+  open,
+}: {
+  attempt: AttemptV1;
+  nameOf: (task: number) => string | undefined;
+  now: number;
+  open: (url: string) => void;
+}) {
+  return attempt.used.map(
+    ({ task, title, output, finished, newer, text }, i) => (
+      <details key={i} className="panel-used">
+        <summary>
+          <span dir="auto">
+            Used the {output === "stdout" ? "output" : "reply"} from{" "}
+            {nameOf(task) ?? title}, {moment(Number(finished), now)}
+          </span>
+          {newer && (
+            <span className="panel-newer">
+              Newer {output === "stdout" ? "output" : "reply"} at{" "}
+              {moment(Number(newer), now)}
+            </span>
+          )}
+        </summary>
+        {output === "stdout" ? (
+          <pre>{text}</pre>
+        ) : (
+          <div className="panel-answer preview-body">
+            <Markdown source={text} onLink={open} />
+          </div>
+        )}
+      </details>
+    ),
+  );
+}
+
 /** One task: what it did, what it was asked, and what a person can do now. */
 export function TaskPanel({
   step,
@@ -159,6 +200,11 @@ export function TaskPanel({
   const [loaded, setLoaded] = useState<{ id: number; history: AttemptV1[] }>();
   const [lost, setLost] = useState<string>();
   const [tries, setTries] = useState(0);
+  // A new reply of a task before this one shows here too.
+  const sources = before(draft)
+    .map((source) => all.get(source)?.activity)
+    .map((item) => `${item?.attempt} ${item?.status}`)
+    .join();
   useEffect(() => {
     if (!request || id < 0) return;
     let live = true;
@@ -173,7 +219,7 @@ export function TaskPanel({
     return () => {
       live = false;
     };
-  }, [request, id, activity?.attempt, activity?.status, tries]);
+  }, [request, id, activity?.attempt, activity?.status, sources, tries]);
   // The button that tried again goes away, and the keyboard with it.
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -278,9 +324,6 @@ export function TaskPanel({
               )}
               {latest && phase !== "next" && <small>{when(latest, now)}</small>}
               {hint && <small>{hint}</small>}
-              {step.line === "Out of date" && (
-                <small>A task before it changed or ran again.</small>
-              )}
               {holds(step) && (
                 <small>
                   Later tasks wait until you{" "}
@@ -342,6 +385,15 @@ export function TaskPanel({
             </pre>
             {readImage && (
               <Thumbnails images={draft.images ?? []} read={readImage} />
+            )}
+            {latest && (
+              <Used
+                key={latest.id}
+                attempt={latest}
+                nameOf={(task) => all.get(task)?.card.draft.title}
+                now={now}
+                open={openLink}
+              />
             )}
           </section>
         )}

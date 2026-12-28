@@ -171,7 +171,7 @@ export async function taskChange(page, origin, capture) {
   await phase(1, "needs");
   await tasks
     .locator('[data-task="1"]')
-    .getByText("Changed since it ran")
+    .getByText("Edited since it ran")
     .waitFor();
   await schema.getByText("An answer to the old prompt").first().waitFor();
   await capture("task-changed-needs-you");
@@ -219,13 +219,36 @@ export async function taskChange(page, origin, capture) {
   await form.getByText("This run ended without your change.").waitFor();
   await button("Save and run", form).click();
   await phase(1, "running");
-  // The tasks after it started with the answer to the old prompt. The last one
-  // waits for them.
-  for (const id of [2, 3]) await finish(id, "done", "Not of use");
+  // The tasks after it started with the answer to the old prompt. They say so,
+  // and keep their results when a new answer comes.
+  await open(2);
+  const old = client.locator(".panel-used");
+  await old.getByText(/^Used the reply from Research the schema, /).waitFor();
+  assert.equal(
+    await old.getByText("An answer to the old prompt").isVisible(),
+    false,
+  );
+  await old.locator("summary").click();
+  await old.getByText("An answer to the old prompt").waitFor();
+  await capture("task-used-reply");
+  // A long reply scrolls in its own place, and does not cover what is under it.
+  const reply = old.locator(".panel-answer");
+  await reply.evaluate((node) => {
+    for (let i = 0; i < 40; i++) node.append(document.createElement("hr"));
+  });
+  const ends = await reply.boundingBox();
+  const details = await client.locator("dl").boundingBox();
+  assert(ends.y + ends.height <= details.y);
+  assert.equal(await old.getByText(/^Newer/).count(), 0);
   await finish(1, "done", "One table.");
-  for (const id of [2, 3]) await phase(id, "needs");
-  await button("Run 2 tasks").click();
-  for (const id of [2, 3]) await phase(id, "running");
+  // The open panel says so at once, and the task stays as it is.
+  await old.getByText(/^Newer reply at \d/).waitFor();
+  await old.locator("summary").click();
+  await capture("task-newer-reply");
+  await old.locator("summary").click();
+  await finish(3, "done", "The page works.");
+  await phase(3, "done");
+  await old.getByText("An answer to the old prompt").waitFor();
 
   // The form for a failed task says why it failed, also when that is long.
   await finish(2, "failed", "No connection to the registry");
@@ -249,15 +272,23 @@ export async function taskChange(page, origin, capture) {
   await phase(2, "running");
   await open(1);
 
-  // A done task says what must run again with it. To save it as it is changes
-  // nothing.
+  // The tasks after a done one stay as they are when it changes. To save it as
+  // it is changes nothing.
   await finish(2, "done", "The client works.");
-  await finish(3, "done", "The page works.");
   await phase(4, "running");
+  // A new run of the task got the new answer. The last task has one of each.
+  await open(2);
+  await old.locator("summary").click();
+  await old.getByText("One table.").waitFor();
+  assert.equal(await old.getByText(/^Newer/).count(), 0);
+  await open(4);
+  const both = panel("Review both").locator(".panel-used");
+  assert.equal(await both.count(), 2);
+  await capture("task-used-replies");
+  await open(1);
+  assert.equal(await schema.locator(".panel-used").count(), 0);
   await finish(4, "done", "No remarks.");
   await phase(4, "done");
-  const also = "the 3 done tasks after it must also run again.";
-  await schema.getByText(also).waitFor();
   await capture("task-done-before-others");
   // One press runs them all again, one after the other.
   await button("Run from here (4)", schema).click();
@@ -270,7 +301,7 @@ export async function taskChange(page, origin, capture) {
   await finish(4, "done", "No remarks.");
   for (const id of [1, 2, 3, 4]) await phase(id, "done");
   await button("Edit", schema).click();
-  await form.getByText(also).waitFor();
+  await form.getByText("The tasks after it stay as they are.").waitFor();
   await capture("task-edit-done");
   await save.click();
   await schema.waitFor();
@@ -279,17 +310,29 @@ export async function taskChange(page, origin, capture) {
   for (const id of [1, 2, 3, 4]) await phase(id, "done");
   await change("Research one schema.");
   await save.click();
-  for (const id of [1, 2, 3, 4]) await phase(id, "idle");
+  await phase(1, "idle");
+  for (const id of [2, 3, 4]) await phase(id, "done");
   // Only the task that the person changed says so.
   const says = (id, words) =>
     tasks.locator(`[data-task="${id}"]`).getByText(words).waitFor();
-  await says(1, "Changed since it ran");
-  for (const id of [2, 3, 4]) await says(id, "Out of date");
-  await capture("task-out-of-date");
-  await open(4);
-  await panel("Review both")
-    .getByText("A task before it changed or ran again.")
-    .waitFor();
+  await says(1, "Edited since it ran");
+  assert.equal(await tasks.getByText("Out of date").count(), 0);
+  await capture("task-changed-alone");
+  // A new task can go between two that are done. Only the one after it must
+  // run again.
+  await button(
+    "Add a task between “Build the client” and “Review both”",
+  ).click();
+  const fresh = panel("New task");
+  await fresh.getByText("“Review both” is done. It must run again").waitFor();
+  await capture("task-between-done");
+  await fresh.locator("textarea").fill("Check the client");
+  await fresh.getByRole("button", { name: /^Save task/ }).click();
+  await panel("Check the client").waitFor();
+  await phase(4, "idle");
+  await says(4, "Edited since it ran");
+  for (const id of [2, 3]) await phase(id, "done");
+  await capture("task-between-done-saved");
   await open(1);
   // One press also runs a task that is done, with its change.
   await change("Research this schema.");

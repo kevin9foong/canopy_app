@@ -133,9 +133,9 @@ export async function taskReasons(page, origin, capture) {
   assert.equal(await state.getByText("took under a minute").count(), 0);
   assert.equal(await output.count(), 0);
   await page.evaluate(() => (window.agents.unreadable = false));
-  await finish(5, "stale", "Changed since it ran");
-  await button("Run the linter, changed since it ran").waitFor();
-  await says("Run the linter", "Changed since it ran");
+  await finish(5, "stale", "Edited since it ran");
+  await button("Run the linter, edited since it ran").waitFor();
+  await says("Run the linter", "Edited since it ran");
 
   // The work of a run that Canopy lost can be complete. The person says so,
   // and the next tasks start. Those words do not look like a problem.

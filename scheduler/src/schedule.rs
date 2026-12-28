@@ -179,13 +179,6 @@ pub(crate) fn snapshot(db: &Connection, run: Id, now: i64) -> Result<Snapshot> {
             *state.counts.entry(a.key.task).or_default() += 1;
         }
         if a.run == run || state.selection.reuse.get(&a.key.task) == Some(&h.id) {
-            if h.outcome
-                .as_ref()
-                .is_some_and(|o| o.status == Status::Succeeded)
-                && store::stale(db, h.id)?
-            {
-                state.current.remove(&a.key);
-            }
             state.latest.insert(a.key.task, h);
         }
     }

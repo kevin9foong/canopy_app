@@ -166,6 +166,19 @@ export function layout(
   return { width, height, minimum, panes, dividers };
 }
 
+/** The sides at which the box has panes out of view. splits.css fades them. */
+function markHidden(box: HTMLElement) {
+  const { scrollLeft: x, scrollTop: y } = box;
+  const sides = [
+    x > 1 && "left",
+    x + box.clientWidth < box.scrollWidth - 1 && "right",
+    y > 1 && "top",
+    y + box.clientHeight < box.scrollHeight - 1 && "bottom",
+  ].filter(Boolean);
+  if (sides.length) box.dataset.more = sides.join(" ");
+  else delete box.dataset.more;
+}
+
 type Props = {
   tree: Tree;
   onChange: (tree: Tree) => void;
@@ -174,21 +187,30 @@ type Props = {
 };
 
 export function Splits({ tree, onChange, renderPane, onResizeEnd }: Props) {
+  const scroller = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const grab = useRef(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = viewport.current!;
-    const measure = () =>
+    const box = scroller.current!;
+    const measure = () => {
       setSize({ width: el.clientWidth, height: el.clientHeight });
+      markHidden(box);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    observer.observe(box);
     measure();
     return () => observer.disconnect();
   }, []);
   const { minimum, panes, dividers } = layout(tree, size.width, size.height);
   return (
-    <div className="splits">
+    <div
+      className="splits"
+      ref={scroller}
+      onScroll={(event) => markHidden(event.currentTarget)}
+    >
       <div
         className="split-surface"
         ref={viewport}

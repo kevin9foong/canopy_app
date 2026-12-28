@@ -1248,6 +1248,67 @@ export async function panes(page, origin) {
       assert.deepEqual([...new Set(controls)], ["6px"], controls.join(" "));
       assert.deepEqual([...new Set(boxes)], ["8px"], boxes.join(" "));
     },
+    async "an edge fades where panes are out of view"() {
+      await open();
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 640, height: 480 });
+      try {
+        // The sides that fade, and how far the pane with the keys is from
+        // each side of the pane area.
+        const look = () =>
+          page.evaluate(() => {
+            const box = document.querySelector(".splits");
+            const area = box.getBoundingClientRect();
+            const pane = document
+              .querySelector('[data-pane][data-focused="true"]')
+              .getBoundingClientRect();
+            return {
+              fades: getComputedStyle(box).maskImage !== "none",
+              more: box.dataset.more ?? "",
+              left: Math.round(pane.left - area.left),
+              right: Math.round(area.right - pane.right),
+            };
+          });
+        const shows = (more) =>
+          page.waitForFunction(
+            (more) =>
+              (document.querySelector(".splits").dataset.more ?? "") === more,
+            more,
+          );
+        for (const id of [2, 3]) {
+          await press("Meta+d");
+          await focused(id);
+        }
+        assert.equal((await look()).fades, false, "three panes fit");
+        for (const id of [4, 5, 6]) {
+          await press("Meta+d");
+          await focused(id);
+        }
+        await shows("left");
+        assert.equal((await look()).fades, true);
+        for (const id of [5, 4, 3]) {
+          await press("Meta+Alt+ArrowLeft");
+          await focused(id);
+        }
+        await shows("left right");
+        const middle = await look();
+        assert(
+          middle.left >= 24 && middle.right >= 24,
+          "the pane with the keys is clear of the fade: " +
+            JSON.stringify(middle),
+        );
+        for (const id of [2, 1]) {
+          await press("Meta+Alt+ArrowLeft");
+          await focused(id);
+        }
+        await shows("right");
+        await page.setViewportSize({ width: 1120, height: 480 });
+        await shows("");
+        assert.equal((await look()).fades, false, "all panes fit");
+      } finally {
+        await page.setViewportSize(size);
+      }
+    },
     async "an error has one colour in the footer and in Settings"() {
       await two();
       await page.evaluate(() => window.canopyDesk.failMoves(true));

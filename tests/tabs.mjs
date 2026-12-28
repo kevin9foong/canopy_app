@@ -399,6 +399,14 @@ export async function tabs(page, origin) {
     ["false", "0.85"],
     ["true", "1"],
   ]);
+  // A program can hide the cursor, so a line shows which pane has the keys.
+  const outlines = () =>
+    page
+      .locator("[data-pane]")
+      .evaluateAll((panes) =>
+        panes.map((pane) => getComputedStyle(pane).outlineStyle),
+      );
+  assert.deepEqual(await outlines(), ["none", "solid"]);
   // Light colours lose more, so the pane steps back less. A person who asks
   // for more contrast gets no dimmed text, in either theme.
   const light = (on) =>

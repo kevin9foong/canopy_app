@@ -1,5 +1,6 @@
 .workspace {
   --divider: #30353e;
+  --with-keys: color-mix(in srgb, var(--accent) 65%, transparent);
   display: grid;
   grid-template:
     "tabs tabs" auto
@@ -182,25 +183,30 @@
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-/* The pane with the keys is at full strength, and the others step back. */
+/* The pane with the keys is at full strength and has a quiet line around it,
+   because many agents hide the cursor. The others step back. */
 [data-multiple="true"] [data-pane] {
   transition: opacity 120ms ease-out;
 }
 [data-multiple="true"] [data-pane]:not([data-focused="true"]) {
   opacity: var(--watched);
 }
+[data-multiple="true"] [data-focused="true"] {
+  outline: 1px solid var(--with-keys);
+  outline-offset: -1px;
+}
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {
     transition: none;
   }
 }
-/* A person who asks for more contrast gets an outline and no dimmed text. */
+/* A person who asks for more contrast gets a full line and no dimmed text. */
 @media (prefers-contrast: more), (forced-colors: active) {
   [data-multiple="true"] [data-pane]:not([data-focused="true"]) {
     opacity: 1;
   }
-  [data-multiple="true"] [data-focused="true"] {
-    box-shadow: inset 0 0 0 1px var(--accent);
+  [data-multiple="true"] {
+    --with-keys: var(--accent);
   }
 }
 .pane-menu,

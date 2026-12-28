@@ -1,7 +1,40 @@
 .splits {
+  --fade: 24px;
   width: 100%;
   height: 100%;
   overflow: auto;
+  /* The pane with the keys stops short of an edge that fades. */
+  scroll-padding: var(--fade);
+}
+/* Where panes are out of view, that edge fades. */
+.splits[data-more] {
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--left, 0px),
+      #000 calc(100% - var(--right, 0px)),
+      transparent
+    ),
+    linear-gradient(
+      transparent,
+      #000 var(--top, 0px),
+      #000 calc(100% - var(--bottom, 0px)),
+      transparent
+    );
+  mask-composite: intersect;
+}
+.splits[data-more~="left"] {
+  --left: var(--fade);
+}
+.splits[data-more~="right"] {
+  --right: var(--fade);
+}
+.splits[data-more~="top"] {
+  --top: var(--fade);
+}
+.splits[data-more~="bottom"] {
+  --bottom: var(--fade);
 }
 .split-surface {
   position: relative;

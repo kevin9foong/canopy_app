@@ -90,6 +90,8 @@ export async function shortcuts(page, origin) {
       ["maximize", /^Zoom or restore$/],
       ["theme", /^Settings$/],
       ["search", /^Find$/],
+      // It has no key. The row says how to do it.
+      ["rename", /^Rename tab$/],
       ...(platform === "mac" ? [["sidebar", /^Show or hide /]] : []),
     ]) {
       await find.fill(typed);

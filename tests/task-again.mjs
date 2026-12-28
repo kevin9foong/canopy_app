@@ -42,7 +42,9 @@ export async function taskAgain(page, origin, capture) {
   await finish(3, "failed", "You've hit your session limit · resets 3am");
   await finish(5, "failed", "You've hit your limit · resets 11:59pm");
   await button("Run 2 again").waitFor();
-  const last = new Date().getHours() < 3 ? "11:59 PM" : "3:00 AM";
+  // The update scenario moved the clock of the page, so ask the page.
+  const hour = await page.evaluate(() => new Date().getHours());
+  const last = hour < 3 ? "11:59 PM" : "3:00 AM";
   await tasks.getByText(`At ${last}`, { exact: true }).waitFor();
   await capture("task-run-all-again-later");
   await button(`Run again at ${last}`).click();

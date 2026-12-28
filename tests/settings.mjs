@@ -262,7 +262,8 @@ export async function settings(page, origin, capture) {
       .count(),
     0,
   );
-  await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
+  // Windows and macOS both have this one.
+  await dialog.getByLabel("Font", { exact: true }).fill("Courier New");
   // It does not stay for the time that a new name gets.
   await note.waitFor({ state: "detached", timeout: 300 });
 

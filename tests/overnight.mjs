@@ -202,32 +202,6 @@ export async function overnight(page, capture) {
   await button("Remove for good", panel("Lint")).click();
   await step(5).waitFor({ state: "detached" });
 
-  // A name has two lines on a card, so names that begin alike differ.
-  await step(7).hover();
-  await button("Add a task after Fix what the linter found").click();
-  await prompt.or(command).fill("Write the release notes for the web app");
-  await button("Save task", editor).click();
-  const long = panel("Write the release notes for the web app");
-  await long.waitFor();
-  const [hidden, inside] = await tasks
-    .locator(".step-card", { hasText: "for the web app" })
-    .evaluate((card) => {
-      const name = card.querySelector("strong");
-      const foot = card.querySelector(".step-foot").getBoundingClientRect();
-      return [
-        Math.max(
-          name.scrollWidth - name.clientWidth,
-          name.scrollHeight - name.clientHeight,
-        ),
-        card.getBoundingClientRect().bottom - foot.bottom,
-      ];
-    });
-  assert(hidden <= 1, "The card has the whole name");
-  assert(inside >= 6, "The line under the name stays in the card");
-  await capture("tasks-long-name");
-  await button("Remove", long).click();
-  await button("Remove for good", long).click();
-
   // A card has no room for every long name, so the pointer shows it whole. Tasks
   // that all use one folder do not say so.
   const told = (id) => step(id).locator(".step-card").getAttribute("title");

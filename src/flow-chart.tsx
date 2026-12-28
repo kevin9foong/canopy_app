@@ -74,12 +74,14 @@ export function AgentMark({ provider }: { provider: string }) {
 
 function StepCard({
   step,
+  name,
   folder,
   selected,
   select,
   add,
 }: {
   step: Step;
+  name: string;
   folder?: string;
   selected: boolean;
   select: (id: number) => void;
@@ -98,7 +100,7 @@ function StepCard({
         onClick={() => select(card.id)}
       >
         <PhaseIcon phase={phase} fresh={fresh} stopped={stopped} />
-        <strong dir="auto">{title}</strong>
+        <strong dir="auto">{name}</strong>
         <AgentMark provider={provider} />
         <span className="step-foot">
           <span className="step-line" dir="auto">
@@ -130,6 +132,7 @@ function StepCard({
 export const FlowChart = memo(function FlowChart({
   flow,
   all,
+  names,
   folders,
   selected,
   select,
@@ -137,6 +140,8 @@ export const FlowChart = memo(function FlowChart({
 }: {
   flow: Flow;
   all: Map<number, Step>;
+  /** What a card calls the task of each name. */
+  names: Map<string, string>;
   /** The short name of the folder of each task, when they use several. */
   folders: Map<number, string>;
   selected?: number;
@@ -212,6 +217,7 @@ export const FlowChart = memo(function FlowChart({
               )}
               <StepCard
                 step={step}
+                name={names.get(step.card.draft.title)!}
                 folder={folders.get(id)}
                 selected={selected === id}
                 select={select}

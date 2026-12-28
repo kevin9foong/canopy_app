@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  cardNames,
+  flows,
+  followers,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +127,23 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+test("a card shows the part of a name that no other task has", () => {
+  const long = "Write the tests of the import for a team with several owners";
+  const names = [`${long}, part 1`, `${long}, part 12`, "Write the tests"];
+  const word = "reconcile_the_billing_export_worker_";
+  const files = [word + "first.sql", word + "second.sql"];
+  const found = cardNames([...names, ...files]);
+  expect([...names, ...files].map((name) => found.get(name))).toEqual([
+    "Write the tests of the … part 1",
+    "Write the tests of the … part 12",
+    "Write the tests",
+    "reconcile_th … g_export_worker_first.sql",
+    "reconcile_th … g_export_worker_second.sql",
+  ]);
+  // One that has room, or that nobody can mistake, stays whole.
+  const other =
+    "Write the release notes for the web app and for the desktop app";
+  expect(cardNames([other, names[2]]).get(other)).toBe(other);
 });

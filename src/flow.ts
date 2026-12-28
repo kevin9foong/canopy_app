@@ -41,6 +41,31 @@ export function before(draft: DraftV1): number[] {
   return [...new Set(ids)];
 }
 
+/** The names for the cards. When two begin alike for so long that a card would
+ * cut the part that differs, that part follows on the first words. */
+export function cardNames(titles: string[]): Map<string, string> {
+  const sorted = [...new Set(titles)].sort();
+  const alike = (a: string, b = "") => {
+    let at = 0;
+    while (at < a.length && a[at] === b[at]) at++;
+    return at;
+  };
+  return new Map(
+    sorted.map((title, at) => {
+      const same = Math.max(
+        alike(title, sorted[at - 1]),
+        alike(title, sorted[at + 1]),
+      );
+      // Two lines of a card have room for about this many letters.
+      if (same < 30 || title.length <= 36) return [title, title];
+      const start = /^.{0,22}(?=\s)/u.exec(title)?.[0] ?? title.slice(0, 12);
+      // From the word before, because a number says little by itself.
+      const end = /\S*\s*\S*$/u.exec(title.slice(0, same))![0].slice(-16);
+      return [title, `${start} … ${end}${title.slice(same)}`];
+    }),
+  );
+}
+
 export const stateWord = ({ phase, fresh, stopped }: Step) =>
   fresh ? "Done, new" : stopped ? "Stopped" : phaseWord[phase];
 

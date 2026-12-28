@@ -11,6 +11,7 @@ import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
+  cardNames,
   flows,
   phaseWord,
   steps,
@@ -281,6 +282,10 @@ export function Board({
   const mine = useMemo(
     () => (cards ?? []).filter((c) => c.draft.project === project),
     [cards, project],
+  );
+  const cardName = useMemo(
+    () => cardNames(mine.map((card) => card.draft.title)),
+    [mine],
   );
   // Tasks that all use one folder do not need to say so.
   const places = useMemo(() => {
@@ -627,6 +632,7 @@ export function Board({
       key={flow.places[0].id}
       flow={flow}
       all={all}
+      names={cardName}
       folders={places}
       selected={edit ? undefined : selected}
       select={select}

@@ -225,7 +225,7 @@ export async function tabs(page, origin) {
   assert.notEqual(await motion(), "none");
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal(await motion(), "none");
-  await page.emulateMedia({ reducedMotion: null });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await tab("vim notes.md").click();
   await focused(2);
   assert.equal(await working.getAttribute("aria-selected"), "true");

@@ -271,6 +271,19 @@ export async function tabNames(page, origin) {
   await again();
   await type("beacon");
   assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
+  // A name that two tabs have goes on with the folder or the project.
+  await desk("title", 7, "npm run dev", "/code/beacon");
+  await nav.locator('[data-tab="7"]', { hasText: "npm run dev" }).waitFor();
+  await desk("renameProject", "Beacon", "Shop");
+  await nav.getByRole("heading", { name: "Shop" }).waitFor();
+  for (const place of ["b", "beacon", "shop"]) {
+    await again();
+    await type("npm run dev " + place);
+    assert.equal(await shown(), "Find: npm run dev " + place);
+    assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
+  }
+  await desk("renameProject", "Shop", "Beacon");
+  await nav.getByRole("heading", { name: "Beacon" }).waitFor();
   await press("End");
   assert.equal(await at(), "New project…");
   await press("ArrowUp");
@@ -456,6 +469,28 @@ export async function tabNames(page, origin) {
   await tab("claude: fix flaky test").waitFor();
   assert.match(await words("claude: fix login redirect"), /login/);
   assert.match(await words("claude: fix flaky test"), /flaky/);
+  // A short folder stays whole beside a very long name.
+  const report = "claude: " + "fix the report of the login ".repeat(6).trim();
+  await desk("title", 14, report, "/code/atlas");
+  await desk("title", 15, report, "/code/beacon");
+  const reports = strip.getByRole("tab", { name: "claude: fix the report" });
+  await reports.nth(1).locator(".tab-place").waitFor();
+  assert.deepEqual(
+    await reports.locator(".tab-place").evaluateAll((all) =>
+      all.flatMap((place) => {
+        // `scrollWidth` rounds. A part of a pixel is enough for the dots.
+        const width = () => place.getBoundingClientRect().width;
+        const has = width();
+        place.style.flex = "none";
+        const needs = width();
+        place.style.flex = "";
+        return needs > has
+          ? [`${place.textContent} needs ${needs} px and has ${has} px`]
+          : [];
+      }),
+    ),
+    [],
+  );
   await page.evaluate((key) => localStorage.removeItem(key), key);
   // The names in the menu stay clear of their keys, which are long on Windows.
   await page.goto(origin + "/index.html?platform=other&projects#tabs");

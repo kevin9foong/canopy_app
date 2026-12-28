@@ -171,13 +171,12 @@ const above = (row: HTMLElement) =>
   [
     row.closest(".project-folder")?.querySelector(".open-folder"),
     row.closest(".project-section")?.querySelector(".project-heading"),
-  ]
-    .map((place) => place?.textContent ?? "")
-    .join(" ");
+  ].map((place) => place?.textContent ?? "");
 
 /** The keys of a list of tabs, in the strip and in the sidebar. The arrows go
  * to each item. Letters go to a tab: by its name, or else to the first one of
- * the folder or the project that has them. When no tab has them, they go to a
+ * the folder or the project that has them, or else by both, as in "codex b"
+ * for the one in Beacon. When no tab has them, they go to a
  * folder. That one opens a new tab, which is not what a person who looks for a
  * tab expects, so the list says what Enter does. When nothing has the letters,
  * nothing is lit and Enter does nothing. The letters stay until the person
@@ -211,7 +210,17 @@ export function listKeys(
       const by = (name: (row: HTMLElement) => string) =>
         rows[findName(rows.map(name), text, at, back)];
       // The dot before the place of a tab is not a letter of its name.
-      return by((row) => row.textContent!.replace(/\s*· /g, " ")) ?? by(above);
+      const name = (row: HTMLElement) =>
+        row.textContent!.replace(/\s*· /g, " ");
+      return (
+        by(name) ??
+        by((row) => above(row).join(" ")) ??
+        by((row) =>
+          above(row)
+            .map((place) => name(row) + " " + place)
+            .join(" "),
+        )
+      );
     };
     return among(tabs) ?? among(folders);
   };

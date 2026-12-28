@@ -240,7 +240,8 @@
   color: var(--accent);
   text-underline-offset: 2px;
 }
-.preview-body .md-link {
+/* A press on it says why its file does not open here. */
+.preview-body .md-link[data-other] {
   text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
@@ -355,6 +356,7 @@
 }
 .preview-lost .copy-button {
   margin-left: 12px;
+  color: var(--ink, #dfe4ec);
 }
 
 .preview-body .md-image {

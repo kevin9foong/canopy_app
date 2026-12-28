@@ -18,6 +18,7 @@ import {
   imageType,
   openElsewhere,
   otherFiles,
+  pathBeside,
   shownFiles,
   type FileKind,
 } from "./file-links";
@@ -311,7 +312,9 @@ export function Preview({
         onClick={({ target, clientX, clientY }) => {
           if (getSelection()?.toString()) return;
           const link = (target as Element).closest<HTMLElement>("[data-other]");
-          const path = link?.dataset.other ?? otherFileAt(clientX, clientY);
+          const path = link
+            ? pathBeside(file?.path, link.dataset.other!)
+            : otherFileAt(clientX, clientY);
           if (path)
             setLost(
               <>

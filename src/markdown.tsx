@@ -154,7 +154,9 @@ function Picture({
             {" "}
             Could not show {fileName(fileBeside(undefined, href) ?? href)}.{" "}
             {/* The text after an image can start with a full stop. */}
-            {lost.replace(/\.$/, "")}
+            {lost.startsWith(missing)
+              ? `${lost} Ask the agent where it is`
+              : lost.replace(/\.$/, "")}
           </span>
         )
       )}
@@ -262,9 +264,11 @@ function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {
     case "paragraph":
       if (drawn.test(token.raw))
         return (
-          <pre key={key} className="md-plain">
-            {token.raw.replace(/\n+$/, "")}
-          </pre>
+          <CodeBlock
+            key={key}
+            lang="text columns"
+            text={token.raw.replace(/\n+$/, "")}
+          />
         );
       return <p key={key}>{inline(token.tokens, follow)}</p>;
     case "text":

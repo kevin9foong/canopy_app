@@ -818,6 +818,33 @@ export async function preview(page, origin) {
     assert.ok(needed > 670, `${needed} px of columns`);
     assert.equal(seen, needed);
     await close();
+    // So does a table that a program drew with lines. It can be copied.
+    const rule = (left, between, right) =>
+      left + Array(4).fill("─".repeat(28)).join(between) + right;
+    const row = (...cells) =>
+      `│${cells.map((cell) => ` ${cell}`.padEnd(28)).join("│")}│`;
+    const table = [
+      rule("┌", "┬", "┐"),
+      row("CONTAINER", "IMAGE", "PORTS", "NAMES"),
+      rule("├", "┼", "┤"),
+      row("5be1f0a7d233", "nginx:1.27", "0.0.0.0:80->80/tcp", "proxy"),
+      rule("└", "┴", "┘"),
+    ];
+    await print(ran(table), "5be1f0a7d233");
+    await page.keyboard.press("Control+Shift+R");
+    const drawn = body.locator("pre", { hasText: "5be1f0a7d233" });
+    await drawn.waitFor();
+    assert.deepEqual(
+      await drawn.evaluate((node) => [
+        node.scrollWidth - node.clientWidth,
+        node.tabIndex,
+      ]),
+      [0, 0],
+    );
+    await body.getByRole("button", { name: "Copy", exact: true }).click();
+    await body.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(await clipboard(), table.join("\n"));
+    await close();
     await page.setViewportSize(windowBefore);
   }
   // A diagram alone is copied with the fence that other apps need. In

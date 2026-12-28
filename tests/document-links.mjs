@@ -27,8 +27,8 @@ export async function documentLinks(page, origin, capture) {
   const drawing = "```mermaid\nflowchart TD\n  A --> B --> C --> D\n```";
 
   for (const [query, chord, key, label] of [
-    ["?platform=mac", "Meta+Shift+R", "Meta+BracketLeft", "Back ⌘["],
-    ["", "Control+Shift+R", "Alt+ArrowLeft", "Back Alt+←"],
+    ["?platform=mac", "Meta+Shift+R", "Meta+BracketLeft", "⌘["],
+    ["", "Control+Shift+R", "Alt+ArrowLeft", "Alt+←"],
   ]) {
     await page.goto(origin + "/index.html" + query + "#tabs");
     await page.reload();
@@ -71,7 +71,13 @@ export async function documentLinks(page, origin, capture) {
     await link("docs/plan.md").click();
     await heading("Plan").waitFor();
     assert.equal(await dialog.count(), 1);
-    assert.equal((await back.innerText()).replace(/\s+/g, " "), label);
+    const says = async (button) =>
+      (await button.innerText()).replace(/\s+/g, " ").trim();
+    const close = dialog.getByRole("button", { name: /^Close/ });
+    // Escape goes back here, so its name is on that button and not on Close.
+    assert.equal(await says(back), "Back Esc");
+    assert.equal(await says(close), "Close");
+    assert.equal(await back.getAttribute("title"), `Back (${label})`);
 
     // The header of a small window has room for the name of the file, and a
     // screen reader hears what the dialog is too.
@@ -92,6 +98,8 @@ export async function documentLinks(page, origin, capture) {
       ["plan.md", true, true],
     );
     await page.getByRole("dialog", { name: "Preview plan.md" }).waitFor();
+    // The name has the room of the key marks.
+    assert.equal(await dialog.locator("header kbd:visible").count(), 0);
     await page.setViewportSize(size);
 
     // A link to a heading of the same document goes there. Back returns.
@@ -100,6 +108,7 @@ export async function documentLinks(page, origin, capture) {
     const top = (await dialog.getByRole("region").boundingBox()).y;
     const risks = await place(heading("Risks & costs"));
     assert.ok(risks >= top && risks < top + 40, `heading at ${risks - top}`);
+    assert.equal(await says(back), `Back ${label}`);
     await page.keyboard.press(key);
     near(await place(link("Risks")), start, "the link to the heading");
 
@@ -175,26 +184,70 @@ export async function documentLinks(page, origin, capture) {
     assert.equal(await opening.count(), 0);
     await page.keyboard.press(key);
     await heading("Plan").waitFor();
-    assert.equal(
-      await dialog
-        .getByText("the source", { exact: true })
-        .evaluate((text) => getComputedStyle(text).textDecorationLine),
-      "none",
-    );
+    assert.equal(await link("the source").count(), 0);
 
+    // Escape goes back one file each time, and then closes the first document.
+    const shut = async () => {
+      await page.locator("dialog").first().waitFor({ state: "detached" });
+      await terminal.waitFor({ state: "attached" });
+      assert.equal(await page.locator("dialog").count(), 0);
+    };
+    await link("the design").scrollIntoViewIfNeeded();
+    const reading = await place(link("the design"));
+    await link("the design").click();
+    await heading("Design").waitFor();
+    await page.keyboard.press("Escape");
+    await heading("Plan").waitFor();
+    near(await place(link("the design")), reading, "the link");
     await link("Nowhere").click();
     await dialog
       .getByRole("alert")
       .filter({ hasText: 'This document has no heading "nowhere".' })
       .waitFor();
-
-    // Escape closes them all.
-    await link("the design").click();
-    await heading("Design").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("dialog").first().waitFor({ state: "detached" });
-    await terminal.waitFor({ state: "attached" });
-    assert.equal(await page.locator("dialog").count(), 0);
+    await link("docs/plan.md").waitFor();
+    assert.equal(await says(close), "Close Esc");
+    await page.keyboard.press("Escape");
+    await shut();
+
+    // The same document opens where the person left it, also when a drawing
+    // above that place comes late. Close leaves every file at once, and
+    // another text opens at its top.
+    const ask = async (about) => {
+      const reply = `${drawing}\n\n${text(about)}`;
+      await page.evaluate(
+        ([reply, end]) => {
+          window.canopyDesk.replies([{ agent: "claude", text: reply }]);
+          window.canopyFixture.reset(end);
+          window.canopyFixture.advance(25);
+        },
+        [reply, `⏺ ${reply.split("\n\n").slice(-12).join("\r\n")}\r\n\r\n❯ `],
+      );
+      await page
+        .locator(".xterm-rows")
+        .filter({ hasText: `29 is about ${about}.` })
+        .waitFor();
+      await page.keyboard.press(chord);
+      await dialog.locator(".md-diagram img").waitFor();
+    };
+    const line = dialog.getByText("Line 20 is about the export.");
+    await ask("the export");
+    await line.evaluate((line) => line.scrollIntoView());
+    const reached = await place(line);
+    await page.keyboard.press("Escape");
+    await shut();
+    await page.keyboard.press(chord);
+    await dialog.locator(".md-diagram img").waitFor();
+    near(await place(line), reached, "the line");
+    await close.click();
+    await shut();
+    await ask("the import");
+    assert.equal(
+      await dialog.getByRole("region").evaluate((node) => node.scrollTop),
+      0,
+    );
+    await page.keyboard.press("Escape");
+    await shut();
   }
   console.log("Browser passed links in a document, headings and Back");
 }

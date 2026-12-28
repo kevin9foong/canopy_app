@@ -107,6 +107,9 @@ export function fileText(data: ArrayBuffer): string {
 const backKey = () =>
   currentPlatform() === "mac" ? "pane.previous" : "pane.focus-left";
 
+/** Where a person left the document that they closed last. */
+let left: { text: string; top: number } | undefined;
+
 /** The heading of a document that a link names. */
 function headingIn(body: HTMLElement, name: string): HTMLElement | undefined {
   const all = [...body.querySelectorAll<HTMLElement>("[data-depth]")];
@@ -198,14 +201,21 @@ export function Preview({
   const [places, setPlaces] = useState<{ top: number; link: Element | null }[]>(
     [],
   );
+  // How far down the document is.
+  const down = useRef(0);
   // Another text in the same dialog starts at its top. What had the
   // keyboard can be gone: the document takes it.
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
+    down.current = 0;
     if (!dialog.current?.contains(document.activeElement))
       body.current?.focus();
     setLost("");
     setPlaces([]);
+    return () => {
+      if (!source.from && (down.current || left?.text === text))
+        left = { text, top: down.current };
+    };
   }, [source]);
   const goTo = (heading: HTMLElement) => {
     heading.tabIndex = -1;
@@ -220,6 +230,7 @@ export function Preview({
         body.current!.scrollTop = top;
       }
     : onBack;
+  const backLabel = shortcutLabel(backKey(), currentPlatform(), defaults);
   // A link to a heading goes there. A link to another document or image
   // opens it.
   const opener = useRef(openFile);
@@ -264,15 +275,19 @@ export function Preview({
     body.current?.focus();
     return () => element.close();
   }, []);
-  // The document opens at the heading that the link names. The drawings and
-  // images above it come late and move it, so it is put back until the
-  // person does something.
+  // The document opens at the heading that the link names, or where the person
+  // left it. The drawings and images above that place come late and move it, so
+  // it is put back until the person does something.
   useLayoutEffect(() => {
     const { heading: name } = source;
     const heading = name && headingIn(body.current!, name);
-    if (!heading) return;
-    goTo(heading);
-    const sizes = new ResizeObserver(() => heading.scrollIntoView());
+    const top = !source.from && left?.text === text ? left.top : 0;
+    if (!heading && !top) return;
+    if (heading) goTo(heading);
+    const put = () =>
+      heading ? heading.scrollIntoView() : body.current!.scrollTo({ top });
+    put();
+    const sizes = new ResizeObserver(put);
     for (const part of body.current!.children) sizes.observe(part);
     const stop = () => sizes.disconnect();
     const acts = ["wheel", "pointerdown", "keydown"];
@@ -288,7 +303,8 @@ export function Preview({
       aria-labelledby={title}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        // One step back, as from an enlarged picture.
+        (onBack ?? onClose)();
       }}
       onKeyDown={(event) => {
         if (
@@ -303,9 +319,13 @@ export function Preview({
     >
       <header className="dialog-header">
         {back && (
-          <button type="button" className="dialog-close" onClick={back}>
-            Back{" "}
-            <kbd>{shortcutLabel(backKey(), currentPlatform(), defaults)}</kbd>
+          <button
+            type="button"
+            className="dialog-close"
+            title={`Back (${backLabel})`}
+            onClick={back}
+          >
+            Back <kbd>{back === onBack ? "Esc" : backLabel}</kbd>
           </button>
         )}
         {/* A file is known by its name, which takes all the room there is. */}
@@ -350,9 +370,15 @@ export function Preview({
             type="button"
             className="dialog-close"
             onClick={onClose}
-            aria-keyshortcuts="Escape"
+            aria-keyshortcuts={onBack ? undefined : "Escape"}
           >
-            Close <kbd>Esc</kbd>
+            {onBack ? (
+              "Close"
+            ) : (
+              <>
+                Close <kbd>Esc</kbd>
+              </>
+            )}
           </button>
         </div>
       </header>
@@ -371,6 +397,9 @@ export function Preview({
         className="preview-body"
         role="region"
         aria-label="Preview content"
+        onScroll={({ currentTarget }) =>
+          (down.current = currentTarget.scrollTop)
+        }
         tabIndex={0}
       >
         {"cut" in source && source.cut && (

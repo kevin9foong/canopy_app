@@ -160,6 +160,12 @@ dialog.preview:not(.task-board) ~ .preview[open]::backdrop {
   color: var(--muted);
   font: inherit;
 }
+/* In a small window the name needs the room of the key marks. */
+@media (max-width: 700px) {
+  .preview header kbd {
+    display: none;
+  }
+}
 /* A code block cuts off what reaches outside it. A heading has the keyboard
    only after a link to it, which put it at the top. */
 .preview-body [data-depth]:focus {

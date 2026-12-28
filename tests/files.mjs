@@ -68,8 +68,10 @@ export async function files(page, origin, capture) {
     await page.mouse.click(x, y);
     if (modifier) await page.keyboard.up(modifier);
   };
+  // Escape goes back from a file that a link opened, and then closes.
   const close = async () => {
-    await page.keyboard.press("Escape");
+    for (let open = await page.locator("dialog").count(); open; open--)
+      await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await focused();
   };

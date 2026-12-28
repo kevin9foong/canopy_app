@@ -103,6 +103,25 @@ export async function inlineDiagrams(page, origin, capture) {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
 
+  // A right-click is for the drawing: it stays, and the menu can enlarge it.
+  const menu = page.getByRole("menu", { name: "Pane actions" });
+  await picture.click({ position: { x: 60, y: 30 }, button: "right" });
+  await menu.waitFor();
+  await page.waitForTimeout(200);
+  assert.ok(await picture.isVisible(), "the drawing turned to text");
+  await menu.getByRole("menuitem", { name: "Enlarge diagram" }).click();
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  // The menu of the text has no such entry.
+  await page
+    .locator('[data-pane="1"] .xterm-screen')
+    .click({ position: { x: 60, y: 8 }, button: "right" });
+  await menu.waitFor();
+  assert.equal(await menu.getByText("Enlarge diagram").count(), 0);
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+
   // The text is one click away, and the terminal keeps the keys.
   await page.locator('[data-pane="1"] textarea').focus();
   await button("Source").click();
@@ -223,6 +242,38 @@ export async function inlineDiagrams(page, origin, capture) {
   );
   await dialog.getByRole("button", { name: "Copy source" }).click();
   await page.waitForFunction((text) => window.copied === text, down.join("\n"));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  // A drawing whose words nobody could read leaves the text in its place, with
+  // the way to the picture over it. The person can still ask for the drawing.
+  const services = [
+    "architecture-beta",
+    "  group api(cloud)[Export service]",
+    "  service db(database)[Responses] in api",
+    "  service disk(disk)[Object store] in api",
+    "  service server(server)[Worker] in api",
+    "  db:L -- R:server",
+    "  disk:T -- B:server",
+  ];
+  await page.evaluate(
+    (text) => window.canopyDesk.diagrams([text]),
+    "```mermaid\n" + services.join("\n") + "\n```",
+  );
+  await show(
+    ["  mermaid", ...services.map((line) => "  " + line), "", "  Built."],
+    "Built.",
+  );
+  await button("Diagram").waitFor();
+  const small = drawing.locator("img");
+  assert.equal(await small.isVisible(), false);
+  assert.equal(await seen("Enlarge"), true);
+  await button("Diagram").click();
+  await small.waitFor();
+  await button("Source").click();
+  await small.waitFor({ state: "hidden" });
+  await button("Enlarge").click();
+  await dialog.getByRole("img", { name: "Architecture diagram" }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
 

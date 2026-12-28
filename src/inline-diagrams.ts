@@ -33,6 +33,12 @@ type Drawing = {
 const frame = 14;
 /** The room that the buttons take beside a picture, in pixels. */
 const besides = 140;
+/**
+ * The least scale of a drawing here. Under it nobody can make out the words,
+ * and the text says more. Preview asks for larger words, because it has the
+ * room for them: here most diagrams would then stay text.
+ */
+const smallest = 0.35;
 
 /**
  * A flowchart that runs down, made to run to the right. A pane is wide, and
@@ -62,8 +68,13 @@ export function inlineDiagrams(
   }: {
     mac: boolean;
     replies: () => Promise<string[]>;
-    /** Shows a diagram larger, from the drawing that is in view. */
-    open: (source: string, drawn: ScreenText["drawn"]) => void;
+    /** Shows a diagram larger, from the drawing that is in view, or first a
+     * menu for it at a place of the window. */
+    open: (
+      source: string,
+      drawn: ScreenText["drawn"],
+      menu?: { x: number; y: number },
+    ) => void;
   },
 ) {
   let sources: string[] = [];
@@ -76,8 +87,8 @@ export function inlineDiagrams(
   /** The drawing of each source. Nothing while it is made, and null when it
    * cannot be drawn: then its text stays in view. */
   let drawings = new Map<string, Drawing[] | null | undefined>();
-  /** The diagrams that the person wants to read as text. */
-  const asText = new Set<string>();
+  /** The diagrams that the person turned to text, or to a drawing. */
+  const asText = new Map<string, boolean>();
   /** How many rows a whole diagram takes. */
   const heights = new Map<string, number>();
   const items = new Map<string, HTMLElement>();
@@ -163,7 +174,7 @@ export function inlineDiagrams(
     const enlarge = () => open(source, views.get(source));
     button("enlarge", enlarge).textContent = "Enlarge";
     button("source", () => {
-      if (!asText.delete(source)) asText.add(source);
+      asText.set(source, !item.hasAttribute("data-source"));
       look();
     });
     // The keys stay with the terminal, and the program below hears nothing.
@@ -175,11 +186,17 @@ export function inlineDiagrams(
       actions.addEventListener(type, keep);
       // Without the key, a press goes on to the terminal.
       figure.addEventListener(type, (event) => {
+        // The terminal would select a word under the drawing, and show it.
+        if (event.button === 2) event.stopPropagation();
         if (event.button || !(mac ? event.metaKey : event.ctrlKey)) return;
         keep(event);
         if (type === "click") enlarge();
       });
     }
+    item.addEventListener("contextmenu", (event) => {
+      keep(event);
+      open(source, views.get(source), { x: event.clientX, y: event.clientY });
+    });
     item.append(figure, actions);
     return item;
   };
@@ -197,8 +214,6 @@ export function inlineDiagrams(
     const lines = at.source.split("\n").length;
     const whole = cut ? (heights.get(at.source) ?? lines + 1) : shown;
     const above = !at.above ? 0 : at.below ? at.above : whole - shown;
-    const text = asText.has(at.source);
-    item.toggleAttribute("data-source", text);
     item.style.top = (100 * at.first) / term.rows + "%";
     item.style.height = (100 * shown) / term.rows + "%";
     item.style.left = (100 * at.indent) / term.cols + "%";
@@ -218,10 +233,13 @@ export function inlineDiagrams(
     const drawing = made.reduce((best, one) =>
       scale(one) > scale(best) ? one : best,
     );
+    const text = asText.get(at.source) ?? scale(drawing) < smallest;
+    item.toggleAttribute("data-source", text);
     const width = drawing.width * scale(drawing);
     views.set(at.source, { source: drawing.source, width });
-    // With no room beside the picture, Enlarge waits for the pointer.
-    item.toggleAttribute("data-tight", (wide - width) / 2 < besides);
+    // With no room beside the picture, Enlarge waits for the pointer. Over the
+    // text it is the way to the picture, so it shows.
+    item.toggleAttribute("data-tight", !text && (wide - width) / 2 < besides);
     const picture = figure.firstElementChild as HTMLImageElement;
     if (picture.src !== drawing.url) {
       picture.src = drawing.url;

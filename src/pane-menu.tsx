@@ -27,6 +27,8 @@ export interface MenuPosition {
   above?: boolean;
   /** The menu ends at `x`: its right side is that of its button. */
   end?: boolean;
+  /** Enlarges the diagram that was pressed. */
+  enlarge?: () => void;
 }
 export type TabAction =
   | "new"
@@ -251,6 +253,20 @@ export function PaneMenu({
     shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
   return (
     <Menu label="Pane actions" position={position} close={close}>
+      {position.enlarge && (
+        <>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close(false);
+              position.enlarge!();
+            }}
+          >
+            Enlarge diagram
+          </button>
+          <hr />
+        </>
+      )}
       <button
         role="menuitem"
         aria-label="Split right"

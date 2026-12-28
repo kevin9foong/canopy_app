@@ -258,9 +258,6 @@ footer button:hover {
 .terminal-diagram[data-tight]:not(:hover) [data-action="enlarge"] {
   opacity: 0;
 }
-.terminal-diagram[data-source] [data-action="enlarge"] {
-  display: none;
-}
 
 /* The picture layer can hold more pixels than the screen has points. It is
    shown at the size of the screen, so a dense display gets them all. */

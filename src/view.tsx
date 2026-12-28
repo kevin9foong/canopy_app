@@ -110,8 +110,13 @@ export function App({
   /** The replies of agents that have a diagram, which this terminal may
    * show as text. */
   diagramReplies?: () => Promise<string[]>;
-  /** Show a diagram larger than the terminal drew it. */
-  openDiagram?: (source: string, drawn: ScreenText["drawn"]) => void;
+  /** Show a diagram larger than the terminal drew it, or first the menu of the
+   * pane at a place of the window. */
+  openDiagram?: (
+    source: string,
+    drawn: ScreenText["drawn"],
+    menu?: { x: number; y: number },
+  ) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
@@ -349,7 +354,7 @@ export function App({
     const diagrams = inlineDiagrams(term, {
       mac,
       replies: async () => (await drawings.current.diagramReplies?.()) ?? [],
-      open: (source, drawn) => drawings.current.openDiagram?.(source, drawn),
+      open: (...diagram) => drawings.current.openDiagram?.(...diagram),
     });
     hideDrawings.current = diagrams.hide;
     const prompts = promptMarks(term);

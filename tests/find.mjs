@@ -790,7 +790,7 @@ export async function find(page, origin, capture = async () => {}) {
         if (key) await page.keyboard.up(key);
         await page.mouse.click(x + 40, y + height / 2, { button: "right" });
         await menu.waitFor();
-        return (await menu.innerText()).split("\n")[0].trim();
+        return menu;
       };
       const click = async ({ x, y }) => {
         await page.keyboard.down("Alt");
@@ -804,7 +804,7 @@ export async function find(page, origin, capture = async () => {}) {
       await rows.filter({ hasText: "alpha beta" }).waitFor();
       // The program gets a plain drag. The menu names the key.
       assert.equal(
-        await drag(),
+        (await (await drag()).locator(".menu-note").innerText()).trim(),
         mac
           ? "Hold ⌥ and drag to select text. ⌘V pastes here."
           : "Hold Shift and drag to select text.",
@@ -812,7 +812,7 @@ export async function find(page, origin, capture = async () => {}) {
       assert.match(await typed(), /\x1b\[<0;/);
       await press("Escape");
       const before = await typed();
-      assert.match(await drag(key), /^Copy/);
+      assert.match(await (await drag(key)).innerText(), /^Copy/);
       await press("Escape");
       // The program heard of the pointer only before the drag.
       const got = (await typed()).slice(before.length);

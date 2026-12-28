@@ -104,6 +104,7 @@ export function createDesk(shell: () => Fixture) {
   const away: number[] = [];
   const files = new Map<string, Uint8Array>();
   const pasted = new Map<string, string>();
+  let oldApp = false;
   const read: string[] = [];
   const held = new Map<string, () => void>();
   let groups: Tree[] = [];
@@ -280,6 +281,8 @@ export function createDesk(shell: () => Fixture) {
       return data.slice().buffer;
     },
     async pastedImage(id, number) {
+      // Tauri rejects a command that the app does not have with this text.
+      if (oldApp) throw "Command pasted_image not found";
       const path = pasted.get(id + " " + number);
       if (!path) throw Error("not found");
       return path;
@@ -503,6 +506,8 @@ export function createDesk(shell: () => Fixture) {
     /** An image that a person pasted into the Claude Code of a pane. */
     paste: (id: number, number: number, path: string) =>
       void pasted.set(id + " " + number, path),
+    /** The app is older than the page and cannot find pasted images. */
+    oldApp: (old: boolean) => void (oldApp = old),
     /** Each close waits until releaseClose. */
     holdClose() {
       gate = new Promise((resolve) => (ungate = resolve));

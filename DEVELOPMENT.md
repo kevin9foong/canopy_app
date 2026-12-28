@@ -129,6 +129,18 @@ Run `node tools/package.mjs` on Windows. Only the release workspace has the priv
 
 `icons/icon.icns` is the icon of `Canopy.app`. It is made from `icons/icon.svg`: render the SVG at 1024 px with a transparent background, scale it with `sips` to the sizes of an `.iconset` folder, then run `iconutil -c icns`.
 
+### README
+
+**Who it is for.** Write for one person: a product engineer who ships a web app, an API and docs from separate repos.
+
+- They run two to five Claude Code and Codex sessions at once, next to dev servers and tests.
+- They work on a Mac with zsh, or on Windows with PowerShell. Today they use Ghostty, iTerm2 or Windows Terminal, some of them with tmux.
+- They lose track of which tab waits for an answer. They want to see that Canopy fixes this before they read about it.
+
+Show a feature with a picture and one or two sentences. Details go in [GUIDE.md](GUIDE.md).
+
+**Pictures.** Run `node tools/readme-images/shoot.mjs` on a Mac after a change to the interface that the README shows. It opens the real interface with sample data in Chrome and writes the pictures to `docs/images`. It needs Python 3 with Pillow (`pip install pillow`) for the animations. To take only some pictures, name them: `hero`, `preview`, `tasks`, `themes` or `agent`. Look at the pictures, and commit only those that changed: two runs can differ in pixels that you cannot see. Each animation has a still picture for people who ask for less motion. The SVG files are drawn by hand.
+
 ### Installed Windows search and paste
 
 Run `node acceptance/candidate.mjs SETUP NEW_OUTPUT SHA256 input` on an interactive Windows desktop. Replace SETUP with the local setup path, NEW_OUTPUT with an unused directory and SHA256 with the trusted setup digest. Keep the original package.json and source.sha256 beside the setup. The test verifies the package and installed payload, exercises search, cancels pending reads from a synthetic clipboard, checks fresh input, then runs the split, reconnect and killed-shell controls before uninstalling.

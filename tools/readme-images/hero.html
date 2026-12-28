@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>The picture at the top of the README</title>
+<style>
+  html,
+  body {
+    margin: 0;
+    overflow: hidden;
+  }
+  #stage {
+    position: relative;
+    width: 1600px;
+    height: 1140px;
+    overflow: hidden;
+    background: var(--ground);
+    font: 600 17px system-ui;
+  }
+  #stage > * {
+    position: absolute;
+  }
+  #leaves,
+  #front {
+    inset: 0;
+  }
+  #front {
+    z-index: 30;
+  }
+  #name {
+    left: 50%;
+    top: 196px;
+    width: 640px;
+    translate: -50% 0;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 18.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    z-index: 40;
+  }
+  /* The room that the loose terminals float in. */
+  #room {
+    inset: 0;
+    perspective: 1700px;
+    perspective-origin: 50% 60%;
+    z-index: 20;
+  }
+  #room > div {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: hidden;
+    transform-origin: 50% 50%;
+    background-color: var(--bar);
+    box-shadow:
+      0 0 0 1.5px var(--edge),
+      0 18px 34px -16px var(--shadow);
+  }
+  .shot {
+    position: absolute;
+    inset: 0;
+    background-repeat: no-repeat;
+  }
+  .bar {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 40px;
+    line-height: 40px;
+    text-align: center;
+    color: var(--label);
+    background: var(--bar);
+    border-bottom: 1.5px solid var(--edge);
+    box-sizing: border-box;
+  }
+  .bar::before,
+  .lights {
+    content: "";
+    position: absolute;
+    left: 18px;
+    top: 13px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #ff5f57;
+    box-shadow:
+      24px 0 #febc2e,
+      48px 0 #28c840;
+  }
+  .lights {
+    left: 28px;
+    top: 19px;
+    width: 16px;
+    height: 16px;
+    box-shadow:
+      28px 0 #febc2e,
+      56px 0 #28c840;
+  }
+</style>
+<div id="stage">
+  <canvas id="leaves" width="1600" height="1140"></canvas>
+  <div id="room"></div>
+  <canvas id="front" width="1600" height="1140"></canvas>
+  <!-- One stroke draws the name. Its A is the mark of icons/icon.svg. -->
+  <svg id="name" viewBox="0 0 613 102" overflow="visible">
+    <path d="M79 21.4a40.500 40.500 0 1 0 0 57.200" />
+    <g transform="translate(112 0)">
+      <path d="M0 62.200 52.700 9.500l52.700 52.700" stroke="var(--mark)" />
+      <path d="M31.300 92.500h42.800" stroke-width="15" />
+    </g>
+    <path d="M250 90.500v-81l60 81v-81" />
+    <circle cx="384" cy="50" r="40.500" />
+    <path d="M458 90.500v-81h28a24.500 24.500 0 0 1 0 49h-28" />
+    <path d="m540 9.500 32 42 32-42M572 51.500v39" />
+  </svg>
+</div>
+<script type="module" src="hero.js"></script>

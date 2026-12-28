@@ -194,6 +194,13 @@
 [data-multiple="true"] [data-focused="true"] {
   box-shadow: inset 0 0 0 1px var(--with-keys);
 }
+/* Forced colours remove a shadow. */
+@media (forced-colors: active) {
+  [data-multiple="true"] [data-focused="true"] {
+    outline: 1px solid var(--with-keys);
+    outline-offset: -1px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {
     transition: none;

@@ -408,6 +408,17 @@ export async function tabs(page, origin) {
       ),
     [false, true],
   );
+  // Forced colours remove the shadow, so an outline takes its place.
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.deepEqual(
+    await page
+      .locator("[data-pane]")
+      .evaluateAll((panes) =>
+        panes.map((pane) => getComputedStyle(pane).outlineStyle),
+      ),
+    ["none", "solid"],
+  );
+  await page.emulateMedia({ forcedColors: null });
   // Light colours lose more, so the pane steps back less. A person who asks
   // for more contrast gets no dimmed text, in either theme.
   const light = (on) =>

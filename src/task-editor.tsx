@@ -188,11 +188,15 @@ export function TaskEditor({
     .map((chain) => ({
       head: chain[0],
       size: chain.length,
+      first: opened.includes(chain[0]),
       tasks: chain.filter(
         (c) => c.id !== card?.id && !late.has(c.id) && !kept.includes(c.id),
       ),
     }))
-    .filter(({ tasks }) => tasks.length > 0);
+    .filter(({ tasks }) => tasks.length > 0)
+    .sort((a, b) => Number(b.first) - Number(a.first));
+  // The first task of a chain is over the others of its chain, and only there.
+  const alone = opened.filter((c) => !chains.some(({ head }) => head === c));
   const choice = ({ id, draft }: CardV1) => (
     <label key={id}>
       <input
@@ -482,8 +486,8 @@ export function TaskEditor({
         {opened.length + chains.length > 0 && (
           <fieldset className="after">
             <legend>Start after</legend>
-            {opened.map(choice)}
-            {chains.map(({ head, size, tasks }) =>
+            {alone.map(choice)}
+            {chains.map(({ head, size, first, tasks }) =>
               size === 1 ? (
                 choice(head)
               ) : (
@@ -494,11 +498,13 @@ export function TaskEditor({
                   aria-label={`Chain of ${size} tasks`}
                 >
                   {/* It names the chain, also when nobody can choose it. */}
-                  {tasks[0] !== head && (
-                    <p dir="auto" title={head.draft.title}>
-                      {head.draft.title}
-                    </p>
-                  )}
+                  {first
+                    ? choice(head)
+                    : tasks[0] !== head && (
+                        <p dir="auto" title={head.draft.title}>
+                          {head.draft.title}
+                        </p>
+                      )}
                   {tasks.map(choice)}
                 </div>
               ),

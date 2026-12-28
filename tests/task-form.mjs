@@ -29,8 +29,8 @@ export async function taskForm(page, origin, capture) {
     before.last().boundingBox(),
   ]);
   assert(last.y + last.height <= box.y + box.height, "Show each task");
-  // The others are chain by chain, under the first task of the chain. It names
-  // the chain also when it is the one that the form opened with.
+  // The others are chain by chain, under the first task of the chain. It is
+  // there once, also when it is the one that the form opened with.
   const group = after.getByRole("group", { name: "Chain of 4 tasks" });
   const inChain = () => group.getByRole("checkbox").count();
   assert.equal(await inChain(), 4);
@@ -39,8 +39,9 @@ export async function taskForm(page, origin, capture) {
   await tasks.locator('[data-task="1"]').hover();
   await button("Add a task after Research the schema").click();
   assert(await before.first().isChecked());
-  assert.equal(await inChain(), 3);
-  await group.getByText("Research the schema").waitFor();
+  assert.equal(await inChain(), 4);
+  assert(await group.getByLabel("Research the schema").isChecked());
+  assert.equal(await after.getByText("Research the schema").count(), 1);
   // The next check starts with a form of its own, so nothing is changed here.
   assert.equal(await group.getByLabel("Review both").count(), 1);
   await button("Cancel", form).click();

@@ -912,6 +912,13 @@ export function Board({
             again={
               !live && (edited?.phase === "needs" || edited?.stopped === true)
             }
+            why={
+              /^(failed|interrupted|review)$/.test(
+                edited?.activity?.status ?? "",
+              )
+                ? edited!.line
+                : undefined
+            }
             ran={
               !!edited?.activity?.attempt &&
               ["done", "idle"].includes(edited.phase)

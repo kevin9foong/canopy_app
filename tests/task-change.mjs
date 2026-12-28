@@ -65,6 +65,19 @@ export async function taskChange(page, origin, capture) {
   await capture("task-stop-and-run-asks");
   await page.keyboard.press("Escape");
   await now.waitFor();
+  // The question leaves the prompt where the person reads it.
+  await page.setViewportSize({ width: 1120, height: 480 });
+  const scrolled = () =>
+    form.locator(".side-body").evaluate((node) => node.scrollTop);
+  assert.equal(await scrolled(), 0);
+  const { x, y } = await now.boundingBox();
+  await page.mouse.click(x + 10, y + 10);
+  await sure.waitFor();
+  assert.equal(await scrolled(), 0, "The form stays in place");
+  await capture("task-stop-and-run-still");
+  await page.keyboard.press("Escape");
+  await now.waitFor();
+  await page.setViewportSize({ width: 1120, height: 720 });
   // The key of this button, when it has one, asks as well.
   if (await now.getAttribute("aria-keyshortcuts")) {
     await form.locator("textarea").focus();
@@ -192,6 +205,28 @@ export async function taskChange(page, origin, capture) {
   for (const id of [2, 3]) await phase(id, "needs");
   await button("Run 2 tasks").click();
   for (const id of [2, 3]) await phase(id, "running");
+
+  // The form for a failed task says why it failed, also when that is long.
+  await finish(2, "failed", "No connection to the registry");
+  await phase(2, "needs");
+  await open(2);
+  await button("Edit", client).click();
+  const told = form.getByText("Failed · No connection to the registry");
+  await told.waitFor();
+  await capture("task-edit-failed");
+  await button("Cancel", form).click();
+  await button("Run again", client).click();
+  await phase(2, "running");
+  await finish(2, "failed", "The registry refused the request. ".repeat(20));
+  await phase(2, "needs");
+  await button("Edit", client).click();
+  const long = form.getByText("Failed · The registry refused");
+  assert((await long.boundingBox()).height < 90);
+  await capture("task-edit-failed-long");
+  await button("Cancel", form).click();
+  await button("Run again", client).click();
+  await phase(2, "running");
+  await open(1);
 
   // A done task says what must run again with it. To save it as it is changes
   // nothing.

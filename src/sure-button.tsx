@@ -66,7 +66,8 @@ export function SureButton({
           setSure(false);
           return act();
         }
-        event.currentTarget.focus();
+        // The person sees the button. The form over its bar must not scroll.
+        event.currentTarget.focus({ preventScroll: true });
         setSure(true);
       }}
     >

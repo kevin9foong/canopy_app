@@ -121,6 +121,8 @@ export type EditorProps = {
   doneAfter: number;
   /** The saved task ran and did not end well, so it must run again. */
   again: boolean;
+  /** Why the last run of the saved task did not end well. */
+  why?: string;
   /** The saved task has a result, so it can run again. */
   ran: boolean;
   /** The tasks before it already run, so this one joins them when saved. */
@@ -152,6 +154,7 @@ export function TaskEditor({
   stops,
   doneAfter,
   again,
+  why,
   ran,
   joins,
   cards,
@@ -401,6 +404,11 @@ export function TaskEditor({
           <p className="editor-note">
             If you change this task, it must run again, and{" "}
             {alsoAgain(doneAfter)}.
+          </p>
+        )}
+        {why && (
+          <p className="panel-quiet editor-why" dir="auto" title={why}>
+            {why}
           </p>
         )}
         <div className="prompt-field">

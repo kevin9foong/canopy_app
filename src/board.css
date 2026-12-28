@@ -880,6 +880,14 @@
 .editor-note {
   line-height: 1.5;
 }
+/* A long reason leaves the prompt in view. The panel has the whole of it. */
+.editor-why {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
 .editor-bar {
   position: sticky;
   bottom: -18px;

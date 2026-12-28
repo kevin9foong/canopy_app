@@ -151,6 +151,13 @@ export async function exit(page, origin) {
     .getByRole("button", { name: "Quit" })
     .and(page.locator(":focus"))
     .waitFor();
+  // It names what ends as the question before a close does.
+  await question
+    .getByText(
+      "This ends every terminal and what runs in it. To keep them running, close the window.",
+      { exact: true },
+    )
+    .waitFor();
   await press("Escape");
   await question.waitFor({ state: "detached" });
   await focused(restored + 3);

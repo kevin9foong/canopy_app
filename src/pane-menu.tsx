@@ -510,8 +510,8 @@ export function QuitQuestion({
         Quit Canopy?
       </h2>
       <p id="quit-note">
-        This ends every session and stops its running processes. To keep them
-        running, close the window.
+        This ends every terminal and what runs in it. To keep them running,
+        close the window.
       </p>
       <div>
         <button onClick={() => close(false)}>Cancel</button>

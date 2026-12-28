@@ -1708,7 +1708,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         )}
         <button
           className="quit"
-          title="Quit Canopy and end all sessions"
+          title="Quit Canopy and end all terminals"
           onClick={askQuit}
         >
           Quit

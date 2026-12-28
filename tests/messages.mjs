@@ -89,6 +89,10 @@ export async function messages(page, origin, capture = async () => {}) {
   await focused(1);
   await holdWaits();
 
+  // The key that brings a tab back says when there is none.
+  await press("Meta+Shift+t");
+  await says("No closed tab to reopen");
+
   // A message has the words of the action, the reason and the next step.
   await refused("create", () => press("Meta+t"), "session limit reached (32)");
   await says(
@@ -172,6 +176,16 @@ export async function messages(page, origin, capture = async () => {}) {
   await later(3);
   const moved = footer.getByText("Moved to Atlas");
   await moved.waitFor({ state: "detached" });
+  // A folder that is taken out of its project leaves its tabs with none.
+  await press("Meta+b");
+  await page.getByRole("button", { name: "Edit project Atlas" }).click();
+  await page
+    .getByRole("button", { name: /^Remove \/code\// })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await says("Moved 1 tab out of Atlas");
+  await press("Meta+b");
   // A failure that comes next takes the place of such a message.
   await desk("addProject", "Birch", ["/code/birch"]);
   await page.getByRole("tab", { selected: true }).click({ button: "right" });

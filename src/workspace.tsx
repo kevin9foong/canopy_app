@@ -661,8 +661,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         setProjectDialog(undefined);
       if (action.kind !== "select" && manager.projects) {
         try {
-          setProjects(await manager.projects());
+          const fresh = await manager.projects();
+          setProjects(fresh);
           setMetadataMissing(false);
+          // A folder that leaves its project leaves its tabs behind.
+          if (action.kind === "edit") {
+            const inside = (id: number, list: typeof fresh.bindings) =>
+              list.some((b) => b.id === id && b.project === action.id);
+            const out = groups.filter(
+              ({ id }) =>
+                inside(id, projects.bindings) && !inside(id, fresh.bindings),
+            ).length;
+            if (out)
+              setSaid(
+                `Moved ${out} ${out > 1 ? "tabs" : "tab"} out of ${action.name}`,
+              );
+          }
         } catch {
           setMetadataMissing(true);
           setError(refreshError);
@@ -1225,9 +1239,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const command = (id: CommandId): (() => void) | undefined => {
     // The tab that closed last comes back, in an empty window too.
     if (id === "group.reopen")
-      return manager.reopen && reopenable
-        ? () => void apply({ kind: "reopen" })
-        : undefined;
+      return (
+        manager.reopen &&
+        (() =>
+          reopenable
+            ? void apply({ kind: "reopen" })
+            : setSaid("No closed tab to reopen"))
+      );
     // A window with no terminal can still open one, or another window, and
     // show or hide the projects.
     if (!active || !group)

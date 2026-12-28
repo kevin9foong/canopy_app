@@ -104,8 +104,10 @@ impl Terminals {
 
     fn open(&self, task: &Task, window: Option<u32>, args: Vec<String>) -> anyhow::Result<u32> {
         let agent = agents::find(&task.provider)?;
+        let stay = agents::stay(&task.provider, &agent);
         let program = Program {
             args: std::iter::once(agent.exe.into())
+                .chain(stay.map(Into::into))
                 .chain(args.into_iter().map(Into::into))
                 .collect(),
             path: agent.path,

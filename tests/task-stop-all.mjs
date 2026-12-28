@@ -134,9 +134,13 @@ export async function taskStopAll(page, origin, capture) {
   // Stop is the first button of a task, beside Edit. One press ends a task that
   // started wrong. When the agent worked for a while, Stop asks, and the second
   // press is in the same place.
+  const ended = tasks.locator('[data-task="1"]:not([data-phase="running"])');
+  const rerun = panel("Research the schema").getByRole("button", {
+    name: /^Run( again)?$/,
+  });
   await stop.click();
-  await phase(1, "idle");
-  await button("Run", panel("Research the schema")).click();
+  await ended.waitFor();
+  await rerun.click();
   await phase(1, "running");
   await page.evaluate(() => {
     const real = Date.now;
@@ -156,9 +160,9 @@ export async function taskStopAll(page, origin, capture) {
   await stop.waitFor();
   await stop.click();
   await again.click();
-  await phase(1, "idle");
+  await ended.waitFor();
   await page.evaluate(() => window.back());
-  await button("Run", panel("Research the schema")).click();
+  await rerun.click();
   await phase(1, "running");
 
   // A project with no task has its next step in the middle of the page.

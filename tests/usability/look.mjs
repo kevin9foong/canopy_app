@@ -112,6 +112,18 @@ export function look() {
   const off = (el) =>
     !!el.closest(":disabled, [aria-disabled=true], [aria-hidden=true]");
 
+  // The names of a table stay in view as a copy, which moves to the side with
+  // the table under it. The copy is not cut when the table really moves it.
+  const follows = (box) => {
+    const table = box.closest("[inert]")?.nextElementSibling;
+    if (!table || !/auto|scroll/.test(getComputedStyle(table).overflowX))
+      return false;
+    return (
+      Math.abs(table.scrollWidth - box.scrollWidth) <= 1 &&
+      Math.abs(table.scrollLeft - box.scrollLeft) <= 1
+    );
+  };
+
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const texts = new Set();
   while (walk.nextNode())
@@ -142,6 +154,7 @@ export function look() {
       const tall =
         box.scrollHeight > box.clientHeight + 3 && overflowY !== "visible";
       if (/auto|scroll/.test(overflowX + overflowY)) break;
+      if (follows(box)) break;
       if (!wide && !tall) continue;
       if (!el.closest("[title]")?.title && !box.querySelector("[title]"))
         misses.cut.push(where(box));

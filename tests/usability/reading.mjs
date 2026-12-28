@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { desk, first, focused, print } from "./desk.mjs";
 
 // A person reads what an agent made.
@@ -51,7 +52,7 @@ export const states = {
   async "wide table"(page, origin) {
     await show(page, origin, reply);
     await preview(page).locator(".md-diagram img").first().waitFor();
-    await preview(page).locator("table").scrollIntoViewIfNeeded();
+    await preview(page).locator(".md-table table").scrollIntoViewIfNeeded();
   },
   async "broken diagram"(page, origin) {
     await show(
@@ -87,6 +88,17 @@ export const keyTasks = [
         await user.click(last);
         await user.press("ArrowRight");
       }
+      assert(await inView(), "The last column stays out of view");
+      // The names that a person sees can be a copy over those of the table.
+      const beside = await preview(page).evaluate((dialog) => {
+        const copy = dialog.querySelector("[inert] table")?.parentElement;
+        const name = copy?.querySelector("th:last-child");
+        return name
+          ? name.getBoundingClientRect().right -
+              copy.getBoundingClientRect().right
+          : 0;
+      });
+      assert(beside <= 1, "The name of the last column stays out of view");
       await page.keyboard.press("Escape");
       await focused(page, 1);
     },

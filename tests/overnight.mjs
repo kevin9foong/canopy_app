@@ -136,7 +136,7 @@ export async function overnight(page, capture) {
   await step(4).getByText("Stopped").waitFor();
   await button("Review both, stopped").waitFor();
   await button("Stop all").click();
-  await button("Stop 1 running, don’t run 1").click();
+  await button("Stop 1, don’t run 1").click();
   await button("Run 3 tasks").waitFor();
 
   // A start time is the next one that the clock shows.

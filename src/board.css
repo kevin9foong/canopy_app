@@ -967,6 +967,14 @@
     opacity: 1;
   }
 }
+/* The header of a small window has one row, also with a start time in it. The
+   arrow shows the way back, and the button keeps its name. */
+@media (max-width: 760px) {
+  .task-board .board-tools > button:first-child {
+    padding-inline: 6px;
+    font-size: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .phase-turn,
   .flow-lines [data-state="moving"] {

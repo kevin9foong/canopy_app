@@ -762,8 +762,9 @@ export function Board({
             sureLabel={
               !running
                 ? `Don’t run ${next} ${next > 1 ? "tasks" : "task"}`
-                : `Stop ${running} running` +
-                  (next ? `, don’t run ${next}` : "")
+                : next
+                  ? `Stop ${running}, don’t run ${next}`
+                  : `Stop ${running} running`
             }
             act={() => void stop(busy.map((s) => s.card.id))}
           />

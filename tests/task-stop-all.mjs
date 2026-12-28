@@ -52,9 +52,22 @@ export async function taskStopAll(page, origin, capture) {
 
   // One press asks. The number of tasks that stop is in the question.
   await button("Stop all").click();
-  const sure = button("Stop 2 running, don’t run 3");
+  const sure = button("Stop 2, don’t run 3");
   await sure.waitFor();
   await capture("task-stop-all");
+  // The question is short, so the tasks do not move down for it.
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 640, height: 480 });
+  const top = () =>
+    tasks.locator(".board-body").evaluate((el) => el.getBoundingClientRect().y);
+  const start = await top();
+  await button("Stop all").click();
+  await sure.waitFor();
+  await capture("task-stop-all-640");
+  assert.equal(await top(), start, "The tasks stay where they are");
+  await page.keyboard.press("Escape");
+  await button("Stop all").waitFor();
+  await page.setViewportSize({ width: 1120, height: 720 });
   await phase(1, "running");
   // The question goes away when the person does something else.
   await button("Research the schema, running").click();

@@ -216,7 +216,7 @@ async function exercise(root, scale) {
 
     // Stop ends the process and the wait, and the page stays usable.
     await button("Stop all").click();
-    await button("Stop 1 running, don’t run 1").click();
+    await button("Stop 1, don’t run 1").click();
     await until("process stopped", () => !alive(pid));
     await status(4, "cancelled");
     assert.equal(lines().length, 4);

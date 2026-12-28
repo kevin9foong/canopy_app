@@ -38,6 +38,11 @@ export async function links(page, origin) {
       .locator(".xterm-rows")
       .filter({ hasText: "example.com" })
       .waitFor();
+    // On a Mac, a click with Control also asks for the pane menu, which can
+    // cover the link in a low window. This is about the link alone.
+    await page.evaluate(() =>
+      addEventListener("contextmenu", (event) => event.stopPropagation(), true),
+    );
     const { x, y } = await centre();
     await page.mouse.move(x - 4, y);
     await page.mouse.move(x, y);
@@ -53,16 +58,6 @@ export async function links(page, origin) {
     await page.mouse.click(x, y);
     await page.keyboard.up(other);
     assert.deepEqual(await opened(), []);
-    // On a Mac, a click with Control opens the pane menu, over the link.
-    if (process.platform === "darwin" && other === "Control") {
-      const menu = page.getByRole("menu");
-      await menu.waitFor();
-      await page.keyboard.press("Escape");
-      await menu.waitFor({ state: "detached" });
-      await page.mouse.move(x - 4, y);
-      await page.mouse.move(x, y);
-      await page.locator(".xterm-cursor-pointer").waitFor();
-    }
 
     await page.keyboard.down(modifier);
     await page.mouse.click(x, y);

@@ -107,6 +107,20 @@ impl Store {
         })
     }
 
+    /// Put a task in the place of a removed one. The history of that one stays
+    /// as it is, so a task that comes back is a new one.
+    pub fn take_place(&mut self, task: Id, removed: Id) -> Result<()> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE tasks SET position = (SELECT position FROM tasks WHERE id = ?)
+                 WHERE id = ?",
+                [removed, task],
+            )?;
+            ensure!(changed == 1, "missing task");
+            Ok(())
+        })
+    }
+
     pub fn move_card(&mut self, task: Id, position: i64) -> Result<()> {
         self.write(|db| {
             let changed = db.execute(

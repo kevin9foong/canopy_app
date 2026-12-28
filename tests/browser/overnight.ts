@@ -53,6 +53,8 @@ export function overnight(client: Client): SessionManager {
     draft("Run the linter", "shell"),
     draft("Draft the form", "claude", [], "FormSG"),
   ].map((draft, index) => ({ id: index + 1, revision: 1, draft }));
+  /** The task that was after each removed one. */
+  const nextOf = new Map<number, number | undefined>();
   const attempts: (AttemptV1 & { task: number })[] = [];
   const backups = new Map<string, { claimed: boolean; data: unknown }>();
   let waiting: { id: number; at: number }[] = [];
@@ -120,15 +122,37 @@ export function overnight(client: Client): SessionManager {
       throw Error("Single terminal fixture");
     },
     async board(action) {
-      if (action.kind === "remove")
+      if (action.kind === "remove") {
+        const { id } = action;
+        const card = cards.find((c) => c.id === id)!;
+        nextOf.set(id, cards[cards.indexOf(card) + 1]?.id);
+        // A task that still waits for it waits for the tasks before it.
+        const done = last(id)?.status === "done";
+        const ahead = done ? [] : card.draft.dependencies;
         cards = cards
-          .filter((c) => c.id !== action.id)
+          .filter((c) => c !== card)
           .map((card) => {
-            const dependencies = card.draft.dependencies.filter(
-              (id) => id !== action.id,
-            );
-            return { ...card, draft: { ...card.draft, dependencies } };
+            const { dependencies: old } = card.draft;
+            if (!old.includes(id)) return card;
+            const kept = old.filter((other) => other !== id);
+            const dependencies = [...new Set([...kept, ...ahead])];
+            const revision = card.revision + (done ? 0 : 1);
+            return {
+              ...card,
+              revision,
+              draft: { ...card.draft, dependencies },
+            };
           });
+      }
+      if (action.kind === "restore") {
+        const id = Math.max(...cards.map((c) => c.id)) + 1;
+        const next = cards.findIndex((c) => c.id === nextOf.get(action.id));
+        const at = next < 0 ? cards.length : next;
+        const card = { id, revision: 1, draft: action.draft };
+        cards = [...cards.slice(0, at), card, ...cards.slice(at)];
+        for (const [other, after] of nextOf)
+          if (after === action.id) nextOf.set(other, id);
+      }
       if (action.kind === "save") {
         await agents.save;
         const { id, draft } = action;

@@ -60,6 +60,11 @@ pub enum BoardActionV1 {
     Remove {
         id: u32,
     },
+    /// Bring a removed task back in its place, as a new task.
+    Restore {
+        id: u32,
+        draft: Box<DraftV1>,
+    },
 }
 
 /// Something that can come next in the prompt of a task.
@@ -221,6 +226,15 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
         store.remove(id.into())?;
         return cards(store);
     }
+    if let BoardActionV1::Restore { id, draft } = action {
+        ensure!(
+            !store.board()?.iter().any(|key| key.task == Id::from(id)),
+            "This task is still here"
+        );
+        let key = store.create(Task::try_from(*draft)?)?;
+        store.take_place(key.task, id.into())?;
+        return cards(store);
+    }
     if let BoardActionV1::Save {
         id,
         revision,
@@ -371,5 +385,16 @@ fn tasks_cannot_wait_for_each_other_and_a_removed_one_leaves() -> Result<()> {
     let left = apply(&mut db, BoardActionV1::Remove { id: 1 })?;
     assert_eq!(left.len(), 1);
     assert!(left[0].draft.dependencies.is_empty());
+    // The person changes their mind. The task is first again.
+    let draft: DraftV1 = Task::new("First", "a").try_into()?;
+    let restore = |id| BoardActionV1::Restore {
+        id,
+        draft: Box::new(draft.clone()),
+    };
+    let back = apply(&mut db, restore(1))?;
+    let titles: Vec<_> = back.iter().map(|card| &card.draft.title[..]).collect();
+    assert_eq!(titles, ["First", "Second"]);
+    assert!(apply(&mut db, restore(2)).is_err());
+    assert_eq!(cards(&db)?.len(), 2);
     Ok(())
 }

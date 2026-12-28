@@ -15,6 +15,7 @@ import {
   phaseWord,
   steps,
   toRun,
+  before,
   type Flow,
   type Phase,
   type Step,
@@ -25,7 +26,7 @@ import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
-import { currentPlatform } from "./commands";
+import { currentPlatform, pressed } from "./commands";
 import "./board.css";
 
 type BoardProps = Pick<
@@ -199,12 +200,15 @@ function RunLater({ start }: { start: (at: number) => void }) {
   );
 }
 
-/** It cannot be undone, so it takes two presses. */
+/** It cannot be undone, so it takes two presses. With `undo` it can, and takes
+ * one. */
 function RemoveButton({
   count = 1,
+  undo,
   remove,
 }: {
   count?: number;
+  undo?: boolean;
   remove: () => void;
 }) {
   const [sure, setSure] = useState(false);
@@ -217,7 +221,7 @@ function RemoveButton({
       // that has it. So a press leaves the focus alone, and a click sets it.
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
-        if (sure) return remove();
+        if (sure || undo) return remove();
         event.currentTarget.focus();
         setSure(true);
       }}
@@ -226,6 +230,30 @@ function RemoveButton({
     </button>
   );
 }
+
+/** The key that brings back what a person removed. The platform is not set yet
+ * when this file loads. */
+const undoKey = () =>
+  currentPlatform() === "mac"
+    ? { chord: "Cmd+Z", aria: "Meta+Z", label: "⌘Z" }
+    : { chord: "Ctrl+Z", aria: "Control+Z", label: "Ctrl+Z" };
+
+/** Nobody ran it, so a person who removes it loses only what they wrote. A task
+ * of an earlier version can use another one in ways that it cannot get back. */
+const untouched = ({ card, phase, activity }: Step) =>
+  phase === "idle" &&
+  !activity?.attempt &&
+  before(card.draft).length === card.draft.dependencies.length;
+
+/** What a person removed last, until they change another task. */
+type Removed = {
+  project: string;
+  /** In the order of the chain. */
+  cards: CardV1[];
+  /** The tasks that waited for one of them, as they were, with the revision
+   * that they have since. */
+  later: { card: CardV1; revision: number }[];
+};
 
 export function Board({
   managed,
@@ -264,6 +292,7 @@ export function Board({
   const side = useSide(taskSide);
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
+  const [removed, setRemoved] = useState<Removed>();
   const position = useRef(0);
 
   // The names of the projects, and of the tasks whose project has gone.
@@ -408,6 +437,7 @@ export function Board({
     );
     return () => {
       live = false;
+      setRemoved(undefined);
     };
   }, [request, control, managed, initialText, attempt, visibleBoard]);
 
@@ -493,6 +523,7 @@ export function Board({
 
   async function act(work: () => Promise<unknown> | undefined) {
     setWarning("");
+    setRemoved(undefined);
     try {
       await work();
       await refresh();
@@ -510,6 +541,7 @@ export function Board({
 
   async function save(draft: DraftV1) {
     const card = edit?.card;
+    setRemoved(undefined);
     const known = new Set(cards?.map((c) => c.id));
     const result = await request({
       kind: "save",
@@ -581,9 +613,74 @@ export function Board({
     );
   }
   function remove(id: number) {
+    if (canUndo([id])) return takeOff([id]);
     void act(async () => {
       setCards(await request({ kind: "remove", id }));
       setSelected(undefined);
+    });
+  }
+  /** The tasks that wait for one of these. */
+  const waitFor = (ids: number[]) =>
+    mine.filter(
+      (c) =>
+        !ids.includes(c.id) && before(c.draft).some((id) => ids.includes(id)),
+    );
+  /** Nothing is lost and nothing starts when these go, so that can be undone. */
+  const canUndo = (ids: number[]) =>
+    [...ids, ...waitFor(ids).map((c) => c.id)].every((id) =>
+      untouched(all.get(id)!),
+    );
+  function takeOff(ids: number[]) {
+    const later = waitFor(ids);
+    void act(async () => {
+      let left: CardV1[] = [];
+      try {
+        // From the end, so that nothing can start before it goes.
+        for (const id of [...ids].reverse())
+          left = await request({ kind: "remove", id });
+      } catch (reason) {
+        setCards(await request({ kind: "list" }));
+        throw reason;
+      }
+      setCards(left);
+      setSelected(undefined);
+      setRemoved({
+        project,
+        cards: ids.map((id) => all.get(id)!.card),
+        later: later.map((card) => ({
+          card,
+          revision: left.find((c) => c.id === card.id)!.revision,
+        })),
+      });
+    });
+  }
+  /** Each task comes back as a new one, so what waits for it gets its new ID. */
+  function undo({ cards, later }: Removed) {
+    const now = new Map<number, number>();
+    const again = (draft: DraftV1) => ({
+      ...draft,
+      dependencies: draft.dependencies.map((id) => now.get(id) ?? id),
+    });
+    void act(async () => {
+      let all = await request({ kind: "list" });
+      try {
+        for (const { id, draft } of cards) {
+          const known = new Set(all.map((c) => c.id));
+          all = await request({ kind: "restore", id, draft: again(draft) });
+          now.set(id, all.find((c) => !known.has(c.id))!.id);
+        }
+        for (const { card, revision } of later)
+          all = await request({
+            kind: "save",
+            id: card.id,
+            revision,
+            draft: again(card.draft),
+          });
+      } finally {
+        flushSync(() => setCards(all));
+        const card = `[data-task="${now.get(cards[0].id)}"] .step-card`;
+        dialog.current!.querySelector<HTMLElement>(card)?.focus();
+      }
     });
   }
   function removeAll(ids: number[]) {
@@ -621,6 +718,14 @@ export function Board({
     />
   );
   const backup = backups[0];
+  const offered = removed?.project === project ? removed : undefined;
+  // A chain that nobody wants any more goes with one press.
+  const ofChain =
+    (step &&
+      flows(mine)
+        .map(({ places }) => places.map((place) => place.id))
+        .find((ids) => ids.includes(step.card.id))) ??
+    [];
   return (
     <dialog
       ref={dialog}
@@ -639,6 +744,11 @@ export function Board({
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||
           event.target instanceof HTMLSelectElement;
+        if (offered && !typing && pressed(undoKey().chord, event.nativeEvent)) {
+          event.preventDefault();
+          undo(offered);
+          return;
+        }
         if (
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
@@ -894,13 +1004,40 @@ export function Board({
                     </button>
                   )}
                   {step.phase !== "running" && (
-                    <RemoveButton remove={() => remove(step.card.id)} />
+                    <RemoveButton
+                      undo={canUndo([step.card.id])}
+                      remove={() => remove(step.card.id)}
+                    />
+                  )}
+                  {ofChain.length > 1 && canUndo(ofChain) && (
+                    <button onClick={() => takeOff(ofChain)}>
+                      Remove chain ({ofChain.length})
+                    </button>
                   )}
                 </>
               }
             />
           )
         )}
+        <div className="board-undo" role="status">
+          {offered && (
+            <p>
+              <span dir="auto">
+                Removed{" "}
+                {offered.cards.length > 1
+                  ? `${offered.cards.length} tasks`
+                  : `“${offered.cards[0].draft.title}”`}
+              </span>
+              <button
+                title={`Undo (${undoKey().label})`}
+                aria-keyshortcuts={undoKey().aria}
+                onClick={() => undo(offered)}
+              >
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
       </div>
     </dialog>
   );

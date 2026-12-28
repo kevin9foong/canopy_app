@@ -90,10 +90,17 @@
 .workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
-/* The row keeps its height. */
+/* The styles of Preview load with it, so the button has its own here. */
 .workspace footer .copy-elsewhere .copy-button {
   padding: 0 10px;
-  border-color: var(--control);
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+}
+.workspace footer .copy-elsewhere .copy-button:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .workspace footer .copy-label {
   margin: 0;

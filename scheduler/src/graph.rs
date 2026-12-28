@@ -128,9 +128,6 @@ fn resolve(
                 })
                 .ok_or(Block::Missing(source))?
         };
-        if !state.current.contains(&history.attempt.key) {
-            return Err(Block::Stale);
-        }
         let outcome = history.outcome.as_ref().ok_or(Block::Waiting(source))?;
         if outcome.status != Status::Succeeded {
             return Err(Block::Failed(source));

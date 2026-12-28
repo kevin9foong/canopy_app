@@ -46,13 +46,7 @@ import type { ActivityV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { folderLabel } from "./project-ui";
 import { restart } from "./restart";
-import {
-  TaskEditor,
-  alsoAgain,
-  isSaved,
-  nameOf,
-  type Then,
-} from "./task-editor";
+import { TaskEditor, isSaved, nameOf, type Then } from "./task-editor";
 import { taskFailed, whyTask } from "./task-failures";
 import { SideEdge, taskSide, useCovered, useSide } from "./side-edge";
 import { SureButton } from "./sure-button";
@@ -2381,8 +2375,8 @@ export function Board({
             {...edit}
             live={live}
             stops={edited?.phase === "running" && !leads(edited)}
-            doneAfter={
-              edited?.phase === "done" ? doneAfter(edited.card.id, all) : 0
+            done={
+              edited?.phase === "done" && doneAfter(edited.card.id, all) > 0
             }
             again={
               !live && (edited?.phase === "needs" || edited?.stopped === true)
@@ -2491,14 +2485,6 @@ export function Board({
                     {step.phase !== "needs" && (
                       <AddBeside id={step.card.id} all={all} add={add} />
                     )}
-                    {step.phase === "done" &&
-                      !isTerminal(step.card.draft) &&
-                      doneAfter(step.card.id, all) > 0 && (
-                        <small className="panel-quiet">
-                          If it runs again,{" "}
-                          {alsoAgain(doneAfter(step.card.id, all))}.
-                        </small>
-                      )}
                   </>
                 )
               }

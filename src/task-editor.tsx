@@ -141,12 +141,6 @@ export const isSaved = (draft: DraftV1, old: DraftV1) =>
       JSON.stringify(draft[key] ?? []) === JSON.stringify(old[key] ?? []),
   );
 
-/** What happens to the done tasks after one that changes or runs again. */
-export const alsoAgain = (count: number) =>
-  count > 1
-    ? `the ${count} done tasks after it must also run again`
-    : "the done task after it must also run again";
-
 /** Run the task, or open the form for the one after it. */
 export type Then = "run" | "next";
 
@@ -162,8 +156,8 @@ export type EditorProps = {
   live: boolean;
   /** That run can stop, so that the task runs with the change now. */
   stops: boolean;
-  /** How many tasks after a done one are done as well. */
-  doneAfter: number;
+  /** The saved task is done, and a change makes it run again. */
+  done: boolean;
   /** The saved task ran and did not end well, so it must run again. */
   again: boolean;
   /** The names of the tasks that follow the same one as the new one. */
@@ -205,7 +199,7 @@ export function TaskEditor({
   next,
   live,
   stops,
-  doneAfter,
+  done,
   again,
   beside,
   why,
@@ -570,10 +564,10 @@ export function TaskEditor({
             {live && late.size > 0 && " The tasks after it wait for that."}
           </p>
         )}
-        {doneAfter > 0 && !missed && (
+        {done && !missed && (
           <p className="editor-note">
-            If you change this task, it must run again, and{" "}
-            {alsoAgain(doneAfter)}.
+            If you change this task, it must run again. The tasks after it stay
+            as they are.
           </p>
         )}
         {beside.length > 0 && picked.includes(after!) && (

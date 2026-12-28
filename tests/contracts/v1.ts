@@ -89,6 +89,19 @@ export type QueueActionV1 =
 export type ProgressActionV1 =
   { kind: "list" } | { kind: "details"; id: number };
 export type OutputV1 = { name: string; text: string };
+export type UsedV1 = {
+  task: number;
+  title: string;
+  /**
+   * "output" is the reply of an agent, "stdout" what a command printed.
+   */
+  output: string;
+  finished: string;
+  /**
+   * The words that the agent got.
+   */
+  text: string;
+};
 export type AttemptV1 = {
   id: number;
   run: number;
@@ -105,6 +118,7 @@ export type AttemptV1 = {
   outputs: Array<OutputV1>;
   artifacts: Array<string>;
   inputs: Array<string>;
+  used: Array<UsedV1>;
 };
 export type ActivityV1 = {
   id: number;

@@ -196,6 +196,12 @@ export function clock(ms: number) {
   });
 }
 
+/** A time that has passed, with its day unless that is today. */
+export const moment = (ms: number, now: number) =>
+  new Date(ms).toDateString() === new Date(now).toDateString()
+    ? clock(ms)
+    : `${new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" })}, ${clock(ms)}`;
+
 /** When a task starts, which is at most a day ahead. */
 export const startTime = (ms: number, now: number) =>
   (new Date(ms).getDate() === new Date(now).getDate() ? "" : "tomorrow ") +

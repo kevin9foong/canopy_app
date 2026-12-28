@@ -2,7 +2,7 @@
 mod managed;
 mod transfer;
 mod worktree;
-pub use transfer::{preview, validate_inline, validate_template, Transfer};
+pub use transfer::{passed_on, preview, validate_inline, validate_template, Transfer};
 pub use worktree::identity as workspace_identity;
 #[cfg(unix)]
 mod agent;

@@ -192,38 +192,90 @@ const EARLIER: &str = "\n\nThe tasks before this one gave these results. Use the
 /// the folder.
 const MAX_RESULT: usize = 12 * 1024;
 
-/// What the tasks before this one answered, as JSON under each title. A task
-/// that names its inputs already has those.
-pub(crate) fn earlier_results(store: &Store, id: Id) -> Result<String> {
-    let task = store.task(store.attempt(id)?.key)?;
-    let mut results = BTreeMap::new();
+/// What one task before this one passed on.
+pub struct Passed {
+    pub source: Id,
+    /// The run that gave it.
+    pub attempt: Id,
+    pub title: String,
+    /// "output" is the reply of an agent, "stdout" what a command printed.
+    pub output: String,
+    /// The words that the agent got, or nothing when they looked like a secret.
+    pub text: Option<String>,
+}
+
+/// The results of the tasks that this one waits for, as an agent gets them. A
+/// result that the prompt names is not here.
+fn earlier(store: &Store, id: Id, task: &canopy_scheduler::Task) -> Result<Vec<Passed>> {
+    let mut all = vec![];
     for &source in &task.dependencies {
         if task.inputs.values().any(|input| input.source == source) {
             continue;
         }
-        let pin = store.predecessor(id, source)?;
-        let mut outputs = store.outcome(pin)?.context("Missing result")?.outputs;
-        let Some(text) = outputs
-            .remove("output")
-            .or_else(|| outputs.remove("stdout"))
-            .filter(|text| !text.trim().is_empty())
-        else {
+        let attempt = store.predecessor(id, source)?;
+        let mut outputs = store.outcome(attempt)?.context("Missing result")?.outputs;
+        let found = ["output", "stdout"]
+            .into_iter()
+            .find_map(|name| Some((name, outputs.remove(name)?)));
+        let Some((output, text)) = found.filter(|(_, text)| !text.trim().is_empty()) else {
             continue;
         };
         let text = if sensitive(&text) {
-            "Left out, because it looks like it holds a credential.".to_owned()
+            None
         } else if text.len() > MAX_RESULT {
             let mut end = MAX_RESULT;
             while !text.is_char_boundary(end) {
                 end -= 1;
             }
-            format!("{}\n… The rest is cut.", &text[..end])
+            Some(format!("{}\n… The rest is cut.", &text[..end]))
         } else {
-            text
+            Some(text)
         };
-        let title = store.task(store.attempt(pin)?.key)?.title;
-        results.insert(format!("#{source} {title}"), text);
+        all.push(Passed {
+            source,
+            attempt,
+            title: store.task(store.attempt(attempt)?.key)?.title,
+            output: output.into(),
+            text,
+        });
     }
+    Ok(all)
+}
+
+/// Everything that an agent got from the tasks before it. A command gets none.
+pub fn passed_on(store: &Store, id: Id) -> Result<Vec<Passed>> {
+    let task = store.task(store.attempt(id)?.key)?;
+    if !matches!(task.provider.as_str(), "claude" | "codex") {
+        return Ok(vec![]);
+    }
+    let mut all = earlier(store, id, &task)?;
+    for input in task.inputs.values() {
+        let attempt = store.predecessor(id, input.source)?;
+        let outcome = store.outcome(attempt)?.context("Missing result")?;
+        all.push(Passed {
+            source: input.source,
+            attempt,
+            title: store.task(store.attempt(attempt)?.key)?.title,
+            output: input.output.clone(),
+            text: outcome.outputs.get(&input.output).cloned(),
+        });
+    }
+    all.retain(|passed| passed.text.as_ref().is_some_and(|text| !sensitive(text)));
+    Ok(all)
+}
+
+/// What the tasks before this one answered, as JSON under each title. A task
+/// that names its inputs already has those.
+pub(crate) fn earlier_results(store: &Store, id: Id) -> Result<String> {
+    let task = store.task(store.attempt(id)?.key)?;
+    let results: BTreeMap<_, _> = earlier(store, id, &task)?
+        .into_iter()
+        .map(|passed| {
+            let left_out = || "Left out, because it looks like it holds a credential.".into();
+            let text: String = passed.text.unwrap_or_else(left_out);
+            (format!("#{} {}", passed.source, passed.title), text)
+        })
+        .collect();
     Ok(if results.is_empty() {
         String::new()
     } else {
@@ -310,7 +362,8 @@ mod tests {
         );
         let key = store.attempt(pin)?.key;
         store.edit(key, Task::new("Changed", "Updated"))?;
-        assert!(preview(&store, id).is_err());
+        // It keeps what it got.
+        assert_eq!(preview(&store, id)?.sources["01.output"], pin);
         Ok(())
     }
 

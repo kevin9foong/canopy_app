@@ -12,6 +12,7 @@ import {
   clock,
   holds,
   isTerminal,
+  moment,
   plain,
   reason,
   span,
@@ -121,6 +122,38 @@ function Result({
       {empty && <p className="panel-quiet">{nothing}</p>}
     </section>
   );
+}
+
+/** What the agent got from the tasks before it, each on one line that opens to
+ * the exact words. A newer result can exist, so the line has the time. */
+function Used({
+  attempt,
+  nameOf,
+  now,
+  open,
+}: {
+  attempt: AttemptV1;
+  nameOf: (task: number) => string | undefined;
+  now: number;
+  open: (url: string) => void;
+}) {
+  return attempt.used.map(({ task, title, output, finished, text }, i) => (
+    <details key={i} className="panel-used">
+      <summary>
+        <span dir="auto">
+          Used the {output === "stdout" ? "output" : "reply"} from{" "}
+          {nameOf(task) ?? title}, {moment(Number(finished), now)}
+        </span>
+      </summary>
+      {output === "stdout" ? (
+        <pre>{text}</pre>
+      ) : (
+        <div className="panel-answer preview-body">
+          <Markdown source={text} onLink={open} />
+        </div>
+      )}
+    </details>
+  ));
 }
 
 /** One task: what it did, what it was asked, and what a person can do now. */
@@ -278,9 +311,6 @@ export function TaskPanel({
               )}
               {latest && phase !== "next" && <small>{when(latest, now)}</small>}
               {hint && <small>{hint}</small>}
-              {step.line === "Out of date" && (
-                <small>A task before it changed or ran again.</small>
-              )}
               {holds(step) && (
                 <small>
                   Later tasks wait until you{" "}
@@ -337,6 +367,15 @@ export function TaskPanel({
             </pre>
             {readImage && (
               <Thumbnails images={draft.images ?? []} read={readImage} />
+            )}
+            {latest && (
+              <Used
+                key={latest.id}
+                attempt={latest}
+                nameOf={(task) => all.get(task)?.card.draft.title}
+                now={now}
+                open={openLink}
+              />
             )}
           </section>
         )}

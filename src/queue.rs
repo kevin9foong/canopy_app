@@ -97,26 +97,12 @@ struct Shared {
     terminals: std::sync::OnceLock<Terminals>,
 }
 impl Shared {
-    /// The prerequisites of a task that starts keep the result that it got.
-    fn use_results(&self, _sources: impl Iterator<Item = Id>) {
-        #[cfg(target_os = "macos")]
-        if let Some(terminals) = self.terminals.get() {
-            let mut all = terminals.bound();
-            for source in _sources {
-                if let Some(bound) = all.get_mut(&source) {
-                    bound.used = true;
-                }
-            }
-        }
-    }
-
-    /// The person goes on in the terminal of this task, and no other task
-    /// has its result yet.
+    /// The person goes on in the terminal of this task.
     fn changes(&self, _task: Id) -> bool {
         #[cfg(target_os = "macos")]
         if let Some(terminals) = self.terminals.get() {
             let bound = terminals.bound().get(&_task).copied();
-            return bound.is_some_and(|b| !b.used && terminals.news(b) == Some(true));
+            return bound.is_some_and(|b| terminals.news(b) == Some(true));
         }
         false
     }
@@ -315,7 +301,7 @@ fn ready(
             // Nobody can run a removed task again, so waiting would not end.
             _ => {
                 head(db, source).ok().context(
-                    "The result of a removed task is out of date. Edit this task and save it.",
+                    "A task before this one was removed before it was done. Edit this task and save it.",
                 )?;
                 return Ok(None);
             }
@@ -780,7 +766,6 @@ struct Start {
 
 fn begin(shared: &Arc<Shared>, path: &Path, work: &mut Work, start: Start) {
     let stop = Arc::new(AtomicBool::new(false));
-    shared.use_results(start.selection.reuse.keys().copied());
     work.live.insert(
         start.task,
         Live {
@@ -805,8 +790,7 @@ fn begin(shared: &Arc<Shared>, path: &Path, work: &mut Work, start: Start) {
 }
 
 /// Looks at the terminals of tasks that ended. When the person goes on there,
-/// the task takes the new result. When another task has the first one, the new
-/// one waits in the terminal until `renew` asks for it.
+/// the task takes the new result. A task that has the first one keeps it.
 #[cfg(target_os = "macos")]
 fn follow(shared: &Arc<Shared>, path: &Path) {
     {
@@ -831,18 +815,10 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
             if work.live.contains_key(&task) || work.waiting.iter().any(|(id, _)| *id == task) {
                 continue;
             }
-            if terminals.stays(bound) {
-                if bound.since.is_none() && terminals.news(bound) == Some(true) {
-                    let seen = Some(std::time::SystemTime::now());
-                    let mut all = terminals.bound();
-                    all.entry(task).and_modify(|bound| bound.since = seen);
-                }
-                continue;
-            }
             let start = match terminals.news(bound) {
                 Some(false) => continue,
-                Some(true) if !bound.used => next_result(&path, task).ok(),
-                _ => None,
+                Some(true) => next_result(&path, task).ok(),
+                None => None,
             };
             let mut all = terminals.bound();
             if start.is_some() {
@@ -860,58 +836,6 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
     });
 }
 
-/// Lets the tasks that the person runs take the newest reply of the agents
-/// before them. A new result makes the other tasks that used the old one out of
-/// date, so it has to wait while the queue needs one of those.
-#[cfg(target_os = "macos")]
-fn renew(db: &Store, work: &Work, shared: &Shared, ids: &[Id]) -> Result<()> {
-    let Some(terminals) = shared.terminals.get() else {
-        return Ok(());
-    };
-    let board = db.board_tasks()?;
-    let after = |source: Id| {
-        let uses = move |(_, task): &&(Key, canopy_scheduler::Task)| {
-            task.prerequisites().contains(&source)
-        };
-        board.iter().filter(uses).map(|(key, _)| key.task)
-    };
-    let waits = |id: Id| work.waiting.iter().any(|(task, _)| *task == id);
-    let needed = |id: Id| {
-        let (mut left, mut seen) = (vec![id], BTreeSet::new());
-        while let Some(id) = left.pop() {
-            if work.live.contains_key(&id) || waits(id) {
-                return true;
-            }
-            if seen.insert(id) {
-                left.extend(after(id));
-            }
-        }
-        false
-    };
-    let sources: BTreeSet<_> = board
-        .iter()
-        .filter(|(key, _)| ids.contains(&key.task) && waits(key.task))
-        .flat_map(|(_, task)| task.prerequisites())
-        .collect();
-    for source in sources {
-        let bound = terminals.bound().get(&source).copied();
-        if work.live.contains_key(&source)
-            || waits(source)
-            || !bound.is_some_and(|bound| terminals.newer(bound))
-            || after(source).any(|id| !waits(id) && needed(id))
-        {
-            continue;
-        }
-        let last = db.attempt_ids(source)?.first().copied();
-        let done = last.is_some() && db.latest_success(source)? == last;
-        if done && !db.is_stale(last.unwrap())? {
-            let mut all = terminals.bound();
-            all.entry(source).and_modify(|bound| bound.used = false);
-        }
-    }
-    Ok(())
-}
-
 /// A new result of a task, with the inputs of its last one. An error when
 /// what the terminal did is not the task as it is now.
 #[cfg(target_os = "macos")]
@@ -920,11 +844,14 @@ fn next_result(path: &Path, task: Id) -> Result<Start> {
     let key = head(&db, task)?;
     let body = db.task(key)?;
     let last = db.attempt_ids(task)?.first().copied();
-    ensure!(!db.is_stale(last.context("No run")?)?, "Out of date");
+    let last = last.context("No run")?;
+    ensure!(!db.is_stale(last)?, "Changed since it ran");
     let mut selection = Selection::new(vec![key]);
     for source in body.prerequisites() {
-        let pin = db.latest_success(source)?;
-        selection.reuse.insert(source, pin.context("Out of date")?);
+        // The conversation goes on from what it got at its start.
+        selection
+            .reuse
+            .insert(source, db.predecessor(last, source)?);
     }
     let folder = match body.target {
         Target::Existing(_) => None,
@@ -1252,8 +1179,6 @@ impl Runner {
                     }
                 }
                 go_on(&db, &mut work, &ids, at)?;
-                #[cfg(target_os = "macos")]
-                renew(&db, &work, &self.shared, &ids)?;
                 work.save(&db, &path);
                 drop(work);
                 self.wake(&path);
@@ -1362,8 +1287,6 @@ impl Runner {
             agent,
             own: false,
             follow: true,
-            used: false,
-            since: None,
         };
         all.insert(id, bound);
         drop(all);
@@ -1383,8 +1306,7 @@ impl Runner {
         let mut body = db.task(head(db, task)?)?;
         body.provider = provider;
         body.cwd = db.task(db.attempt(last)?.key)?.cwd;
-        let used = db.latest_success(task)? == Some(last);
-        let pane = terminals.reopen(task, &body, window, &session, used)?;
+        let pane = terminals.reopen(task, &body, window, &session)?;
         follow(&self.shared, path);
         Ok(pane)
     }
@@ -1402,7 +1324,10 @@ impl Runner {
         let mut outcome = db.outcome(last)?.context("The task has no result yet")?;
         let mut selection = Selection::new(vec![key]);
         for source in body.prerequisites() {
-            let pin = db.latest_success(source)?;
+            // The work that the person accepts used these. A change can have
+            // added others since.
+            let pin = db.predecessor(last, source).ok();
+            let pin = pin.map_or_else(|| db.latest_success(source), |pin| Ok(Some(pin)))?;
             let pin = pin.context("A task before this one is not done")?;
             selection.reuse.insert(source, pin);
         }
@@ -1969,18 +1894,15 @@ fn a_changed_task_needs_the_person_while_another_one_waits_for_it() -> Result<()
     // The person can also keep the result that it has.
     save(2)?;
     // Only the one that changed says so.
-    let both = states(&[(1, "stale"), (2, "stale")]);
-    assert_eq!(page.settle()?, both);
+    assert_eq!(page.settle()?, states(&[(1, "stale"), (2, "done")]));
     assert_eq!(page.summary(first)?, "Changed since it ran");
-    assert_eq!(page.summary(next)?, "Out of date");
     page.run(&[next], None)?;
     assert_eq!(page.settle()?, states(&[(1, "changed"), (2, "queued")]));
     page.runner.accept(&page.path, first)?;
     assert_eq!(page.settle()?, done);
-    // Another run of the first one makes the result after it old as well.
+    // Another run of the first one leaves the result after it.
     page.run(&[first], None)?;
-    assert_eq!(page.settle()?, states(&[(1, "done"), (2, "stale")]));
-    assert_eq!(page.summary(next)?, "Out of date");
+    assert_eq!(page.settle()?, done);
     Ok(())
 }
 
@@ -2060,7 +1982,7 @@ fn a_person_can_accept_a_task_cut_off_by_a_crash_after_a_check() -> Result<()> {
 }
 
 #[test]
-fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
+fn a_task_keeps_the_result_of_a_removed_one() -> Result<()> {
     let page = Page::new("old")?;
     let first = page.add("echo first", &[])?;
     let middle = page.add("echo middle", &[first])?;
@@ -2073,7 +1995,7 @@ fn a_task_that_used_a_removed_one_says_when_that_result_is_old() -> Result<()> {
     page.run(&[first], None)?;
     page.settle()?;
     page.run(&[last], None)?;
-    assert_eq!(page.settle()?, states(&[(1, "done"), (3, "failed")]));
+    assert_eq!(page.settle()?, states(&[(1, "done"), (3, "done")]));
     Ok(())
 }
 

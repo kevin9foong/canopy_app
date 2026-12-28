@@ -113,24 +113,15 @@ export function overnight(
   const draftOf = (id: number) => agents.saved(id);
   const last = (id: number) => attempts.filter((a) => a.task === id).at(-1);
   const running = (id: number) => last(id)?.status === "running";
-  /** A change makes a result out of date, and so does a later result of a task
-   * before it. */
+  /** Only a change to the task itself makes its result out of date. */
   function status(id: number): string | undefined {
     const attempt = last(id);
     const card = cards.find((c) => c.id === id)!;
-    const old = (source: number) =>
-      status(source) === "stale" || last(source)!.id > attempt!.id;
-    return attempt?.status === "done" &&
-      (attempt.revision < card.revision ||
-        card.draft.dependencies.some((d) => last(d) && old(d)))
+    return attempt?.status === "done" && attempt.revision < card.revision
       ? "stale"
       : attempt?.status;
   }
-  /** Why a result is out of date: a change to the task, or to one before it. */
-  const oldWords = (id: number) =>
-    (last(id)?.revision ?? 0) < cards.find((c) => c.id === id)!.revision
-      ? "Changed since it ran"
-      : "Out of date";
+  const changed = "Changed since it ran";
   const coming = (id: number) =>
     running(id) || waiting.some((w) => w.id === id);
   const ready = (id: number) =>
@@ -257,6 +248,22 @@ export function overnight(
         outputs: [],
         artifacts: [],
         inputs: [],
+        used: !agent
+          ? []
+          : draftOf(id).dependencies.flatMap((source) => {
+              const from = last(source);
+              const { title } = draftOf(source);
+              const good = from?.outputs.find((o) => o.name !== "error");
+              if (!good?.text) return [];
+              const { name: output, text } = good;
+              return {
+                task: source,
+                title,
+                output,
+                text,
+                finished: from!.finished,
+              };
+            }),
       });
     }
   }
@@ -634,7 +641,7 @@ export function overnight(
         const queue = cards.filter((c) => waiting.some((w) => w.id === c.id));
         const held = queue.some((c) => c.draft.dependencies.includes(id))
           ? {
-              stale: ["changed", oldWords(id)],
+              stale: ["changed", changed],
               cancelled: ["stopped", "Stopped"],
               never: ["unstarted", "Not started"],
             }[status(id) ?? "never"]
@@ -673,7 +680,7 @@ export function overnight(
               : held
                 ? held[1]
                 : attempt.status === "done" && status(id) === "stale"
-                  ? oldWords(id)
+                  ? changed
                   : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
         return {
           id,

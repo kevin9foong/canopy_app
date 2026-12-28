@@ -46,7 +46,7 @@ pub struct ActivityV1 {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     behind: Option<u32>,
-    /// It waits, and its chain takes turns. The chain with the lowest number
+    /// It runs or waits, and its chain takes turns. The chain with the lowest number
     /// goes first.
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]

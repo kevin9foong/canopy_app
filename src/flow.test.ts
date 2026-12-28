@@ -123,6 +123,16 @@ test("a task that waits for a turn names the chain before its own", () => {
   expect(line("0", "9000")).toMatch(/^Starts at /);
 });
 
+test("a task that only waits for room says so", () => {
+  const cards = [1, 2, 3, 4, 5].map((id) => card(id));
+  const line = (running: number[]) => {
+    const now = running.map((id) => did(id, "running"));
+    return steps(cards, [...now, did(5, "queued")], new Set(), 0).get(5)!.line;
+  };
+  expect(line([1, 2, 3, 4])).toBe("Waits until one of 4 ends");
+  expect(line([1, 2, 3])).toBe("Waits for its turn");
+});
+
 test("only the first task of a chain says when the chain starts", () => {
   const cards = [card(1), card(2, [1])];
   const later = [did(1, "queued", "9000"), did(2, "queued", "9000")];

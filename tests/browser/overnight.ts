@@ -18,6 +18,8 @@ export type Agents = {
   saved(id: number): DraftV1;
   /** The type and size of an image that a task keeps. */
   image(path: string): Promise<string>;
+  /** How each run of a task went. */
+  runs(id: number): string[];
 };
 
 const draft = (
@@ -118,7 +120,8 @@ export function overnight(client: Client): SessionManager {
       .map((c) => c.id)
       .sort((a, b) => Number(running(b)) - Number(running(a)));
     const ids = join ? asked : [...going, ...asked];
-    const front: number[][] = [];
+    /** The chain after which the next one gets in line. */
+    let ahead: number[] | undefined;
     const at = ({ places }: Flow) =>
       ids.findIndex((id) => places.some((place) => place.id === id));
     for (const flow of flows(cards).sort((a, b) => at(a) - at(b))) {
@@ -126,15 +129,18 @@ export function overnight(client: Client): SessionManager {
       const chain = flow.places.map((place) => place.id);
       const mine = (other: number[]) => other.some((id) => chain.includes(id));
       const old = line.find((c) => mine(c) && (join || c.some(coming)));
-      if (old) old.push(...chain.filter((id) => !old.includes(id)));
-      else if (!join) {
+      if (old) {
+        old.push(...chain.filter((id) => !old.includes(id)));
+        if (!ahead || line.indexOf(old) > line.indexOf(ahead)) ahead = old;
+      } else if (!join) {
         line = line.filter((c) => !mine(c));
         yieldTurn([chain]);
-        if (at(flow) < going.length) front.push(chain);
-        else line.push(chain);
+        if (at(flow) < going.length) {
+          line.splice(ahead ? line.indexOf(ahead) + 1 : 0, 0, chain);
+          ahead = chain;
+        } else line.push(chain);
       }
     }
-    line = [...front, ...line];
   }
   /** Out of the line, so that they wait for no turn. */
   function leave(ids: number[]) {
@@ -180,6 +186,7 @@ export function overnight(client: Client): SessionManager {
   }
   const images = new Map<string, Blob>();
   const agents: Agents = {
+    runs: (id) => attempts.filter((a) => a.task === id).map((a) => a.status),
     tasks: () => cards.map((card) => card.id),
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
@@ -366,7 +373,15 @@ export function overnight(client: Client): SessionManager {
           status === "running"
             ? "Editing client.ts"
             : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
-        return { id, status, summary, attempt: attempt.id, started, finished };
+        return {
+          id,
+          status,
+          summary,
+          attempt: attempt.id,
+          turn: status === "running" ? turnOf(id) : undefined,
+          started,
+          finished,
+        };
       });
       return { activity, history: [] };
     },

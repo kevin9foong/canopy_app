@@ -262,7 +262,18 @@ export async function overnight(page, capture) {
   await button("Run 4 tasks").click();
   const waits = (id, text) =>
     step(id).getByText(text, { exact: true }).waitFor();
-  await waits(1, "After “Run the linter”");
+  /** The card names the chain of this task by the number that is beside it. */
+  const follows = async (id, first) => {
+    const said = (id) => {
+      const task = (id) => document.querySelector(`[data-task="${id}"]`);
+      const turn = task(id[1]).closest(".chain").querySelector(".chain-turn");
+      const number = turn?.querySelector("select")?.value ?? turn?.textContent;
+      const line = task(id[0]).querySelector(".step-line").textContent;
+      return line === `After chain ${number}`;
+    };
+    await page.waitForFunction(said, [id, first], { polling: 50 });
+  };
+  await follows(1, 5);
   await finish(5, "done", "No problems.");
   await phase(1, "running");
   await button("Stop all").click();
@@ -323,9 +334,9 @@ export async function overnight(page, capture) {
   await button("Run 7 tasks").click();
   await phase(1, "running");
   await waits(2, "After “Research the schema”");
-  await waits(7, "After the chain “Research the schema”");
+  await follows(7, 1);
   await waits(8, "After “Import”");
-  await waits(5, "After the chain “Import”");
+  await follows(5, 7);
   // One failure does not end the night.
   await finish(1, "failed", "No such file");
   await phase(7, "running");
@@ -334,8 +345,8 @@ export async function overnight(page, capture) {
   // Once the person settles it, its chain has the turn after the one that runs.
   await open(1);
   await button("Mark as done", panel("Research the schema")).click();
-  await waits(2, "After the chain “Import”");
-  await waits(5, "After the chain “Research the schema”");
+  await follows(2, 7);
+  await follows(5, 1);
   await finish(7, "done", "Imported.");
   await phase(8, "running");
   await phase(2, "next");
@@ -353,7 +364,7 @@ export async function overnight(page, capture) {
   await finish(3, "done", "Built.");
   await phase(4, "running");
   await finish(4, "done", "Both are good.");
-  await waits(5, "After the chain “Import”");
+  await follows(5, 7);
   await finish(8, "done", "It works.");
   await phase(5, "running");
 
@@ -370,7 +381,7 @@ export async function overnight(page, capture) {
     .waitFor();
   // Only the first task has the time. The others say what they wait for.
   await waits(2, "After “Research the schema”");
-  await waits(5, "After the chain “Research the schema”");
+  await follows(5, 1);
 
   // Until then, a person can change the turns and their order.
   const starts = (id) =>
@@ -380,7 +391,7 @@ export async function overnight(page, capture) {
   assert.deepEqual(await order(), ["1:1", "2:5"]);
   await turnOf("Run the linter").selectOption("1");
   await starts(5);
-  await waits(1, "After “Run the linter”");
+  await follows(1, 5);
   assert.deepEqual(await order(), ["1:5", "2:1"]);
   await capture("tasks-turns-time");
   await turns.uncheck();
@@ -388,7 +399,7 @@ export async function overnight(page, capture) {
   await starts(5);
   assert.deepEqual(await order(), [":5", ":1"]);
   await turns.check();
-  await waits(1, "After “Run the linter”");
+  await follows(1, 5);
   // A new chain waits for Run, so it has no turn beside them. One that gets
   // the same time goes last.
   await button("New task").click();
@@ -411,10 +422,10 @@ export async function overnight(page, capture) {
   await button("Run later").click();
   await tasks.getByLabel("Start at").fill("00:00");
   await button("Schedule").click();
-  await waits(7, "After the chain “Research the schema”");
+  await follows(7, 1);
   await turnOf("Write the notes").selectOption("2");
-  await waits(7, "After “Run the linter”");
-  await waits(1, "After “Write the notes”");
+  await follows(7, 5);
+  await follows(1, 7);
   // It is still so when the page opens again.
   await button("Terminal").click();
   await footer.click();
@@ -429,27 +440,23 @@ export async function overnight(page, capture) {
   await phase(1, "running");
   await phase(5, "running");
 
-  // The page says why chains can take turns, where the header has room.
+  // The page says why chains can take turns, once and at every size. The tasks
+  // stay where they are when the words go.
   await page.reload();
   await terminal.waitFor({ state: "attached" });
   await footer.click();
-  const why = tasks.locator(".board-space").getByText(/^Chains that run/);
-  const inPage = tasks.locator(".board-body").getByText(/^Chains that run/);
-  const header = tasks.locator(".board-tools");
-  const said = async () =>
-    (await why.boundingBox()).y < (await turns.boundingBox()).y + 10;
-  const tall = async () => (await header.boundingBox()).height;
-  await page.setViewportSize({ width: 1120, height: 720 });
-  assert(await said(), "The header says why");
-  assert(!(await inPage.isVisible()), "It says so once");
+  const why = tasks.getByText(/^Chains that run together can change/);
+  const top = async () => (await step(1).boundingBox()).y;
   await page.setViewportSize({ width: 640, height: 480 });
-  assert(!(await said()), "It has no room for that in a small window");
-  assert(await inPage.isVisible(), "The page says it there");
+  assert(await why.isVisible());
   await capture("tasks-turns-why-640");
-  const without = await tall();
+  await page.setViewportSize({ width: 1120, height: 720 });
+  assert(await why.isVisible());
+  await capture("tasks-turns-why");
+  const before = await top();
   await turns.check();
   await why.waitFor({ state: "detached" });
-  assert.equal(await tall(), without, "The words take no row of their own");
+  assert.equal(await top(), before, "The words take no room of the tasks");
 
   // A chain of four has room beside its number.
   await page.setViewportSize({ width: 1120, height: 720 });

@@ -75,17 +75,22 @@ export function AgentMark({ provider }: { provider: string }) {
 
 function StepCard({
   step,
+  ahead,
   selected,
   select,
   add,
 }: {
   step: Step;
+  /** The number of the chain before this one, when the page shows it. */
+  ahead: number;
   selected: boolean;
   select: (id: number) => void;
   add: (after: number) => void;
 }) {
   const { card, phase, line, fresh, stopped } = step;
   const { title, provider } = card.draft;
+  // A card has no room for the name of another chain.
+  const short = ahead && step.ahead ? `After chain ${ahead}` : line;
   return (
     <>
       <button
@@ -101,7 +106,7 @@ function StepCard({
         <span className="step-line" dir="auto">
           {fresh && <b>New</b>}
           {fresh && line !== phaseWord.done && " · "}
-          {!(fresh && line === phaseWord.done) && line}
+          {!(fresh && line === phaseWord.done) && short}
         </span>
       </button>
       <button
@@ -121,12 +126,14 @@ function StepCard({
 export const FlowChart = memo(function FlowChart({
   flow,
   all,
+  ahead,
   selected,
   select,
   add,
 }: {
   flow: Flow;
   all: Map<number, Step>;
+  ahead: number;
   selected?: number;
   select: (id: number) => void;
   add: (after: number) => void;
@@ -205,6 +212,7 @@ export const FlowChart = memo(function FlowChart({
               )}
               <StepCard
                 step={step}
+                ahead={ahead}
                 selected={selected === id}
                 select={select}
                 add={add}

@@ -16,7 +16,7 @@ summary: string, attempt: number | null,
  */
 behind?: number, 
 /**
- * It waits, and its chain takes turns. The chain with the lowest number
+ * It runs or waits, and its chain takes turns. The chain with the lowest number
  * goes first.
  */
 turn?: number, 

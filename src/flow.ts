@@ -17,6 +17,8 @@ export type Step = {
   /** One line about the task now. */
   line: string;
   activity?: ActivityV1;
+  /** A task of the chain that has its turn before this one. */
+  ahead?: number;
   /** Done, and nobody has opened the result. */
   fresh: boolean;
   /** A person stopped it, so it started once. */
@@ -93,6 +95,17 @@ export function steps(
     );
     return chains.get(id);
   }
+  function aheadOf(item: ActivityV1) {
+    const ahead = item.behind && latest.get(item.behind);
+    // One that starts later than the chain before it says when.
+    return ahead && Number(item.started) <= Math.max(now, Number(ahead.started))
+      ? ahead.id
+      : undefined;
+  }
+  // The number of tasks that run at once in src/queue.rs.
+  const full =
+    activity.filter((item) => ["running", "waiting"].includes(item.status))
+      .length >= 4;
   function next(card: CardV1, item: ActivityV1) {
     const open = before(card.draft).filter(
       (id) => titles.has(id) && phase(id) !== "done",
@@ -104,20 +117,15 @@ export function steps(
         `Waits for ${quote(titles.get(held)!)}` +
         (open.length > 1 ? ` and ${open.length - 1} more` : "")
       );
-    const ahead = item.behind && latest.get(item.behind);
-    // One that starts later than the chain before it says when.
-    const first =
-      ahead &&
-      Number(item.started) <= Math.max(now, Number(ahead.started)) &&
-      chain(ahead.id);
-    if (first) return `After ${first}`;
+    const ahead = aheadOf(item);
+    if (ahead) return `After ${chain(ahead)}`;
     // Only the first task of a chain starts at the time.
     // A card has no room for two names.
     if (open.length > 1) return `After ${open.length} tasks`;
     if (open.length) return `After ${quote(titles.get(open[0])!)}`;
     if (Number(item.started) > now)
       return `Starts at ${clock(Number(item.started))}`;
-    return "Waits for its turn";
+    return full ? "Waits until one of 4 ends" : "Waits for its turn";
   }
   return new Map(
     cards.map((card) => {
@@ -141,7 +149,15 @@ export function steps(
       const stopped = at === "idle" && item?.status === "cancelled";
       return [
         card.id,
-        { card, phase: at, line, activity: item, fresh, stopped },
+        {
+          card,
+          phase: at,
+          line,
+          activity: item,
+          ahead: at === "next" ? aheadOf(item!) : undefined,
+          fresh,
+          stopped,
+        },
       ];
     }),
   );

@@ -70,7 +70,7 @@ pub struct Now {
     /// The tasks that wait for the turn of their chain, each with a task of
     /// the chain before it.
     pub behind: BTreeMap<Id, Id>,
-    /// The place in line of the chain of each task that waits.
+    /// The place in line of the chain of each task that runs or waits.
     pub turns: BTreeMap<Id, u32>,
     pub live: BTreeSet<Id>,
     pub runs: BTreeSet<Id>,
@@ -279,6 +279,8 @@ fn line_up(db: &Store, work: &mut Work, ids: &[u32], join: bool) -> Result<()> {
         }
         if let Some(place) = place {
             work.line[place].tasks.extend(tasks);
+            // One that gets in line now goes after those that are there.
+            front = front.max(place + 1);
         } else if !join {
             let chain = Chain {
                 project: db.task(head(db, id)?)?.project,
@@ -631,7 +633,9 @@ impl Runner {
         let mut turns: BTreeMap<_, _> = line
             .flat_map(|(place, chain)| chain.tasks.iter().map(move |id| (*id, place)))
             .collect();
-        turns.retain(|id, _| work.waiting.iter().any(|(task, _)| task == id));
+        turns.retain(|id, _| {
+            work.live.contains_key(id) || work.waiting.iter().any(|(task, _)| task == id)
+        });
         Now {
             behind: behind(db, &work, now()),
             turns,
@@ -1695,7 +1699,7 @@ fn a_change_of_turns_after_the_time_moves_only_what_still_waits() -> Result<()> 
     page.until(a[1], "running")?;
     // The page can still show all of them as they were before the time.
     page.turns(&[&d[..], &c, &a, &b].concat(), true)?;
-    assert_eq!(page.order()?, [a[2], d[0], c[0], b[0]]);
+    assert_eq!(page.order()?, [a[1], d[0], c[0], b[0]]);
     let behind = [(d[0], a[1]), (c[0], d[0]), (b[0], c[0])];
     assert_eq!(page.behind()?, BTreeMap::from(behind));
     // Without turns, one that waits only for its turn starts at once.
@@ -1708,6 +1712,84 @@ fn a_change_of_turns_after_the_time_moves_only_what_still_waits() -> Result<()> 
     page.turns(&all, true)?;
     page.settle()?;
     assert_eq!(page.trace(), "a1 d1 wait a3 c1 b1");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn chains_that_run_together_can_take_turns_without_a_stop_or_a_second_start() -> Result<()> {
+    let page = Page::new("midway")?;
+    let step = |name: &str| {
+        format!("echo {name} >>../trace; until [ -e ../go-{name} ]; do sleep 0.02; done")
+    };
+    let mut chains = vec![];
+    for name in ["a", "b", "c", "d", "e"] {
+        let steps = [step(&format!("{name}1")), step(&format!("{name}2"))];
+        chains.push(page.chain(name, &[&steps[0], &steps[1]])?);
+    }
+    let go = |name: &str| std::fs::write(page.dir.join(format!("go-{name}")), "");
+    let all = chains.concat();
+    page.start(&all, None, Some(false))?;
+    for chain in &chains[..4] {
+        page.until(chain[0], "running")?;
+    }
+    let db = page.runner.open(&page.path)?;
+    let runs = || -> Result<Vec<usize>> {
+        let count = |id: &Id| Ok(db.attempt_ids(*id)?.len());
+        all.iter().map(count).collect()
+    };
+    let mut starts = [1, 0, 1, 0, 1, 0, 1, 0, 0, 0];
+    // Each request comes while four tasks run. None of them ends or starts.
+    let backwards: Vec<_> = chains.iter().rev().flatten().copied().collect();
+    for (ids, on) in [
+        (&all, true),
+        (&backwards, true),
+        (&all, false),
+        (&all, true),
+    ] {
+        page.turns(ids, on)?;
+        assert_eq!(runs()?, starts);
+        for chain in &chains[..4] {
+            assert_eq!(page.states()?[&(chain[0] as u64)], "running");
+        }
+    }
+    // The one that never started goes last, and then before the rest of b.
+    assert_eq!(page.behind()?, BTreeMap::from([(all[8], all[6])]));
+    go("b1")?;
+    page.until(all[2], "done")?;
+    let behind = [(all[3], all[0]), (all[8], all[6])];
+    assert_eq!(page.behind()?, BTreeMap::from(behind));
+    page.turns(&[&chains[4][..], &chains[1]].concat(), true)?;
+    let behind = [(all[8], all[0]), (all[3], all[6])];
+    assert_eq!(page.behind()?, BTreeMap::from(behind));
+    assert_eq!(runs()?, starts);
+    // From here on, one chain goes to its end before the next one goes on.
+    for name in ["c1", "d1", "a1"] {
+        go(name)?;
+    }
+    for (at, name) in [
+        (1, "a2"),
+        (8, "e1"),
+        (9, "e2"),
+        (5, "c2"),
+        (7, "d2"),
+        (3, "b2"),
+    ] {
+        page.until(all[at], "running")?;
+        starts[at] = 1;
+        page.turns(&all[2..], true)?;
+        page.turns(
+            &[&chains[4][..], &chains[2], &chains[3], &chains[1]].concat(),
+            true,
+        )?;
+        assert_eq!(runs()?, starts);
+        go(name)?;
+    }
+    let ended = page.settle()?;
+    assert!(ended.values().all(|state| state == "done"), "{ended:?}");
+    assert_eq!(runs()?, [1; 10]);
+    let trace = page.trace();
+    assert!(trace.ends_with("a2 e1 e2 c2 d2 b2"), "{trace}");
     Ok(())
 }
 

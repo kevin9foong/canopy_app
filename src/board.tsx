@@ -11,6 +11,7 @@ import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
+  before,
   flows,
   phaseWord,
   steps,
@@ -62,7 +63,6 @@ type Edit = {
   after?: number;
 };
 
-const sharedHint = "Chains that run together can change the same files";
 const turnsKey = "canopy.tasks.turns";
 const turnsHint =
   "Each chain waits for the one before it, so that agents of two chains do not change the same files at once.";
@@ -380,34 +380,52 @@ export function Board({
     });
     return times.length ? Math.min(...times) : undefined;
   };
+  const some = (flow: Flow, test: (step: Step) => unknown) =>
+    idsOf(flow).some((id) => test(all.get(id)!));
   const planned = open.filter(timeOf);
+  const waiting = [...open, ...settled].filter((flow) =>
+    some(flow, (s) => s.phase === "next"),
+  );
   const placeOf = (flow: Flow) =>
     Math.min(
       ...idsOf(flow).map((id) => all.get(id)!.activity?.turn ?? Infinity),
     );
-  // The chains that wait for a time can take turns or not, whatever the person
-  // chose last.
+  // The chains of a run take turns or not, whatever the person chose last.
   const inTurn =
-    planned.length > 1
-      ? planned.every((flow) => placeOf(flow) < Infinity)
+    waiting.length > 0 &&
+    going.filter((flow) => some(flow, (s) => s.phase !== "idle")).length > 1
+      ? waiting.some((flow) => placeOf(flow) < Infinity)
       : turns;
-  const choice = (chains.length > 0 || planned.length > 1) && going.length > 1;
+  const choice = chains.length + waiting.length > 0 && going.length > 1;
   const firstTime = Math.min(...planned.map((flow) => timeOf(flow)!));
-  /** The chains that start with this one, at its time or with Run, in the order
-   * of their turns. Only those that start first have turns to show, or else two
-   * chains would have the same number. */
-  function lineOf(flow: Flow) {
+  /** When a chain goes: in the run, at the next start time, or with Run. Not
+   * for one that needs the person, and not for a later time, or else two chains
+   * would have the same number. */
+  function stageOf(flow: Flow) {
     const time = timeOf(flow);
-    if (planned.length && time !== firstTime) return [];
-    const starts = (other: Flow) =>
-      timeOf(other) === time &&
-      (!!time || idsOf(other).some((id) => all.get(id)!.phase === "idle"));
-    return starts(flow)
-      ? [...open, ...settled]
-          .filter(starts)
-          .sort((a, b) => placeOf(a) - placeOf(b) || 0)
-      : [];
+    if (time) return time === firstTime ? 2 : 0;
+    const goes = ({ card, phase, activity }: Step) =>
+      phase === "running" ||
+      (phase === "next" &&
+        activity!.turn !== undefined &&
+        before(card.draft).every(
+          (id) => (all.get(id)?.phase ?? "done") === "done",
+        ));
+    if (some(flow, goes)) return 1;
+    return !planned.length && some(flow, (s) => s.phase === "idle") ? 3 : 0;
   }
+  const behind = (flow: Flow) => some(flow, (s) => s.activity?.behind);
+  // A task that a person started by itself has no place in line, and the line
+  // waits for it.
+  const front = Math.min(...open.filter(behind).map(placeOf)) - 0.5;
+  /** The chains in the order in which they go. */
+  const line = [...open, ...settled].filter(stageOf).sort((a, b) => {
+    const place = (flow: Flow) => {
+      const place = placeOf(flow);
+      return stageOf(flow) === 1 && place === Infinity ? front : place;
+    };
+    return stageOf(a) - stageOf(b) || place(a) - place(b) || 0;
+  });
   /** The folders of each chain. One that is there twice has two chains. */
   const used = going.flatMap((flow) => [
     ...new Set(idsOf(flow).map((id) => all.get(id)!.card.draft.cwd)),
@@ -416,15 +434,28 @@ export function Board({
   const risky = choice && !inTurn && shared;
   // The chains that nothing but their turn puts in a place of the page.
   const movable = open.filter((flow) =>
-    idsOf(flow)
-      .map((id) => all.get(id)!)
-      .every(
-        (s) =>
-          s.phase === "idle" ||
-          (s.phase === "next" && !!timeOf(flow)) ||
-          (s.phase === "done" && !s.fresh),
-      ),
+    stageOf(flow) === 1
+      ? behind(flow) && !some(flow, (s) => s.phase === "running")
+      : idsOf(flow)
+          .map((id) => all.get(id)!)
+          .every(
+            (s) =>
+              s.phase === "idle" ||
+              (s.phase === "next" && !!timeOf(flow)) ||
+              (s.phase === "done" && !s.fresh),
+          ),
   );
+  /** The number that the page shows for the chain before this one. */
+  function numberAhead(flow: Flow) {
+    const ahead = idsOf(flow).flatMap((id) => all.get(id)!.ahead ?? [])[0];
+    const at = line.findIndex((other) => idsOf(other).includes(ahead));
+    return inTurn && open.includes(line[at]) ? at + 1 : 0;
+  }
+  /** The chains that can change turns with this one. */
+  const freeWith = (flow: Flow) =>
+    line.filter(
+      (other) => movable.includes(other) && stageOf(other) === stageOf(flow),
+    );
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
 
@@ -630,9 +661,10 @@ export function Board({
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null, turns }));
   const runAll = (at?: number) =>
     void run(inTurn ? chains.flat() : idle.map((s) => s.card.id), inTurn, at);
-  /** Let the chains take turns, or not. Those that wait for a time do so too. */
+  /** Let the chains take turns, or not. What still waits in a run does so too.
+   * What runs goes on. */
   function takeTurns(on: boolean) {
-    const ids = planned.flatMap(idsOf);
+    const ids = waiting.flatMap(idsOf);
     return act(async () => {
       if (ids.length) await queue?.({ kind: "turns", ids, turns: on });
       setTurns(on);
@@ -641,15 +673,14 @@ export function Board({
   }
   /** Give a chain this turn. The ones between move up or down. */
   function moveChain(flow: Flow, turn: number) {
-    const line = lineOf(flow);
-    const free = line.filter((other) => movable.includes(other));
+    const free = freeWith(flow);
     const order = free.filter((other) => other !== flow);
     order.splice(free.indexOf(line[turn - 1]), 0, flow);
     const field = document.activeElement;
     return act(async () => {
       const ids = order.flatMap(idsOf);
       const moved = await request({ kind: "order", ids });
-      if (timeOf(flow)) await queue?.({ kind: "turns", ids, turns: true });
+      if (stageOf(flow) < 3) await queue?.({ kind: "turns", ids, turns: true });
       flushSync(() => setCards(moved));
       // A chain that moves on the page loses the keyboard.
       if (field instanceof HTMLElement) field.focus();
@@ -800,6 +831,7 @@ export function Board({
       key={flow.places[0].id}
       flow={flow}
       all={all}
+      ahead={numberAhead(flow)}
       selected={edit ? undefined : selected}
       select={select}
       add={add}
@@ -882,9 +914,7 @@ export function Board({
           </button>
         )}
         {lost && <span role="alert">Live updates stopped</span>}
-        <span className="board-space">
-          {risky && <small aria-hidden="true">{sharedHint}</small>}
-        </span>
+        <span className="board-space" />
         {busy.length > 0 && (
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>
             Stop all
@@ -983,21 +1013,18 @@ export function Board({
                   </button>
                 </p>
               )}
-              {/* A small window has no room for it in the header. */}
+              {/* A screen reader says it with the choice in the header. */}
               {risky && (
                 <p className="board-shared" aria-hidden="true">
-                  {sharedHint}.
+                  Chains that run together can change the same files.
                 </p>
               )}
               {open.map((flow) => {
-                const line = inTurn ? lineOf(flow) : [];
-                const free = line.flatMap((other, at) =>
-                  movable.includes(other) ? at + 1 : [],
-                );
+                const free = freeWith(flow).map((f) => line.indexOf(f) + 1);
                 const turn = line.indexOf(flow) + 1;
                 return (
                   <div className="chain" key={flow.places[0].id}>
-                    {line.length > 1 && (
+                    {inTurn && line.length > 1 && turn > 0 && (
                       <ChainTurn
                         name={all.get(flow.places[0].id)!.card.draft.title}
                         turn={turn}

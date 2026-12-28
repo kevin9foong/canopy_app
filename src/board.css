@@ -192,32 +192,16 @@
 }
 .board-space {
   flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  min-width: 0;
-  height: 30px;
-  overflow: hidden;
-}
-/* Words that have no room beside this go to a second line, out of view. */
-.board-space::before {
-  content: "";
-  width: 1px;
-  height: 100%;
-}
-.board-space small {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 30px;
-  white-space: nowrap;
 }
 .run-group {
   position: relative;
   display: flex;
 }
+/* In the room above the chains, so that none of them moves when it goes. */
 .board-shared {
-  display: none;
-  margin-bottom: 14px;
+  height: 16px;
+  margin: -18px 0 2px;
+  line-height: 16px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -967,11 +951,6 @@
 
 /* In a narrow window the flow becomes a list that says what follows what,
    and the panel takes the whole width. */
-@container (max-width: 1000px) {
-  .board-shared {
-    display: block;
-  }
-}
 @container (max-width: 760px) {
   .side {
     position: absolute;
@@ -997,6 +976,9 @@
     overflow: visible;
     margin: 0;
     padding: 0;
+  }
+  .board-shared {
+    margin: -8px 0 8px;
   }
   .chain-turn {
     position: static;

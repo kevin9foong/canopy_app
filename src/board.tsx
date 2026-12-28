@@ -688,7 +688,9 @@ export function Board({
           <>
             {again(
               ids.length > 1
-                ? `Run ${ids.length} tasks`
+                ? more
+                  ? `Run to here (${ids.length})`
+                  : `Run ${ids.length} tasks`
                 : more
                   ? "Run this task"
                   : "Run",

@@ -254,7 +254,7 @@ export async function overnight(page, capture) {
   await button("Run this task", panel("Research the schema")).waitFor();
   await button("Run chain (4)", panel("Research the schema")).waitFor();
   await open(3);
-  await button("Run 2 tasks", panel("Build the page")).waitFor();
+  await button("Run to here (2)", panel("Build the page")).waitFor();
   await open(5);
   await button("Run", panel("Run the linter")).click();
   await phase(5, "running");

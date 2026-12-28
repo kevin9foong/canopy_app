@@ -214,6 +214,7 @@ export async function taskChange(page, origin, capture) {
 
   // The run ends well while the person types. The form then runs the task.
   await change("Research every schema.");
+  await form.getByText("If you save before this run ends").waitFor();
   await finish(1, "done", "An answer to the old prompt");
   await form.getByText("This run ended without your change.").waitFor();
   await button("Save and run", form).click();
@@ -298,6 +299,11 @@ export async function taskChange(page, origin, capture) {
     await page.evaluate(() => window.agents.saved(1).instruction),
     "Research this schema.",
   );
+  // The tasks after it are not in the queue, so none of them waits.
+  await button("Edit").click();
+  await form.getByText("This run does not get your change.").waitFor();
+  assert.equal(await form.getByText("If you save before").count(), 0);
+  await button("Cancel", form).click();
   await open(4);
   assert.equal(await panel("Review both").getByText("must also").count(), 0);
   console.log("Browser passed a change to a task that runs or is done");

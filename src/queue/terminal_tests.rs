@@ -46,13 +46,25 @@ state idle
 while read -r line; do turn "$line"; done
 "#;
 
+const CODEX: &str = r#"#!/bin/sh
+[ "$1" = --help ] && exit 0
+case $2 in *READY*) ;; *) exit 1;; esac
+stty -echo
+printf '\033]7501;state=blocked:app=codex:kind=permission\007'
+read -r answer
+printf '\033]7501;state=working:app=codex\007BRAVO\n\033]7501;state=done:app=codex\007'
+read -r more
+"#;
+
 fn agent_path() -> std::ffi::OsString {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     let bin = BIN.get_or_init(|| {
         let bin = queue_workspace("bin").unwrap();
-        let exe = bin.join("claude");
-        std::fs::write(&exe, AGENT).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for (name, script) in [("claude", AGENT), ("codex", CODEX)] {
+            let exe = bin.join(name);
+            std::fs::write(&exe, script).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         bin
     });
     format!("{}:/usr/bin:/bin", bin.display()).into()
@@ -491,6 +503,36 @@ fn a_task_is_not_done_when_its_agent_leaves_early() -> Result<()> {
     let words = "printf '\\033]133;C\\007\\033]133;D;0\\007'\r";
     registry.press(pane(&row), words);
     stays(&page, id, |row| row["status"] == "failed")?;
+    page.end(&registry)
+}
+
+// A command passes its output to Codex. Only another session has written
+// its log, so the reply for Claude Code must come from this screen.
+#[test]
+fn codex_passes_its_own_reply_on_when_its_log_is_late() -> Result<()> {
+    let (page, registry) = page("codex-late")?;
+    let first = page.add("printf READY", &[])?;
+    let mut task = Task::new("Review", "Review");
+    task.provider = "codex".into();
+    task.cwd = page.dir.to_string_lossy().into_owned();
+    task.dependencies = vec![first];
+    let review = page.runner.open(&page.path)?.create(task)?.task;
+    let last = page.agent("Go on", &[review])?;
+    page.run(&[first, review, last], None)?;
+    let asks = page.shows(review, "waiting", "Waits for your answer")?;
+    assert_eq!(page.used(review)?, ["READY"]);
+    assert_eq!(page.row(last)?["status"], "queued");
+    let logs = page.dir.join("codex/sessions/2026/12/25");
+    std::fs::create_dir_all(&logs)?;
+    let other = logs.join("rollout-22222222-2222-2222-2222-222222222222.jsonl");
+    let place = serde_json::json!({"type":"session_meta","payload":{"cwd":page.dir}});
+    let reply = serde_json::json!({"type":"response_item","payload":{
+        "type":"message","role":"assistant","content":[{"type":"output_text","text":"Other task"}]
+    }});
+    std::fs::write(other, format!("{place}\n{reply}\n"))?;
+    registry.press(pane(&asks), "yes\r");
+    page.becomes(last, "done")?;
+    assert_eq!(page.used(last)?, ["BRAVO"]);
     page.end(&registry)
 }
 

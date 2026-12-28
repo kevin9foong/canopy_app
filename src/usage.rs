@@ -177,30 +177,43 @@ impl Sources {
             "claude" => (claude_reply, self.claude_logs()),
             _ => (codex_reply, self.codex_logs()),
         };
+        let recent = logs.into_iter().rev().filter(|(at, _)| *at >= since);
+        let session_id = |path: PathBuf| {
+            let name = path.file_stem()?.to_str()?;
+            let id = name.get(name.len().checked_sub(36)?..)?.to_owned();
+            Some((id, path))
+        };
+        // A log may arrive late. Never replace a known session with another
+        // one, even if its reply appears in the prompt of this task.
+        if !session.is_empty() {
+            let (id, path) = recent
+                .filter_map(|(_, path)| session_id(path))
+                .find(|(id, _)| id == session)?;
+            let (_, text) = last_reply(&path, pick)?;
+            let shown = shown_at(screen, &text).is_some();
+            return Some((id, text, shown));
+        }
+
+        // Without an ID, use the lowest reply on screen. Two sessions can
+        // end with exactly the same words, so a tie identifies neither.
         let folder = real(folder);
-        let mut found: Vec<_> = logs
-            .into_iter()
-            .rev()
+        let mut matches: Vec<_> = recent
             .take(LOGS)
-            .filter(|(at, _)| *at >= since)
             .filter_map(|(_, path)| {
-                // The ID ends the name of each log.
-                let name = path.file_stem()?.to_str()?;
-                let id = name.get(name.len().checked_sub(36)?..)?.to_owned();
+                let (id, path) = session_id(path)?;
                 let (place, text) = last_reply(&path, pick)?;
-                let shown = shown_at(screen, &text);
-                (id == session || real(&place).starts_with(&folder)).then_some((id, text, shown))
+                let shown = shown_at(screen, &text)?;
+                real(&place)
+                    .starts_with(&folder)
+                    .then_some((shown, id, text))
             })
             .collect();
-        // The words of another session can be anywhere on the screen, so the
-        // reply that is the lowest there is the one of this terminal.
-        let own = found.iter().position(|(id, ..)| id == session);
-        let lowest = (0..found.len())
-            .filter(|i| found[*i].2.is_some())
-            .max_by_key(|i| found[*i].2);
-        let best = own.or(lowest).or((found.len() == 1).then_some(0))?;
-        let (id, text, shown) = found.swap_remove(best);
-        Some((id, text, shown.is_some()))
+        matches.sort_unstable_by_key(|entry| entry.0);
+        let (shown, id, text) = matches.pop()?;
+        if matches.last().is_some_and(|entry| entry.0 == shown) {
+            return None;
+        }
+        Some((id, text, true))
     }
 
     /// The replies with a Mermaid diagram that the agents wrote in a folder,
@@ -999,6 +1012,67 @@ mod tests {
         serde_json::json!({"type": "assistant", "isSidechain": false, "cwd": folder,
             "message": {"content": [{"type": "text", "text": text}]}})
         .to_string()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_known_session_never_takes_another_agents_reply() {
+        let s = sources("own-session");
+        let app = s.profile.join("app");
+        let mine = "11111111-1111-1111-1111-111111111111";
+        let other = "22222222-2222-2222-2222-222222222222";
+        let write = |id: &str, text: &str, at| {
+            log(
+                s.claude.join(format!("projects/app/{id}.jsonl")),
+                &[&said(&app, text)],
+                at,
+            );
+        };
+        write(other, "Other task", 2);
+        // The prompt itself can contain the earlier task's reply.
+        assert_eq!(s.answer("claude", mine, &app, 0, "Other task"), None);
+        write(mine, "My reply", 1);
+        assert_eq!(
+            s.answer("claude", mine, &app, 0, "Other task"),
+            Some((mine.into(), "My reply".into(), false))
+        );
+        done(s);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_new_codex_session_needs_a_unique_match_on_screen() {
+        let s = sources("codex-session");
+        let app = s.profile.join("app");
+        let mine = "11111111-1111-1111-1111-111111111111";
+        let other = "22222222-2222-2222-2222-222222222222";
+        let write = |id: &str, text: &str| {
+            let place = serde_json::json!({"type":"session_meta","payload":{"cwd":app}});
+            let reply = serde_json::json!({"type":"response_item","payload":{
+                "type":"message","role":"assistant","content":[{"type":"output_text","text":text}]
+            }});
+            log(
+                s.codex
+                    .join(format!("sessions/2026/12/25/rollout-{id}.jsonl")),
+                &[&place.to_string(), &reply.to_string()],
+                1,
+            );
+        };
+        let find = |screen| s.answer("codex", "", &app, 0, screen);
+        write(other, "Other task");
+        assert_eq!(find("My reply"), None);
+        write(mine, "My reply");
+        assert_eq!(
+            find("Other task\nMy reply"),
+            Some((mine.into(), "My reply".into(), true))
+        );
+        write(other, "My reply");
+        assert_eq!(find("My reply"), None);
+        assert_eq!(
+            s.answer("codex", mine, &app, 0, "My reply"),
+            Some((mine.into(), "My reply".into(), true))
+        );
+        done(s);
     }
 
     #[test]

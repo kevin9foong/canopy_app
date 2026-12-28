@@ -249,6 +249,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
+ "time",
  "ts-rs",
  "vt100",
  "windows-sys 0.61.2",

@@ -58,7 +58,7 @@ export const states = {
     await busy(page, origin);
     await page.keyboard.press("Meta+w");
     await page
-      .getByRole("button", { name: /^(End session|Close pane)$/ })
+      .getByRole("button", { name: /^(End session|Close (pane|tab))$/ })
       .waitFor();
   },
   async "session ended"(page, origin) {

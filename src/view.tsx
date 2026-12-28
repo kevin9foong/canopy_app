@@ -29,10 +29,14 @@ import {
   selectionText,
   type ScreenText,
 } from "./preview-text";
+import { FindBar } from "./find-bar";
 import { freshLinks } from "./fresh-links";
 import {
+  fileKind,
   linkedFile,
+  linkedPath,
   markerRanges,
+  otherFiles,
   pathRanges,
   webAddress,
   type Cell,
@@ -41,10 +45,17 @@ import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
-import { pasteable, pasteReads } from "./paste";
+import { pasteable, pastedLines, pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
+import { Message } from "./message";
 import { cursorKey, macTextKey, resizeFont } from "./keys";
-import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
+import {
+  currentPlatform,
+  linkKey,
+  matchCommand,
+  shortcutLabel,
+} from "./commands";
+import type { LinkHere } from "./pane-menu";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
 import { inlineDiagrams } from "./inline-diagrams";
@@ -52,13 +63,32 @@ import { programStatus } from "./program-status";
 import { promptMarks } from "./prompt-marks";
 import type { Typing } from "./type-ahead";
 
+/** The rows of output in which Preview looks for the last reply. */
+const nearRows = 2000;
+
 // xterm says only inside that data came from a person. The rest is what the
 // terminal answers to a program.
+const fillsScreen =
+  "This program fills the screen, so Canopy has no prompts to go to.";
+
 type Internals = {
   _core?: {
     coreService?: { onUserInput?(listener: () => void): unknown };
     _renderService?: { _pausedResizeTask?: { flush?(): void } };
   };
+};
+
+/** What the pane menu asks of a terminal. */
+export type MenuActions = {
+  copy(text: string): void;
+  paste(): void;
+  find(): void;
+  /** Goes to the prompt before (-1) or after (1) the ones in view. */
+  prompt(step: -1 | 1): void;
+  /** The link under the pointer. */
+  link(): LinkHere | undefined;
+  /** The program gets the mouse, and a drag selects text only with a key. */
+  hasMouse(): boolean;
 };
 
 export function App({
@@ -71,6 +101,7 @@ export function App({
   focusTerminal,
   typing,
   readSelection,
+  menuActions,
   readScreen,
   focused = true,
   screenReader = false,
@@ -82,7 +113,10 @@ export function App({
   diagramReplies,
   openDiagram,
   ended,
+  close,
   bell,
+  askQuit,
+  askPaste,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -93,8 +127,12 @@ export function App({
   /** False while the pane is not in view. Its terminal stays as it is. */
   shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
-  readScreen?: RefObject<(() => ScreenText) | null>;
+  menuActions?: RefObject<MenuActions | null>;
+  /** Reads what Preview shows, or all the output that is near. */
+  readScreen?: RefObject<((all?: boolean) => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
+  /** Asks before a paste runs each of its lines. */
+  askPaste?: (lines: string) => Promise<boolean>;
   /** Input that did not come through the keyboard of this terminal, such as
    * the path of a dropped file. */
   typing?: RefObject<Typing | null>;
@@ -110,12 +148,21 @@ export function App({
   /** The replies of agents that have a diagram, which this terminal may
    * show as text. */
   diagramReplies?: () => Promise<string[]>;
-  /** Show a diagram at its full size. */
-  openDiagram?: (source: string) => void;
+  /** Show a diagram larger than the terminal drew it, or first the menu of the
+   * pane at a place of the window. */
+  openDiagram?: (
+    source: string,
+    drawn: ScreenText["drawn"],
+    menu?: { x: number; y: number },
+  ) => void;
   /** The shell of this terminal has exited. */
   ended?: () => void;
+  /** Close this pane. */
+  close?: () => void;
   /** The program in this terminal rang the bell, or waits for a person. */
   bell?: () => void;
+  /** Quit was pressed. Without this, Canopy ends at once. */
+  askQuit?: () => void;
 }) {
   const keymap = useRef(keys);
   keymap.current = keys;
@@ -132,6 +179,8 @@ export function App({
   exited.current = ended;
   const rings = useRef(bell);
   rings.current = bell;
+  const asksPaste = useRef(askPaste);
+  asksPaste.current = askPaste;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -140,7 +189,7 @@ export function App({
   // Moves to the next match, which is newer (1), or to the previous one
   // (-1), or closes the bar.
   const findControl = useRef<
-    ((step: 1 | -1 | "close" | "stop") => void) | null
+    ((step: 1 | -1 | "open" | "uncover" | "close" | "stop") => void) | null
   >(null);
   const [result, setResult] = useState("");
   const inView = useRef(shown);
@@ -159,15 +208,49 @@ export function App({
       // The last search stays in the field, selected: typing replaces it.
       find.current?.focus();
       find.current?.select();
+      findControl.current?.("open");
     }
   }, [finding, focused, switching]);
+  // The count makes the bar wider, and it can then cover the match.
+  useLayoutEffect(() => findControl.current?.("uncover"), [result]);
   // Find marks its matches in the text, which a drawing covers.
   useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
+  // One refused request ends a view for good, but not its session. A new view
+  // then draws the session again from its start.
+  const [views, setViews] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const [trying, setTrying] = useState(false);
+  const reconnect = () => {
+    if (trying) return;
+    setTrying(true);
+    const at = document.activeElement;
+    // The old rows stay until the session answers.
+    void client({ kind: "read", after: null }).then(
+      () => {
+        // The pane takes the keyboard, if the person did not go elsewhere.
+        if (document.activeElement === at)
+          host.current?.querySelector("textarea")?.focus();
+        setTrying(false);
+        setRefused(false);
+        setStatus("Connecting…");
+        setViews((count) => count + 1);
+      },
+      // A refusal can come at once, and with the same words as the last one.
+      // The button says long enough that it tried.
+      () =>
+        window.setTimeout(() => {
+          setTrying(false);
+          setRefused(true);
+        }, 400),
+    );
+  };
   // The view is above the newest output, and "new" when more came since.
   const [above, setAbove] = useState<"" | "old" | "new">("");
   const toNewest = useRef<(() => void) | null>(null);
   const [notice, setNotice] = useState("");
+  // A key that had nothing to do says so for a moment.
+  const [hint, setHint] = useState("");
   useLayoutEffect(() => {
     const node = host.current!;
     // Some named colours are faint on their background. The terminal lifts
@@ -206,32 +289,50 @@ export function App({
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";
-    const linkHint = (mac ? "⌘" : "Ctrl") + "-click to open link";
+    // The link under the pointer.
+    let under: LinkHere | undefined;
     const openWebLink = (event: MouseEvent, uri: string) => {
       if (!(mac ? event.metaKey : event.ctrlKey)) return;
       if (/^https?:\/\//.test(uri)) follow.current?.(uri);
       else {
         const path = linkedFile(uri);
         if (path) show.current?.(path);
+        // It says that Preview does not open this type.
+        else if (/^file:/i.test(uri) && !fileKind(uri))
+          show.current?.(linkedPath(uri));
       }
     };
-    const hint = (shown: boolean) => {
-      if (shown) node.title = linkHint;
+    const enter = (link?: LinkHere) => {
+      under = link;
+      if (link?.open)
+        node.title =
+          `${linkKey(currentPlatform())} to open ` +
+          (link.kind === "web" ? "link" : "in Preview");
       else node.removeAttribute("title");
     };
+    const leave = () => enter();
+    const enterWeb = (_: unknown, uri: string) =>
+      enter({ kind: "web", text: uri, open: () => follow.current?.(uri) });
     term.options.linkHandler = {
       activate: openWebLink,
       // A program can link its text to a file, such as an image that you
       // pasted. openWebLink opens only web addresses and those files.
       allowNonHttpProtocols: true,
-      hover: (_, uri) => hint(/^https?:/.test(uri) || !!linkedFile(uri)),
-      leave: () => hint(false),
+      hover: (event, uri) => {
+        const path = linkedFile(uri);
+        if (/^https?:/.test(uri)) enterWeb(event, uri);
+        else if (path)
+          enter({ kind: "file", text: path, open: () => show.current?.(path) });
+        else if (/^file:/i.test(uri))
+          enter({ kind: "file", text: linkedPath(uri) });
+      },
+      leave,
     };
     term.loadAddon(
       new WebLinksAddon(openWebLink, {
         urlRegex: webAddress,
-        hover: () => hint(true),
-        leave: () => hint(false),
+        hover: enterWeb,
+        leave,
       }),
     );
     // The line of output that holds a row, whole: a long line folds over
@@ -270,26 +371,40 @@ export function App({
         const link = (
           { start, end }: Pick<ILink["range"], "start" | "end">,
           first: number,
-          text: string,
-          open: () => void,
+          here: LinkHere,
         ): ILink => ({
-          text,
+          text: here.text,
           range: {
             start: { x: start.x, y: start.y + first - 1 },
             end: { x: end.x, y: end.y + first - 1 },
           },
           activate(event) {
-            if (mac ? event.metaKey : event.ctrlKey) open();
+            if (mac ? event.metaKey : event.ctrlKey) here.open?.();
           },
-          hover: () => hint(true),
-          leave: () => hint(false),
+          hover: () => enter(here),
+          leave,
         });
         const links: ILink[] = [];
         if (show.current)
           for (const { path, ...range } of pathRanges(line.rows))
             links.push(
-              link(range, line.first, path, () => show.current?.(path)),
+              link(range, line.first, {
+                kind: "file",
+                text: path,
+                open: () => show.current?.(path),
+              }),
             );
+        // A press on another file says that Preview does not open it. It has
+        // no line under it: that is the sign of a file that opens.
+        if (show.current)
+          for (const { path, ...range } of pathRanges(line.rows, otherFiles))
+            links.push({
+              ...link(range, line.first, { kind: "file", text: path }),
+              activate(event) {
+                if (mac ? event.metaKey : event.ctrlKey) show.current?.(path);
+              },
+              decorations: { underline: false, pointerCursor: false },
+            });
         if (showPasted.current) {
           const above = line.first > 1 ? lineAt(line.first - 1) : undefined;
           const below = lineAt(line.first + line.rows.length);
@@ -299,9 +414,11 @@ export function App({
             below.rows,
           ]))
             links.push(
-              link(range, (above ?? line).first, `[Image #${number}]`, () =>
-                showPasted.current?.(number),
-              ),
+              link(range, (above ?? line).first, {
+                kind: "image",
+                text: `[Image #${number}]`,
+                open: () => showPasted.current?.(number),
+              }),
             );
         }
         const here = links.filter(
@@ -311,6 +428,10 @@ export function App({
       },
     });
     term.open(node);
+    // Tab goes to the program, so the terminal would keep a person who came
+    // to it with Tab. Tab passes it by. Escape comes back from the footer, and
+    // from the page itself, where Tab goes after the last button.
+    if (term.textarea) term.textarea.tabIndex = -1;
     freshLinks(term);
     const field = find.current!;
     // In the find field a copy takes the text selected there, or else the
@@ -333,6 +454,23 @@ export function App({
     // terminal that the pointer came from the cell beside it. A program
     // that reads the pointer gets only the real events.
     const screen = node.querySelector<HTMLElement>(".xterm-screen");
+    // Option selects text on macOS where a program has the mouse, as Shift does
+    // on Windows. In a shell Option keeps its own uses: a drag selects a block
+    // of columns, and a click moves the cursor. The arrow keys of that click
+    // are not for a program that has the mouse.
+    const hasMouse = () => term.modes.mouseTrackingMode !== "none";
+    // The terminal drops a selection when the program hears of the pointer. The
+    // way to the menu and to Copy is not for the program.
+    const onSelected = (event: MouseEvent) => {
+      if (event.type === "mousedown") {
+        term.options.macOptionClickForcesSelection = hasMouse();
+        term.options.altClickMovesCursor = !hasMouse();
+        if (event.button !== 2) return;
+      } else if (event.buttons) return;
+      if (hasMouse() && term.hasSelection()) event.stopPropagation();
+    };
+    for (const type of ["mousedown", "mousemove"] as const)
+      node.addEventListener(type, onSelected, true);
     let away = false;
     const onLeave = () => void (away = true);
     const onReturn = ({ clientX, clientY }: MouseEvent) => {
@@ -352,7 +490,7 @@ export function App({
     const diagrams = inlineDiagrams(term, {
       mac,
       replies: async () => (await drawings.current.diagramReplies?.()) ?? [],
-      open: (source) => drawings.current.openDiagram?.(source),
+      open: (...diagram) => drawings.current.openDiagram?.(...diagram),
     });
     hideDrawings.current = diagrams.hide;
     const prompts = promptMarks(term);
@@ -395,8 +533,23 @@ export function App({
     window.addEventListener(settingsEvent, applySettings);
     if (readSelection) readSelection.current = () => term.getSelection();
     if (readScreen)
-      readScreen.current = () => {
+      readScreen.current = (all) => {
         const buffer = term.buffer.active;
+        const rows = (start: number, end: number) =>
+          Array.from({ length: end - start }, (_, row) => {
+            const line = buffer.getLine(start + row);
+            return {
+              text: line?.translateToString(true) ?? "",
+              wrapped: !!line?.isWrapped,
+            };
+          });
+        if (all)
+          return {
+            text: screenText(
+              rows(Math.max(0, buffer.length - nearRows), buffer.length),
+            ),
+            origin: "Screen",
+          };
         const selected = term.getSelection();
         if (selected.trim()) {
           const { x, y } = term.getSelectionPosition()!.start;
@@ -410,16 +563,9 @@ export function App({
               top < y ? indent : Math.min(x, indent),
             ),
             origin: "Selection",
+            cols: term.cols,
           };
         }
-        const rows = (start: number, end: number) =>
-          Array.from({ length: end - start }, (_, row) => {
-            const line = buffer.getLine(start + row);
-            return {
-              text: line?.translateToString(true) ?? "",
-              wrapped: !!line?.isWrapped,
-            };
-          });
         // The shell marked what the last command printed: that is the
         // document, however far it scrolled, and without the command line.
         // A person who scrolled back above it reads something older.
@@ -444,7 +590,12 @@ export function App({
             tail.text = tail.text.trimEnd().slice(0, -1);
           const { text, cut } = outputEnd(screenText(printed));
           if (text.trim())
-            return { text, origin: "Last command", cut: cut || last.cut };
+            return {
+              text,
+              origin: "Last command",
+              cut: cut || last.cut,
+              cols: term.cols,
+            };
         }
         // A full-screen program draws its own screen, and its cursor is no
         // prompt.
@@ -455,6 +606,7 @@ export function App({
             buffer.type === "normal" && cursor >= 0 ? cursor : undefined,
           ),
           origin: "Screen",
+          cols: term.cols,
         };
       };
     // Only the focused pane mounts Quit. Read its current ref so focus
@@ -464,7 +616,12 @@ export function App({
         return;
       const button = quit.current;
       if (!button) return;
-      if (event.target === button && event.key === "Escape") term.focus();
+      if (
+        event.key === "Escape" &&
+        (event.target === document.body ||
+          button.closest("footer")?.contains(event.target as Node))
+      )
+        term.focus();
       if (matchCommand(event, currentPlatform(), keymap.current) !== "app.quit")
         return;
       event.preventDefault();
@@ -542,13 +699,29 @@ export function App({
       }
     };
     // xterm emits normalized, optionally bracketed paste via onData.
-    const pasted = (text: string) => made(() => term.paste(pasteable(text)));
+    const type = (text: string) => made(() => term.paste(pasteable(text)));
+    const pasted = (text: string) => {
+      const lines = pastedLines(text, term.modes.bracketedPasteMode);
+      const answer = lines && asksPaste.current?.(lines);
+      if (!answer) return type(text);
+      // What a person typed after the paste waits for the answer.
+      return answer.then((paste) => (paste && active ? type(text) : ""));
+    };
+    const noText = () => {
+      setNotice(
+        "The clipboard has no text. To send a picture, drag its file onto the pane.",
+      );
+      return "";
+    };
     const onPaste = (event: ClipboardEvent) => {
       if (event.target === field || !event.clipboardData) return;
       event.preventDefault();
       event.stopPropagation();
       const text = event.clipboardData.getData("text/plain");
-      enqueue(() => pasted(text));
+      // An empty bracketed paste tells an agent to read the picture itself.
+      enqueue(() =>
+        text || term.modes.bracketedPasteMode ? pasted(text) : noText(),
+      );
     };
     node.addEventListener("paste", onPaste, true);
     if (typing)
@@ -612,11 +785,9 @@ export function App({
         .catch(fail);
     };
     term.textarea?.addEventListener("blur", invalidatePaste);
-    let noticeTimer: number | undefined;
-    const clipboard = async (action: "copy" | "paste") => {
+    const clipboard = async (action: "copy" | "paste", text = selected()) => {
       try {
         if (action === "copy") {
-          const text = selected();
           if (text) await navigator.clipboard.writeText(text);
         } else if (active && ready) {
           const generation = focusGeneration;
@@ -624,25 +795,41 @@ export function App({
           if (
             active &&
             ready &&
-            text &&
             generation === focusGeneration &&
             term.textarea === document.activeElement
           )
-            return pasted(text);
+            return text ? pasted(text) : noText();
         }
       } catch {
         if (!active) return "";
-        setNotice(action === "copy" ? "Copy failed" : "Paste failed");
-        window.clearTimeout(noticeTimer);
-        noticeTimer = window.setTimeout(() => setNotice(""), 3000);
+        setNotice(
+          action === "copy"
+            ? "Could not copy. Click the terminal, then copy again."
+            : "Could not read the clipboard. Click the terminal, then paste again.",
+        );
       }
       return "";
     };
-    const highlights = searchHighlights(term, field, setResult);
+    const highlights = searchHighlights(term, field, (text) => {
+      const way =
+        /^No matches( on this screen)?$/.test(text) && prompts.ownFind(mac);
+      setResult(way ? "No matches on this screen. " + way : text);
+    });
     const { navigate } = highlights;
     const search = () => navigate(0);
+    // Where Find starts when it opens: at the match that is still selected,
+    // or, with the keys for the next and the previous match, one from it.
+    let first: 1 | -1 | "stay" = "stay";
     findControl.current = (step) => {
       if (step === "stop") return highlights.clear();
+      if (step === "uncover") return highlights.uncover();
+      // The last word is searched again: from its match, if that is still
+      // selected, or else from the newest one.
+      if (step === "open") {
+        if (field.value) navigate(term.hasSelection() ? first : 0);
+        first = "stay";
+        return;
+      }
       if (step !== "close") return navigate(step);
       setFinding(false);
       term.focus();
@@ -657,8 +844,48 @@ export function App({
     };
     field.addEventListener("blur", onFindBlur);
     field.addEventListener("input", search);
+    const openFind = (step: typeof first = "stay") => {
+      if (!quit.current || node.inert) return;
+      first = step;
+      field.placeholder =
+        term.buffer.active.type === "alternate"
+          ? "Find on this screen"
+          : "Find";
+      setResult("");
+      setFinding(true);
+    };
+    if (menuActions)
+      menuActions.current = {
+        copy: (text) => void clipboard("copy", text.replace(/[\r\n]+$/, "")),
+        // The keyboard comes back first: a paste is for the pane that has it.
+        paste: () => {
+          term.focus();
+          enqueue(() => clipboard("paste"));
+        },
+        find: () => openFind(),
+        hasMouse,
+        link: () => under,
+        // It does what the key does, also where there is no prompt.
+        prompt: (step) => {
+          term.focus();
+          const mac = currentPlatform() === "mac";
+          term.textarea?.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: step < 0 ? "ArrowUp" : "ArrowDown",
+              code: step < 0 ? "ArrowUp" : "ArrowDown",
+              metaKey: mac,
+              ctrlKey: !mac,
+              shiftKey: !mac,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        },
+      };
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
+      // No program takes Tab now. It goes to the button of the pane.
+      if (!active && event.key === "Tab") return event.stopPropagation();
       const platform = currentPlatform();
       const command = matchCommand(event, platform, keymap.current);
       const taken = () => {
@@ -667,23 +894,18 @@ export function App({
       };
       if (command === "terminal.find") {
         taken();
-        if (quit.current && !node.inert) {
-          if (event.target === field) field.select();
-          else {
-            setResult("");
-            setFinding(true);
-          }
-        }
+        if (event.target === field) field.select();
+        else openFind();
         return;
       }
       if (
         command === "terminal.find-next" ||
         command === "terminal.find-previous"
       ) {
-        // Outside the find field there is no search to continue.
-        if (event.target !== field) return;
         taken();
-        navigate(command === "terminal.find-next" ? 1 : -1);
+        const step = command === "terminal.find-next" ? 1 : -1;
+        if (event.target === field) navigate(step);
+        else openFind(step);
         return;
       }
       // These act on the terminal from the field too.
@@ -702,14 +924,29 @@ export function App({
       const size = term.options.fontSize ?? loadSettings().fontSize;
       switch (command) {
         case "terminal.prompt-previous":
-        case "terminal.prompt-next":
-          // Without a mark to jump to, the keys belong to the program.
-          if (
-            event.target === term.textarea &&
-            prompts.jump(command === "terminal.prompt-previous" ? -1 : 1)
-          )
-            taken();
+        case "terminal.prompt-next": {
+          if (event.target !== term.textarea) return;
+          const direction = command === "terminal.prompt-previous" ? -1 : 1;
+          const found = prompts.jump(direction);
+          const way =
+            found === undefined &&
+            prompts.ownWay(direction, platform === "mac");
+          // Another program that has the whole screen gets the key. A key with
+          // ⌘ never reaches a program.
+          if (found === undefined && !way && !event.metaKey) return;
+          taken();
+          setHint(
+            found
+              ? ""
+              : way ||
+                  (found === undefined
+                    ? fillsScreen
+                    : direction === -1
+                      ? "No earlier prompt."
+                      : "No later prompt."),
+          );
           return;
+        }
         case "terminal.font-bigger":
         case "terminal.font-smaller":
         case "terminal.font-reset":
@@ -832,9 +1069,12 @@ export function App({
           drawn();
           invalidatePaste();
           term.options.disableStdin = true;
-          prompts.clear();
-          resetTerminal(term);
-          term.write("\x1b[?25l");
+          // The last answer of an agent stays, to read and to copy. A program
+          // that was killed can still have the pointer. Empty rows at the end
+          // keep the text clear of the message.
+          term.write("\x18\x1b[?25l\x1b[?1000;1002;1003l", () => {
+            if (term.buffer.active.type === "normal") term.write("\r\n\n\n");
+          });
           setStatus("Session ended");
           exited.current?.();
         }
@@ -848,15 +1088,17 @@ export function App({
       unwatch();
       input.dispose();
       if (readSelection) readSelection.current = null;
+      if (menuActions) menuActions.current = null;
       if (readScreen) readScreen.current = null;
       if (focusTerminal) focusTerminal.current = null;
       if (typing) typing.current = null;
       observer.disconnect();
       window.clearTimeout(settling);
-      window.clearTimeout(noticeTimer);
       node.removeEventListener("keydown", onShortcut, true);
       node.removeEventListener("copy", onCopy, true);
       node.removeEventListener("paste", onPaste, true);
+      for (const type of ["mousedown", "mousemove"] as const)
+        node.removeEventListener(type, onSelected, true);
       node.removeEventListener("mousemove", onReturn, true);
       node.removeEventListener("mousedown", onReturn, true);
       field.removeEventListener("input", search);
@@ -875,7 +1117,16 @@ export function App({
       applyReader.current = null;
       term.dispose();
     };
-  }, [client, sleep, focusTerminal, typing, readSelection, readScreen]);
+  }, [
+    client,
+    sleep,
+    focusTerminal,
+    typing,
+    readSelection,
+    menuActions,
+    readScreen,
+    views,
+  ]);
   // Change only the accessibility tree. Restarting the pump would lose
   // selection and reset the scroll position on every pane switch.
   useLayoutEffect(() => {
@@ -889,15 +1140,26 @@ export function App({
       <span role="status" data-state={status}>
         {status}
       </span>
-      {notice && <span role="alert">{notice}</span>}
+      {notice && (
+        <Message
+          text={notice}
+          over={() => setNotice("")}
+          back={() => focusTerminal?.current?.()}
+        />
+      )}
+      {hint && <Message role="status" text={hint} over={() => setHint("")} />}
       {meters}
       <button
         ref={quit}
         className="quit"
         aria-keyshortcuts="Control+Shift+Q"
-        title="Quit Canopy and end all sessions (Ctrl+Shift+Q to focus, Enter to quit)"
-        onClick={() =>
-          void client({ kind: "quit" }).catch(() => setNotice("Could not quit"))
+        title="Quit Canopy and end all terminals (Ctrl+Shift+Q to focus, Enter to quit)"
+        onClick={
+          askQuit ??
+          (() =>
+            void client({ kind: "quit" }).catch(() =>
+              setNotice("Could not quit. Try again."),
+            ))
         }
       >
         Quit
@@ -905,72 +1167,54 @@ export function App({
     </footer>
   );
   const platform = currentPlatform();
-  const findKeys = {
-    next: shortcutLabel("terminal.find-next", platform, keys) || "Shift+Enter",
-    previous:
-      shortcutLabel("terminal.find-previous", platform, keys) || "Enter",
-  };
+  const closeKey = shortcutLabel("pane.close", platform, keys);
+  const closeHint = "Close pane" + (closeKey && ` (${closeKey})`);
   return (
     <>
       <main
-        className={status === "Session ended" ? "ended" : undefined}
         inert={switching}
         aria-label="Terminal"
         aria-keyshortcuts="Control+Shift+F Control+Shift+C Control+Shift+V Control+= Control+- Control+0"
         ref={host}
       >
-        <div
-          className="terminal-find"
+        <FindBar
+          label="Find terminal"
+          hint="A capital letter matches case · Enter previous · Shift+Enter next · Esc close"
+          field={find}
           hidden={!finding}
-          // A click on a button must not take the keys from the field: the
-          // bar closes when the field loses them.
-          onMouseDown={(event) => {
-            if (event.target !== find.current) event.preventDefault();
-          }}
-        >
-          <input
-            ref={find}
-            aria-label="Find terminal"
-            placeholder="Find"
-            title="A capital letter matches case · Enter previous · Shift+Enter next · Esc close"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <span aria-live="polite">{result}</span>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Previous match"
-            title={"Previous match (" + findKeys.previous + ")"}
-            onClick={() => findControl.current?.(-1)}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16">
-              <path d="m4 10 4-4 4 4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Next match"
-            title={"Next match (" + findKeys.next + ")"}
-            onClick={() => findControl.current?.(1)}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16">
-              <path d="m4 6 4 4 4-4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Close find"
-            title="Close (Esc)"
-            onClick={() => findControl.current?.("close")}
-          >
-            <svg aria-hidden="true" viewBox="0 0 16 16">
-              <path d="m4.5 4.5 7 7m0-7-7 7" />
-            </svg>
-          </button>
-        </div>
+          result={result}
+          previous={
+            shortcutLabel("terminal.find-previous", platform, keys) || "Enter"
+          }
+          next={
+            shortcutLabel("terminal.find-next", platform, keys) || "Shift+Enter"
+          }
+          step={(by) => findControl.current?.(by)}
+          close={() => findControl.current?.("close")}
+        />
+        {status === "Connection lost" && (
+          <div className="terminal-stopped">
+            <p role="alert">
+              {refused
+                ? "Could not reconnect. Try again, or close this pane."
+                : "Connection lost. The terminal can still be running, but what you type does not reach it."}
+            </p>
+            {/* A disabled button would lose the keyboard. */}
+            <button aria-disabled={trying} onClick={reconnect}>
+              {trying ? "Reconnecting…" : "Reconnect"}
+            </button>
+          </div>
+        )}
+        {status === "Session ended" && (
+          <div className="terminal-stopped">
+            <p>Session ended.</p>
+            {close && (
+              <button title={closeHint} onClick={close}>
+                Close pane
+              </button>
+            )}
+          </div>
+        )}
         {/* Find moves the view itself. */}
         {above && !finding && status === "Live" && (
           <button

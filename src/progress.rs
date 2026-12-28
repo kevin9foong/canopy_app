@@ -42,6 +42,15 @@ pub struct ActivityV1 {
     /// One line: what the agent does now, its answer, or what went wrong.
     summary: String,
     attempt: Option<u32>,
+    /// It waits for the turn of its chain. This task is in the chain before it.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    behind: Option<u32>,
+    /// It runs or waits, and its chain takes turns. The chain with the lowest number
+    /// goes first.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<u32>,
     /// When it started, or when it may start. Milliseconds since 1970.
     started: String,
     finished: String,
@@ -164,6 +173,20 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
     // Before the results, so a run that ends meanwhile never looks lost.
     let latest = &now;
     let mut now = now();
+    let line = std::mem::take(&mut now.behind);
+    let turns = std::mem::take(&mut now.turns);
+    let behind = |id| line.get(&id).map(|id| u32::try_from(*id)).transpose();
+    // What the tasks in the queue wait for.
+    let mut held = std::collections::BTreeSet::new();
+    let board = db.board()?;
+    if !now.waiting.is_empty() {
+        for key in &board {
+            if now.waiting.contains_key(&key.task) {
+                held.extend(db.task(*key)?.prerequisites());
+            }
+        }
+        held.retain(|id| board.iter().any(|key| key.task == *id));
+    }
     for item in db.activity()? {
         let task = item.task;
         let mut live = now.runs.contains(&item.run);
@@ -172,7 +195,26 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             live = latest().runs.contains(&item.run);
         }
         let mut state = status(db, item.attempt, item.status.as_ref(), live)?;
+        // Nothing runs it again by itself, so the chain waits for the person.
+        if held.remove(&task) {
+            state = match state {
+                "stale" => "changed",
+                "cancelled" => "stopped",
+                other => other,
+            };
+        }
         let mut summary = match state {
+            // A change to this task, or something new in one before it.
+            "stale" | "changed" => {
+                let same = board.contains(&db.attempt(item.attempt)?.key);
+                if same {
+                    "Out of date"
+                } else {
+                    "Changed since it ran"
+                }
+                .into()
+            }
+            "stopped" => "Stopped".into(),
             "running" => doing(item.attempt).unwrap_or_default(),
             "waiting" => "Wants to run a command".into(),
             "review" => "Canopy closed while this ran".into(),
@@ -197,11 +239,23 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             status: state.into(),
             summary,
             attempt: Some(item.attempt.try_into()?),
+            behind: behind(task)?,
+            turn: turns.get(&task).copied(),
             started: started.to_string(),
             finished: item.finished_ms.map_or(String::new(), |ms| ms.to_string()),
         });
     }
-    // Tasks that never ran.
+    // Tasks that never ran. One that others wait for, and that is not in the
+    // queue itself, waits for the person too.
+    held.retain(|id| {
+        !now.waiting.contains_key(id)
+            && !now.missed.contains_key(id)
+            && !now.live.contains(id)
+            && !now.problems.contains_key(id)
+    });
+    let held = held
+        .into_iter()
+        .map(|id| (id, "unstarted", "Not started".into(), 0));
     let waiting = now
         .waiting
         .into_iter()
@@ -218,12 +272,19 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         .problems
         .into_iter()
         .map(|(id, why)| (id, "failed", why, 0));
-    for (id, state, summary, at) in waiting.chain(missed).chain(starting).chain(failed) {
+    for (id, state, summary, at) in waiting
+        .chain(missed)
+        .chain(starting)
+        .chain(failed)
+        .chain(held)
+    {
         activity.push(ActivityV1 {
             id: id.try_into()?,
             status: state.into(),
             summary,
             attempt: None,
+            behind: behind(id)?,
+            turn: turns.get(&id).copied(),
             started: at.to_string(),
             finished: String::new(),
         });

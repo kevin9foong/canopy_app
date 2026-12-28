@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -172,10 +173,8 @@ async function exercise(root) {
   }
 
   async function expand() {
-    if (
-      (await button("Toggle sidebar").getAttribute("aria-expanded")) === "false"
-    )
-      await button("Toggle sidebar").click();
+    if ((await button("Projects").getAttribute("aria-expanded")) === "false")
+      await button("Projects").click();
     await button("New project…").waitFor();
   }
 
@@ -288,7 +287,7 @@ async function exercise(root) {
       await probe(id);
       assert.equal(await terminal(id).getAttribute("aria-current"), "true");
     }
-    await button("Toggle sidebar").click();
+    await button("Projects").click();
     await terminal(1).waitFor({ state: "hidden" });
     for (const id of visible) {
       await page.keyboard.press("Control+PageDown");
@@ -342,7 +341,7 @@ async function exercise(root) {
       });
     for (const [target, folder] of [
       [button("New tab in Highway"), 1],
-      [page.getByRole("heading", { name: "Scratch" }), null],
+      [page.getByRole("heading", { name: "No project" }), null],
       [page.getByRole("heading", { name: "Public services" }), 0],
     ]) {
       await dragTo(target);
@@ -354,7 +353,7 @@ async function exercise(root) {
       await probe(1);
     }
     await capture("dragged");
-    await button("Quit").click();
+    await quitCanopy(page);
     await until(
       "Quit cleanup",
       () => app.exitCode !== null && shells.every((s) => !alive(s.pid)),

@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -186,7 +187,7 @@ async function exercise(root) {
       /DETACHED-hidden-1.*DETACHED-hidden-2.*DETACHED-hidden-3/s,
     );
     await probe(first);
-    await button("Toggle sidebar").click();
+    await button("Projects").click();
     await terminal(1).waitFor({ state: "hidden" });
     await prompt(first);
     await capture("collapsed");
@@ -194,7 +195,7 @@ async function exercise(root) {
     await probe(second);
     await page.keyboard.press("Control+PageUp");
     await probe(first);
-    await button("Toggle sidebar").click();
+    await button("Projects").click();
     await terminal(2).click();
     await probe(second);
 
@@ -234,7 +235,7 @@ async function exercise(root) {
     assert.notEqual(third.pid, second.pid);
     assert(alive(second.pid));
     await capture("ended");
-    await button("Quit").click();
+    await quitCanopy(page);
     await until(
       "Quit cleanup",
       () => app.exitCode !== null && !alive(second.pid) && !alive(third.pid),

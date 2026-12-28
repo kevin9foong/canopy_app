@@ -33,7 +33,7 @@ export async function taskRestart(page, origin, capture) {
   // The night did not begin yet. The footer calls the person.
   await footer.click();
   await midnight(tasks);
-  await line(1, /^Starts at /);
+  await line(1, /^(Starts|Tomorrow) at /);
   assert.equal(await notice.count(), 0);
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
@@ -41,14 +41,14 @@ export async function taskRestart(page, origin, capture) {
   await footer.getByText("5 need you").waitFor();
   await footer.click();
   await says(/^5 tasks did not run, because Canopy closed\./);
-  await says(/They can still start at /);
+  await says(/They can still start (tomorrow )?at /);
   await line(4, "Canopy closed before this ran");
   assert.equal(await button("Run later", notice).count(), 0);
   await capture("tasks-missed-ahead");
   await button("Put back in the queue").click();
   await notice.waitFor({ state: "detached" });
   for (const id of [1, 2, 3, 4, 5]) await phase(id, "next");
-  await line(1, /^Starts at /);
+  await line(1, /^(Starts|Tomorrow) at /);
 
   // The time has passed. Nothing starts until the person says so, now or at
   // another time.
@@ -58,7 +58,7 @@ export async function taskRestart(page, origin, capture) {
   for (const id of [1, 2, 3, 4, 5]) await phase(id, "needs");
   await capture("tasks-missed");
   await midnight(notice);
-  await line(1, /^Starts at /);
+  await line(1, /^(Starts|Tomorrow) at /);
   await restart(true);
   await button("Run now").click();
   await phase(1, "running");
@@ -85,7 +85,7 @@ export async function taskRestart(page, origin, capture) {
   // Another chain that waited still asks.
   await tasks.getByLabel("Project").selectOption("FormSG");
   await midnight(tasks);
-  await line(6, /^Starts at /);
+  await line(6, /^(Starts|Tomorrow) at /);
   await tasks.getByLabel("Project").selectOption("Canopy");
   await restart(true);
   await says(/^2 tasks in 2 projects did not run/);

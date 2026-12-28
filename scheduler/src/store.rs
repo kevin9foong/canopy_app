@@ -2,6 +2,7 @@ use crate::*;
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{from_str, to_string};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub struct Store {
@@ -44,25 +45,51 @@ impl Store {
 
     pub fn edit(&mut self, expected: Key, task: Task) -> Result<Key> {
         task.validate()?;
+        self.write(|db| edit(db, expected, &task))
+    }
+
+    /// Let two tasks change places. Every task then waits for what the task
+    /// that had its place waited for, so the shape of the chain stays and no
+    /// task comes to wait for itself. A second swap takes the first one back.
+    /// All of it is saved, or nothing. None of the tasks may be `started`.
+    pub fn swap(&mut self, one: Key, other: Key, started: impl Fn(Id) -> bool) -> Result<()> {
         self.write(|db| {
-            let revision = expected
-                .revision
-                .checked_add(1)
-                .context("revision overflow")?;
-            let changed = db.execute(
-                "UPDATE tasks SET revision = ? WHERE id = ? AND revision = ?",
-                [revision, expected.task, expected.revision],
-            )?;
-            ensure!(changed == 1, "missing task or stale revision");
-            control::invalidate_reservations(db)?;
-            insert_revision(
-                db,
-                Key {
-                    revision,
-                    ..expected
-                },
-                &task,
-            )
+            let tasks = board_tasks(db)?;
+            for key in [one, other] {
+                ensure!(
+                    tasks.iter().any(|(now, _)| *now == key),
+                    "These tasks changed in another window. Look at them and try again"
+                );
+            }
+            let swapped = |id: Id| match id {
+                id if id == one.task => other.task,
+                id if id == other.task => one.task,
+                id => id,
+            };
+            let before: BTreeMap<_, _> = tasks
+                .iter()
+                .map(|(key, task)| (key.task, &task.dependencies))
+                .collect();
+            for (key, task) in &tasks {
+                let place = before[&swapped(key.task)];
+                let dependencies: Vec<_> = place.iter().map(|id| swapped(*id)).collect();
+                let set = |ids: &[Id]| ids.iter().copied().collect::<BTreeSet<_>>();
+                if set(&dependencies) == set(&task.dependencies) {
+                    continue;
+                }
+                ensure!(!started(key.task), "“{}” has started", task.title);
+                ensure!(
+                    task.prerequisites() == set(&task.dependencies) && task.inputs.is_empty(),
+                    "“{}” uses the result of a task before it",
+                    task.title
+                );
+                let task = Task {
+                    dependencies,
+                    ..task.clone()
+                };
+                edit(db, *key, &task)?;
+            }
+            Ok(())
         })
     }
 
@@ -91,8 +118,10 @@ impl Store {
                 "“{}” uses the result of this task",
                 next.title
             );
+            // What one of the others waits for already needs no line of its own.
+            let ahead = &next.prerequisites() | &gone.prerequisites();
             for id in gone.prerequisites() {
-                if !next.dependencies.contains(&id) {
+                if !next.prerequisites().contains(&id) && !comes_before(id, &ahead, &tasks) {
                     next.dependencies.push(id);
                 }
             }
@@ -107,6 +136,20 @@ impl Store {
         })
     }
 
+    /// Put a task in the place of a removed one. The history of that one stays
+    /// as it is, so a task that comes back is a new one.
+    pub fn take_place(&mut self, task: Id, removed: Id) -> Result<()> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE tasks SET position = (SELECT position FROM tasks WHERE id = ?)
+                 WHERE id = ?",
+                [removed, task],
+            )?;
+            ensure!(changed == 1, "missing task");
+            Ok(())
+        })
+    }
+
     pub fn move_card(&mut self, task: Id, position: i64) -> Result<()> {
         self.write(|db| {
             let changed = db.execute(
@@ -114,6 +157,29 @@ impl Store {
                 [position, task],
             )?;
             ensure!(changed == 1, "missing task");
+            Ok(())
+        })
+    }
+
+    /// Put these tasks in this order, in the places that they have now.
+    pub fn reorder(&mut self, tasks: &[Id]) -> Result<()> {
+        let mut order: Vec<_> = self.board()?.into_iter().map(|key| key.task).collect();
+        let places = order.iter_mut().filter(|id| tasks.contains(id));
+        let places: Vec<_> = places.collect();
+        ensure!(
+            places.len() == tasks.len(),
+            "One of these tasks is no longer here"
+        );
+        for (place, task) in places.into_iter().zip(tasks) {
+            *place = *task;
+        }
+        self.write(|db| {
+            for (position, task) in (0i64..).zip(order) {
+                db.execute(
+                    "UPDATE tasks SET position = ? WHERE id = ?",
+                    [position, task],
+                )?;
+            }
             Ok(())
         })
     }
@@ -132,25 +198,7 @@ impl Store {
     }
 
     pub fn board_tasks(&self) -> Result<Vec<(Key, Task)>> {
-        // Keep missing revisions visible so a broken board fails as a whole.
-        let mut stmt = self.db.prepare(
-            "SELECT t.id, t.revision, r.body FROM tasks t
-             LEFT JOIN revisions r ON r.task = t.id AND r.revision = t.revision
-             WHERE t.id NOT IN removed ORDER BY t.position, t.id",
-        )?;
-        let mut rows = stmt.query([])?;
-        let mut tasks = Vec::new();
-        while let Some(row) = rows.next()? {
-            let key = Key {
-                task: row.get(0)?,
-                revision: row.get(1)?,
-            };
-            let body: String = row.get(2).context("Missing or invalid current revision")?;
-            let task: Task = from_str(&body)?;
-            task.validate()?;
-            tasks.push((key, task));
-        }
-        Ok(tasks)
+        board_tasks(&self.db)
     }
 
     pub fn task(&self, key: Key) -> Result<Task> {
@@ -329,6 +377,49 @@ pub(crate) fn verify_inputs(db: &Connection, attempt: &Attempt) -> Result<()> {
     Ok(())
 }
 
+fn board_tasks(db: &Connection) -> Result<Vec<(Key, Task)>> {
+    // Keep missing revisions visible so a broken board fails as a whole.
+    let mut stmt = db.prepare(
+        "SELECT t.id, t.revision, r.body FROM tasks t
+         LEFT JOIN revisions r ON r.task = t.id AND r.revision = t.revision
+         WHERE t.id NOT IN removed ORDER BY t.position, t.id",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut tasks = Vec::new();
+    while let Some(row) = rows.next()? {
+        let key = Key {
+            task: row.get(0)?,
+            revision: row.get(1)?,
+        };
+        let body: String = row.get(2).context("Missing or invalid current revision")?;
+        let task: Task = from_str(&body)?;
+        task.validate()?;
+        tasks.push((key, task));
+    }
+    Ok(tasks)
+}
+
+fn edit(db: &Connection, expected: Key, task: &Task) -> Result<Key> {
+    let revision = expected
+        .revision
+        .checked_add(1)
+        .context("revision overflow")?;
+    let changed = db.execute(
+        "UPDATE tasks SET revision = ? WHERE id = ? AND revision = ?",
+        [revision, expected.task, expected.revision],
+    )?;
+    ensure!(changed == 1, "missing task or stale revision");
+    control::invalidate_reservations(db)?;
+    insert_revision(
+        db,
+        Key {
+            revision,
+            ..expected
+        },
+        task,
+    )
+}
+
 fn insert_revision(db: &Connection, key: Key, task: &Task) -> Result<Key> {
     db.execute(
         "INSERT INTO revisions(task, revision, body) VALUES (?, ?, ?)",
@@ -434,7 +525,7 @@ pub(crate) fn occupied(db: &Connection, resource: &str, agent: bool) -> Result<b
 /// an edit makes downstream data stale without modifying an existing result.
 pub(crate) fn stale(db: &Connection, id: Id) -> Result<bool> {
     let mut pending = vec![id];
-    let mut visited = std::collections::BTreeSet::new();
+    let mut visited = BTreeSet::new();
     while let Some(current) = pending.pop() {
         if !visited.insert(current) {
             continue;
@@ -481,7 +572,7 @@ pub(crate) fn start_selected(db: &Connection, selection: Selection) -> Result<Id
                  WHERE t.id = ? AND t.revision = ?",
     )?;
     graph::acyclic(&schedule::tasks_for(db, &selection)?)?;
-    let mut prerequisites = std::collections::BTreeSet::new();
+    let mut prerequisites = BTreeSet::new();
     for key in &selection.ordered {
         let body: String = head
             .query_row([key.task, key.revision], |r| r.get(0))
@@ -501,6 +592,25 @@ pub(crate) fn start_selected(db: &Connection, selection: Selection) -> Result<Id
     let run = db.last_insert_rowid();
     db.execute("INSERT INTO run_controls VALUES(?,'active',0)", [run])?;
     Ok(run)
+}
+
+/// Whether one of these waits for the task, directly or through others.
+fn comes_before(task: Id, these: &BTreeSet<Id>, tasks: &[(Key, Task)]) -> bool {
+    let mut left: Vec<Id> = these.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    while let Some(id) = left.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some((_, found)) = tasks.iter().find(|(key, _)| key.task == id) else {
+            continue;
+        };
+        if found.prerequisites().contains(&task) {
+            return true;
+        }
+        left.extend(found.prerequisites());
+    }
+    false
 }
 
 #[cfg(test)]
@@ -540,6 +650,30 @@ mod board_tests {
         let mut selection = Selection::new(vec![board[0].0]);
         selection.reuse.insert(first.task, id);
         store.start_selected(selection)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_removed_branch_leaves_no_second_way_to_the_same_task() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        let after = |title: &str, ids: &[Id]| {
+            let mut task = Task::new(title, "work");
+            task.dependencies = ids.to_vec();
+            task
+        };
+        let first = store.create(Task::new("First", "work"))?;
+        let left = store.create(after("Left", &[first.task]))?;
+        let right = store.create(after("Right", &[first.task]))?;
+        let last = store.create(after("Last", &[left.task, right.task]))?;
+        store.remove(left.task)?;
+        let waits = |store: &Store| -> Result<Vec<Id>> {
+            let tasks = store.board_tasks()?;
+            let (_, task) = tasks.iter().find(|(key, _)| key.task == last.task).unwrap();
+            Ok(task.dependencies.clone())
+        };
+        assert_eq!(waits(&store)?, [right.task]);
+        store.remove(right.task)?;
+        assert_eq!(waits(&store)?, [first.task]);
         Ok(())
     }
 

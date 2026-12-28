@@ -52,7 +52,20 @@ export async function sidebar(page, origin) {
   assert.equal(await opacity(cross(label)), 0);
   assert.ok((await opacity(cross("Terminal 3"))) > 0);
   const before = await row(2).boundingBox();
+  // A long name has the whole row until the cross takes its end.
+  const words = () => nav.getByText("a program with a name").boundingBox();
+  const wide = await words();
+  assert.ok(
+    before.x + before.width - wide.x - wide.width <= 8,
+    "the name goes to the end of its row",
+  );
   await row(2).hover();
+  const beside = await words();
+  assert.equal(beside.x, wide.x);
+  assert.ok(
+    beside.x + beside.width <= (await cross(label).boundingBox()).x,
+    "the name ends before the cross",
+  );
   assert.ok((await opacity(cross(label))) > 0);
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.deepEqual(await row(2).boundingBox(), before);
@@ -69,7 +82,10 @@ export async function sidebar(page, origin) {
   // An agent that works says so in the tab in view too.
   await row(3).locator(".tab-working").waitFor();
   assert.deepEqual(await row(2).boundingBox(), before);
-  assert.equal(await row(2).getAttribute("title"), label + "\n/code/atlas-web");
+  assert.equal(
+    await row(2).getAttribute("title"),
+    label + "\nNeeds attention\n/code/atlas-web",
+  );
 
   // A tab has the same name, signs, words and hint in the strip.
   const facts = (tabs) =>
@@ -97,7 +113,7 @@ export async function sidebar(page, origin) {
   // It closes its own tab, and the tab in view keeps the keyboard. A shell
   // that runs a program asks first.
   await cross(label).click();
-  const question = page.getByRole("dialog", { name: `Close ${label}?` });
+  const question = page.getByRole("dialog", { name: `Close “${label}”?` });
   await question.waitFor();
   await press("Escape");
   await question.waitFor({ state: "detached" });
@@ -119,13 +135,26 @@ export async function sidebar(page, origin) {
   const create = page.getByRole("button", { name: "New tab ⌘T" });
   assert.ok(await create.evaluate((n) => n === document.activeElement));
   await nav.getByRole("heading", { name: "Atlas" }).waitFor();
-  assert.equal(await nav.getByRole("heading", { name: "Scratch" }).count(), 0);
+  assert.equal(
+    await nav.getByRole("heading", { name: "No project" }).count(),
+    0,
+  );
   const [side, line] = [
     await nav.boundingBox(),
     await page.getByText("No tabs in this window").boundingBox(),
   ];
   const middle = (side.x + side.width + 1120) / 2;
   assert.ok(Math.abs(line.x + line.width / 2 - middle) < 1);
+  // The smallest window puts the two buttons under each other, with a gap.
+  await page.setViewportSize({ width: 450, height: 320 });
+  await page.waitForFunction(() => {
+    const [upper, lower] = Array.from(
+      document.querySelectorAll(".empty-window button"),
+      (button) => button.getBoundingClientRect(),
+    );
+    return lower && lower.top - upper.bottom >= 8;
+  });
+  await page.setViewportSize({ width: 1120, height: 720 });
 
   // The key for the sidebar works, and leaves the choice for tabs alone.
   await press("Meta+b");
@@ -230,6 +259,54 @@ export async function sidebar(page, origin) {
   assert.equal(await row(4).getAttribute("aria-current"), "true");
   await focused(4);
 
+  // The line around the place is whole, also over the row of the current tab.
+  await folder("docs").locator('[data-tab="5"]').click();
+  await focused(5);
+  await drag(4, folder("docs"));
+  assert.equal(await folder("docs").getAttribute("data-drop"), "true");
+  const [around, inside] = [
+    await folder("docs").boundingBox(),
+    await row(5).boundingBox(),
+  ];
+  const png = await page.screenshot({
+    clip: {
+      x: around.x,
+      y: Math.round(inside.y + inside.height / 2),
+      width: 1,
+      height: 1,
+    },
+  });
+  const [drawn, wanted] = await page.evaluate(async (png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+    const pixel = () => [...canvas.getImageData(0, 0, 1, 1).data].join();
+    canvas.drawImage(await createImageBitmap(new Blob([bytes])), 0, 0);
+    const seen = pixel();
+    canvas.fillStyle = getComputedStyle(
+      document.documentElement,
+    ).getPropertyValue("--accent");
+    canvas.fillRect(0, 0, 1, 1);
+    return [seen, pixel()];
+  }, png.toString("base64"));
+  assert.equal(drawn, wanted);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await row(4).click();
+  await focused(4);
+
+  // In a narrow sidebar the name of a folder stays whole beside its plus.
+  const width = await nav.evaluate((node) => {
+    const { width } = node.style;
+    node.style.width = "130px";
+    return width;
+  });
+  assert.ok(
+    await folder("docs")
+      .locator(".folder-heading .tab-label")
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  );
+  await nav.evaluate((node, width) => (node.style.width = width), width);
+
   // The tab is under its folder, and that folder comes after the one before it
   // in the strip and for the keys.
   await folder("docs").locator('[data-tab="5"]').waitFor();
@@ -298,10 +375,12 @@ export async function sidebar(page, origin) {
     .waitFor();
   assert.equal(await page.getByRole("alert").count(), 0);
 
-  // Scratch takes it out of its project, and a plain click still selects.
-  await drag(5, section("Scratch").getByRole("heading"));
+  // No project takes it out of its project, and a plain click still selects.
+  await drag(5, section("No project").getByRole("heading"));
   await page.mouse.up();
-  await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
+  await section("No project")
+    .getByLabel("Terminal 5", { exact: true })
+    .waitFor();
   assert.deepEqual(await within("Borealis"), []);
 
   // The menu of a tab moves it as a drag does, and the keys reach the menu. It
@@ -309,7 +388,7 @@ export async function sidebar(page, origin) {
   const menu = page.getByRole("menu", { name: "Tab actions" });
   const moves = async () =>
     (await menu.getByRole("menuitem").allTextContents()).filter((text) =>
-      text.startsWith("Move to"),
+      text.startsWith("Move "),
     );
   await row(5).focus();
   await press("Shift+F10");
@@ -332,14 +411,16 @@ export async function sidebar(page, origin) {
     .getByRole("tab", { name: "Terminal 5" })
     .click({ button: "right" });
   assert.deepEqual(await moves(), [
-    "Move to Scratch",
+    "Move out of its project",
     "Move to “Atlas”",
     "Move to “Bare”",
   ]);
-  await menu.getByRole("menuitem", { name: "Move to Scratch" }).click();
+  await menu.getByRole("menuitem", { name: "Move out of its project" }).click();
   await focused(4);
   await press("Meta+b");
-  await section("Scratch").getByLabel("Terminal 5", { exact: true }).waitFor();
+  await section("No project")
+    .getByLabel("Terminal 5", { exact: true })
+    .waitFor();
   await row(5).click();
   await focused(5);
 
@@ -397,8 +478,8 @@ export async function sidebar(page, origin) {
   await page.waitForFunction(
     () => window.canopyDesk.state().groups.length === 4,
   );
-  const inScratch = () => within("Scratch");
-  const [one, two, three] = await inScratch();
+  const inNone = () => within("No project");
+  const [one, two, three] = await inNone();
   const slot = () =>
     nav
       .locator("[data-slot]")
@@ -410,7 +491,7 @@ export async function sidebar(page, origin) {
       );
   const hold = async (name, onto, part) => {
     const at = (label) =>
-      section("Scratch").getByLabel(label, { exact: true }).boundingBox();
+      section("No project").getByLabel(label, { exact: true }).boundingBox();
     const [from, to] = [await at(name), await at(onto)];
     await page.mouse.move(from.x + 40, from.y + from.height / 2);
     await page.mouse.down();
@@ -427,7 +508,7 @@ export async function sidebar(page, origin) {
         .textContent === name,
     one,
   );
-  assert.deepEqual(await inScratch(), [two, three, one]);
+  assert.deepEqual(await inNone(), [two, three, one]);
   await hold(one, three, 0.2);
   assert.deepEqual(await slot(), [[three, "before"]]);
   await press("Escape");
@@ -437,7 +518,7 @@ export async function sidebar(page, origin) {
   await hold(two, two, 0.1);
   assert.deepEqual(await slot(), []);
   await page.mouse.up();
-  assert.deepEqual(await inScratch(), [two, three, one]);
+  assert.deepEqual(await inNone(), [two, three, one]);
   assert.equal(
     await nav.locator("[aria-current]").getAttribute("data-tab"),
     used,
@@ -449,7 +530,7 @@ export async function sidebar(page, origin) {
   await page.waitForFunction(
     () => window.canopyDesk.state().groups.length === 5,
   );
-  const last = (await inScratch()).at(-1);
+  const last = (await inNone()).at(-1);
   await hold(two, one, 0.8);
   assert.deepEqual(await slot(), [[one, "after"]]);
   await desk("end", Number(three.split(" ")[1]));
@@ -464,7 +545,7 @@ export async function sidebar(page, origin) {
         .textContent === name,
     two,
   );
-  assert.deepEqual(await inScratch(), [one, last, two]);
+  assert.deepEqual(await inNone(), [one, last, two]);
   assert.equal(await page.getByRole("alert").count(), 0);
 
   await page.evaluate((key) => localStorage.removeItem(key), key);

@@ -36,6 +36,9 @@ export async function usage(page, origin, capture) {
   await page.reload();
   await focused(1);
 
+  // The meter has fewer words in a small window, as a step below checks.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
   // No agent reports limits and Claude Code is not installed: no meter.
   assert.equal(await meter.count(), 0);
   const quit = page.getByRole("button", { name: "Quit", exact: true });
@@ -44,9 +47,9 @@ export async function usage(page, origin, capture) {
   // Codex reports one window. The chip gives what is left of it.
   await report({ claude: "available", agents: [codex] });
   await named("Codex 91% left (weekly)");
-  // The chip is the mark of the agent, its bars and the number. The name
+  // The chip is the mark of the agent, its bars and what is left. The name
   // is in the label, for a tooltip and for assistive technology.
-  assert.equal(await meter.innerText(), "91%");
+  assert.equal(await meter.innerText(), "91% left");
   assert.equal(await meter.locator('svg[data-agent="codex"]').count(), 1);
   assert.equal(await meter.locator(".usage-bars i").count(), 1);
   assert.equal(
@@ -57,7 +60,7 @@ export async function usage(page, origin, capture) {
   assert.equal((await quit.boundingBox()).x, quitAt);
   const box = await meter.boundingBox();
   assert.ok(box.x + box.width <= quitAt, "meter is left of Quit");
-  assert.ok(box.width < 90, `chip is ${box.width}px wide`);
+  assert.ok(box.width < 120, `chip is ${box.width}px wide`);
 
   // The panel names each window, what is left and when it starts again.
   await meter.click();
@@ -73,7 +76,10 @@ export async function usage(page, origin, capture) {
   assert.equal(await panel.locator("h2 small").first().innerText(), "12m ago");
 
   // Claude Code is installed but does not report yet. The person connects it.
-  assert.match(await panel.innerText(), /only to a status line command/);
+  assert.match(
+    await panel.innerText(),
+    /adds one entry to the Claude Code settings file/,
+  );
   await panel.getByRole("button", { name: "Show Claude usage" }).click();
   await panel.getByText("Connected. The limits arrive").waitFor();
   assert.equal(
@@ -84,7 +90,7 @@ export async function usage(page, origin, capture) {
   // Its first report arrives while the panel is open.
   await report({ claude: "connected", agents: [codex, claude] });
   await named("Codex 91% left (weekly), Claude 8% left (5-hour)");
-  assert.equal(await meter.innerText(), "91%\n8%");
+  assert.equal(await meter.innerText(), "91% left\n8% left");
   assert.deepEqual(
     await meter
       .locator("svg.agent-logo")
@@ -170,8 +176,12 @@ export async function usage(page, origin, capture) {
       "GPT-Next-Codex-Large 80% left (weekly), Claude 8% left (5-hour), " +
       "Fable 3% left (weekly), Fable 50% left",
   );
-  assert.equal(await meter.innerText(), "91%\n8%");
+  assert.equal(await meter.innerText(), "91% left\n8% left");
   assert.equal(await meter.locator(".usage-bars i").count(), 7);
+  // In a small window the numbers stand alone. The tooltip has the word.
+  await page.setViewportSize({ width: 640, height: 480 });
+  assert.equal(await meter.innerText(), "91%\n8%");
+  await page.setViewportSize({ width: 1120, height: 720 });
   await meter.click();
   assert.deepEqual(await panel.locator("h3, .usage-row").allInnerTexts(), [
     "Weekly\n91% left\nresets in 6d 4h",
@@ -206,6 +216,19 @@ export async function usage(page, origin, capture) {
   assert.deepEqual(await panel.locator(".usage-row").allInnerTexts(), [
     "5-hour\n100% left\nhas reset",
   ]);
+
+  // A change that fails says what to do, and keeps the button.
+  const stop = panel.getByRole("button", { name: "Stop reading Claude usage" });
+  // The settings file changed after the panel read it.
+  await page.evaluate((next) => window.canopyDesk.usage(next), {
+    claude: "custom",
+    agents: [claude],
+  });
+  await stop.click();
+  await panel
+    .getByText("Could not change Claude Code's settings. Try again.")
+    .waitFor();
+  await report({ claude: "connected", agents: [claude] });
 
   // Disconnecting removes Claude's numbers and offers to connect again.
   await panel
@@ -275,5 +298,6 @@ export async function usage(page, origin, capture) {
     await panel.waitFor({ state: "detached" });
     await focused(1);
   }
+  await page.setViewportSize(size);
   console.log("Browser passed the agent usage meter, panel and Claude connect");
 }

@@ -107,8 +107,29 @@ export async function exit(page, origin) {
   assert.equal(await page.getByRole("dialog").count(), 0);
   await focused(2);
 
-  // The exit of the last shell leaves the window with a way to start again.
+  // One Ctrl+D too many: the tab comes back in its place, with a new shell.
+  await press("Meta+t");
+  const slip = (await desk()).active;
+  await focused(slip);
+  // The name tells it from a tab that closed before.
+  await strip.getByRole("tab").first().dblclick();
+  await page.getByRole("dialog").getByRole("textbox").fill("deploy");
+  await press("Enter");
+  await focused(2);
   await end(2);
+  await groups(1);
+  await focused(slip);
+  await press("Meta+Shift+t");
+  await groups(2);
+  const back = (await desk()).active;
+  await focused(back);
+  assert.deepEqual((await desk()).groups, [back, slip]);
+  await strip.getByRole("tab", { name: "deploy" }).waitFor();
+  await end(slip);
+  await groups(1);
+
+  // The exit of the last shell leaves the window with a way to start again.
+  await end(back);
   await page.getByText("No tabs in this window").waitFor();
   // macOS names it as the tab strip does, with its key.
   const create = page.getByRole("button", { name: "New tab ⌘T" });
@@ -124,25 +145,25 @@ export async function exit(page, origin) {
   });
   assert.ok(off < 1, `the buttons are ${off}px off the middle`);
   await press("Enter");
-  await focused(restored + 1);
+  await focused(back + 1);
   // The key for a new tab works there too.
-  await end(restored + 1);
+  await end(back + 1);
   await page.getByText("No tabs in this window").waitFor();
   await press("Meta+t");
-  await focused(restored + 2);
+  await focused(back + 2);
   // A dialog that was open when the last shell ended goes with it. It
   // does not hold the keys, and it does not come back with the next tab.
   await press("Meta+Comma");
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
-  await end(restored + 2);
+  await end(back + 2);
   await page.getByText("No tabs in this window").waitFor();
   await press("Meta+t");
-  await focused(restored + 3);
+  await focused(back + 3);
   assert.equal(await page.getByRole("dialog").count(), 0);
 
   // Quit in the menu bar asks before it ends every shell. Escape, Cancel
   // and the key that closes a tab all keep Canopy and its tabs.
-  const askQuit = () => page.evaluate(() => window.canopyDesk.askQuit());
+  const askQuit = () => page.evaluate(() => window.canopyDesk.menu("quit"));
   const quits = () => page.evaluate(() => window.canopyDesk.quits());
   const question = page.getByRole("dialog", { name: "Quit Canopy?" });
   const open = await ids();
@@ -151,25 +172,32 @@ export async function exit(page, origin) {
     .getByRole("button", { name: "Quit" })
     .and(page.locator(":focus"))
     .waitFor();
+  // It names what ends as the question before a close does.
+  await question
+    .getByText(
+      "This ends every terminal and what runs in it. To keep them running, close the window.",
+      { exact: true },
+    )
+    .waitFor();
   await press("Escape");
   await question.waitFor({ state: "detached" });
-  await focused(restored + 3);
+  await focused(back + 3);
   await askQuit();
   await question.getByRole("button", { name: "Cancel" }).click();
   await question.waitFor({ state: "detached" });
-  await focused(restored + 3);
+  await focused(back + 3);
   await askQuit();
   await question.waitFor();
   await press("Meta+w");
   await question.waitFor({ state: "detached" });
-  await focused(restored + 3);
+  await focused(back + 3);
   // A question that comes before anything has the keyboard, as in a
   // window that opens to ask, gives the keyboard to the terminal.
   await page.evaluate(() => document.activeElement.blur());
   await askQuit();
   await question.waitFor();
   await press("Escape");
-  await focused(restored + 3);
+  await focused(back + 3);
   // A key for the terminal does not get past the question.
   await askQuit();
   await question.waitFor();
@@ -205,5 +233,55 @@ export async function exit(page, origin) {
   await page.waitForTimeout(1500);
   assert.deepEqual(await ids(), [1, 2]);
   assert.equal(await pane(2).count(), 1);
+
+  // The Quit button of Windows asks before it ends the shells that run. The
+  // keyboard goes back to the terminal when the person stays.
+  const button = page.locator("footer").getByRole("button", { name: "Quit" });
+  await button.click();
+  await question.waitFor();
+  assert.equal(await quits(), 0);
+  await press("Escape");
+  await question.waitFor({ state: "detached" });
+  await focused(2);
+  await press("Control+Shift+q");
+  await press("Enter");
+  await question
+    .getByRole("button", { name: "Quit" })
+    .and(page.locator(":focus"))
+    .waitFor();
+  assert.equal(await quits(), 0);
+  await press("Enter");
+  await page.waitForFunction(() => window.canopyDesk.quits() === 1);
+  await question.waitFor({ state: "detached" });
+  // When Canopy cannot quit, it says so and the terminal has the keyboard.
+  await page.evaluate(() => window.canopyDesk.holdStep("end"));
+  await button.click();
+  await question.getByRole("button", { name: "Quit" }).click();
+  await page.evaluate(() => window.canopyDesk.letGo("end", true));
+  await page.getByRole("alert").filter({ hasText: "Could not quit" }).waitFor();
+  await focused(2);
+  // A check that fails asks too.
+  await page.evaluate(() => window.canopyDesk.holdStep("quit"));
+  await button.click();
+  await page.evaluate(() => window.canopyDesk.letGo("quit", true));
+  await question.getByRole("button", { name: "Cancel" }).click();
+  // With every shell ended there is nothing to lose, so it does not ask.
+  await end(1);
+  await page.waitForFunction(() =>
+    window.canopyDesk.state().sessions.every((session) => session.ended),
+  );
+  await button.click();
+  await page.waitForFunction(() => window.canopyDesk.quits() === 2);
+  assert.equal(await question.count(), 0);
+  // Nor does a window with no tab, where Quit is beside New tab.
+  for (const left of [1, 0]) {
+    await page.locator('[role="status"][data-state="Session ended"]').waitFor();
+    await press("Control+Shift+w");
+    await groups(left);
+  }
+  await page.getByText("No tabs in this window").waitFor();
+  await page.getByRole("button", { name: "Quit" }).click();
+  await page.waitForFunction(() => window.canopyDesk.quits() === 3);
+
   console.log("Browser passed a shell exit closing its pane, tab and window");
 }

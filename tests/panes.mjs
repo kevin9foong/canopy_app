@@ -107,6 +107,11 @@ export async function panes(page, origin) {
     return { box, x: box.x + 60, y: box.y + box.height / 2 };
   };
 
+  // The answer to the question before a paste of two lines.
+  const runLines = page
+    .getByRole("dialog", { name: "Paste 2 lines?" })
+    .getByRole("button", { name: "Paste", exact: true });
+
   const cases = {
     // The button can come up anywhere, also far from the tab.
     async "a tab let go of outside the strip stays where it was"() {
@@ -440,12 +445,35 @@ export async function panes(page, origin) {
         return style;
       };
       await press("Meta+w");
-      const close = await look("Close Terminal 3?", "End session");
+      const close = await look("Close “Terminal 3”?", "Close tab");
       await tab(0).dblclick();
       assert.deepEqual(await look("Rename tab", "Rename"), close);
       assert.equal(close.fontWeight, "600");
     },
     // A shell can exit while a question or a menu about it is open.
+    async "text typed on after a wrong Command+W does not close the pane"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      const question = page.getByRole("dialog");
+      await press("Meta+w");
+      await question.waitFor();
+      await page.keyboard.type("Yes go on");
+      await question
+        .getByRole("button", { name: "Cancel" })
+        .and(page.locator(":focus"))
+        .waitFor();
+      await press("Enter");
+      await question.waitFor({ state: "detached" });
+      await focused(2);
+      assert.deepEqual((await desk()).sessions.length, 2);
+      assert.equal(await typed(2), "");
+      // Enter and a space still answer the question.
+      await press("Meta+w");
+      await question.waitFor();
+      await press("Space");
+      await sessions(1);
+    },
     async "a close question goes when its tab has gone"() {
       await two();
       await press("Meta+w");
@@ -580,6 +608,26 @@ export async function panes(page, origin) {
       await page.keyboard.type("typed");
       await page.waitForFunction(() => window.canopyDesk.typed(2) === "typed");
     },
+    async "a double-click on a divider makes the panes equal"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      const divider = page.locator(".split-divider");
+      const middle = async () => {
+        const box = await divider.boundingBox();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      };
+      const equal = await middle();
+      await page.mouse.move(...equal);
+      await page.mouse.down();
+      await page.mouse.move(equal[0] - 120, equal[1], { steps: 4 });
+      await page.mouse.up();
+      const dragged = await middle();
+      assert.equal(dragged[0], equal[0] - 120);
+      await page.mouse.dblclick(...dragged);
+      assert.deepEqual(await middle(), equal);
+      await focused(2);
+    },
     async "the close question counts the tabs that are left"() {
       await open();
       for (const id of [2, 3, 4]) {
@@ -593,7 +641,7 @@ export async function panes(page, origin) {
       await end(1);
       await question.getByText("Close 2 tabs?").waitFor();
       await end(2);
-      await question.getByText("Close Terminal 3?").waitFor();
+      await question.getByText("Close “Terminal 3”?").waitFor();
       await press("Escape");
       await focused(4);
     },
@@ -626,6 +674,7 @@ export async function panes(page, origin) {
         await press("Alt+ArrowLeft");
         await press("Enter");
         await letGo("create");
+        await runLines.click();
         await focused(2);
         await page.keyboard.type("e");
         await received(2, "abc\rd\x1bb\re");
@@ -652,6 +701,7 @@ export async function panes(page, origin) {
       await press("Control+Shift+v");
       await page.keyboard.type("e");
       await letGo("create");
+      await runLines.click();
       await focused(2);
       await received(2, "abc\rde");
       assert.equal(await typed(1), "");
@@ -676,7 +726,7 @@ export async function panes(page, origin) {
       await press("Meta+t");
       await page.keyboard.type("ab");
       await letGo("create", true);
-      await page.getByText("Could not create pane").waitFor();
+      await page.getByText("Could not open a new tab. Try again.").waitFor();
       await focused(1);
       await page.keyboard.type("x");
       await received(1, "x");
@@ -1191,7 +1241,7 @@ export async function panes(page, origin) {
       await press("Meta+w");
       const question = page.getByRole("dialog");
       const close = await ring(
-        question.getByRole("button", { name: "End session" }),
+        question.getByRole("button", { name: "Close tab" }),
       );
       await press("Escape");
       await focused(3);
@@ -1221,7 +1271,7 @@ export async function panes(page, origin) {
       ];
       await press("Meta+w");
       controls.push(
-        await radius(dialog.getByRole("button", { name: "End session" })),
+        await radius(dialog.getByRole("button", { name: "Close tab" })),
       );
       await press("Escape");
       await focused(3);
@@ -1247,6 +1297,67 @@ export async function panes(page, origin) {
       );
       assert.deepEqual([...new Set(controls)], ["6px"], controls.join(" "));
       assert.deepEqual([...new Set(boxes)], ["8px"], boxes.join(" "));
+    },
+    async "an edge fades where panes are out of view"() {
+      await open();
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 640, height: 480 });
+      try {
+        // The sides that fade, and how far the pane with the keys is from
+        // each side of the pane area.
+        const look = () =>
+          page.evaluate(() => {
+            const box = document.querySelector(".splits");
+            const area = box.getBoundingClientRect();
+            const pane = document
+              .querySelector('[data-pane][data-focused="true"]')
+              .getBoundingClientRect();
+            return {
+              fades: getComputedStyle(box).maskImage !== "none",
+              more: box.dataset.more ?? "",
+              left: Math.round(pane.left - area.left),
+              right: Math.round(area.right - pane.right),
+            };
+          });
+        const shows = (more) =>
+          page.waitForFunction(
+            (more) =>
+              (document.querySelector(".splits").dataset.more ?? "") === more,
+            more,
+          );
+        for (const id of [2, 3]) {
+          await press("Meta+d");
+          await focused(id);
+        }
+        assert.equal((await look()).fades, false, "three panes fit");
+        for (const id of [4, 5, 6]) {
+          await press("Meta+d");
+          await focused(id);
+        }
+        await shows("left");
+        assert.equal((await look()).fades, true);
+        for (const id of [5, 4, 3]) {
+          await press("Meta+Alt+ArrowLeft");
+          await focused(id);
+        }
+        await shows("left right");
+        const middle = await look();
+        assert(
+          middle.left >= 24 && middle.right >= 24,
+          "the pane with the keys is clear of the fade: " +
+            JSON.stringify(middle),
+        );
+        for (const id of [2, 1]) {
+          await press("Meta+Alt+ArrowLeft");
+          await focused(id);
+        }
+        await shows("right");
+        await page.setViewportSize({ width: 1120, height: 480 });
+        await shows("");
+        assert.equal((await look()).fades, false, "all panes fit");
+      } finally {
+        await page.setViewportSize(size);
+      }
     },
     async "an error has one colour in the footer and in Settings"() {
       await two();

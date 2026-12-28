@@ -1,6 +1,7 @@
-/* The sidebar lists the same tabs, so it takes the same colours. */
+/* The sidebar lists the same tabs, so it takes the same colours, and so does
+   its button. */
 .tab-strip,
-.workspace nav {
+.workspace :is(nav, footer) {
   --tab-chrome: #1c1f25;
   --tab-line: #30353e;
   --tab-hover: #272c35;
@@ -60,7 +61,7 @@
   display: flex;
   flex: 0 1 auto;
   width: 190px;
-  min-width: 96px;
+  min-width: 140px;
   border-radius: var(--r-control);
   color: var(--tab-text);
   transition:
@@ -96,7 +97,7 @@
    wider than the others, as in a browser, and its name stays whole. */
 .tab-strip .tab[data-current] {
   --tab-fill: var(--tab-current);
-  min-width: 116px;
+  min-width: 160px;
   background: var(--tab-fill);
   color: var(--tab-text-current);
 }
@@ -137,13 +138,30 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* What differs keeps its room, and a long name gives way before it until only
+   its first letters are left. The share of a very long name is so large that
+   the place does not give even part of a pixel, which would cut it. */
+.tab-place {
+  flex: 0 1 auto;
+  max-width: 60%;
+  /* It is part of the name, so it is closer to it than a sign is. */
+  margin: 0 auto 0 -3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tab-text);
+  font-size: 12px;
+}
+:is(.tab-strip, .workspace nav) .tab-label:has(+ .tab-place) {
+  flex: 0 1000000 auto;
+}
 [data-ended] .tab-label {
   text-decoration: line-through;
 }
 /* The circle turns a quarter, rests, and turns again. A tab can work for
    hours, so the turn is eased and not in steps: WebKit gives an eased turn to
    the compositor, and draws each step itself. */
-:is(.tab-strip, .workspace nav) .tab-circle {
+:is(.tab-strip, .workspace nav, .pane-name) .tab-circle {
   flex: none;
   width: 13px;
   height: 13px;
@@ -181,7 +199,7 @@
 /* The work is done: the circle stops where it is, its open half closes, and it
    settles into a dot of 7px. A tab that shows its dot from the start does not
    play this, because nothing changes in it. */
-:is(.tab-strip, .workspace nav) .tab-done {
+:is(.tab-strip, .workspace nav, .pane-name) .tab-done {
   color: var(--tab-done);
   scale: 0.7;
   animation-play-state: paused;
@@ -193,25 +211,27 @@
   rotate: 180deg;
   transition: rotate 0.3s cubic-bezier(0.33, 1, 0.68, 1);
 }
-.tab-strip .tab-bell,
-.workspace nav .tab-bell {
+:is(.tab-strip, .workspace nav, .pane-name) .tab-bell {
   flex: none;
   width: 13px;
   height: 13px;
   color: var(--tab-bell);
+}
+/* A bell that only rang is an outline. */
+.workspace .tab-bell:not([data-why="rang"]) {
   fill: currentColor;
 }
-/* How many panes a tab has. The line is quieter than the number. */
+.workspace .tab-bell[data-why="failed"] {
+  color: var(--danger);
+  stroke: none;
+}
 .tab-panes {
   flex: none;
-  min-width: 16px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
-  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
   font-size: 11px;
   line-height: 14px;
-  text-align: center;
 }
 .tab-strip svg {
   width: 14px;
@@ -221,12 +241,21 @@
   stroke-linecap: round;
   fill: none;
 }
+.tab-strip .tab-panes svg,
+.workspace nav .tab-panes svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  fill: none;
+  opacity: 0.75;
+}
 .tab-strip .tab-close {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 20px;
-  height: 20px;
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
   justify-content: center;
   padding: 0;
   border-radius: 4px;
@@ -274,7 +303,7 @@
 .tab-strip button:disabled {
   cursor: default;
 }
-:root[data-palette="light"] :is(.tab-strip, .workspace nav) {
+:root[data-palette="light"] :is(.tab-strip, .workspace nav, .workspace footer) {
   --tab-chrome: #eef2f7;
   --tab-line: #b8c3d1;
   --tab-hover: #e1e8f1;
@@ -293,7 +322,7 @@
   .tab-strip .tab {
     transition: none;
   }
-  :is(.tab-strip, .workspace nav) .tab-circle {
+  :is(.tab-strip, .workspace nav, .pane-name) .tab-circle {
     animation: none;
     transition: color 0.2s ease-out;
   }
@@ -302,7 +331,7 @@
   }
 }
 @media (forced-colors: active) {
-  :is(.tab-strip, .workspace nav) .tab-done {
+  :is(.tab-strip, .workspace nav, .pane-name) .tab-done {
     forced-color-adjust: none;
     color: Highlight;
   }

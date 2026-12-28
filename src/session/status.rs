@@ -25,8 +25,15 @@ pub(super) struct Status {
 enum State {
     Working,
     Blocked,
-    /// The work ended, well or not.
     Done,
+    /// The work stopped with an error, such as a limit or a lost network.
+    Failed,
+}
+
+impl State {
+    fn is_over(self) -> bool {
+        matches!(self, State::Done | State::Failed)
+    }
 }
 
 const RECORDS: usize = 256;
@@ -54,6 +61,12 @@ impl Status {
         self.any(State::Blocked)
     }
 
+    /// Work stopped with an error since the last look at the terminal, and
+    /// none goes on. A person has to start it again.
+    pub(super) fn failed(&self) -> bool {
+        self.any(State::Failed) && !self.any(State::Working)
+    }
+
     fn any(&self, state: State) -> bool {
         self.records.iter().any(|(_, one)| *one == state)
     }
@@ -62,7 +75,7 @@ impl Status {
     /// waits after a look.
     pub(super) fn seen(&mut self) {
         self.ended = false;
-        self.records.retain(|(_, state)| *state != State::Done);
+        self.records.retain(|(_, state)| !state.is_over());
     }
 
     /// A full reset of the terminal.
@@ -80,7 +93,7 @@ impl Status {
             // A prompt: the program that made these records is gone.
             Some(b"A") => {
                 self.ended |= self.running.take().is_some();
-                self.records.retain(|(_, state)| *state == State::Done);
+                self.records.retain(|(_, state)| state.is_over());
             }
             _ => {}
         }
@@ -105,7 +118,8 @@ impl Status {
         let state = match state {
             Some("working") => Some(State::Working),
             Some("blocked") => Some(State::Blocked),
-            Some("done" | "error") => Some(State::Done),
+            Some("done") => Some(State::Done),
+            Some("error") => Some(State::Failed),
             Some("idle") => None,
             Some("clear") => {
                 self.records.retain(|(one, _)| !is_under(one, id));
@@ -189,6 +203,31 @@ mod tests {
         status.report(b"state=blocked:kind=question");
         status.seen();
         assert!(status.blocked());
+    }
+
+    #[test]
+    fn a_turn_that_fails_needs_a_person_until_a_look() {
+        // As Claude Code 2.1.354 and Codex 0.180.0 send a request that the
+        // server refuses.
+        for report in [
+            "state=error:app=claude-code:msg=QVBJ",
+            "state=error:app=codex",
+        ] {
+            let mut status = Status::default();
+            status.report(b"state=working");
+            status.report(report.as_bytes());
+            assert!(status.failed() && !status.done(), "{report}");
+            // The agent can leave after it. The shell then shows its prompt.
+            status.mark(b"A");
+            assert!(status.failed(), "{report}");
+            status.seen();
+            assert!(!status.failed() && !status.done(), "{report}");
+        }
+        // The rest of the work goes on, or the agent tries again.
+        let mut status = Status::default();
+        status.report(b"state=error:id=a");
+        status.report(b"state=working");
+        assert!(!status.failed());
     }
 
     #[test]

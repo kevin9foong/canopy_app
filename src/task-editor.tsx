@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { before, followers } from "./flow";
+import { before, flows, followers, named } from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
+import { taskKeys } from "./shortcut-rows";
 import { agentName } from "./task-panel";
+import { taskFailed } from "./task-failures";
 import {
   Thumbnails,
   addMarkers,
@@ -17,6 +19,7 @@ import {
   swapWord,
   type TaskImages,
 } from "./task-images";
+import { SureButton } from "./sure-button";
 import { useSuggestions, type Suggest } from "./task-suggest";
 
 const HOUR = 3600;
@@ -34,10 +37,33 @@ export function agentsHere(localCodex: boolean, own?: string): string[] {
   return own && !here.includes(own) ? [...here, own] : here;
 }
 
-/** The first line of the prompt is a good name for most tasks. */
+/** The agent of the task before, or for a command the last agent before it in
+ * the chain, else the last one in the project. A command is mostly a check
+ * between the work of agents. */
+export function agentAfter(
+  id: number | undefined,
+  cards: CardV1[],
+  agents: string[],
+) {
+  const usable = ({ draft }: CardV1) =>
+    draft.provider !== "shell" && agents.includes(draft.provider);
+  const chain = cards.filter((c) => c.id === id);
+  for (const { draft } of chain)
+    for (const card of cards)
+      if (before(draft).includes(card.id) && !chain.includes(card))
+        chain.push(card);
+  const project = cards.filter(
+    (c) => c.draft.project === chain[0]?.draft.project,
+  );
+  const last = chain.find(usable) ?? project.filter(usable).at(-1);
+  return last?.draft.provider ?? agents[0];
+}
+
+/** The first line of the prompt is a good name for most tasks. Goals can begin
+ * alike, so it is long enough to tell most of them apart. */
 export function nameOf(instruction: string) {
   const line = instruction.trim().split("\n")[0].trim();
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line;
+  return line.length > 120 ? line.slice(0, 119).trimEnd() + "…" : line;
 }
 
 /** A command names the file of an image. An agent gets the image itself, at
@@ -46,6 +72,29 @@ const imageWord = (image: ImageV1, provider: string) =>
   provider === "shell"
     ? pathWord(image.path, currentPlatform())
     : marker(image.number);
+
+/** The name of a task whose name nobody typed. */
+export const nameFrom = ({
+  instruction,
+  images = [],
+}: Pick<DraftV1, "instruction" | "images">) =>
+  nameOf(
+    images.reduce(
+      (text, image) =>
+        text.replaceAll(imageWord(image, "shell"), marker(image.number)),
+      instruction,
+    ),
+  );
+
+/** Nobody typed this name. An earlier version cut it at another length. */
+export function isFromPrompt(draft: DraftV1) {
+  const name = nameFrom(draft);
+  const [start, cut] = [draft.title.slice(0, -1), draft.title.endsWith("…")];
+  return draft.title === name || (cut && name.startsWith(start));
+}
+
+/** The whole home folder, and not a folder in it. */
+const isHome = (path: string) => /^~[\\/]*$/.test(path.trim());
 
 /** What the form saves. A task starts a fresh session, so the settings of an
  * earlier version that say otherwise go. */
@@ -63,15 +112,7 @@ export function draftFrom(
 ): DraftV1 {
   const agent = form.provider !== "shell";
   return {
-    title:
-      form.title.trim() ||
-      nameOf(
-        form.images.reduce(
-          (text, image) =>
-            text.replaceAll(imageWord(image, "shell"), marker(image.number)),
-          form.instruction,
-        ),
-      ),
+    title: form.title.trim() || nameFrom(form),
     instruction: form.instruction,
     images: form.images,
     project,
@@ -92,12 +133,45 @@ export function draftFrom(
   };
 }
 
+/** The form has what is saved already. */
+export const isSaved = (draft: DraftV1, old: DraftV1) =>
+  (Object.keys(draft) as (keyof DraftV1)[]).every(
+    // Older tasks have no list of images.
+    (key) =>
+      JSON.stringify(draft[key] ?? []) === JSON.stringify(old[key] ?? []),
+  );
+
+/** What happens to the done tasks after one that changes or runs again. */
+export const alsoAgain = (count: number) =>
+  count > 1
+    ? `the ${count} done tasks after it must also run again`
+    : "the done task after it must also run again";
+
+/** Run the task, or open the form for the one after it. */
+export type Then = "run" | "next";
+
 export type EditorProps = {
   card?: CardV1;
   restored?: DraftV1;
   initialText?: string;
   /** The task that the new one follows. */
   after?: number;
+  /** The task that starts after the new one. */
+  next?: CardV1;
+  /** The saved task runs now, and that run goes on without the change. */
+  live: boolean;
+  /** That run can stop, so that the task runs with the change now. */
+  stops: boolean;
+  /** How many tasks after a done one are done as well. */
+  doneAfter: number;
+  /** The saved task ran and did not end well, so it must run again. */
+  again: boolean;
+  /** The names of the tasks that follow the same one as the new one. */
+  beside: string[];
+  /** Why the last run of the saved task did not end well. */
+  why?: string;
+  /** The saved task has a result, so it can run again. */
+  ran: boolean;
   /** The tasks before it already run, so this one joins them when saved. */
   joins: (after: number[]) => boolean;
   cards: CardV1[];
@@ -113,9 +187,12 @@ export type EditorProps = {
   listFolders?: ListFolders;
   localCodex: boolean;
   checkpoint?: (draft: DraftV1 | null) => void;
-  save: (draft: DraftV1) => Promise<void>;
+  /** What happens to the task once it is saved, besides showing it. */
+  save: (draft: DraftV1, then?: Then) => Promise<void>;
   cancel: () => void;
   changed: (dirty: boolean) => void;
+  /** Why the form stays open, when a person tried to go elsewhere. */
+  stays: string;
 };
 
 export function TaskEditor({
@@ -123,6 +200,14 @@ export function TaskEditor({
   restored,
   initialText,
   after,
+  next,
+  live,
+  stops,
+  doneAfter,
+  again,
+  beside,
+  why,
+  ran,
   joins,
   cards,
   project,
@@ -138,6 +223,7 @@ export function TaskEditor({
   save,
   cancel,
   changed,
+  stays,
 }: EditorProps) {
   const old = restored ?? card?.draft;
   const source = cards.find((c) => c.id === after)?.draft;
@@ -145,10 +231,7 @@ export function TaskEditor({
   const form = useRef<HTMLFormElement>(null);
   const prompt = useRef<HTMLTextAreaElement>(null);
   const [provider, setProvider] = useState(
-    old?.provider ??
-      (source && agents.includes(source.provider)
-        ? source.provider
-        : agents[0]),
+    old?.provider ?? agentAfter(after, cards, agents),
   );
   const [picked, setPicked] = useState<number[]>(() =>
     old
@@ -157,6 +240,12 @@ export function TaskEditor({
         ? []
         : [after],
   );
+  // The run can end while a person types, and it still had the old task.
+  const [missed, setMissed] = useState(live);
+  if (live && !missed) setMissed(true);
+  // A result of the old task does not count, so the likely step is a new run.
+  // The key of the form does that step, and never ends a run.
+  const rerun = !live && (again || missed);
   const [busy, setBusy] = useState(false);
   const cwd = useRef<HTMLInputElement>(null);
   // The ref has the images before the next render, for a backup.
@@ -177,25 +266,74 @@ export function TaskEditor({
     currentPlatform() === "mac" ? suggest : undefined,
   );
   const late = card ? followers(card.id, cards) : new Set<number>();
+  if (next)
+    for (const id of [next.id, ...followers(next.id, cards)]) late.add(id);
   const mine = cards.filter((c) => c.draft.project === project);
   // A task saved by an earlier version can wait for one of another project.
   const [kept] = useState(picked);
-  const others = cards.filter(
-    (c) =>
-      c.id !== card?.id &&
-      !late.has(c.id) &&
-      (c.draft.project === project || kept.includes(c.id)),
+  // Chain by chain, because tasks of two chains often have similar names. The
+  // chain of this task comes first.
+  const near = [card?.id, after, ...kept];
+  const chains = flows(mine)
+    .map(({ places }) => places.map((p) => mine.find((c) => c.id === p.id)!))
+    .map((chain) => ({
+      head: chain[0],
+      size: chain.length,
+      own: chain.some((c) => near.includes(c.id)),
+      tasks: chain.filter((c) => c.id !== card?.id && !late.has(c.id)),
+    }))
+    .filter(({ tasks }) => tasks.length > 0)
+    .sort((a, b) => Number(b.own) - Number(a.own));
+  const elsewhere = cards.filter(
+    (c) => kept.includes(c.id) && !mine.includes(c),
+  );
+  const choice = ({ id, draft }: CardV1) => (
+    <label key={id}>
+      <input
+        type="checkbox"
+        checked={picked.includes(id)}
+        onChange={(event) => {
+          const next = event.target.checked
+            ? [...picked, id]
+            : picked.filter((other) => other !== id);
+          setPicked(next);
+          touch({ provider, picked: next });
+        }}
+      />
+      <span dir="auto" title={draft.title}>
+        {draft.title}
+      </span>
+    </label>
   );
   const places = [
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
   ].filter(Boolean);
+  const start = old?.cwd || source?.cwd || here || places[0] || "~";
+  const [home, setHome] = useState(() => isHome(start));
 
-  useLayoutEffect(() => prompt.current?.focus(), []);
+  // A person who changes a prompt mostly adds to it.
+  useLayoutEffect(() => {
+    const field = prompt.current!;
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.focus();
+  }, []);
+
+  // The end of a long chain is not in view at first.
+  const list = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    const box = list.current;
+    const one = box?.querySelector(":checked")?.closest("label");
+    if (!box || !one) return;
+    const under =
+      one.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+    if (under > 0) box.scrollTop = under + one.offsetHeight / 2;
+  }, []);
 
   const checked = useRef(0);
   function uncheckFolder() {
     checked.current++;
     setFolderError("");
+    setHome(isHome(cwd.current!.value));
   }
   async function checkFolder(wait = 0) {
     const turn = ++checked.current;
@@ -228,7 +366,9 @@ export function TaskEditor({
   }
   // Text from the terminal stays out of the backup until the person edits it.
   const edited = useRef(!initialText);
+  const touched = useRef(!!restored);
   function touch(next?: { provider: string; picked: number[] }) {
+    touched.current = true;
     changed(true);
     const draft = read(next);
     checkpoint?.(edited.current ? draft : { ...draft, instruction: "" });
@@ -270,7 +410,7 @@ export function TaskEditor({
         keepImages([...pasted.current, image]);
       } catch (reason) {
         removeImage(number);
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(taskFailed("Could not add the image", reason));
       }
     setAdding((count) => count - 1);
   }
@@ -288,6 +428,7 @@ export function TaskEditor({
   function setFolder(path: string) {
     cwd.current!.value = path;
     uncheckFolder();
+    setError("");
     touch();
     void checkFolder();
   }
@@ -298,13 +439,13 @@ export function TaskEditor({
       const [path] = await choose!(true);
       if (path) setFolder(path);
     } catch (reason) {
-      setError(String(reason));
+      setError(taskFailed("Could not choose a folder", reason));
     } finally {
       setPicking(false);
       cwd.current?.focus();
     }
   }
-  async function submit() {
+  async function submit(then?: Then) {
     if (busy || adding || picking) return;
     const draft = read();
     if (!draft.instruction.trim()) {
@@ -316,41 +457,129 @@ export function TaskEditor({
       setError(TEXT_ONLY);
       return;
     }
+    if (!draft.cwd) {
+      setError("Choose the folder to work in.");
+      cwd.current?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
+    // The next task of a chain gets the same folder, and one wrong folder
+    // stops the run of all of them.
+    const problem = await check?.(draft.cwd).catch(() => "");
+    if (problem) {
+      checked.current++;
+      setFolderError(problem);
+      setBusy(false);
+      cwd.current?.focus();
+      return;
+    }
     try {
-      await save(draft);
+      await save(draft, then);
       checkpoint?.(null);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(taskFailed("Could not save the task", reason));
       setBusy(false);
     }
   }
   const title = card ? "Edit task" : "New task";
+  const runs = !card && joins(picked);
+  // A task that must run again does so as it is saved, or is only saved. Any
+  // other one is saved, or saved and run when it ran before, or else saved with
+  // a form for the next task.
+  const first = rerun ? "run" : undefined;
+  const second = rerun ? undefined : ran ? "run" : "next";
+  // That run can start later, so the button does not say that the task runs.
+  const firstLabel = rerun
+    ? "Save and run"
+    : live
+      ? "Save for next run"
+      : runs
+        ? "Add to run"
+        : taskKeys.save.label;
+  const secondLabel = rerun
+    ? taskKeys.save.label
+    : ran
+      ? "Save and run"
+      : taskKeys.next.label;
+  const platform = currentPlatform();
+  const nextKeys =
+    platform === "mac" ? "Meta+Shift+Enter" : "Control+Shift+Enter";
+  const wait = busy || adding > 0 || picking;
+  const follows = named(
+    cards.filter((c) => picked.includes(c.id)).map((c) => c.draft.title),
+  );
   return (
-    <aside className="side" aria-label={title}>
+    <aside
+      className="side"
+      aria-label={title}
+      // A click beside the fields leaves the keyboard here, and its keys work.
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          if (event.repeat) return;
+          if (!event.shiftKey) return void submit(first);
+          // It presses the button, which asks before it ends a run.
+          event.currentTarget
+            .querySelector<HTMLElement>(`[aria-keyshortcuts="${nextKeys}"]`)
+            ?.click();
+        }
+      }}
+    >
       <header className="side-head">
-        <h2>{title}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
       </header>
       <form
         ref={form}
         className="side-body"
         autoComplete="off"
+        // The form says itself what is missing, for the keys and the button.
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
-        }}
-        onKeyDown={(event) => {
-          if (
-            (event.ctrlKey || event.metaKey) &&
-            event.key === "Enter" &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            void submit();
-          }
+          void submit(first);
         }}
       >
+        {/* The list of these can be out of view, and it covers the chart. */}
+        {!card && (follows || next) && (
+          <p className="panel-quiet" dir="auto">
+            {follows && `After ${follows}`}
+            {follows && next && ", before "}
+            {!follows && next && "Before "}
+            {next && `“${next.draft.title}”`}
+          </p>
+        )}
+        {missed && (
+          <p className="editor-note">
+            {live
+              ? "This run does not get your change. When it ends, run the task again" +
+                (stops ? ", or stop it now and start over" : "") +
+                (stops && agent ? " with a fresh context." : ".")
+              : "This run ended without your change. Save and run to use it."}
+            {live && late.size > 0 && " The tasks after it wait for that."}
+          </p>
+        )}
+        {doneAfter > 0 && !missed && (
+          <p className="editor-note">
+            If you change this task, it must run again, and{" "}
+            {alsoAgain(doneAfter)}.
+          </p>
+        )}
+        {beside.length > 0 && picked.includes(after!) && (
+          <p className="panel-quiet" dir="auto">
+            Runs at the same time as {named(beside)}
+          </p>
+        )}
+        {why && (
+          <p className="panel-quiet editor-why" dir="auto" title={why}>
+            {why}
+          </p>
+        )}
         <div className="prompt-field">
           <label>
             {agent ? "What should the agent do?" : "Which command should run?"}
@@ -363,6 +592,7 @@ export function TaskEditor({
               {...suggestions.field}
               onChange={() => {
                 edited.current = true;
+                setError("");
                 touch();
                 suggestions.typed();
               }}
@@ -407,11 +637,18 @@ export function TaskEditor({
               name="cwd"
               placeholder="Full path of the folder to work in"
               required
-              defaultValue={old?.cwd || source?.cwd || here || places[0] || "~"}
+              defaultValue={start}
               aria-invalid={!!folderError}
-              aria-describedby={folderError ? "task-cwd-error" : undefined}
+              aria-describedby={
+                folderError
+                  ? "task-cwd-error"
+                  : agent && home
+                    ? "task-cwd-home"
+                    : undefined
+              }
               onChange={() => {
                 uncheckFolder();
+                setError("");
                 touch();
               }}
               // The message moves what is under it, so a click ends first.
@@ -448,32 +685,51 @@ export function TaskEditor({
               Choose…
             </button>
           )}
-          {folderError && (
+          {folderError ? (
             <p id="task-cwd-error" role="alert">
               {folderError}
             </p>
+          ) : (
+            agent &&
+            home && (
+              <p id="task-cwd-home" className="panel-quiet">
+                This is your whole home folder. The agent can change any file in
+                it.
+              </p>
+            )
           )}
         </div>
-        {others.length > 0 && (
-          <fieldset className="after">
+        {elsewhere.length + chains.length > 0 && (
+          <fieldset className="after" ref={list}>
             <legend>Start after</legend>
-            {others.map((other) => (
-              <label key={other.id}>
-                <input
-                  type="checkbox"
-                  checked={picked.includes(other.id)}
-                  onChange={(event) => {
-                    const next = event.target.checked
-                      ? [...picked, other.id]
-                      : picked.filter((id) => id !== other.id);
-                    setPicked(next);
-                    touch({ provider, picked: next });
-                  }}
-                />
-                <span dir="auto">{other.draft.title}</span>
-              </label>
-            ))}
+            {elsewhere.map(choice)}
+            {chains.map(({ head, size, tasks }) =>
+              size === 1 ? (
+                choice(head)
+              ) : (
+                <div
+                  key={head.id}
+                  className="after-chain"
+                  role="group"
+                  aria-label={`Chain of ${size} tasks`}
+                >
+                  {/* It names the chain, also when nobody can choose it. */}
+                  {tasks[0] !== head && (
+                    <p dir="auto" title={head.draft.title}>
+                      {head.draft.title}
+                    </p>
+                  )}
+                  {tasks.map(choice)}
+                </div>
+              ),
+            )}
           </fieldset>
+        )}
+        {card && late.size > 0 && elsewhere.length + chains.length > 0 && (
+          <p className="panel-quiet">
+            Tasks that wait for this one are not in the list. To start after one
+            of them, edit that task first.
+          </p>
         )}
         <label>
           Name
@@ -481,7 +737,8 @@ export function TaskEditor({
             name="title"
             maxLength={200}
             placeholder="From the first line"
-            defaultValue={old?.title}
+            // A name from the prompt goes on following it.
+            defaultValue={old && !isFromPrompt(old) ? old.title : ""}
             onChange={() => touch()}
           />
         </label>
@@ -491,18 +748,53 @@ export function TaskEditor({
             before it.
           </p>
         )}
-        {error && <p role="alert">{error}</p>}
         <div className="editor-bar">
+          {(error || stays) && <p role="alert">{error || stays}</p>}
           <button
             type="submit"
             className="primary"
-            disabled={busy || adding > 0 || picking}
+            aria-keyshortcuts={
+              platform === "mac" ? "Meta+Enter" : "Control+Enter"
+            }
+            title={`${firstLabel} (${taskKeys.save[platform]})`}
+            disabled={wait}
           >
-            {!card && joins(picked) ? "Add and run" : "Save task"}
+            {firstLabel}
+            <kbd aria-hidden="true">{taskKeys.save[platform]}</kbd>
           </button>
-          <button type="button" disabled={busy} onClick={cancel}>
-            Cancel
-          </button>
+          {live && stops ? (
+            <SureButton
+              label={
+                <>
+                  Stop and run
+                  <kbd aria-hidden="true">{taskKeys.next[platform]}</kbd>
+                </>
+              }
+              sureLabel="Stop and start over"
+              aria-keyshortcuts={nextKeys}
+              title={`Start over with this change. What the run did in the folder stays. (${taskKeys.next[platform]})`}
+              disabled={wait}
+              act={() => void submit("run")}
+            />
+          ) : (
+            <button
+              type="button"
+              aria-keyshortcuts={nextKeys}
+              title={`${secondLabel} (${taskKeys.next[platform]})`}
+              disabled={wait}
+              onClick={() => void submit(second)}
+            >
+              {secondLabel}
+              <kbd aria-hidden="true">{taskKeys.next[platform]}</kbd>
+            </button>
+          )}
+          <SureButton
+            label="Cancel"
+            sureLabel="Discard"
+            disabled={busy}
+            loses={() => touched.current}
+            act={cancel}
+          />
         </div>
       </form>
     </aside>

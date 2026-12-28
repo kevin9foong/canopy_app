@@ -17,15 +17,17 @@ test("the terminal answers a program that asks if it can report", async () => {
   expect(sent).toHaveLength(1);
 });
 
-test("only a program that waits for a person asks for attention", async () => {
+test("only a program that waits for a person or failed asks for attention", async () => {
   const term = new Terminal({ allowProposedApi: true });
-  const blocked = vi.fn();
-  programStatus(term, blocked);
+  const stopped = vi.fn();
+  programStatus(term, stopped);
   await write(
     term,
     "\x1b]7501;state=working:app=blocked\x07\x1b]7501;state=done\x07",
   );
-  expect(blocked).not.toHaveBeenCalled();
+  expect(stopped).not.toHaveBeenCalled();
   await write(term, "\x1b]7501;app=codex:state=blocked:kind=permission\x07");
-  expect(blocked).toHaveBeenCalledTimes(1);
+  expect(stopped).toHaveBeenCalledTimes(1);
+  await write(term, "\x1b]7501;state=error:app=codex\x07");
+  expect(stopped).toHaveBeenCalledTimes(2);
 });

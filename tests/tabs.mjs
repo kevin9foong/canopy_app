@@ -138,12 +138,18 @@ export async function tabs(page, origin) {
       .includes("\x1b]7501;?:states=idle,working,done,blocked,error:"),
   );
   await page.evaluate(() => window.canopyFixture.output("\x18"));
-  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await say("state=blocked:kind=permission");
-  await belled.waitFor();
-  assert.equal(await asked(), 2);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await belled.waitFor({ state: "detached" });
+  // So does one that stopped with an error.
+  for (const [times, report] of [
+    [2, "state=blocked:kind=permission"],
+    [3, "state=error:app=codex"],
+  ]) {
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await say(report);
+    await belled.waitFor();
+    assert.equal(await asked(), times);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await belled.waitFor({ state: "detached" });
+  }
 
   await press("Meta+d");
   await focused(3);
@@ -152,13 +158,15 @@ export async function tabs(page, origin) {
     /2 panes/,
   );
   // A tab with more than one pane says how many in one way, in the strip
-  // and in the sidebar: a quiet badge in the colour of the tab's name.
+  // and in the sidebar: a small split and the number, in the colour of the
+  // tab's name. A box around the number would look like a count of alerts.
   const badge = (root) =>
     root.locator(".tab-panes").evaluate((node) => {
       const look = getComputedStyle(node);
       return {
         text: node.textContent,
-        line: look.borderTopWidth + " " + look.borderRadius,
+        line: look.borderTopWidth,
+        split: node.querySelector("svg").getBoundingClientRect().width,
         size: look.fontSize,
         quiet: look.color === getComputedStyle(node.closest("button")).color,
       };
@@ -166,7 +174,8 @@ export async function tabs(page, origin) {
   const stripBadge = await badge(strip);
   assert.deepEqual(stripBadge, {
     text: "2",
-    line: "1px 4px",
+    line: "0px",
+    split: 13,
     size: "11px",
     quiet: true,
   });
@@ -190,6 +199,12 @@ export async function tabs(page, origin) {
       .getAttribute("aria-description"),
     "2 panes",
   );
+  // The tooltip says in words what the signs mean.
+  const hint = () =>
+    sidebar
+      .getByRole("button", { name: "Terminal 1", exact: true })
+      .getAttribute("title");
+  assert.match(await hint(), /\n2 panes$/);
   await press("Meta+b");
   await strip.waitFor();
 
@@ -275,7 +290,7 @@ export async function tabs(page, origin) {
   await belled.waitFor();
   assert.equal(await belled.locator(".tab-bell").count(), 1);
   assert.equal(await belled.locator(".tab-done").count(), 0);
-  assert.equal(await asked(), 2);
+  assert.equal(await asked(), 3);
   // The footer names the tab that rang and leads to its pane. Work
   // that is done in that pane is not counted beside it.
   const footer = page.locator("footer");
@@ -291,29 +306,32 @@ export async function tabs(page, origin) {
   );
   await tab("vim notes.md").click();
   await focused(2);
-  // Two panes of one tab are one tab that rang. A new title in that tab does
-  // not make a screen reader say the bell again.
+  // Two panes of one tab are one tab that rang, with the name of the first
+  // one. A new title in that tab does not make a screen reader say the bell
+  // again.
   const said = page.locator(".activity-announcement");
   await page.evaluate(() => {
     window.canopyDesk.bell(1);
     window.canopyDesk.bell(3);
   });
-  await said
-    .getByText("Needs attention: Terminal 1", { exact: true })
-    .waitFor();
+  await said.getByText("Needs attention: app", { exact: true }).waitFor();
   const rung = footer.getByRole("button", { name: /^Needs attention/ });
-  assert.equal(await rung.textContent(), "Terminal 1");
+  assert.equal(await rung.textContent(), "app");
   await page.evaluate(() => {
     window.canopyDesk.title(1, "build 2%");
     window.canopyDesk.title(3, "build 2%");
   });
   await rung.getByText("build 2%").waitFor();
-  assert.equal(await said.textContent(), "Needs attention: Terminal 1");
+  assert.equal(await said.textContent(), "Needs attention: app");
   await page.evaluate(() => {
     window.canopyDesk.title(1, "");
     window.canopyDesk.title(3, "");
   });
+  // The tab opens at the first of the two. The other one still waits, in view.
   await tab("Terminal 1").click();
+  await focused(1);
+  await rung.click();
+  await focused(3);
   await rung.waitFor({ state: "detached" });
   await tab("vim notes.md").click();
   await focused(2);
@@ -355,7 +373,7 @@ export async function tabs(page, origin) {
 
   // Closing a live tab asks first. Escape keeps it.
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
-  const confirm = page.getByRole("dialog", { name: "Close vim notes.md?" });
+  const confirm = page.getByRole("dialog", { name: "Close “vim notes.md”?" });
   await confirm.waitFor();
   // The buttons sit at the right as in every other dialog, the answer last.
   const gap = await confirm.evaluate((node) => {
@@ -381,17 +399,15 @@ export async function tabs(page, origin) {
   assert.ok(lines.some((tab) => tab.rest));
   for (const tab of lines) assert.equal(tab.line, tab.rest);
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
-  await confirm
-    .getByRole("button", { name: "End session", exact: true })
-    .click();
+  await confirm.getByRole("button", { name: "Close tab", exact: true }).click();
   await tab("vim notes.md").waitFor({ state: "detached" });
   assert.deepEqual(await names(), ["Terminal 4", "Terminal 1"]);
 
-  // A tab with two panes names how many sessions end. A tab whose shell
+  // A tab with two panes names how many terminals end. A tab whose shell
   // exits closes by itself: tests/exit.mjs has the rest.
   await page.getByRole("button", { name: "Close Terminal 1" }).click();
-  const both = page.getByRole("dialog", { name: "Close Terminal 1?" });
-  assert.match(await both.innerText(), /ends 2 sessions/);
+  const both = page.getByRole("dialog", { name: "Close “Terminal 1”?" });
+  assert.match(await both.innerText(), /ends 2 terminals/);
   await press("Enter");
   await page.waitForFunction(
     () => window.canopyDesk.state().groups.length === 1,
@@ -441,7 +457,7 @@ export async function tabs(page, origin) {
   // the pane when the tab has others.
   const only = (await desk()).active;
   await press("Meta+w");
-  const whole = page.getByRole("dialog", { name: /^Close Terminal \d+\?$/ });
+  const whole = page.getByRole("dialog", { name: /^Close “Terminal \d+”\?$/ });
   await whole.waitFor();
   await press("Escape");
   await whole.waitFor({ state: "detached" });
@@ -460,13 +476,52 @@ export async function tabs(page, origin) {
       expected,
     );
   await strength([
-    ["false", "0.72"],
+    ["false", "0.85"],
     ["true", "1"],
   ]);
+  // A program can hide the cursor, so a line shows which pane has the keys.
+  assert.deepEqual(
+    await page
+      .locator("[data-pane]")
+      .evaluateAll((panes) =>
+        panes.map((pane) => getComputedStyle(pane).boxShadow !== "none"),
+      ),
+    [false, true],
+  );
+  // Forced colours remove the shadow, so an outline takes its place.
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.deepEqual(
+    await page
+      .locator("[data-pane]")
+      .evaluateAll((panes) =>
+        panes.map((pane) => getComputedStyle(pane).outlineStyle),
+      ),
+    ["none", "solid"],
+  );
+  await page.emulateMedia({ forcedColors: null });
+  // Light colours lose more, so the pane steps back less. A person who asks
+  // for more contrast gets no dimmed text, in either theme.
+  const light = (on) =>
+    page.evaluate((on) => {
+      if (on) document.documentElement.dataset.palette = "light";
+      else delete document.documentElement.dataset.palette;
+    }, on);
+  await light(true);
+  await strength([
+    ["false", "0.9"],
+    ["true", "1"],
+  ]);
+  await page.emulateMedia({ contrast: "more" });
+  await strength([
+    ["false", "1"],
+    ["true", "1"],
+  ]);
+  await page.emulateMedia({ contrast: "no-preference" });
+  await light(false);
   await press("Meta+Alt+ArrowLeft");
   await strength([
     ["true", "1"],
-    ["false", "0.72"],
+    ["false", "0.85"],
   ]);
   await press("Meta+Alt+ArrowRight");
   await page.waitForFunction(
@@ -476,6 +531,22 @@ export async function tabs(page, origin) {
   await press("Meta+w");
   const one = page.getByRole("dialog", { name: "Close this pane?" });
   await one.waitFor();
+  await press("Escape");
+  await one.waitFor({ state: "detached" });
+  // An agent that says what it does is in the question, so that a person ends
+  // the right one.
+  const agent = (await desk()).active;
+  await page.evaluate(
+    (id) => window.canopyDesk.title(id, "claude: fix the export"),
+    agent,
+  );
+  await strip.getByRole("tab", { name: "claude: fix the export" }).waitFor();
+  await press("Meta+w");
+  await page
+    .getByRole("dialog", { name: "Close the pane “claude: fix the export”?" })
+    .getByRole("button", { name: "Close pane" })
+    .and(page.locator(":focus"))
+    .waitFor();
   await press("Enter");
   await one.waitFor({ state: "detached" });
   await focused(only);
@@ -535,7 +606,7 @@ export async function tabs(page, origin) {
     ["Meta+Comma", "Settings"],
     ["Meta+Slash", "Keyboard shortcuts"],
     ["Meta+Shift+R", /^Preview/],
-    ["Meta+w", /^Close Terminal \d+\?$/],
+    ["Meta+w", /^Close “Terminal \d+”\?$/],
   ]) {
     await press(keys);
     const open = page.getByRole("dialog", { name });
@@ -620,6 +691,13 @@ export async function tabs(page, origin) {
   await menu.waitFor({ state: "detached" });
   await focused(end);
   assert.equal(await page.getByRole("dialog").count(), 0);
+  // A middle press leaves the keys in the terminal. On Windows, one that the
+  // page does not take scrolls the strip, and the tab stays open.
+  await tab("Terminal " + middle).hover();
+  await page.mouse.down({ button: "middle" });
+  await focused(end);
+  await page.mouse.move(200, 300);
+  await page.mouse.up({ button: "middle" });
   // A shell at its prompt closes with no question.
   await page.evaluate((id) => window.canopyDesk.idle(id), end);
   await open(middle);
@@ -665,9 +743,31 @@ export async function tabs(page, origin) {
   await all.waitFor({ state: "detached" });
   await focused(middle);
   assert((await names()).length > 2);
+  // The question says what is lost, with the names of the tabs that run a
+  // program, and its button says what closes. The first tab is at its prompt.
+  for (let more = (await names()).length; more < 6; more++) {
+    await press("Meta+t");
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('[role="tab"]').length > count,
+      more,
+    );
+  }
+  const [quiet, ...busy] = (await names()).filter(
+    (name) => name !== "Terminal " + middle,
+  );
+  const first = (await desk()).groups[0];
+  await page.evaluate((id) => window.canopyDesk.idle(id), first.first ?? first);
   await open(middle);
   await item("Close other tabs").click();
-  await all.getByRole("button", { name: "End sessions" }).click();
+  const [a, b, c] = busy;
+  await all
+    .getByText(
+      `This ends ${busy.length + 1} terminals and what runs in them: “${a}”, “${b}”, “${c}” and 1 more. Their output is lost.`,
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(await all.getByText(quiet).count(), 0);
+  await all.getByRole("button", { name: "Close tabs" }).click();
   await focused(middle);
   assert.equal(await strip.count(), 0);
   assert.deepEqual(
@@ -943,7 +1043,7 @@ export async function tabs(page, origin) {
     await press("Escape");
     await renaming.waitFor({ state: "detached" });
   }
-  // The tab in view is wider than the rest. Dragged 400px, it passes the
+  // The tab in view is wider than the rest. Dragged 600px, it passes the
   // four tabs whose middles it crossed.
   await press("Meta+1");
   await more("end");
@@ -954,7 +1054,7 @@ export async function tabs(page, origin) {
     wideTab.y + wideTab.height / 2,
   );
   await page.mouse.down();
-  await page.mouse.move(wideTab.x + wideTab.width / 2 + 400, wideTab.y + 10, {
+  await page.mouse.move(wideTab.x + wideTab.width / 2 + 600, wideTab.y + 10, {
     steps: 8,
   });
   await page.mouse.up();
@@ -976,6 +1076,7 @@ export async function tabs(page, origin) {
   const cross = await strip
     .locator(".tab[data-current] .tab-close")
     .boundingBox();
+  assert.deepEqual([cross.width, cross.height], [24, 24]);
   await page.mouse.dblclick(
     cross.x + cross.width / 2,
     cross.y + cross.height / 2,
@@ -1000,7 +1101,7 @@ export async function tabs(page, origin) {
   await focused(2);
   await sidebar.waitFor();
   assert.equal(await strip.count(), 0);
-  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
   await strip.waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
   // A strip with all its tabs in view has no faded edge.

@@ -50,7 +50,7 @@ impl Runner {
             Confirm { attempt } => {
                 let attempt = i64::from(attempt);
                 let run = db.attempt(attempt)?.run;
-                ensure!(!self.now().runs.contains(&run), "The task still runs");
+                ensure!(!self.now(&db).runs.contains(&run), "The task still runs");
                 db.confirm_interrupted(attempt, now())?;
             }
             List => {

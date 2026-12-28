@@ -1,9 +1,10 @@
-import { Board, TasksButton } from "./board";
+import { Board, TasksButton, loadSeen } from "./board";
 import { createPortal, flushSync } from "react-dom";
 import { createRef } from "react";
 import { Splits, equalize, leaves, nudge, split, type Tree } from "./splits";
 import {
   ClosePane,
+  PasteQuestion,
   QuitQuestion,
   PaneMenu,
   RenameTab,
@@ -15,30 +16,58 @@ import {
 } from "./pane-menu";
 import { UsageMeter, useUsage } from "./usage-meter";
 import { UpdateNotice, useUpdate } from "./update-banner";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTaskAttention } from "./task-attention";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
 import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
-import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
+import {
+  DeleteProject,
+  ProjectDialog,
+  folderLabel,
+  type ProjectDraft,
+} from "./project-ui";
 import { useTabDrag } from "./tab-drag";
-import { App } from "./view";
+import { App, type MenuActions } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import { replyOnScreen, type ScreenText } from "./preview-text";
+import { isNew, phaseOf } from "./flow";
+import {
+  agentDrew,
+  replyAbove,
+  replyOnScreen,
+  type ScreenText,
+} from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
-import { fileKind, fileName } from "./file-links";
+import { failed, fileFailed, imageFailed, projectFailed } from "./failures";
+import { CopyButton } from "./copy-button";
+import { fileKind, fileName, openElsewhere } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
   currentPlatform,
   matchCommand,
+  pressOf,
   shortcutLabel,
   type CommandId,
 } from "./commands";
 import { hasPendingInput } from "./input";
+import { Message } from "./message";
 import {
+  bellWords,
+  urgency,
   TabBell,
+  fullName,
+  keepMiddlePress,
+  TabName,
   tabDescription,
   tabHint,
   TabPanes,
@@ -47,20 +76,43 @@ import {
   type Tab,
 } from "./tabs";
 import { intoField, typeAhead, type Typing } from "./type-ahead";
-import { tabLabel, withoutSpinner } from "./tab-title";
+import { tabLabel, tellApart, withoutSpinner } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { SideEdge, terminalsSide, useSide } from "./side-edge";
-import { listKeys, loadNavigation, saveNavigation } from "./navigation";
+import {
+  askForName,
+  listKeys,
+  loadNavigation,
+  saveNavigation,
+} from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
 import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
+import { closeTopDialog, escapeDialog } from "./dialog-keys";
 import "./workspace.css";
 import "./dialog.css";
 import "./colours.css";
 
+// The Help menu of macOS opens it too. Keep in step with GUIDE in main.rs.
+const guide = "https://github.com/kevin9foong/canopy_app/blob/main/GUIDE.md";
 const refreshError = "Could not refresh projects. Retrying…";
+const starting = ["Opening a tab…", "Opening a pane…"];
+
+// What each action does, in the words of the person who asked for it.
+const tried = {
+  create: "Could not open a new tab",
+  open: "Could not open a new tab",
+  reopen: "Could not reopen the tab",
+  select: "Could not go to that tab",
+  reorder: "Could not move the tab",
+  assign: "Could not move the tab",
+  move: "Could not move the pane",
+  close: "Could not close the pane",
+  resize: "Could not keep the size of the panes",
+  delete: "Could not delete the project",
+};
 
 // The dialog about a project that is open. It holds the project as it was
 // when it opened: the list refreshes each second, and must not change what
@@ -82,11 +134,19 @@ function PaneSlot({ host }: { host: HTMLElement }) {
   return <div className="pane-slot" ref={slot} />;
 }
 
+const noneClosed = "No closed tab to reopen. A closed pane does not come back.";
+
 /** How long the text after a close waits to learn whether its pane closes. */
 const CHECK_WAIT = 2000;
-// A reply that comes later than this stays out: the person reads the
-// screen by then.
+// A reply that comes later than this does not take the place of the screen:
+// the person reads that by then. Preview offers it.
 const REPLY_WAIT = 1000;
+
+const noneWaits = {
+  any: "Nothing needs attention.",
+  // The pane with the keyboard waits itself.
+  other: "Nothing else needs attention.",
+};
 
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
@@ -132,6 +192,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
   };
   const [error, setError] = useState("");
+  // What a person just did, where the window does not show it.
+  const [said, setSaid] = useState("");
+  // Two messages that do not fit would stand at one place.
+  useLayoutEffect(() => {
+    if (error) setSaid("");
+  }, [error]);
+  // The file that Preview does not open, which `error` is then about.
+  const [elsewhere, setElsewhere] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!manager.notice) return;
@@ -170,6 +238,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setError("");
     setProjectDialog(next);
   };
+  // What was typed for a project and not saved, by its id. A new project has
+  // no id yet.
+  const drafts = useRef(new Map<number | undefined, ProjectDraft>()).current;
+  const keepDraft = (id?: number, draft?: ProjectDraft) => {
+    if (draft) drafts.set(id, draft);
+    else drafts.delete(id);
+  };
+  // A project was just made, and the sidebar has to show it.
+  const made = useRef(false);
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
@@ -186,8 +263,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [preview, setPreview] = useState<PreviewSource>();
   const previewed = useRef(preview);
   previewed.current = preview;
+  // The document in view is the last one. Those before it led to it.
+  const documents: PreviewSource[] = [];
+  for (let source = preview; source; source = source.from)
+    documents.unshift(source);
   // Counts the files that Preview was asked to show.
   const asked = useRef(0);
+  // The file that Preview reads, once it takes long enough to wonder about,
+  // and the document that has the link to it.
+  const [opening, setOpening] = useState<{
+    name: string;
+    from?: PreviewSource;
+  }>();
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -204,12 +291,36 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   });
 
   const selected = useRef<HTMLButtonElement>(null);
+  // The row in view stays in sight when the sidebar gets shorter.
+  const watchRows = useCallback((nav: HTMLElement | null) => {
+    if (!nav) return;
+    let height = nav.clientHeight;
+    const sized = new ResizeObserver(() => {
+      if (height === nav.clientHeight) return;
+      height = nav.clientHeight;
+      selected.current?.scrollIntoView({ block: "nearest" });
+    });
+    sized.observe(nav);
+    return () => sized.disconnect();
+  }, []);
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [layouts, setLayouts] = useState<Record<number, Tree>>({});
   // The pane of a tab that hides the other panes of its tab.
   const [zoomed, setZoomed] = useState<number[]>([]);
   const [menu, setMenu] = useState<MenuPosition>();
-  const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
+  const [closing, setClosing] = useState<{
+    ids: number[];
+    tab?: string;
+    pane?: string;
+    /** The panes of the tabs that run a program, when several tabs close. */
+    running?: number[];
+  }>();
+  const [pasting, setPasting] = useState<{
+    lines: string;
+    answer: (paste: boolean) => void;
+  }>();
+  const askPaste = (lines: string) =>
+    new Promise<boolean>((answer) => setPasting({ lines, answer }));
   // The panes that had the keyboard, the latest last.
   const recent = useRef<number[]>([]);
   // The pane of a tab that had the keyboard last. The runtime knows it for
@@ -260,7 +371,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     project,
     folders: project.folders.map((path, folder) => ({
       path,
-      label: folderLabel(project.folders, folder),
+      ...folderLabel(project.folders, folder),
       tabs: tabsIn(project.id, folder),
     })),
   }));
@@ -269,19 +380,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ...sections.flatMap(({ folders }) => folders.flatMap(({ tabs }) => tabs)),
   ];
   const group = groups.find((g) => g.ids.includes(active!));
+  const inView = zoom ? [active] : (group?.ids ?? []);
   const atWork = new Set(
     catalog?.sessions.filter((s) => s.working && !s.ended).map((s) => s.id),
   );
   const done = new Set(
     catalog?.sessions.filter((s) => s.done && !s.ended).map((s) => s.id),
   );
-  const finished = groups.flatMap((g) =>
-    g === group && !zoom
-      ? []
-      : g.ids.filter((id) => id !== active && done.has(id)),
-  );
-  // A bell in a pane that is not in view, as the runtime reports it, and a
-  // bell in any pane while this window was behind another app.
+  const order = groups.flatMap((g) => g.ids);
+  const finished = order.filter((id) => id !== active && done.has(id));
+  // A pane without the keyboard that needs attention, as the runtime reports
+  // it, and a bell in any pane while this window was behind another app.
   const [rang, setRang] = useState<ReadonlySet<number>>(new Set());
   const away = useRef(!document.hasFocus());
   useEffect(() => {
@@ -297,6 +406,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       window.removeEventListener("focus", back);
     };
   }, []);
+  useTaskAttention(manager);
   const attention = () => {
     if (away.current) void manager.attention?.().catch(() => undefined);
   };
@@ -305,25 +415,49 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setRang((current) => new Set(current).add(id));
     attention();
   };
-  const hiddenBells = groups.flatMap((g) =>
-    g === group && !zoom
-      ? []
-      : g.ids.filter(
-          (id) =>
-            id !== active &&
-            catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended),
-        ),
-  );
-  const bells = new Set([...hiddenBells, ...rang]);
+  const bellOf = (id: number) =>
+    catalog?.sessions.find((s) => s.id === id && !s.ended)?.bell;
+  const waiting = order.filter((id) => id !== active && bellOf(id));
+  // The panes of a list that have a bell, the most urgent reason first.
+  const urgent = (ids: number[]) =>
+    urgency.flatMap((why) => ids.filter((id) => bellOf(id) === why));
+  // From a pane that waits itself, the next one is the one after it, so that a
+  // person who gives no answer reaches them all. Or else it is the most urgent
+  // one, and of those the one in view.
+  const ranked = urgent(order);
+  const nextWaiting = (
+    bellOf(active!)
+      ? [...ranked.slice(ranked.indexOf(active!) + 1), ...ranked]
+      : urgent([
+          ...order.filter((id) => inView.includes(id)),
+          ...order.slice(order.indexOf(active!) + 1),
+          ...order,
+        ])
+  ).find((id) => id !== active);
   // A pane that needs attention says that alone.
-  const onlyDone = finished.filter((id) => !hiddenBells.includes(id));
-  const heard = hiddenBells.join();
-  const ringing = groups.filter((g) =>
-    g.ids.some((id) => hiddenBells.includes(id)),
-  );
-  // A screen reader hears a bell one time, with the name that the tab had
+  const onlyDone = finished.filter((id) => !waiting.includes(id));
+  const nextDone = onlyDone[0];
+  // An agent can start to wait while the footer says that none does.
+  useLayoutEffect(() => {
+    if (nextWaiting || nextDone)
+      setSaid((old) => (Object.values(noneWaits).includes(old) ? "" : old));
+  }, [nextWaiting, nextDone]);
+  const bells = [...new Set([...waiting, ...rang])];
+  // The panes with a bell for each reason, the most urgent reason first.
+  const reasons = urgency.map((why) => ({
+    why,
+    panes: bells.filter((id) => (bellOf(id) ?? "rang") === why),
+  }));
+  // A pane in view asks for attention itself, in `ring`.
+  const heard = waiting.filter((id) => !inView.includes(id)).join();
+  // A tab counts one time. In the tab in view, each pane counts.
+  const count = (ids: number[]) =>
+    groups
+      .flatMap((g) => (g === group ? g.ids.map((id) => [id]) : [g.ids]))
+      .filter((panes) => panes.some((id) => ids.includes(id))).length;
+  // A screen reader hears a sign one time, with the names that the tabs had
   // then. A program can change its title each second.
-  const told = useRef({ bells: "", names: "" });
+  const told = useRef<Record<string, { ids: string; names: string }>>({});
   useEffect(() => {
     if (heard) attention();
     // Only a change of the panes with a bell asks again.
@@ -334,6 +468,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return binding && binding.project + "/" + binding.folder;
   };
   const compatible = (id: number) => placeOf(id) === placeOf(active!);
+  // Why the menu of a pane leaves out some tabs, or has none.
+  const moveNote = () => {
+    const others = groups.filter((g) => g !== group);
+    const fit = others.filter((g) => compatible(g.id));
+    if (fit.length === others.length) return;
+    return (
+      "This pane can move only to tabs " +
+      (placeOf(active!) ? "in the same folder" : "outside a project")
+    );
+  };
   const views = useMemo(
     () =>
       new Map<
@@ -341,7 +485,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
-          screen: React.RefObject<(() => ScreenText) | null>;
+          menu: React.RefObject<MenuActions | null>;
+          screen: React.RefObject<((all?: boolean) => ScreenText) | null>;
           focus: React.RefObject<(() => void) | null>;
           typing: React.RefObject<Typing | null>;
           host: HTMLElement;
@@ -355,7 +500,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       item = {
         client: manager.client(id),
         selection: createRef<() => string>(),
-        screen: createRef<() => ScreenText>(),
+        menu: createRef<MenuActions>(),
+        screen: createRef<(all?: boolean) => ScreenText>(),
         focus: createRef<() => void>(),
         typing: createRef<Typing>(),
         host: Object.assign(document.createElement("div"), {
@@ -397,7 +543,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         void refreshTitles();
       })
       .catch(() => {
-        if (!disposed) setError("Could not load terminals");
+        if (!disposed)
+          setError(
+            "Could not load your terminals. Quit Canopy and open it again.",
+          );
       });
     return () => {
       disposed = true;
@@ -457,7 +606,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (active && footer && !switching && native) {
       void manager
         .ready?.(active)
-        .catch(() => setError("Could not focus window"));
+        .catch(() =>
+          setError(
+            "Could not give the keyboard to this window. Click it, then type.",
+          ),
+        );
     }
   }, [active, footer, switching, manager, native?.window]);
 
@@ -465,6 +618,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const uncovered =
     !menu &&
     !closing &&
+    !pasting &&
     !renaming &&
     !projectDialog &&
     !help &&
@@ -510,7 +664,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       (!group?.ids.includes(id) && groups.some((g) => g.ids.includes(id)));
     if (!zoomed.every(stays)) setZoomed((old) => old.filter(stays));
     if (calm) {
-      selected.current?.scrollIntoView({ block: "nearest" });
+      // The new project is the last one. It shows even when the tab in use
+      // then goes out of view.
+      (made.current
+        ? [...document.querySelectorAll(".project-section")].at(-1)
+        : selected.current
+      )?.scrollIntoView({ block: "nearest" });
+      made.current = false;
       focus();
     }
   }, [
@@ -526,6 +686,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     settings,
     board,
     closing,
+    pasting,
   ]);
 
   // What a person types during a change is for the pane that the change
@@ -554,7 +715,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         const result = await manager.apply!({ kind: "resize", tree });
         if (revision === version.current && !busy.current) setCatalog(result);
       } catch {
-        if (revision === version.current) setError("Could not save pane sizes");
+        if (revision === version.current) setError(failed(tried.resize));
       }
     });
   };
@@ -588,18 +749,32 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (busy.current) return false;
     busy.current = true;
     let settle = () => {};
+    // A shell can take a moment to start, and the keyboard waits for it.
+    const slow =
+      !quiet && ["create", "open", "reopen"].includes(action.kind)
+        ? setTimeout(
+            () =>
+              setSaid(
+                starting[action.kind === "create" && action.target ? 1 : 0],
+              ),
+            500,
+          )
+        : undefined;
     if (quiet)
       background.current = new Promise<void>((done) => (settle = done));
     else {
       receiver.current = undefined;
       setSwitching(true);
       setError("");
+      setSaid("");
       setMenu(undefined);
     }
     try {
       await writes.current;
       if (action.kind === "move" && hasPendingInput(view(action.id).client)) {
-        setError("Input in progress. Retry the move once it finishes.");
+        setError(
+          "Canopy is still sending your text to this pane. Move it again in a moment.",
+        );
         return true;
       }
       version.current++;
@@ -609,6 +784,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         setReopenable(reopened?.[1] ?? 0);
         if (!reopened) return true;
       }
+      // One Ctrl+D too many closes a tab, so that tab can come back too.
+      if (
+        action.kind === "close" &&
+        exited.includes(action.id) &&
+        groups.some((g) => g.ids.length === 1 && g.id === action.id)
+      )
+        await manager.remember?.(action.id).then(setReopenable, () => {});
       const next = reopened
         ? reopened[0]
         : action.kind === "reorder"
@@ -630,12 +812,33 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       action.folder,
                     )
                   : await manager.apply(action as ActionV1);
-      if (["add", "edit", "delete"].includes(action.kind))
+      if (["add", "edit", "delete"].includes(action.kind)) {
         setProjectDialog(undefined);
+        keepDraft("id" in action ? action.id : undefined);
+      }
+      if (action.kind === "add") {
+        made.current = true;
+        if (active) setExpanded(true);
+        else setEmptySidebar(true);
+      }
       if (action.kind !== "select" && manager.projects) {
         try {
-          setProjects(await manager.projects());
+          const fresh = await manager.projects();
+          setProjects(fresh);
           setMetadataMissing(false);
+          // A folder that leaves its project leaves its tabs behind.
+          if (action.kind === "edit") {
+            const inside = (id: number, list: typeof fresh.bindings) =>
+              list.some((b) => b.id === id && b.project === action.id);
+            const out = groups.filter(
+              ({ id }) =>
+                inside(id, projects.bindings) && !inside(id, fresh.bindings),
+            ).length;
+            if (out)
+              setSaid(
+                `Moved ${out} ${out > 1 ? "tabs" : "tab"} out of ${action.name}`,
+              );
+          }
         } catch {
           setMetadataMissing(true);
           setError(refreshError);
@@ -652,6 +855,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       // A pane that moves to another tab shows with the panes of that tab.
       if (action.kind === "move")
         setZoomed((old) => old.filter((id) => id !== action.id));
+      // A first project leaves the keyboard in the terminal that was open.
+      if (
+        action.kind === "add" &&
+        action.folders.length &&
+        !projects.projects.length
+      )
+        setSaid(
+          `Select “${fileName(action.folders[0])}” in the list to open a tab there.`,
+        );
+      if (action.kind === "assign")
+        setSaid(
+          action.project === null
+            ? "Moved out of its project"
+            : "Moved to " +
+                projects.projects.find((p) => p.id === action.project)?.name,
+        );
       setCatalog(next);
       // The keys after "exit" were for the shell that went, not for the pane
       // that has the keyboard next.
@@ -660,16 +879,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void refreshTitles();
     } catch (reason) {
       setError(
-        ["add", "open", "edit", "delete", "assign"].includes(action.kind)
-          ? String(reason)
-          : String(reason).includes("window unavailable")
-            ? "Pane moved. Reopen Canopy to recover its window."
-            : action.kind === "reopen"
-              ? "Could not reopen the tab"
-              : "Could not " + action.kind + " pane",
+        action.kind === "add" || action.kind === "edit"
+          ? projectFailed(reason, action.name)
+          : failed(
+              action.kind === "create" && action.target
+                ? "Could not split the pane"
+                : action.kind === "select" && group?.ids.includes(action.id)
+                  ? "Could not go to that pane"
+                  : tried[action.kind],
+              reason,
+            ),
       );
     } finally {
       busy.current = false;
+      clearTimeout(slow);
+      setSaid((old) => (starting.includes(old) ? "" : old));
       if (quiet) {
         background.current = undefined;
         settle();
@@ -762,8 +986,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         next.sessions.some((session) => session.id === native.active)
       )
         next = await manager.apply({ kind: "select", id: native.active });
-    } catch {
-      setError("Could not open window");
+    } catch (reason) {
+      setError(
+        failed(
+          // Its shell started before the window failed.
+          next
+            ? "Could not open a new window, so its terminal is a tab here"
+            : "Could not open a new window",
+          reason,
+        ),
+      );
     } finally {
       // A shell that could not move out stays here as a tab.
       if (next) setCatalog(next);
@@ -775,42 +1007,72 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // The selection of a pane, or the output of its last command, or its
   // screen, as a document.
   const showScreen = (pane: number) => {
+    const screen: ScreenText = view(pane).screen.current?.() ?? {
+      text: "",
+      origin: "Screen",
+    };
     const shown: PreviewSource = {
-      ...(view(pane).screen.current?.() ?? { text: "", origin: "Screen" }),
+      ...screen,
       pane,
+      // A line that comes later would move the text that the person reads.
+      last:
+        screen.origin === "Screen" &&
+        manager.agentReplies &&
+        agentDrew(screen.text)
+          ? { why: "looking" }
+          : undefined,
     };
     setPreview(shown);
     if (!("origin" in shown)) return;
     // The screen can hold a diagram with its long lines cut. Each one gets
     // its source back, also in a selection and in an older reply.
-    const restore = () =>
+    const restore = (from = shown) =>
       void manager.diagramReplies?.(pane).then(
         (replies) => {
           const text = restoreDiagrams(shown.text, diagramsIn(replies));
           if (text !== shown.text && Date.now() - asked < REPLY_WAIT)
-            setPreview((now) => (now === shown ? { ...shown, text } : now));
+            setPreview((now) => (now === from ? { ...from, text } : now));
         },
         () => {},
       );
     const asked = Date.now();
     if (shown.origin === "Selection") return restore();
     if (shown.origin !== "Screen") return;
+    const instead = (next: typeof shown) =>
+      setPreview((now) => (now === shown ? next : now));
+    const none = () => {
+      const plain = { ...shown, last: undefined };
+      instead(plain);
+      restore(plain);
+    };
     // An agent draws its reply without the Markdown that it wrote. Its
     // session file has the reply as written: the code in its fences and
     // the diagram as a diagram. Preview is open by now, and takes the
     // reply if it still shows this screen.
     void manager.agentReplies?.(pane).then(
       (replies) => {
+        const late = Date.now() - asked >= REPLY_WAIT;
         const reply = replyOnScreen(replies, shown.text);
-        if (!reply) restore();
-        else if (Date.now() - asked < REPLY_WAIT)
-          setPreview((now) =>
-            now === shown
-              ? { pane, text: reply.text, origin: "Last reply" }
-              : now,
-          );
+        if (reply && !late)
+          return instead({ pane, text: reply.text, origin: "Last reply" });
+        // The person asked for a reply and gets the screen: say why.
+        const offered =
+          reply ??
+          replyAbove(replies, view(pane).screen.current?.(true).text ?? "");
+        if (!offered && !(replies.length && agentDrew(shown.text)))
+          return none();
+        const why = reply ? "late" : offered ? "above" : "whole";
+        const said: typeof shown = {
+          ...shown,
+          last: { why, text: offered?.text },
+        };
+        instead(said);
+        restore(said);
       },
-      () => {},
+      () => {
+        if (agentDrew(shown.text))
+          instead({ ...shown, last: { why: "failed" } });
+      },
     );
   };
   const choose = (action: PaneAction, target = active) => {
@@ -820,8 +1082,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       if (menu) focus();
       return;
     }
-    if (typeof action === "object")
+    if (typeof action === "object" && "copy" in action) {
+      view(target).menu.current?.copy(action.copy);
+      focus();
+    } else if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
+    else if (action === "find") view(target).menu.current?.find();
+    else if (action === "previous-prompt")
+      view(target).menu.current?.prompt(-1);
+    else if (action === "next-prompt") view(target).menu.current?.prompt(1);
+    else if (action === "paste") view(target).menu.current?.paste();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);
     else if (action === "close") {
@@ -832,7 +1102,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       else
         close(
           [target],
-          group.ids.length === 1 ? labelOf(group).label : undefined,
+          group.ids.length === 1 ? quoted(group) : undefined,
+          // A tab of several panes has one name, so the question takes what
+          // this pane reports.
+          tabLabel(
+            titles.find((title) => title.id === target),
+            "",
+          ).label,
         );
     } else if (action === "zoom") {
       if (group.ids.length < 2) return;
@@ -856,12 +1132,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           await new Promise((done) => setTimeout(done, 20));
         }
       };
+      // Canopy keeps the last tabs of a window, and not each one of many.
+      let kept = 0;
       for (const g of whole) {
-        await manager.remember?.(g.ids[0]).then(setReopenable, () => {});
+        kept = (await manager.remember?.(g.ids[0]).catch(() => kept)) ?? 0;
+        setReopenable(kept);
         for (const id of g.ids) await shut(id);
       }
       const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
       for (const id of rest) await shut(id);
+      if (!whole.length) return;
+      // A close can fail, so this counts the tabs that went.
+      const now = await manager.list().catch(() => undefined);
+      if (!now) return;
+      const left = now.sessions.map((s) => s.id);
+      const gone = whole.filter((g) => !g.ids.some((id) => left.includes(id)));
+      if (!gone.length) return;
+      const what =
+        gone.length > 1 ? `${gone.length} tabs` : `“${labelOf(gone[0]).label}”`;
+      const key = shortcutLabel("group.reopen", currentPlatform(), keys);
+      const way = key ? `${key} reopens` : "Right-click a tab to reopen";
+      const back =
+        gone.length === 1
+          ? "it"
+          : (kept < gone.length ? `the last ${kept}, ` : "") + "one at a time";
+      setSaid(`Closed ${what}` + (kept ? `. ${way} ${back}.` : ""));
     });
   // The panes of a question can go while it is open: their shells can
   // exit. The question is then about the panes that are left.
@@ -876,12 +1171,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       left.length
         ? {
             ids: left,
+            running: closing.running,
             tab:
               closing.tab === undefined
                 ? undefined
                 : tabs.length > 1
                   ? tabs.length + " tabs"
-                  : tabs[0] && labelOf(tabs[0]).label,
+                  : tabs[0] && quoted(tabs[0]),
           }
         : undefined,
     );
@@ -890,13 +1186,24 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // with no question. A shell that runs a program asks first, and so does
   // one that the app cannot read. A second request waits for the first.
   const checking = useRef<Promise<void>>(undefined);
-  const close = (ids: number[], tab?: string) => {
-    const ask = () => setClosing({ ids, tab });
-    if (!manager.busy) return ask();
+  const close = (ids: number[], tab?: string, pane?: string) => {
+    const ask = (running?: number[]) => setClosing({ ids, tab, pane, running });
+    const { busy } = manager;
+    if (!busy) return ask();
     if (checking.current) return;
-    const check = manager
-      .busy(ids)
-      .then((busy) => (busy ? ask() : void closeAll(ids)), ask)
+    // Each of several tabs answers for itself, so that the question names the
+    // ones that run a program.
+    const tabs = groups.filter((g) => g.ids.every((id) => ids.includes(id)));
+    const parts = tabs.length > 1 ? tabs.map((g) => g.ids) : [ids];
+    const check = Promise.all(parts.map((part) => busy(part)))
+      .then(
+        (answers) => {
+          const running = parts.filter((_, i) => answers[i]).flat();
+          if (!running.length) void closeAll(ids);
+          else ask(tabs.length > 1 ? running : undefined);
+        },
+        () => ask(),
+      )
       .finally(() => (checking.current = undefined));
     checking.current = check;
     // What a person types now is not for a pane that closes. It waits for
@@ -919,6 +1226,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       switching ||
       menu ||
       closing ||
+      pasting ||
       renaming ||
       projectDialog ||
       help ||
@@ -940,22 +1248,36 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     () => manager.drops?.((drop) => dropped.current?.(drop)),
     [manager],
   );
-  // Quit in the menu bar of macOS asks here before it ends every shell.
+  // Quit in the menu bar of macOS asks here before it ends every shell. Any
+  // other item waits until this window has its tabs, or shows that it has
+  // none: an item that is chosen with no window open brings the window back.
   const [quitting, setQuitting] = useState(false);
-  useEffect(() => manager.quits?.(() => setQuitting(true)), [manager]);
+  const [chosen, setChosen] = useState<string>();
+  useEffect(
+    () =>
+      manager.menu?.((item) =>
+        item === "quit" ? setQuitting(true) : setChosen(item),
+      ),
+    [manager],
+  );
   const quit = () =>
     void manager
       .client(1)({ kind: "quit" })
-      .catch(() => setError("Could not quit"));
-  const question = quitting && (
-    <QuitQuestion
-      answer={(confirmed) => {
-        setQuitting(false);
-        if (confirmed) quit();
-      }}
-      lost={focus}
-    />
-  );
+      .catch(() => setError(failed("Could not quit")));
+  // It can come over the page of tasks, which is at the end of the body. So it
+  // goes there too, and the last open dialog is the one on top.
+  const question =
+    quitting &&
+    createPortal(
+      <QuitQuestion
+        answer={(confirmed) => {
+          setQuitting(false);
+          if (confirmed) quit();
+        }}
+        lost={focus}
+      />,
+      document.body,
+    );
   // On macOS a shell that exits while this window has it closes its pane,
   // as Close pane does. A session that had already ended when the window
   // opened stays, to say so. Windows keeps every ended pane for now: its
@@ -984,28 +1306,85 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       (ran) => ran && done(),
     );
   }, [exited, switching]);
-  // The pane a group last had in focus speaks for the whole group.
-  const reportOf = (g: { id: number; ids: number[] }) => {
-    const pane = g.ids.find((id) => id === active) ?? lastOf(g.ids) ?? g.id;
+  // What the shell or the program of a pane reports.
+  const titleOf = (pane: number) => {
     const report = titles.find((t) => t.id === pane);
     return report?.title && atWork.has(pane)
       ? { ...report, title: withoutSpinner(report.title) }
       : report;
   };
+  // The pane a group last had in focus speaks for the whole group. In a tab
+  // that is not in view, a pane that needs attention comes before it.
+  const reportOf = (
+    g: { id: number; ids: number[] },
+    pane = g.ids.find((id) => id === active) ??
+      urgent(g.ids)[0] ??
+      lastOf(g.ids) ??
+      g.id,
+  ) => titleOf(pane);
+  // What tells a pane from the others of its tab, which have one name.
+  const paneTitle = (pane: number) =>
+    tabLabel(titleOf(pane), "Terminal " + pane).label;
   // Every pane of a named tab holds the name.
   const nameOf = (g: { ids: number[] }) =>
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
-  const labelOf = (g: { id: number; ids: number[] }) =>
-    tabLabel(reportOf(g), "Terminal " + g.id, nameOf(g));
-  const tabNameOf = (pane: number) => {
-    const tab = groups.find((g) => g.ids.includes(pane));
-    return tab ? labelOf(tab).label : "Terminal " + pane;
+  const labelOf = (g: { id: number; ids: number[] }, pane?: number) =>
+    tabLabel(reportOf(g, pane), "Terminal " + g.id, nameOf(g));
+  // The folder of a project that a tab is in.
+  const pathOf = (g: { id: number }) => {
+    const binding = bindings.get(g.id);
+    return projects.projects.find((p) => p.id === binding?.project)?.folders[
+      binding!.folder
+    ];
   };
-  if (told.current.bells !== [...bells].join())
-    told.current = {
-      bells: [...bells].join(),
-      names: [...new Set([...bells].map(tabNameOf))].join(", "),
-    };
+  // Two tabs of one name in a list show what differs in their folders. `pane`
+  // speaks for the tab in view.
+  const placesOf = (list: typeof groups, pane?: number) =>
+    tellApart(
+      list.map((g) => {
+        const from = g === group ? pane : undefined;
+        return {
+          label: labelOf(g, from).label,
+          folder: reportOf(g, from)?.cwd ?? pathOf(g),
+        };
+      }),
+    );
+  // The footer names a tab in full, as the strip does. The tab in view says
+  // which of its panes it is about.
+  const tabNameOf = (pane: number) => {
+    const at = groups.findIndex((g) => g.ids.includes(pane));
+    if (at < 0) return "Terminal " + pane;
+    const from = groups[at] === group ? pane : undefined;
+    return fullName(
+      labelOf(groups[at], from).label,
+      placesOf(groups, from)[at],
+    );
+  };
+  // A screen reader says the name when the keyboard comes to the pane.
+  const paneNameOf = (pane: number) => {
+    const ids = groups.find((g) => g.ids.includes(pane))?.ids ?? [pane];
+    return (
+      tabNameOf(pane) +
+      (ids.length > 1 ? `, pane ${ids.indexOf(pane) + 1} of ${ids.length}` : "")
+    );
+  };
+  // How many more need attention than the one that the footer names.
+  const others = count(waiting) - 1;
+  const why = nextWaiting ? bellOf(nextWaiting) : undefined;
+  const waits =
+    why &&
+    `${bellWords[why]}: ${tabNameOf(nextWaiting!)}` +
+      (others > 0
+        ? `. ${others} more ${others > 1 ? "need" : "needs"} attention`
+        : "");
+  const tabNames = (panes: number[]) =>
+    [...new Set(panes.map(tabNameOf))].join(", ");
+  const tell = (sign: string, panes: number[]) => {
+    const ids = panes.join();
+    if (told.current[sign]?.ids !== ids)
+      told.current[sign] = { ids, names: tabNames(panes) };
+    return ids && sign + ": " + told.current[sign].names;
+  };
   const renameGroup = (g: { id: number; ids: number[] }) =>
     setRenaming({
       // The tab is the one that still has one of these panes: its first
@@ -1015,13 +1394,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       title: tabLabel(reportOf(g), "Terminal " + g.id).label,
       error: "",
     });
+  // The name of a tab in a question, as the one of a pane is there.
+  const quoted = (g: { id: number; ids: number[] }) => `“${labelOf(g).label}”`;
   const closeGroup = (id: number) => {
     const target = groups.find((g) => g.id === id);
     if (!target || switching) return;
     const live = target.ids.some(
       (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
     );
-    if (live) close(target.ids, labelOf(target).label);
+    if (live) close(target.ids, quoted(target));
     else void closeAll(target.ids);
   };
   // The first pane of a tab names it, and that pane can go while the menu
@@ -1047,6 +1428,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (index < 0 || switching) return focus();
     if (action === "new") return void change();
     if (action === "reopen") return void apply({ kind: "reopen" });
+    if (action === "find") return command("tabs.focus")?.();
     if (action === "rename") return renameGroup(groups[index]);
     if (typeof action === "object")
       return void apply({
@@ -1067,14 +1449,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const live = ids.some(
       (pane) => !catalog?.sessions.find((s) => s.id === pane)?.ended,
     );
-    if (live) close(ids, targets.length + " tabs");
+    const place = (g: (typeof groups)[number]) => bindings.get(g.id)?.project;
+    const wide = targets.some((g) => place(g) !== place(groups[index]));
+    if (live)
+      close(
+        ids,
+        targets.length + " tabs" + (wide ? ", also in other projects" : ""),
+      );
     else void closeAll(ids);
+  };
+  // The Quit button, on Windows. As in the menu bar of macOS, it asks before
+  // it ends work, in any window. When the app cannot tell, it asks.
+  const askQuit = () => {
+    const ask = () => {
+      // The terminal has the keyboard again when the person stays.
+      focus();
+      setQuitting(true);
+    };
+    if (!manager.quitAsks) return ask();
+    void manager.quitAsks().then((asks) => (asks ? ask() : quit()), ask);
   };
   const moveGroup = async (id: number, steps: number) => {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
-  // A tab can go to another project, or to Scratch.
+  // A tab can go to another project, or out of its project.
   const canAssign = !!native && !!manager.assignTab;
   const { held, row: dragRow } = useTabDrag(
     groups.map((g) => g.id),
@@ -1086,50 +1485,64 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? (id, steps) => void moveGroup(id, steps)
       : undefined,
   );
-  const showGroup = (id: number) => {
-    const tab = groups.find((g) => g.id === id);
-    void change((tab && lastOf(tab.ids)) ?? id);
-  };
   // The sidebar and the strip show the same tabs in the same words.
   const tabOf = (g: (typeof groups)[number]): Tab => {
-    const binding = bindings.get(g.id);
     return {
       id: g.id,
       ...labelOf(g),
-      path: projects.projects.find((p) => p.id === binding?.project)?.folders[
-        binding!.folder
-      ],
+      path: pathOf(g),
       current: g === group,
       working: g.ids.some((pane) => atWork.has(pane)),
       done: g.ids.some((pane) => finished.includes(pane)),
-      bell: g.ids.some((pane) => bells.has(pane)),
+      bell:
+        reasons.find(({ panes }) => g.ids.some((id) => panes.includes(id)))
+          ?.why ?? false,
       ended: !!g.ended,
       panes: g.ids.length,
       section: placeOf(g.id),
     };
+  };
+  const tabsOf = (list: typeof groups): Tab[] => {
+    const places = placesOf(list);
+    return list.map((g, i) => ({ ...tabOf(g), place: places[i] }));
   };
   // A tab opens at the pane that rang, or else at the one that is done.
   const showTab = (id: number) => {
     // The tab in view stays as it is: a click on it can be the first of a
     // double-click, and its footer shows what is done.
     if (id === group?.id) return focus();
-    const panes = groups.find((g) => g.id === id)?.ids;
-    const waiting =
-      panes?.find((pane) => hiddenBells.includes(pane)) ??
-      panes?.find((pane) => finished.includes(pane));
-    if (waiting) void change(waiting);
-    else showGroup(id);
+    const panes = groups.find((g) => g.id === id)?.ids ?? [id];
+    void change(
+      urgent(panes)[0] ??
+        panes.find((pane) => finished.includes(pane)) ??
+        lastOf(panes) ??
+        id,
+    );
   };
-  // A document or an image, read through the pane that named it.
+  const openLink =
+    manager.open &&
+    ((url: string) =>
+      void manager.open!(url).then(
+        () => setError(""),
+        () => setError(failed("Could not open the link in your browser")),
+      ));
+  // A document or an image, read through the pane that named it. A link in
+  // Preview opens it over the document that has the link.
   // It shows only if no other file was asked for, and the preview did not
   // change, before the read ends.
-  const showFile = (pane: number, path: string) => {
+  const showFile = (pane: number, path: string, heading?: string) => {
     const from = previewed.current;
     const turn = ++asked.current;
     const read = async (path: string) => ({
       path,
       data: await manager.readFile!(pane, path),
     });
+    setOpening(undefined);
+    const slow = setTimeout(
+      () =>
+        asked.current === turn && setOpening({ name: fileName(path), from }),
+      400,
+    );
     // "@docs/plan.md" is the file of that name, or a mention of
     // "docs/plan.md".
     return read(path)
@@ -1138,16 +1551,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )
       .then(({ path, data }) => {
         if (asked.current !== turn || previewed.current !== from) return;
-        setPreview({ pane, file: { path, kind: fileKind(path)!, data } });
+        const file = { path, kind: fileKind(path)!, data };
+        setPreview({ pane, file, from, heading });
+      })
+      .finally(() => {
+        clearTimeout(slow);
+        if (asked.current === turn) setOpening(undefined);
       });
   };
   // A command that does not apply here returns nothing, and its keys go on
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
     // The tab that closed last comes back, in an empty window too.
-    if (id === "group.reopen")
-      return manager.reopen && reopenable
-        ? () => void apply({ kind: "reopen" })
+    if (id === "group.reopen") {
+      if (!manager.reopen) return;
+      if (reopenable) return () => void apply({ kind: "reopen" });
+      // A person can press it to get a pane of a split back.
+      return active ? () => setSaid(noneClosed) : undefined;
+    }
+    // Settings and the list of keys are about the whole app, so a window with
+    // no terminal has them too.
+    if (catalog && id === "settings.open") return () => setSettings(true);
+    if (catalog && id === "help.shortcuts") return () => setHelp(true);
+    if (id === "project.new")
+      return native && manager.project
+        ? () => showProjectDialog({ kind: "new" })
         : undefined;
     // A window with no terminal can still open one, or another window, and
     // show or hide the projects.
@@ -1163,11 +1591,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               : id === "tabs.focus" && manager.project
                 ? () => {
                     flushSync(() => setEmptySidebar(true));
-                    document
-                      .querySelector<HTMLElement>(
-                        ".workspace nav :is(.open-folder, .new-project)",
-                      )
-                      ?.focus();
+                    askForName(
+                      document.querySelector(
+                        ".workspace nav :is(.open-folder, .add-folder, .new-project)",
+                      ),
+                    );
                   }
                 : undefined;
     const panes = group.ids;
@@ -1187,15 +1615,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (index)
       return () => {
         const target = groups[Number(index) - 1];
-        if (target) showGroup(target.id);
+        if (target) showTab(target.id);
       };
     switch (id) {
-      case "help.shortcuts":
-        return () => setHelp(true);
       case "terminal.preview":
         return () => showScreen(active);
-      case "settings.open":
-        return () => setSettings(true);
       case "board.open":
         return manager.board && (() => setBoard({}));
       case "board.draft":
@@ -1219,18 +1643,44 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           // A window with one tab can show no list. The sidebar is one. The
           // person did not choose it, so the choice for later stays.
           if (!expanded && !strip) flushSync(() => setExpanded(true));
-          document
-            .querySelector<HTMLElement>(
+          askForName(
+            document.querySelector(
               '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
-            )
-            ?.focus();
+            ),
+          );
         };
       case "group.previous":
-        return () => showGroup(cycle(groups, group, -1).id);
+        return () => showTab(cycle(groups, group, -1).id);
       case "group.next":
-        return () => showGroup(cycle(groups, group, 1).id);
+        return () => showTab(cycle(groups, group, 1).id);
       case "group.select-last":
-        return () => showGroup(groups[groups.length - 1].id);
+        return () => showTab(groups[groups.length - 1].id);
+      // The key is taken also when nothing waits: on Windows the shell would
+      // read it as Ctrl+U and delete the line that the person types. A task
+      // that needs the person or has a new result is on the page of tasks. A
+      // visit takes the sign of a done agent away, so the key goes on from
+      // there to the tasks.
+      case "pane.attention":
+        return () => {
+          const next = nextWaiting ?? nextDone;
+          if (next) return void change(next);
+          const none = () =>
+            setSaid(bellOf(active) ? noneWaits.other : noneWaits.any);
+          if (!manager.progress) return none();
+          void manager.progress({ kind: "list" }).then(
+            ({ activity }) => {
+              const seen = loadSeen(activity);
+              if (
+                activity.some(
+                  (item) => phaseOf(item) === "needs" || isNew(item, seen),
+                )
+              )
+                setBoard({});
+              else none();
+            },
+            () => {},
+          );
+        };
       case "group.move-up":
       case "group.move-down":
         return (
@@ -1290,13 +1740,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           : undefined;
     }
   };
-  // A window with no terminal shows no menu and no dialog. One that was
-  // open when the last shell ended must not come back with the next tab.
+  // A menu or a dialog that was open when the last shell ended must not come
+  // back with the next tab.
   const empty = !!native && !active;
   useEffect(() => {
     if (!empty) return;
     setMenu(undefined);
     setClosing(undefined);
+    setPasting(undefined);
     setRenaming(undefined);
     setProjectDialog(undefined);
     setHelp(false);
@@ -1306,24 +1757,25 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // New tab waits for Enter. It takes no focus while the close that emptied
   // the window runs, because it is disabled then.
   const firstTab = useRef<HTMLButtonElement>(null);
+  const alone = empty && !switching && !projectDialog && !help && !settings;
   useEffect(() => {
-    if (empty && !switching && document.activeElement === document.body)
+    if (alone && document.activeElement === document.body)
       firstTab.current?.focus();
-  }, [empty, switching]);
+  }, [alone]);
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (ahead.has(event)) return;
+      // The page of tasks and Preview have keys of their own, so the list
+      // opens over them too.
+      const covered =
+        (preview || (board && !board.hidden)) &&
+        matchCommand(event, currentPlatform(), keys) !== "help.shortcuts";
       if (
         quitting ||
         projectDialog ||
-        (!empty &&
-          (menu ||
-            closing ||
-            renaming ||
-            help ||
-            preview ||
-            settings ||
-            (board && !board.hidden)))
+        help ||
+        settings ||
+        (!empty && (menu || closing || pasting || renaming || covered))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.
@@ -1338,9 +1790,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             setMenu(undefined);
             focus();
           }
-          [...document.querySelectorAll("dialog[open]")]
-            .at(-1)
-            ?.dispatchEvent(new Event("cancel", { cancelable: true }));
+          closeTopDialog();
         }
         return;
       }
@@ -1355,6 +1805,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     };
     document.addEventListener("keydown", navigate, true);
     return () => document.removeEventListener("keydown", navigate, true);
+  });
+  // This one comes after the fields and menus in the dialog, which can take
+  // Escape for themselves.
+  useEffect(() => {
+    document.addEventListener("keydown", escapeDialog);
+    return () => document.removeEventListener("keydown", escapeDialog);
+  }, []);
+
+  // An item of the menu bar presses its key, so that both do the same.
+  useEffect(() => {
+    if (!chosen || !(active || empty)) return;
+    setChosen(undefined);
+    const press = pressOf(chosen as CommandId);
+    if (press) (document.activeElement ?? document.body).dispatchEvent(press);
   });
 
   // This comes after the listener above, which a command that waited needs.
@@ -1406,13 +1870,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     );
   });
 
+  // The terminal has the keyboard again after the press.
+  const copyElsewhere = elsewhere && error === openElsewhere(elsewhere) && (
+    <span className="copy-elsewhere" onClick={focus}>
+      <CopyButton label="Copy path" text={elsewhere} />
+    </span>
+  );
   const recovery = notice && (
-    <span role="alert">
-      {notice}
+    <span role="alert" className="recovery">
+      <span title={notice}>{notice}</span>
       {notice.startsWith("Workspace save failed") && manager.discard && (
         <button
           onClick={() =>
-            void manager.discard!().catch(() => setError("Retry Quit"))
+            void manager.discard!().catch(() =>
+              setError(failed("Could not quit")),
+            )
           }
         >
           Quit without saving
@@ -1420,10 +1892,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       )}
     </span>
   );
-  const terminalRow = (entry: (typeof groups)[number]) => {
-    const { id } = entry;
-    const tab = tabOf(entry);
-    const { label } = tab;
+  const terminalRow = (tab: Tab) => {
+    const { id } = tab;
+    const label = fullName(tab.label, tab.place);
     return (
       <div
         key={id}
@@ -1455,6 +1926,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           // A row does what a tab does: a middle click closes
           // it, a double-click asks for its name, and a
           // right-click or the menu key opens its menu.
+          onMouseDown={keepMiddlePress}
           onAuxClick={(event) => {
             if (event.button === 1 && native) closeGroup(id);
           }}
@@ -1485,7 +1957,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           <span className="tab-sign">
             <TabSign {...tab} />
           </span>
-          <span className="tab-label">{label}</span>
+          <TabName name={tab.label} place={tab.place} />
           <TabPanes {...tab} />
         </button>
         {native && (
@@ -1513,6 +1985,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const sidebar = (
     <>
       <nav
+        ref={watchRows}
         style={{ width: terminals.width }}
         aria-label="Terminals"
         aria-keyshortcuts="Control+PageUp Control+PageDown"
@@ -1520,13 +1993,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         onKeyDown={(event) =>
           listKeys(
             event,
-            "[data-tab], .open-folder, .new-project",
+            "[data-tab], .open-folder, .add-folder, .new-project",
             ["ArrowUp", "ArrowDown"],
             leaveSidebar,
           )
         }
       >
-        {/* An empty Scratch says nothing in a window with no tab. */}
+        {/* An empty list of tabs with no project says nothing in a window with no tab. */}
         {!empty && (
           <div
             className="project-section"
@@ -1534,13 +2007,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             data-drop={(over && over.project === undefined) || undefined}
           >
             <h2>
-              {metadataMissing
-                ? "Unverified terminals"
-                : manager.project
-                  ? "Scratch"
-                  : "Terminals"}
+              {manager.project && !metadataMissing ? "No project" : "Terminals"}
             </h2>
-            {scratch.map(terminalRow)}
+            {tabsOf(scratch).map(terminalRow)}
           </div>
         )}
         {sections.map(({ project, folders }) => (
@@ -1570,10 +2039,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 </button>
               )}
             </div>
-            {folders.length === 0 && (
-              <p className="empty-project">No folders</p>
+            {/* A project with no folder can open no tab, so its row asks for
+                one, in the place where the folder goes. */}
+            {folders.length === 0 && manager.editProject && (
+              <button
+                className="add-folder"
+                aria-label={"Add a folder to " + project.name}
+                aria-haspopup="dialog"
+                disabled={switching}
+                onClick={() => showProjectDialog({ kind: "edit", project })}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M1.5 3h5l2 2h6v8h-13z" />
+                </svg>
+                <span className="tab-label">Add a folder…</span>
+              </button>
             )}
-            {folders.map(({ path, label, tabs }, folder) => (
+            {folders.map(({ path, name, parent, tabs }, folder) => (
               <div
                 key={folder}
                 className="project-folder"
@@ -1587,10 +2069,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M1.5 3h5l2 2h6v8h-13z" />
                   </svg>
-                  <span className="tab-label">{label}</span>
+                  <TabName name={name} place={parent} />
                   <button
-                    title={"New tab in " + label}
-                    aria-label={"New tab in " + label}
+                    title={"New tab in " + fullName(name, parent)}
+                    aria-label={"New tab in " + fullName(name, parent)}
                     className="open-folder"
                     disabled={switching}
                     onClick={(event) => {
@@ -1609,7 +2091,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     </svg>
                   </button>
                 </div>
-                {tabs.map(terminalRow)}
+                {tabsOf(tabs).map(terminalRow)}
               </div>
             ))}
           </div>
@@ -1619,6 +2101,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             className="new-project"
             disabled={switching}
             aria-haspopup="dialog"
+            aria-keyshortcuts={ariaShortcut(
+              "project.new",
+              currentPlatform(),
+              keys,
+            )}
+            title={`New project (${shortcutLabel("project.new", currentPlatform(), keys)})`}
             onClick={() => showProjectDialog({ kind: "new" })}
           >
             <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1631,13 +2119,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       <SideEdge {...terminals} label="Resize sidebar" leave={leaveSidebar} />
     </>
   );
+  const edited =
+    projectDialog?.kind === "edit" ? projectDialog.project : undefined;
   const projectQuestion =
     projectDialog?.kind === "delete" ? (
       <DeleteProject
         name={projectDialog.project.name}
         busy={switching}
         error={error}
-        close={() => showProjectDialog()}
+        close={() => showProjectDialog({ ...projectDialog, kind: "edit" })}
         confirm={() =>
           void apply({ kind: "delete", id: projectDialog.project.id })
         }
@@ -1645,38 +2135,93 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ) : (
       projectDialog && (
         <ProjectDialog
-          project={
-            projectDialog.kind === "edit" ? projectDialog.project : undefined
-          }
+          project={edited}
+          draft={drafts.get(edited?.id)}
           busy={switching}
           error={error}
+          clear={() => setError("")}
           choose={
             manager.chooseFolders && (() => manager.chooseFolders!(false))
           }
           listFolders={manager.listFolders}
-          close={() => showProjectDialog()}
+          close={(draft) => {
+            keepDraft(edited?.id, draft);
+            showProjectDialog();
+          }}
           save={(name, folders) =>
             void apply(
-              projectDialog.kind === "edit"
-                ? {
-                    kind: "edit",
-                    id: projectDialog.project.id,
-                    name,
-                    folders,
-                  }
+              edited
+                ? { kind: "edit", id: edited.id, name, folders }
                 : { kind: "add", name, folders },
             )
           }
-          remove={() =>
-            projectDialog.kind === "edit" &&
-            showProjectDialog({ ...projectDialog, kind: "delete" })
-          }
+          remove={(draft) => {
+            if (!edited) return;
+            keepDraft(edited.id, draft);
+            showProjectDialog({ kind: "delete", project: edited });
+          }}
         />
       )
     );
+  const appDialogs = (
+    <>
+      {help &&
+        // After the page of tasks and Preview, which it can cover: the last
+        // dialog is the one that closes first.
+        createPortal(
+          <ShortcutHelp
+            keys={keys}
+            about={preview && "Preview"}
+            onChange={setKeys}
+            onGuide={manager.open && (() => void manager.open!(guide))}
+            onClose={() => setHelp(false)}
+          />,
+          document.body,
+        )}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+    </>
+  );
+  const platform = currentPlatform();
+  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
+  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
+  // The footer has these with a tab and with none.
+  const appButtons = (
+    <>
+      <button
+        aria-label="Settings"
+        aria-keyshortcuts={aria("settings.open")}
+        title={`Settings (${hint("settings.open")})`}
+        aria-haspopup="dialog"
+        disabled={switching}
+        onClick={() => setSettings(true)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
+          <circle cx="10.5" cy="4.5" r="1.5" />
+          <circle cx="5.5" cy="11.5" r="1.5" />
+        </svg>
+      </button>
+      <button
+        aria-label="Keyboard shortcuts"
+        aria-keyshortcuts={aria("help.shortcuts")}
+        title={`Keyboard shortcuts (${hint("help.shortcuts")})`}
+        aria-haspopup="dialog"
+        disabled={switching}
+        onClick={() => setHelp(true)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <circle cx="8" cy="8" r="6" />
+          <path
+            d="M6.4 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.3-.9.7-.9 1.3M8 11.3h.01"
+            strokeLinecap="round"
+          />
+        </svg>
+      </button>
+    </>
+  );
   if (native && !active) {
     // macOS shows the key beside the name.
-    const mac = currentPlatform() === "mac";
+    const mac = platform === "mac";
     const message = (
       <div className="empty-window">
         <p>No tabs in this window</p>
@@ -1710,8 +2255,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         )}
         <button
           className="quit"
-          title="Quit Canopy and end all sessions"
-          onClick={quit}
+          title="Quit Canopy and end all terminals"
+          onClick={askQuit}
         >
           Quit
         </button>
@@ -1721,30 +2266,44 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <UpdateNotice {...update} done={() => {}} />
       </div>
     );
-    if (!manager.project) return message;
+    if (!manager.project)
+      return (
+        <>
+          {message}
+          {appDialogs}
+        </>
+      );
     return (
       <div className="workspace" data-empty>
         {emptySidebar && sidebar}
         {projectQuestion}
+        {appDialogs}
         <div className="pane-area">{message}</div>
+        <div className="workspace-footer">
+          <footer>{appButtons}</footer>
+        </div>
       </div>
     );
   }
   if (!catalog || !active || !group)
     return error ? <p role="alert">{error}</p> : null;
   const multiple = group.ids.length > 1;
+  // How many panes a zoomed one hides.
+  const behind = group.ids.length - 1;
   // A pane keeps its terminal after its first time in view, until its
   // session goes away: its scroll position, selection and pictures stay
   // when the person visits another tab or zooms another pane.
-  const inView = zoom ? [active] : group.ids;
   for (const id of inView) kept.add(id);
   for (const id of kept)
     if (!rawGroups.some((g) => g.ids.includes(id))) kept.delete(id);
+  // The title of the window says what the row of the tab says.
+  const own = bindings.get(group.id);
+  const row = tabsOf(tabsIn(own?.project, own?.folder)).find(
+    (tab) => tab.id === group.id,
+  )!;
+  const windowTitle = fullName(row.label, row.place);
   // One navigator at a time: the tab strip stands in for the sidebar.
   const strip = !expanded && (overlay || groups.length > 1);
-  const platform = currentPlatform();
-  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
-  const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   return (
     <div className="workspace" data-strip={strip || undefined}>
       <div
@@ -1753,9 +2312,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-atomic="true"
       >
         {[
-          bells.size && "Needs attention: " + told.current.names,
-          onlyDone.length &&
-            "Done: " + onlyDone.map((id) => "pane " + id).join(", "),
+          ...reasons.map(({ why, panes }) => tell(bellWords[why], panes)),
+          tell("Done", onlyDone),
         ]
           .filter(Boolean)
           .join(". ")}
@@ -1785,41 +2343,36 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           />,
           document.body,
         )}{" "}
-      {preview && (
+      {documents.map((source, depth) => (
         <Preview
-          source={preview}
+          key={depth}
+          source={source}
           readFile={
-            manager.readFile &&
-            ((path) => manager.readFile!(preview.pane, path))
+            manager.readFile && ((path) => manager.readFile!(source.pane, path))
           }
           openFile={
-            manager.readFile && ((path) => showFile(preview.pane, path))
+            manager.readFile &&
+            ((path, heading) => showFile(source.pane, path, heading))
           }
-          onLink={
-            manager.open &&
-            ((url) =>
-              void manager.open!(url).catch(() =>
-                setError("Could not open link"),
-              ))
+          opening={opening?.from === source ? opening.name : undefined}
+          onLink={openLink}
+          onBack={source.from && (() => setPreview(source.from))}
+          onReply={(text) =>
+            setPreview({ pane: source.pane, text, origin: "Last reply" })
           }
           onClose={() => setPreview(undefined)}
         />
-      )}
-      {help && (
-        <ShortcutHelp
-          keys={keys}
-          onChange={setKeys}
-          onClose={() => setHelp(false)}
-        />
-      )}
-      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+      ))}
+      {appDialogs}
       {overlay && expanded && (
-        <header className="window-title">{labelOf(group).label}</header>
+        <header className="window-title" title={windowTitle}>
+          {windowTitle}
+        </header>
       )}
       {strip && (
         <TabStrip
           doubleClickCreates={!overlay}
-          tabs={groups.map(tabOf)}
+          tabs={tabsOf(groups)}
           disabled={switching}
           newHint={hint("terminal.new")}
           select={showTab}
@@ -1866,7 +2419,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               <section
                 data-pane={id}
                 data-focused={id === active}
-                aria-label={"Pane " + id}
+                data-waiting={waiting.includes(id) ? bellOf(id) : undefined}
+                aria-label={paneNameOf(id)}
+                aria-description={
+                  bellOf(id)
+                    ? bellWords[bellOf(id)!]
+                    : onlyDone.includes(id)
+                      ? "Done"
+                      : undefined
+                }
                 onFocusCapture={(event) => {
                   if (
                     event.target instanceof HTMLTextAreaElement &&
@@ -1877,9 +2438,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 onContextMenu={(event) => {
                   if (event.shiftKey) return;
                   event.preventDefault();
-                  setMenu({ id, x: event.clientX, y: event.clientY });
+                  setMenu({
+                    id,
+                    x: event.clientX,
+                    y: event.clientY,
+                    link: view(id).menu.current?.link(),
+                  });
                 }}
               >
+                {/* A screen reader has the name of the section. */}
+                {multiple && inView.includes(id) && (
+                  <span className="pane-name" aria-hidden="true">
+                    {zoom ? (
+                      `${behind} ${behind > 1 ? "panes" : "pane"} hidden. ${hint("pane.zoom")} restores ${behind > 1 ? "them" : "it"}.`
+                    ) : (
+                      <>
+                        <TabSign
+                          bell={bellOf(id) || false}
+                          done={onlyDone.includes(id)}
+                          working={atWork.has(id)}
+                        />
+                        <span title={paneTitle(id)}>{paneTitle(id)}</span>
+                      </>
+                    )}
+                  </span>
+                )}
                 <App
                   client={view(id).client}
                   focused={id === active}
@@ -1894,49 +2477,50 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   }
                   footerHost={footer}
                   switching={switching}
+                  close={native && (() => void apply({ kind: "close", id }))}
                   shown={inView.includes(id)}
                   bell={() => ring(id)}
+                  askQuit={askQuit}
+                  askPaste={askPaste}
                   readSelection={view(id).selection}
+                  menuActions={view(id).menu}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
                   typing={view(id).typing}
                   keys={keys}
                   ended={() => exit(id)}
-                  openLink={
-                    manager.open &&
-                    ((url) =>
-                      void manager.open!(url).catch(() =>
-                        setError("Could not open link"),
-                      ))
-                  }
+                  openLink={openLink}
                   diagramReplies={
                     manager.diagramReplies &&
                     (() => manager.diagramReplies!(id))
                   }
-                  openDiagram={(text) =>
-                    setPreview({ pane: id, text, origin: "Diagram" })
-                  }
+                  openDiagram={(text, drawn, at) => {
+                    const enlarge = () =>
+                      setPreview({ pane: id, text, origin: "Diagram", drawn });
+                    if (at) setMenu({ id, ...at, enlarge });
+                    else enlarge();
+                  }}
                   openFile={
                     manager.readFile &&
-                    ((path) =>
-                      void showFile(id, path).catch(() =>
-                        setError("Could not open " + fileName(path)),
-                      ))
+                    ((path) => {
+                      setError(fileKind(path) ? "" : openElsewhere(path));
+                      setElsewhere(path);
+                      if (fileKind(path))
+                        void showFile(id, path).catch((reason) =>
+                          setError(fileFailed(path, reason)),
+                        );
+                    })
                   }
                   openPasted={
                     manager.pastedImage && currentPlatform() === "mac"
-                      ? (number) =>
+                      ? (number) => {
+                          setError("");
                           void manager.pastedImage!(id, number)
                             .then((path) => showFile(id, path))
-                            .catch((error) =>
-                              setError(
-                                // After a pull, the page of `dev.mjs dev` can
-                                // be newer than the app that it runs in.
-                                error === "Command pasted_image not found"
-                                  ? "Restart Canopy to open pasted images"
-                                  : `Could not find image ${number}`,
-                              ),
-                            )
+                            .catch((reason) =>
+                              setError(imageFailed(number, reason)),
+                            );
+                        }
                       : undefined
                   }
                   meters={
@@ -1949,12 +2533,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   controls={
                     <>
                       <button
-                        aria-label="Toggle sidebar"
+                        aria-label="Projects"
                         aria-expanded={expanded}
                         title={
-                          hint("sidebar.toggle")
-                            ? `Show or hide sidebar (${hint("sidebar.toggle")})`
-                            : "Show or hide sidebar"
+                          (expanded ? "Hide projects" : "Show projects") +
+                          (hint("sidebar.toggle") &&
+                            ` (${hint("sidebar.toggle")})`)
                         }
                         onClick={toggleSidebar}
                       >
@@ -1968,6 +2552,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           />
                           <path d="M6 3v10" />
                         </svg>
+                        <span className="footer-word">Projects</span>
                       </button>
                       <button
                         aria-label="New tab"
@@ -2005,36 +2590,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           />
                         </svg>
                       </button>
-                      <button
-                        aria-label="Settings"
-                        aria-keyshortcuts={aria("settings.open")}
-                        title={`Settings (${hint("settings.open")})`}
-                        aria-haspopup="dialog"
-                        disabled={switching}
-                        onClick={() => setSettings(true)}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
-                          <circle cx="10.5" cy="4.5" r="1.5" />
-                          <circle cx="5.5" cy="11.5" r="1.5" />
-                        </svg>
-                      </button>
-                      <button
-                        aria-label="Keyboard shortcuts"
-                        aria-keyshortcuts={aria("help.shortcuts")}
-                        title={`Keyboard shortcuts (${hint("help.shortcuts")})`}
-                        aria-haspopup="dialog"
-                        disabled={switching}
-                        onClick={() => setHelp(true)}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 16 16">
-                          <circle cx="8" cy="8" r="6" />
-                          <path
-                            d="M6.4 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.3-.9.7-.9 1.3M8 11.3h.01"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                      </button>
+                      {appButtons}
                       {manager.board && (
                         <TasksButton
                           progress={manager.progress}
@@ -2046,31 +2602,45 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           onClick={() => setBoard({})}
                         />
                       )}{" "}
-                      {hiddenBells.length > 0 && (
+                      {nextWaiting && (
                         <button
                           className="tab-news bell"
-                          aria-label={
-                            "Needs attention: " + tabNameOf(hiddenBells[0])
-                          }
-                          title={
-                            "Needs attention: " + tabNameOf(hiddenBells[0])
-                          }
+                          data-why={why}
+                          aria-label={waits}
+                          aria-keyshortcuts={aria("pane.attention")}
+                          title={`${waits} (${hint("pane.attention")})`}
                           disabled={switching}
-                          onClick={() => void change(hiddenBells[0])}
+                          onClick={() => void change(nextWaiting)}
                         >
-                          <TabBell />
-                          <span>{tabNameOf(hiddenBells[0])}</span>
-                          {ringing.length > 1 && `(${ringing.length})`}
+                          <TabBell why={why!} />
+                          <span>
+                            {(why === "asks" || why === "failed") && (
+                              <span className="why">
+                                {why === "asks" ? "Waits: " : "Error: "}
+                              </span>
+                            )}
+                            {tabNameOf(nextWaiting)}
+                          </span>
+                          {others > 0 && "+" + others}
                         </button>
                       )}
                       {onlyDone.length > 0 && (
                         <button
                           className="tab-news"
-                          aria-label={"Done: pane " + onlyDone[0]}
+                          aria-label={"Done: " + tabNames(onlyDone)}
+                          // The key goes to an agent that waits first.
+                          aria-keyshortcuts={
+                            nextWaiting ? undefined : aria("pane.attention")
+                          }
+                          title={
+                            "Done: " +
+                            tabNames(onlyDone) +
+                            (nextWaiting ? "" : ` (${hint("pane.attention")})`)
+                          }
                           disabled={switching}
-                          onClick={() => void change(onlyDone[0])}
+                          onClick={() => void change(nextDone)}
                         >
-                          Done ({onlyDone.length})
+                          Done ({count(onlyDone)})
                         </button>
                       )}
                       {multiple && zoom && (
@@ -2091,7 +2661,35 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         </button>
                       )}
                       {error && !projectDialog && (
-                        <span role="alert">{error}</span>
+                        <Message
+                          text={error}
+                          over={
+                            error === refreshError
+                              ? undefined
+                              : () => setError("")
+                          }
+                          back={focus}
+                        >
+                          {copyElsewhere}
+                        </Message>
+                      )}
+                      {said && (
+                        <Message
+                          role="status"
+                          text={said}
+                          over={
+                            starting.includes(said)
+                              ? undefined
+                              : () => setSaid("")
+                          }
+                          back={focus}
+                        />
+                      )}
+                      {opening && !opening.from && !preview && (
+                        <Message
+                          role="status"
+                          text={`Opening ${opening.name}…`}
+                        />
                       )}
                       {recovery}
                     </>
@@ -2110,9 +2708,26 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         <ClosePane
           ids={closing.ids}
           tab={closing.tab}
+          pane={closing.pane}
+          running={groups
+            .filter((g) => g.ids.some((id) => closing.running?.includes(id)))
+            .map(quoted)}
+          tabs={
+            groups.filter((g) => g.ids.every((id) => closing.ids.includes(id)))
+              .length
+          }
           close={(confirmed) => {
             setClosing(undefined);
             if (confirmed) void closeAll(closing.ids);
+          }}
+        />
+      )}
+      {pasting && (
+        <PasteQuestion
+          lines={pasting.lines}
+          answer={(paste) => {
+            setPasting(undefined);
+            pasting.answer(paste);
           }}
         />
       )}
@@ -2133,8 +2748,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 setRenaming(undefined);
                 void refreshTitles();
               },
-              () =>
-                setRenaming({ ...renaming, error: "Could not rename the tab" }),
+              (reason) =>
+                setRenaming({
+                  ...renaming,
+                  error: failed("Could not rename the tab", reason),
+                }),
             );
           }}
         />
@@ -2148,7 +2766,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           destinations={
             canAssign
               ? [
-                  { project: null, label: "Scratch" },
+                  { project: null, label: "Move out of its project" },
                   ...projects.projects.map(({ id, name }) => ({
                     project: id,
                     label: `“${name}”`,
@@ -2175,16 +2793,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           keys={keys}
           position={menu}
           zoom={zoom}
-          canZoom={multiple}
+          several={multiple}
+          selection={() => view(menu.id).selection.current?.() ?? ""}
+          hasMouse={() => !!view(menu.id).menu.current?.hasMouse()}
           rename={!!manager.rename}
           destinations={
             native
               ? {
                   current: native.window,
-                  groups: groups
-                    .filter((g) => g !== group && compatible(g.id))
-                    .map((g) => ({ id: g.id, label: labelOf(g).label })),
+                  groups: tabsOf(
+                    groups.filter((g) => g !== group && compatible(g.id)),
+                  ).map(({ id, label, place }) => ({
+                    id,
+                    label: fullName(label, place),
+                  })),
                   windows: native.windows.filter((w) => w !== native.window),
+                  note: moveNote(),
                 }
               : undefined
           }

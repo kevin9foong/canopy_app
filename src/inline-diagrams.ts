@@ -6,6 +6,7 @@ import {
   unknownDiagram,
   type DiagramRows,
 } from "./diagram-rows";
+import { diagramName, type ScreenText } from "./preview-text";
 
 /** Rows above and below the screen to read, so that a diagram that scrolls
  * out is still a whole one. */
@@ -21,17 +22,28 @@ const pause = 150;
  */
 const waits = [300, 1000, 3000, 10_000, 10_000, 10_000];
 
-type Drawing = { url: string; width: number; height: number; kind: string };
+type Drawing = {
+  source: string;
+  url: string;
+  width: number;
+  height: number;
+};
 
 /** The padding and the line of the box around a picture, in pixels. */
 const frame = 14;
 /** The room that the buttons take beside a picture, in pixels. */
 const besides = 140;
+/**
+ * The least scale of a drawing here. Under it nobody can make out the words,
+ * and the text says more. Preview asks for larger words, because it has the
+ * room for them: here most diagrams would then stay text.
+ */
+const smallest = 0.35;
 
 /**
  * A flowchart that runs down, made to run to the right. A pane is wide, and
  * the text of a diagram takes few rows, so a chart that runs down is often
- * too small there to read. Preview shows it as the agent wrote it.
+ * too small there to read.
  */
 export const sideways = (source: string): string | undefined => {
   const across = source.replace(
@@ -56,7 +68,13 @@ export function inlineDiagrams(
   }: {
     mac: boolean;
     replies: () => Promise<string[]>;
-    open: (source: string) => void;
+    /** Shows a diagram larger, from the drawing that is in view, or first a
+     * menu for it at a place of the window. */
+    open: (
+      source: string,
+      drawn: ScreenText["drawn"],
+      menu?: { x: number; y: number },
+    ) => void;
   },
 ) {
   let sources: string[] = [];
@@ -69,11 +87,13 @@ export function inlineDiagrams(
   /** The drawing of each source. Nothing while it is made, and null when it
    * cannot be drawn: then its text stays in view. */
   let drawings = new Map<string, Drawing[] | null | undefined>();
-  /** The diagrams that the person wants to read as text. */
-  const asText = new Set<string>();
+  /** The diagrams that the person turned to text, or to a drawing. */
+  const asText = new Map<string, boolean>();
   /** How many rows a whole diagram takes. */
   const heights = new Map<string, number>();
   const items = new Map<string, HTMLElement>();
+  /** The drawing that is in view for each source, and how wide it is. */
+  const views = new Map<string, ScreenText["drawn"]>();
   const layer = document.createElement("div");
   layer.className = "terminal-diagrams";
 
@@ -87,12 +107,12 @@ export function inlineDiagrams(
     const into = drawings;
     into.set(source, undefined);
     const make = async (text: string): Promise<Drawing> => {
-      const { svg, width, kind } = await drawMermaid(text);
+      const { svg, width } = await drawMermaid(text);
       const [, , wide, high] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? "")
         .split(/[\s,]+/)
         .map(Number);
       const height = wide > 0 && high > 0 ? (width * high) / wide : width;
-      return { url: drawingUrl(svg), width, height, kind };
+      return { source: text, url: drawingUrl(svg), width, height };
     };
     const across = sideways(source);
     void make(source)
@@ -151,9 +171,10 @@ export function inlineDiagrams(
       actions.append(button);
       return button;
     };
-    button("enlarge", () => open(source)).textContent = "Enlarge";
+    const enlarge = () => open(source, views.get(source));
+    button("enlarge", enlarge).textContent = "Enlarge";
     button("source", () => {
-      if (!asText.delete(source)) asText.add(source);
+      asText.set(source, !item.hasAttribute("data-source"));
       look();
     });
     // The keys stay with the terminal, and the program below hears nothing.
@@ -165,11 +186,17 @@ export function inlineDiagrams(
       actions.addEventListener(type, keep);
       // Without the key, a press goes on to the terminal.
       figure.addEventListener(type, (event) => {
+        // The terminal would select a word under the drawing, and show it.
+        if (event.button === 2) event.stopPropagation();
         if (event.button || !(mac ? event.metaKey : event.ctrlKey)) return;
         keep(event);
-        if (type === "click") open(source);
+        if (type === "click") enlarge();
       });
     }
+    item.addEventListener("contextmenu", (event) => {
+      keep(event);
+      open(source, views.get(source), { x: event.clientX, y: event.clientY });
+    });
     item.append(figure, actions);
     return item;
   };
@@ -187,8 +214,6 @@ export function inlineDiagrams(
     const lines = at.source.split("\n").length;
     const whole = cut ? (heights.get(at.source) ?? lines + 1) : shown;
     const above = !at.above ? 0 : at.below ? at.above : whole - shown;
-    const text = asText.has(at.source);
-    item.toggleAttribute("data-source", text);
     item.style.top = (100 * at.first) / term.rows + "%";
     item.style.height = (100 * shown) / term.rows + "%";
     item.style.left = (100 * at.indent) / term.cols + "%";
@@ -208,15 +233,17 @@ export function inlineDiagrams(
     const drawing = made.reduce((best, one) =>
       scale(one) > scale(best) ? one : best,
     );
-    // With no room beside the picture, Enlarge waits for the pointer.
-    item.toggleAttribute(
-      "data-tight",
-      (wide - drawing.width * scale(drawing)) / 2 < besides,
-    );
+    const text = asText.get(at.source) ?? scale(drawing) < smallest;
+    item.toggleAttribute("data-source", text);
+    const width = drawing.width * scale(drawing);
+    views.set(at.source, { source: drawing.source, width });
+    // With no room beside the picture, Enlarge waits for the pointer. Over the
+    // text it is the way to the picture, so it shows.
+    item.toggleAttribute("data-tight", !text && (wide - width) / 2 < besides);
     const picture = figure.firstElementChild as HTMLImageElement;
     if (picture.src !== drawing.url) {
       picture.src = drawing.url;
-      picture.alt = `${drawing.kind} diagram`;
+      picture.alt = diagramName(drawing.source);
       picture.style.maxWidth = drawing.width + "px";
     }
     const toggle = actions.lastElementChild as HTMLButtonElement;

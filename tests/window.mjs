@@ -59,7 +59,7 @@ export async function newWindow(page, origin) {
   await press("Meta+n");
   await page
     .getByRole("alert")
-    .filter({ hasText: "Could not open window" })
+    .filter({ hasText: "Could not open a new window" })
     .waitFor();
   await focused(5);
   assert.deepEqual(await names(), [

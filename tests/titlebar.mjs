@@ -55,6 +55,20 @@ export async function titlebar(page, origin) {
   await page.evaluate(() => window.canopyDesk.title(2, "vim notes.md"));
   await title.filter({ hasText: "vim notes.md" }).waitFor();
   const head = await title.boundingBox();
+  // A title that is too long ends before the room at the edge of the window,
+  // and its tooltip has the whole of it.
+  const last = {
+    x: head.x + head.width - 80,
+    y: head.y + 4,
+    width: 80,
+    height: head.height - 8,
+  };
+  const clear = await page.screenshot({ clip: last });
+  const long = "Find why the import of invoices stops ".repeat(6).trim();
+  await page.evaluate((name) => window.canopyDesk.title(2, name), long);
+  await title.filter({ hasText: long }).waitFor();
+  assert.ok(clear.equals(await page.screenshot({ clip: last })));
+  assert.equal(await title.getAttribute("title"), long);
   await page.mouse.dblclick(head.x + head.width - 60, head.y + 19);
   assert.deepEqual((await moves()).slice(3), ["drag", "zoom"]);
   await page.keyboard.press("Meta+b");
@@ -98,7 +112,8 @@ export async function titlebar(page, origin) {
   );
 
   // The footer's buttons have one look: no border, and one width for the
-  // icons, so their centres are as far apart as each other.
+  // icons, so their centres are as far apart as each other. Projects and
+  // Tasks say what they are for.
   await page.goto(origin + "/index.html?platform=mac&titlebar#overnight");
   await page.reload();
   const board = page.getByRole("button", { name: "Tasks", exact: true });
@@ -116,14 +131,28 @@ export async function titlebar(page, origin) {
   for (const button of buttons)
     assert.equal(button.border, "0px", `${button.name} has a border`);
   const icons = buttons.filter((button) => button.icon);
-  assert.equal(icons.length, 4, JSON.stringify(buttons));
-  assert.equal(new Set(icons.map((button) => button.width)).size, 1);
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Toggle sidebar" })
-      .getAttribute("title"),
-    "Show or hide sidebar (⌘B)",
+  assert.equal(icons.length, 3, JSON.stringify(buttons));
+  assert.deepEqual(
+    buttons.filter((button) => !button.icon).map((button) => button.name),
+    ["Projects", "Tasks"],
   );
+  assert.equal(new Set(icons.map((button) => button.width)).size, 1);
+  // The button says what a press does, and looks pressed while its list is
+  // open.
+  const projects = page.getByRole("button", { name: "Projects", exact: true });
+  const look = () =>
+    projects.evaluate((node) => [
+      node.title,
+      getComputedStyle(node).backgroundColor,
+    ]);
+  const [show, plain] = await look();
+  assert.equal(show, "Show projects (⌘B)");
+  await page.keyboard.press("Meta+b");
+  await page.getByRole("navigation", { name: "Terminals" }).waitFor();
+  const [hide, pressed] = await look();
+  assert.equal(hide, "Hide projects (⌘B)");
+  assert.notEqual(pressed, plain);
+  await page.keyboard.press("Meta+b");
 
   // The toolbar of the tasks page fills the top of the window, and its buttons clear
   // the window buttons.

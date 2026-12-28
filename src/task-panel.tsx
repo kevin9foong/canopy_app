@@ -1,69 +1,132 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
-import { before, clock, phaseWord, span, stateWord, type Step } from "./flow";
+import {
+  before,
+  clock,
+  holds,
+  plain,
+  reason,
+  span,
+  stateWord,
+  type Step,
+} from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
+import { Pictures } from "./picture-viewer";
+import { whyTask } from "./task-failures";
 import { Thumbnails, type TaskImages } from "./task-images";
+
+/** What a new run does, for the buttons that start one. */
+export const startsOver = (provider: string) =>
+  provider === "shell"
+    ? "Run the command again from the start"
+    : "Start over with a fresh context";
 
 export const agentName = (provider: string) =>
   ({ claude: "Claude Code", codex: "Codex" })[provider] ?? "Command";
 
 function when(attempt: AttemptV1, now: number) {
   const started = Number(attempt.started);
-  if (!attempt.finished) return `Started ${clock(started)}`;
+  if (!attempt.finished)
+    return `Started ${clock(started)} · ${span(now - started)} ago`;
   const finished = Number(attempt.finished);
   return `${span(now - finished)} ago · took ${span(finished - started)}`;
 }
 
+/** How much of a reason has room above the buttons, about four lines. */
+const ROOM = 200;
+/** A rest shorter than this is worth its line or two there. */
+const REST = 100;
+
+/** What a run left, without the words that the page already `said` about it.
+ * When those were `cut`, it goes on from there. */
 function Result({
+  title,
   attempt,
+  said = "",
+  cut,
   open,
 }: {
+  title: string;
   attempt: AttemptV1;
+  said?: string;
+  cut?: boolean;
   open: (url: string) => void;
 }) {
   const text = (name: string) =>
     attempt.outputs.find((o) => o.name === name)?.text.trim();
   const answer = text("output");
   const good = attempt.status === "done" || attempt.status === "stale";
+  const error = reason(text("error") ?? "");
+  const errors = text("stderr");
   const problems = [
     ...attempt.evidence.filter((line) =>
       good
         ? /^(Not allowed|Marked)/.test(line)
-        : !/exit=0$|^stdout comparison/.test(line),
+        : !/^stdout comparison/.test(line),
     ),
     ...attempt.checks.filter((line) => line.endsWith("· failed")),
-  ];
-  const plain = [text("error"), text("stderr"), text("stdout")].filter(Boolean);
+  ]
+    .map(reason)
+    // The code of a process adds nothing to its own words.
+    .filter((line) => line && !(/^Ended /.test(line) && (error || errors)));
+  const printed = [error, errors, text("stdout")].flatMap((part) => part || []);
+  const isNew = (part: string) => plain(part) !== said;
+  const notes = problems.filter(isNew);
+  const parts = printed
+    .filter(isNew)
+    .map((part) =>
+      cut && part.startsWith(said)
+        ? "…" + part.slice(said.length).trimStart()
+        : part,
+    );
+  const empty = !answer && !problems.length && !printed.length;
+  const nothing = attempt.status === "cancelled" ? "Stopped" : "No output";
+  if (!answer && !notes.length && !parts.length && !(empty && isNew(nothing)))
+    return null;
   return (
-    <>
-      {problems.length > 0 && (
+    <section aria-label={title}>
+      <h3>{title}</h3>
+      {notes.length > 0 && (
         <ul className="panel-notes">
-          {problems.map((line) => (
-            <li key={line}>{line}</li>
+          {notes.map((line) => (
+            <li
+              key={line}
+              className={/^Marked/.test(line) ? "panel-quiet" : undefined}
+            >
+              {line}
+            </li>
           ))}
         </ul>
       )}
       {answer && (
         <div className="panel-answer preview-body">
-          <Markdown source={answer} onLink={open} />
+          <Pictures of={answer}>
+            <Markdown source={answer} onLink={open} />
+          </Pictures>
         </div>
       )}
-      {plain.map((part, i) => (
+      {parts.map((part, i) => (
         <pre key={i}>{part}</pre>
       ))}
-      {!answer && !plain.length && !problems.length && attempt.finished && (
-        <p className="panel-quiet">No output</p>
-      )}
-    </>
+      {empty && <p className="panel-quiet">{nothing}</p>}
+    </section>
   );
 }
 
 /** One task: what it did, what it was asked, and what a person can do now. */
 export function TaskPanel({
   step,
+  move,
   all,
   now,
+  restarts,
   request,
   readImage,
   actions,
@@ -72,20 +135,26 @@ export function TaskPanel({
   close,
 }: {
   step: Step;
+  /** The buttons that change the place of the task in its chain. */
+  move?: ReactNode;
   all: Map<number, Step>;
   now: number;
+  /** It stops now, and then runs again with the last change. */
+  restarts: boolean;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
   readImage?: TaskImages["read"];
-  actions: ReactNode;
+  /** The buttons, with the one that goes on in a terminal in its place. */
+  actions: (resume: ReactNode) => ReactNode;
   /** Continue the session of this agent in a terminal. */
   resume?: (attempt: AttemptV1) => void;
   openLink: (url: string) => void;
   close: () => void;
 }) {
-  const { card, phase, line, activity } = step;
+  const { card, phase, activity } = step;
   const { draft, id } = card;
   const [loaded, setLoaded] = useState<{ id: number; history: AttemptV1[] }>();
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useState<string>();
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!request) return;
     let live = true;
@@ -93,29 +162,82 @@ export function TaskPanel({
       ({ history }) => {
         if (!live) return;
         setLoaded({ id, history });
-        setLost(false);
+        setLost(undefined);
       },
-      () => live && setLost(true),
+      (reason) => live && setLost(whyTask(reason)),
     );
     return () => {
       live = false;
     };
-  }, [request, id, activity?.attempt, activity?.status]);
+  }, [request, id, activity?.attempt, activity?.status, tries]);
+  // The button that tried again goes away, and the keyboard with it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (tries && lost === undefined && document.activeElement === document.body)
+      heading.current!.focus();
+  }, [tries, lost]);
   const history = loaded?.id === id ? loaded.history : [];
-  const [latest, ...earlier] = history;
+  const last: AttemptV1 | undefined = history[0];
+  const why = activity?.summary ?? "";
+  // A run that could not start leaves nothing. The last result is then of an
+  // older run, and does not have the reason.
+  const unstarted =
+    activity?.status === "failed" &&
+    !!last?.finished &&
+    last.id === activity.attempt &&
+    !last.outputs.some((o) => o.text.includes(why)) &&
+    !last.evidence.some((line) => line.includes(why));
+  // One that waits to run again, or just started to, has no result now. The
+  // person can come back to read how the last run went.
+  const past =
+    unstarted ||
+    ((["next", "running"].includes(phase) || activity?.status === "missed") &&
+      !!last?.finished);
+  const latest = past ? undefined : last;
+  const earlier = past ? history : history.slice(1);
+  const word = stateWord(step);
+  const because = plain(reason(why));
+  // A whole long reason above the buttons moves them away. The result has the
+  // rest of it.
+  const long = phase === "needs" && !!latest && because.length > ROOM + REST;
+  const start = long ? because.slice(0, ROOM).replace(/\s+\S*$/, "") : because;
+  const line = unstarted
+    ? `Could not start · ${because}`
+    : phase === "done"
+      ? word
+      : long
+        ? step.line.replace(because, () => start + "…")
+        : step.line;
+  const said = phase === "needs" ? start : word;
+  const hint =
+    activity?.status === "review"
+      ? "Canopy cannot know how it ended. Check the folder. Then mark the task as done, or run it again."
+      : because.startsWith("Not allowed")
+        ? "To allow it, type /permissions in Claude Code. Then run it again."
+        : phase === "running" && resume && draft.provider !== "shell"
+          ? "After a stop, you can continue in a terminal."
+          : "";
   const after = before(draft)
     .map((source) => all.get(source)?.card.draft.title)
     .filter(Boolean);
-  const session =
+  // Someone who comes back reads the prompt as the one that the agent has.
+  const missed =
+    (phase === "running" || activity?.status === "waiting") &&
     latest &&
-    latest.provider !== "shell" &&
-    latest.finished &&
-    !latest.session.startsWith("new/") &&
-    latest.session;
+    latest.id === activity?.attempt &&
+    latest.revision < card.revision;
+  const session =
+    last &&
+    last.provider !== "shell" &&
+    last.finished &&
+    !last.session.startsWith("new/") &&
+    last.session;
   return (
     <aside className="side" aria-label={draft.title}>
       <header className="side-head">
-        <h2 dir="auto">{draft.title}</h2>
+        <h2 ref={heading} dir="auto" tabIndex={-1}>
+          {draft.title}
+        </h2>
         <button className="side-close" aria-label="Close task" onClick={close}>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8M12 4l-8 8" />
@@ -123,33 +245,72 @@ export function TaskPanel({
         </button>
       </header>
       <div className="side-body">
-        <p className="panel-state" data-phase={phase} role="status">
-          <PhaseIcon phase={phase} stopped={step.stopped} />
-          <span>
-            <strong>{stateWord(step)}</strong>
-            {phase === "next" || phase === "running"
-              ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
-              : null}
-            {latest && phase !== "next" && <small>{when(latest, now)}</small>}
-          </span>
-        </p>
+        <div className="panel-top">
+          <p className="panel-state" data-phase={phase} role="status">
+            <PhaseIcon phase={phase} stopped={step.stopped} />
+            <span>
+              <strong>{word}</strong>
+              {line !== word && phase !== "running" && (
+                <span dir="auto"> · {line}</span>
+              )}
+              {latest && phase !== "next" && <small>{when(latest, now)}</small>}
+              {hint && <small>{hint}</small>}
+              {step.line === "Out of date" && (
+                <small>A task before it changed or ran again.</small>
+              )}
+              {holds(step) && (
+                <small>
+                  Later tasks wait until you run it
+                  {activity!.attempt ? " again or mark it as done" : ""}.
+                </small>
+              )}
+            </span>
+          </p>
+          {move}
+        </div>
         <div className="panel-actions">
-          {actions}
-          {session && resume && (
-            <button onClick={() => resume(latest)}>Open in terminal</button>
+          {actions(
+            session && resume && (
+              <button
+                title="Go on with the conversation of this run, in a new tab"
+                onClick={() => resume(last)}
+              >
+                Continue in terminal
+              </button>
+            ),
           )}
         </div>
-        {lost && <p role="alert">Could not load the result.</p>}
-        {latest?.finished && phase !== "next" && (
-          <section
-            aria-label={draft.provider === "shell" ? "Output" : "Result"}
-          >
-            <h3>{draft.provider === "shell" ? "Output" : "Result"}</h3>
-            <Result attempt={latest} open={openLink} />
+        {/* It changes all the time, so it is not above the buttons. */}
+        {phase === "running" && (
+          <section className="panel-now">
+            <h3>Now</h3>
+            <p dir="auto">{line}</p>
           </section>
+        )}
+        {lost !== undefined && (
+          <p role="alert" className="panel-lost">
+            {`Could not load the result. ${lost}`.trim()}
+            <button onClick={() => setTries(tries + 1)}>Try again</button>
+          </p>
+        )}
+        {latest?.finished && phase !== "next" && (
+          <Result
+            title={draft.provider === "shell" ? "Output" : "Result"}
+            attempt={latest}
+            said={said}
+            cut={long}
+            open={openLink}
+          />
         )}
         <section>
           <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
+          {missed && (
+            <p className="panel-quiet">
+              {restarts
+                ? "This run stops now. Then the task runs again with the last change."
+                : "This run started before the last change. To use the change, stop the task and run it again, or run it again when it ends."}
+            </p>
+          )}
           <pre className="panel-prompt" dir="auto">
             {draft.instruction}
           </pre>
@@ -175,10 +336,12 @@ export function TaskPanel({
           <details>
             <summary>Earlier results ({earlier.length})</summary>
             {earlier.map((attempt) => (
-              <section key={attempt.id}>
-                <h3>{when(attempt, now)}</h3>
-                <Result attempt={attempt} open={openLink} />
-              </section>
+              <Result
+                key={attempt.id}
+                title={when(attempt, now)}
+                attempt={attempt}
+                open={openLink}
+              />
             ))}
           </details>
         )}

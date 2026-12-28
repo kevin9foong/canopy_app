@@ -1,9 +1,20 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { flushSync } from "react-dom";
 import { FolderField, type ListFolders } from "./folder-field";
 import type { ProjectV1 } from "./projects";
 
-export function folderLabel(paths: string[], index: number) {
+/** The name of a folder in a list, and the folders around it that tell it from
+ * another of the same name. */
+export function folderLabel(
+  paths: string[],
+  index: number,
+): { name: string; parent?: string } {
   const parts = paths.map((path) => path.split(/[\\/]+/).filter(Boolean));
   const selected = parts[index];
   const name = selected.at(-1) ?? paths[index];
@@ -16,10 +27,10 @@ export function folderLabel(paths: string[], index: number) {
       )
     )
       return depth === 1
-        ? name
-        : name + " · " + selected.slice(-depth, -1).join("/");
+        ? { name }
+        : { name, parent: selected.slice(-depth, -1).join("/") };
   }
-  return paths[index];
+  return { name: paths[index] };
 }
 
 const lines = (text: string) =>
@@ -29,11 +40,44 @@ const lines = (text: string) =>
     .map((line) => line.trim().replace(/([^\\/:])[\\/]+$/, "$1"))
     .filter(Boolean);
 
+/** The name of a folder, or the path itself for a root such as `/`. */
+const lastPart = (path: string) =>
+  path
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .at(-1) ?? path;
+
+/** What the dialog says when a path does not start at `/`, `~` or a drive.
+ * Canopy checks the rest when it saves the project. */
+const notWhole = (paths: string[]) => {
+  const part = paths.find((p) => !/^([\\/]|~([\\/]|$)|[a-z]:[\\/])/i.test(p));
+  return part ? `Use the full path of “${part}”, such as ~/code/app.` : "";
+};
+
+/** Gives `target` the keyboard when a change ends and its dialog is still
+ * open: the change failed, and `target` is where the person puts it right. */
+function useFocusAfter(busy: boolean, target: RefObject<HTMLElement | null>) {
+  const ran = useRef(busy);
+  useEffect(() => {
+    if (ran.current && !busy) target.current?.focus();
+    ran.current = busy;
+  }, [busy]);
+}
+
+/** The reasons of the runtime that are about the name. Each other reason that a
+ * person can put right is about a folder. */
+const aboutName = /^(a project named|(enter a )?project name) /i;
+
+/** What a person typed in the dialog of a project and did not save. */
+export type ProjectDraft = { name: string; folders: string[]; typed: string };
+
 /** Asks for the name and folders of a project: a new one, or `project`. */
 export function ProjectDialog({
   project,
+  draft,
   busy,
   error,
+  clear,
   choose,
   listFolders,
   close,
@@ -42,34 +86,62 @@ export function ProjectDialog({
 }: {
   // The project as it was when the dialog opened.
   project?: ProjectV1;
+  // What was typed the last time and not saved.
+  draft?: ProjectDraft;
   busy: boolean;
   error: string;
+  /** The person changes the text that the error is about. */
+  clear: () => void;
   choose?: () => Promise<string[]>;
   listFolders?: ListFolders;
-  close: () => void;
+  /** Escape hands over what was typed, and Cancel drops it. */
+  close: (draft?: ProjectDraft) => void;
   save: (name: string, folders: string[]) => void;
-  remove: () => void;
+  remove: (draft?: ProjectDraft) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const [folders, setFolders] = useState(project?.folders ?? []);
+  const [folders, setFolders] = useState(
+    draft?.folders ?? project?.folders ?? [],
+  );
   // A path that the person types, until Enter or a save takes it.
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(draft?.typed ?? "");
   const [picking, setPicking] = useState(false);
   const [failure, setFailure] = useState("");
   const waiting = busy || picking;
+  /** What is typed, when it differs from what is saved. */
+  const unsaved = (): ProjectDraft | undefined => {
+    const name = nameField.current!.value;
+    const same =
+      name === (project?.name ?? "") &&
+      !typed &&
+      folders.join("\n") === (project?.folders ?? []).join("\n");
+    return same ? undefined : { name, folders, typed };
+  };
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
+    // A project with no folder needs one before it is of use.
+    if (project && !project.folders.length) field.current!.focus();
     return () => element.close();
   }, []);
+  useFocusAfter(busy, aboutName.test(error) ? nameField : field);
   const list = useRef<HTMLUListElement>(null);
+  /** Adds folders to the list, or says which one it cannot take. */
   const add = (paths: string[]) => {
+    const wrong = notWhole(paths);
+    setFailure(wrong);
+    if (wrong) return false;
     flushSync(() =>
       setFolders((listed) => [...new Set([...listed, ...paths])]),
     );
+    // The first folder names a project that has no name.
+    if (paths.length && !nameField.current!.value.trim())
+      nameField.current!.value = lastPart(paths[0]);
     // A long list scrolls to what was added.
     list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    return true;
   };
   const pick = async () => {
     setPicking(true);
@@ -87,42 +159,59 @@ export function ProjectDialog({
     <dialog
       className="pane-confirm project-dialog"
       aria-labelledby="project-title"
+      aria-describedby={draft && "project-draft"}
       ref={dialog}
       onCancel={(event) => {
         event.preventDefault();
-        if (!waiting) close();
+        if (!waiting) close(unsaved());
       }}
     >
       <form
+        onInput={() => {
+          setFailure("");
+          clear();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
-          const values = new FormData(event.currentTarget);
-          setFailure("");
-          save(String(values.get("name")).trim(), [
-            ...new Set([...folders, ...lines(typed)]),
-          ]);
+          const paths = [...new Set([...folders, ...lines(typed)])];
+          // The name comes first, so a person can paste the folder there.
+          const [path] = lines(nameField.current!.value);
+          if (path && !paths.length && !notWhole([path])) {
+            paths.push(path);
+            setTyped(path);
+            nameField.current!.value = lastPart(path);
+          }
+          const name =
+            nameField.current!.value.trim() || lastPart(paths[0] ?? "");
+          if (!name) {
+            setFailure("Type a name or add a folder.");
+            return nameField.current!.focus();
+          }
+          const wrong = notWhole(lines(typed));
+          setFailure(wrong);
+          if (wrong) return field.current!.focus();
+          save(name, paths);
         }}
       >
         <h2 id="project-title" className="dialog-title">
           {project ? "Edit project" : "New project"}
         </h2>
+        {draft && (
+          <p id="project-draft">Not saved yet. Cancel discards the changes.</p>
+        )}
         <label htmlFor="project-name">Name</label>
         <input
           id="project-name"
-          name="name"
-          required
+          ref={nameField}
+          placeholder="Leave empty to use the folder name"
           readOnly={busy}
-          defaultValue={project?.name}
+          defaultValue={draft?.name ?? project?.name}
         />
         <label htmlFor="project-folders">Folders</label>
         {folders.length > 0 && (
           <ul className="project-folders" ref={list}>
             {folders.map((path) => {
-              const name =
-                path
-                  .split(/[\\/]+/)
-                  .filter(Boolean)
-                  .at(-1) ?? path;
+              const name = lastPart(path);
               const parent = path.slice(0, path.lastIndexOf(name));
               return (
                 <li key={path} title={path}>
@@ -169,8 +258,7 @@ export function ProjectDialog({
               // With no path to add, Enter saves, as in the name.
               if (busy || !typed.trim()) return;
               event.preventDefault();
-              add(lines(typed));
-              setTyped("");
+              if (add(lines(typed))) setTyped("");
             }}
             onPaste={(event) => {
               // A list of paths goes in at once. A field of one line would
@@ -198,12 +286,12 @@ export function ProjectDialog({
               type="button"
               className="plain delete-project"
               disabled={waiting}
-              onClick={remove}
+              onClick={() => remove(unsaved())}
             >
               Delete project…
             </button>
           )}
-          <button type="button" disabled={waiting} onClick={close}>
+          <button type="button" disabled={waiting} onClick={() => close()}>
             Cancel
           </button>
           <button type="submit" disabled={waiting}>
@@ -238,6 +326,7 @@ export function DeleteProject({
     answer.current!.focus();
     return () => element.close();
   }, []);
+  useFocusAfter(busy, answer);
   return (
     <dialog
       className="pane-confirm"
@@ -253,8 +342,8 @@ export function DeleteProject({
         Delete “{name}”?
       </h2>
       <p id="delete-note">
-        Its terminals keep running and move to Scratch. The folders and their
-        files stay on your computer.
+        Its terminals keep running, with no project. The folders and their files
+        stay on your computer.
       </p>
       {error && <p role="alert">{error}</p>}
       <div>

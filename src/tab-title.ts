@@ -40,3 +40,28 @@ export function tabLabel(
   if (cwd) return { label: lastSegment(cwd), detail: cwd };
   return { label: fallback };
 }
+
+/** What tells tabs of one name apart: for each tab, the part of its folder
+ * that the other tabs of its name do not have. A tab whose name says enough,
+ * or whose folder is the same as theirs, gets nothing. */
+export function tellApart(tabs: { label: string; folder?: string }[]) {
+  const parts = (path = "") =>
+    path
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .reverse();
+  return tabs.map(({ label, folder }) => {
+    if (!folder) return;
+    const own = parts(folder);
+    let rivals = tabs
+      .filter((tab) => tab.label === label && tab.folder)
+      .map((tab) => parts(tab.folder))
+      .filter((other) => other.join("/") !== own.join("/"));
+    // From the folder up, until no other tab has the same parts.
+    for (let depth = 0; rivals.length; depth++) {
+      if (depth === own.length) return folder;
+      rivals = rivals.filter((other) => other[depth] === own[depth]);
+      if (!rivals.length) return own[depth];
+    }
+  });
+}

@@ -7,7 +7,7 @@ export const imageLimits = { count: 24, bytes: 96 * 1024 * 1024 };
  * Reads the images that a document names. It gives nothing for an address
  * that is not an image file the document may show. Each file is read one
  * time, and one at a time, so that the sum of their sizes is known before
- * the next read starts. A read past a limit fails.
+ * the next read starts. A read past a limit fails, and says why.
  */
 export function imageLoader(
   document: string | undefined,
@@ -21,9 +21,15 @@ export function imageLoader(
     const path = fileBeside(document, href);
     if (!path || fileKind(path) !== "image") return;
     if (!images.has(path)) {
-      if (images.size >= limits.count) return;
+      if (images.size >= limits.count)
+        return Promise.reject(
+          Error(`Preview shows the first ${limits.count} images of a document`),
+        );
       const next = last.then(async () => {
-        if (bytes >= limits.bytes) throw Error("too many images");
+        if (bytes >= limits.bytes)
+          throw Error(
+            `The images before it hold more than ${limits.bytes / 1024 / 1024} MB`,
+          );
         const data = await read(path);
         bytes += data.byteLength;
         return new Blob([data], { type: imageType(path) });

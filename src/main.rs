@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[cfg(target_os = "macos")]
 mod agents;
+#[cfg(target_os = "macos")]
+mod badge;
 mod board;
 mod catalog;
 #[cfg(target_os = "macos")]
@@ -15,6 +17,7 @@ mod launch;
 mod layout;
 mod links;
 mod managed;
+mod menu;
 #[cfg(target_os = "macos")]
 mod model_limits;
 mod picker;
@@ -22,7 +25,6 @@ mod power;
 mod progress;
 mod projects;
 mod queue;
-mod quit;
 mod recovery;
 mod run_control;
 mod saved_queue;
@@ -92,7 +94,8 @@ async fn progress_action(
     })
     .await
     .map_err(|_| "Progress unavailable".to_owned())?
-    .map_err(|e| e.to_string())
+    // With the reason, such as a database that is locked.
+    .map_err(|e| format!("{e:#}"))
 }
 #[tauri::command]
 async fn queue_action(
@@ -118,7 +121,8 @@ async fn board_action(
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
         let runner = window.state::<queue::Runner>();
-        runner.board(&path, action).map_err(|e| e.to_string())
+        // With the reason, as for the queue.
+        runner.board(&path, action).map_err(|e| format!("{e:#}"))
     })
     .await
     .map_err(|_| "Board unavailable".to_owned())?
@@ -149,6 +153,26 @@ async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<boo
         .state::<Registry>()
         .busy(owner, &ids)
         .map_err(|e| e.to_string())
+}
+
+/// True when Quit would end a shell that is busy or a task, in any window. A
+/// window that cannot be read counts as busy.
+fn quit_ends_work(app: &tauri::AppHandle) -> bool {
+    let registry = app.state::<Registry>();
+    app.state::<queue::Runner>().active()
+        || registry.windows().into_iter().any(|window| {
+            registry.list(window).map_or(true, |state| {
+                let ids: Vec<u32> = state.sessions.iter().map(|session| session.id).collect();
+                registry.busy(window, &ids).unwrap_or(true)
+            })
+        })
+}
+
+/// The Quit button of a window asks the person when this is true.
+#[tauri::command]
+async fn quit_asks(window: tauri::WebviewWindow) -> Result<bool, String> {
+    authorize(&window)?;
+    Ok(quit_ends_work(window.app_handle()))
 }
 
 #[tauri::command]
@@ -611,103 +635,140 @@ async fn create_session(window: tauri::WebviewWindow) -> Result<CatalogV1, Strin
     .await
     .map(Into::into)
 }
-/// Let the page of this window ask the person before Quit.
+/// Tell the page of this window which items of the menu bar are chosen.
 #[tauri::command]
-fn watch_quit(window: tauri::WebviewWindow, sink: tauri::ipc::Channel<bool>) -> Result<(), String> {
+fn watch_menu(
+    window: tauri::WebviewWindow,
+    sink: tauri::ipc::Channel<String>,
+) -> Result<(), String> {
     let owner = authorize(&window)?;
-    window.state::<quit::Quits>().watch(owner, sink);
+    window.state::<menu::Pages>().watch(owner, sink);
     Ok(())
 }
 
-/// Quit in the menu bar. When no shell runs a program and the queue runs
-/// no task, there is nothing to lose, so Canopy quits. Otherwise the window
-/// in use asks the person, and with no window open, the windows come back
-/// and the first one asks. A window that cannot be read counts as busy.
+/// Give an item of the menu bar to the window in use. With no window open,
+/// the windows come back and the first one gets it. True when one can.
 #[cfg(target_os = "macos")]
-fn quit_asked(app: &tauri::AppHandle) {
-    let registry = app.state::<Registry>();
-    let running = app.state::<queue::Runner>().active()
-        || registry.windows().into_iter().any(|window| {
-            registry.list(window).map_or(true, |state| {
-                let ids: Vec<u32> = state.sessions.iter().map(|session| session.id).collect();
-                registry.busy(window, &ids).unwrap_or(true)
-            })
-        });
+fn tell_page(app: &tauri::AppHandle, item: &str) -> bool {
     let mut windows: Vec<_> = app.webview_windows().into_values().collect();
     windows.sort_by_key(|window| !window.is_focused().unwrap_or(false));
     let ids = windows
         .iter()
         .filter_map(|window| window_id(window.label()).ok());
-    let asked = running && {
-        match app.state::<quit::Quits>().ask(ids) {
-            Some(id) => {
-                let label = if id == 1 {
-                    "main".to_owned()
-                } else {
-                    format!("pane-{id}")
-                };
-                if let Some(window) = app.get_webview_window(&label) {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-                true
+    match app.state::<menu::Pages>().tell(ids, item) {
+        Some(id) => {
+            let label = if id == 1 {
+                "main".to_owned()
+            } else {
+                format!("pane-{id}")
+            };
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
             }
-            None => show(app).is_ok(),
+            true
         }
-    };
-    if !asked && quit::may_end(|| save_workspace(app).is_ok(), || show(app).is_ok()) {
+        None => show(app).is_ok(),
+    }
+}
+
+/// Quit in the menu bar. When no shell runs a program and the queue runs
+/// no task, there is nothing to lose, so Canopy quits. Otherwise the window
+/// in use asks the person, and with no window open, the windows come back
+/// and the first one asks.
+#[cfg(target_os = "macos")]
+fn quit_asked(app: &tauri::AppHandle) {
+    let running = quit_ends_work(app);
+    let asked = running && tell_page(app, "quit");
+    if !asked && menu::may_end(|| save_workspace(app).is_ok(), || show(app).is_ok()) {
         app.exit(0);
     }
 }
 
-/// The menu bar of macOS as Tauri makes it, with a Quit that asks first.
+/// The guide, for the Help menu.
+#[cfg(target_os = "macos")]
+const GUIDE: &str = "https://github.com/kevin9foong/canopy_app/blob/main/GUIDE.md";
+
+/// The menu bar of macOS as Tauri makes it, with a Quit that asks first and
+/// with the main actions of Canopy.
+///
+/// An item with a key has the name and the key of a command in
+/// src/commands.ts, and a test there compares them. The page takes the key
+/// first, so the item hears only a key that the page left.
 #[cfg(target_os = "macos")]
 fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
+    let item =
+        |id: &str, label: &str, key: Option<&str>| MenuItem::with_id(app, id, label, true, key);
+    let line = || PredefinedMenuItem::separator(app);
     // The first menu is the one with the name of the app, and Quit is its
     // last item.
     if let Some(MenuItemKind::Submenu(own)) = menu.items()?.into_iter().next() {
         if let Some(MenuItemKind::Predefined(quit)) = own.items()?.into_iter().last() {
             own.remove(&quit)?;
         }
-        own.append(&MenuItem::with_id(
-            app,
-            "quit",
-            "Quit Canopy",
-            true,
-            Some("Cmd+Q"),
-        )?)?;
+        own.append(&item("quit", "Quit Canopy", Some("Cmd+Q"))?)?;
+        // Settings comes after About, as in other apps.
+        let settings = item("settings.open", "Settings…", Some("Cmd+Comma"))?;
+        own.insert_items(&[&settings, &line()?], 2)?;
     }
-    // File has one item: Close Window, with the key that closes a pane
-    // here. The window takes the key that a browser gives it. Command+W
-    // stays in the Window menu, for a window with no terminal.
-    for item in menu.items()? {
-        let MenuItemKind::Submenu(file) = item else {
+    for entry in menu.items()? {
+        let MenuItemKind::Submenu(group) = entry else {
             continue;
         };
-        if file.text()? != "File" {
-            continue;
-        }
-        for old in file.items()? {
-            if let MenuItemKind::Predefined(old) = old {
-                file.remove(&old)?;
+        if group.id() == HELP_SUBMENU_ID {
+            group.append_items(&[
+                &item("help.shortcuts", "Keyboard Shortcuts", Some("Cmd+Slash"))?,
+                &item("guide", "Canopy Guide", None)?,
+            ])?;
+        } else if group.text()? == "View" {
+            // The keys of the prompts stay out of the menu bar: in a field
+            // of text they move the cursor.
+            group.insert_items(
+                &[
+                    &item("board.open", "Tasks", Some("Cmd+Shift+B"))?,
+                    &item("tabs.focus", "Find a Tab by Name", Some("Cmd+Shift+S"))?,
+                    &line()?,
+                    &item(
+                        "terminal.preview",
+                        "Preview Output or Reply",
+                        Some("Cmd+Shift+R"),
+                    )?,
+                    &item("terminal.prompt-previous", "Previous Prompt", None)?,
+                    &item("terminal.prompt-next", "Next Prompt", None)?,
+                    &line()?,
+                ],
+                0,
+            )?;
+        } else if group.text()? == "File" {
+            // Close Window comes with the key that closes a pane here. The
+            // window takes the key that a browser gives it. Command+W stays
+            // in the Window menu, for a window with no terminal.
+            for old in group.items()? {
+                if let MenuItemKind::Predefined(old) = old {
+                    group.remove(&old)?;
+                }
             }
+            group.append_items(&[
+                &item("terminal.new", "New Tab", Some("Cmd+T"))?,
+                &item("window.new", "New Window", Some("Cmd+N"))?,
+                &item("project.new", "New Project…", Some("Cmd+Shift+O"))?,
+                &line()?,
+                &item("pane.split-right", "Split Right", Some("Cmd+D"))?,
+                &item("pane.split-down", "Split Down", Some("Cmd+Shift+D"))?,
+                &line()?,
+                &item("group.reopen", "Reopen Closed Tab", Some("Cmd+Shift+T"))?,
+                &item("group.close", "Close Tab", Some("Cmd+Alt+W"))?,
+                &item("close-window", "Close Window", Some("Cmd+Shift+W"))?,
+            ])?;
         }
-        file.append(&MenuItem::with_id(
-            app,
-            "close-window",
-            "Close Window",
-            true,
-            Some("Cmd+Shift+W"),
-        )?)?;
     }
     app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        if event.id() == "quit" {
-            quit_asked(app);
-        } else if event.id() == "close-window" {
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "quit" => quit_asked(app),
+        "close-window" => {
             let focused = app
                 .webview_windows()
                 .into_values()
@@ -715,6 +776,12 @@ fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
             if let Some(window) = focused {
                 let _ = window.close();
             }
+        }
+        "guide" => {
+            tauri::async_runtime::spawn_blocking(|| links::open(GUIDE));
+        }
+        item => {
+            tell_page(app, item);
         }
     });
     Ok(())
@@ -956,7 +1023,7 @@ fn run() -> anyhow::Result<()> {
     tauri::Builder::default()
         .manage(queue::Runner::default())
         .manage(drops::Drops::default())
-        .manage(quit::Quits::<tauri::ipc::Channel<bool>>::default())
+        .manage(menu::Pages::<tauri::ipc::Channel<String>>::default())
         .manage(profile)
         .manage(lock)
         .manage(registry)
@@ -966,7 +1033,8 @@ fn run() -> anyhow::Result<()> {
             session_terminal,
             wait_output,
             watch_drops,
-            watch_quit,
+            watch_menu,
+            quit_asks,
             window_state,
             pane_ready,
             pane_action,
@@ -1024,11 +1092,24 @@ fn run() -> anyhow::Result<()> {
                 observe_fixture(app.handle().clone());
             }
             let handle = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            let (mut badge, mut looks) = (badge::Badge::default(), 0u8);
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_millis(100));
                 handle
                     .state::<Recovery>()
                     .flush(&handle.state::<Registry>(), false);
+                #[cfg(target_os = "macos")]
+                {
+                    looks = (looks + 1) % 10;
+                    // The icon belongs to the app, and any window can reach it.
+                    if let (0, Some(window)) = (looks, handle.webview_windows().values().next()) {
+                        if let Some(count) = badge.look(handle.state::<Registry>().waiting()) {
+                            let count = (count > 0).then_some(count as i64);
+                            let _ = window.set_badge_count(count);
+                        }
+                    }
+                }
                 if fs::remove_file(&wake).is_ok() {
                     if let Err(e) = show(&handle) {
                         eprintln!("reopen failed: {e}")
@@ -1068,7 +1149,7 @@ fn run() -> anyhow::Result<()> {
                         .retain(|_, owner| *owner != id);
                     _app.state::<Registry>().destroyed(id);
                     _app.state::<drops::Drops>().forget(id);
-                    _app.state::<quit::Quits>().forget(id);
+                    _app.state::<menu::Pages>().forget(id);
                     _app.state::<Recovery>().changed();
                     #[cfg(debug_assertions)]
                     notify("destroyed");

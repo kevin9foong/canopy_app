@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 // The tasks page of the real app: a chain of commands that a person builds,
 // runs, repairs and stops, and what is left after a crash.
@@ -122,7 +123,7 @@ async function exercise(root, scale) {
   async function quit() {
     await page.keyboard.press("Control+Shift+b");
     await tasks().waitFor({ state: "hidden" });
-    await button("Quit").click();
+    await quitCanopy(page);
     await until("Quit cleanup", () => app.exitCode !== null);
     assert.equal(app.exitCode, 0);
     await shutdown();
@@ -167,7 +168,11 @@ async function exercise(root, scale) {
 
     // A failure holds the chain, and says so. A retry lets it go on, and
     // does not repeat what is done.
-    await button("Run 3 tasks").click();
+    // The panel of the last task has the same button for its chain.
+    await tasks()
+      .getByRole("banner")
+      .getByRole("button", { name: "Run 3 tasks", exact: true })
+      .click();
     await status(1, "done");
     await status(2, "failed");
     await status(3, "queued");
@@ -198,7 +203,7 @@ async function exercise(root, scale) {
     const pid = Number(await until("process", () => lines()[3]));
     assert(alive(pid));
     await after("Wait");
-    await write("Last", "echo last>>log.txt", "Add and run");
+    await write("Last", "echo last>>log.txt", "Add to run");
     await status(5, "queued");
     execFileSync(
       "pwsh.exe",
@@ -216,6 +221,7 @@ async function exercise(root, scale) {
 
     // Stop ends the process and the wait, and the page stays usable.
     await button("Stop all").click();
+    await button("Stop 1, don’t run 1").click();
     await until("process stopped", () => !alive(pid));
     await status(4, "cancelled");
     assert.equal(lines().length, 4);
@@ -224,7 +230,7 @@ async function exercise(root, scale) {
     // does not lose what they typed.
     await open(4);
     await panel("Wait")
-      .getByRole("button", { name: "Run", exact: true })
+      .getByRole("button", { name: "Run this task", exact: true })
       .click();
     await status(4, "running");
     const next = Number(await until("second process", () => lines()[4]));
@@ -241,6 +247,9 @@ async function exercise(root, scale) {
     await launch();
     await status(4, "review");
     await status(5, "idle");
+    // The page opens at the task that needs a person.
+    await panel("Wait").waitFor();
+    await list();
     await button("Continue").click();
     assert.equal(
       await panel("New task")
@@ -249,6 +258,7 @@ async function exercise(root, scale) {
       note,
     );
     await button("Cancel").click();
+    await button("Discard").click();
     await capture("after-crash");
     await open(4);
     await panel("Wait").getByRole("button", { name: "Run again" }).click();

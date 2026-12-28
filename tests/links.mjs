@@ -38,6 +38,11 @@ export async function links(page, origin) {
       .locator(".xterm-rows")
       .filter({ hasText: "example.com" })
       .waitFor();
+    // On a Mac, a click with Control also asks for the pane menu, which can
+    // cover the link in a low window. This is about the link alone.
+    await page.evaluate(() =>
+      addEventListener("contextmenu", (event) => event.stopPropagation(), true),
+    );
     const { x, y } = await centre();
     await page.mouse.move(x - 4, y);
     await page.mouse.move(x, y);

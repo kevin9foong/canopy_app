@@ -1,6 +1,13 @@
 import { expect, test, vi } from "vitest";
-import type { DraftV1 } from "./board-api";
-import { draftFrom, nameOf } from "./task-editor";
+import type { CardV1, DraftV1 } from "./board-api";
+import {
+  agentAfter,
+  draftFrom,
+  isFromPrompt,
+  isSaved,
+  nameFrom,
+  nameOf,
+} from "./task-editor";
 
 vi.stubGlobal("document", {
   documentElement: { dataset: { platform: "mac" } },
@@ -17,7 +24,37 @@ const form = {
 
 test("a task takes its name from the first line of the prompt", () => {
   expect(draftFrom(form, "Canopy").title).toBe("Fix the login test");
-  expect(nameOf("x".repeat(80))).toHaveLength(60);
+  expect(nameOf("x".repeat(200))).toHaveLength(120);
+  const goal =
+    "Fix the export of the reports page so that it keeps the filters, for ";
+  expect(nameOf(goal + "CSV")).not.toBe(nameOf(goal + "XLSX"));
+});
+
+test("a shorter name of an earlier version is still from the prompt", () => {
+  const instruction = "x".repeat(200);
+  const saved = { ...draftFrom({ ...form, instruction }, "Canopy") };
+  expect(isFromPrompt(saved)).toBe(true);
+  expect(isFromPrompt({ ...saved, title: "x".repeat(59) + "…" })).toBe(true);
+  expect(isFromPrompt({ ...saved, title: "Tidy up" })).toBe(false);
+});
+
+test("a task after a command starts with the last agent", () => {
+  const card = (id: number, provider: string, after: number[] = []) =>
+    ({
+      id,
+      draft: draftFrom({ ...form, provider, after }, "Canopy"),
+    }) as CardV1;
+  const agents = ["claude", "codex", "shell"];
+  const chain = [card(1, "codex"), card(2, "shell", [1]), card(3, "claude")];
+  expect(agentAfter(1, chain, agents)).toBe("codex");
+  expect(agentAfter(2, chain, agents)).toBe("codex");
+  // With no agent in the chain, the last one of the project.
+  const alone = [card(1, "codex"), card(2, "codex"), card(3, "shell")];
+  expect(agentAfter(3, alone, agents)).toBe("codex");
+  expect(agentAfter(3, [alone[2]], agents)).toBe("claude");
+  // Windows without the local Codex runs only commands.
+  expect(agentAfter(2, chain, ["shell"])).toBe("shell");
+  expect(agentAfter(undefined, chain, agents)).toBe("claude");
 });
 
 test("an agent and a command keep the images", () => {
@@ -30,7 +67,10 @@ test("the name of a command has the number of an image, not its path", () => {
   const images = [{ number: 2, path: "/my profile/2.png" }];
   const instruction = "open /my\\ profile/2.png";
   const command = { ...form, instruction, images, provider: "shell" };
-  expect(draftFrom(command, "Canopy").title).toBe("open [Image #2]");
+  const draft = draftFrom(command, "Canopy");
+  expect(draft.title).toBe("open [Image #2]");
+  // So the form still knows this name as one that nobody typed.
+  expect(nameFrom(draft)).toBe(draft.title);
 });
 
 test("saving an old task keeps its inputs and gives it a fresh session", () => {
@@ -55,4 +95,14 @@ test("saving an old task keeps its inputs and gives it a fresh session", () => {
   expect(agent.timeoutSeconds).toBe(14400);
   const command = draftFrom({ ...form, provider: "shell" }, "Canopy", old);
   expect(command).toMatchObject({ checks: old.checks, inputs: [], retries: 2 });
+});
+
+test("a form knows whether it has what is saved", () => {
+  const saved = draftFrom({ ...form, images: [] }, "Canopy");
+  const again = draftFrom({ ...form, images: [] }, "Canopy", saved);
+  expect(isSaved(again, saved)).toBe(true);
+  expect(isSaved(again, { ...saved, images: undefined })).toBe(true);
+  expect(isSaved({ ...again, title: "Another name" }, saved)).toBe(false);
+  // The rules of a task from an earlier version change with a save.
+  expect(isSaved(again, { ...saved, mode: "resume" })).toBe(false);
 });

@@ -61,6 +61,21 @@ export async function dialogs(page, origin) {
     }
     seen.push(first[0]);
   }
+  // Quit can ask over the page of tasks. The keys answer the question, not the
+  // page behind it.
+  const tasks = page.getByRole("dialog", { name: "Tasks" });
+  const question = page.getByRole("dialog", { name: "Quit Canopy?" });
+  await page.keyboard.press("Meta+Shift+b");
+  await tasks.locator('[data-task="1"]').waitFor();
+  for (const key of ["Escape", "Meta+w"]) {
+    await page.evaluate(() => window.agents.menu("quit"));
+    await question.waitFor();
+    await page.keyboard.press(key);
+    await question.waitFor({ state: "detached" });
+    assert(await tasks.isVisible(), key);
+  }
+  await page.keyboard.press("Escape");
+  await tasks.waitFor({ state: "hidden" });
   // The palettes differ in colour only.
   assert.notEqual(seen[0].title, seen[1].title);
   await page.evaluate(() => localStorage.removeItem("canopy.settings.v1"));

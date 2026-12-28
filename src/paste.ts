@@ -7,6 +7,13 @@
 export const pasteable = (text: string) =>
   text.replace(/[^\P{Cc}\t\n\r]/gu, " ");
 
+/** The text of a paste, when a program that did not ask for bracketed paste
+ * would take it as several lines that a person typed, with Enter after each. */
+export function pastedLines(text: string, bracketed: boolean) {
+  const whole = text.replace(/^[\r\n]+|\s+$/g, "");
+  return !bracketed && /[\r\n]/.test(whole) ? whole : undefined;
+}
+
 type Read = {
   resolve(text: string): void;
   reject(error: unknown): void;

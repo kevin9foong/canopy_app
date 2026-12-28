@@ -10,6 +10,10 @@ export function currentPlatform(): Platform {
   return document.documentElement.dataset.platform === "mac" ? "mac" : "other";
 }
 
+/** The press that opens a link of the output. */
+export const linkKey = (platform: Platform) =>
+  (platform === "mac" ? "⌘" : "Ctrl") + "-click";
+
 type Spec = {
   label: string;
   group: "Workspace" | "Panes" | "Terminal";
@@ -78,6 +82,12 @@ const specs = {
     mac: ["Cmd+Shift+BracketRight"],
     shared: ["Ctrl+PageDown", "Ctrl+Tab"],
   },
+  "pane.attention": {
+    label: "Next agent or task that waits or is done",
+    group: "Workspace",
+    mac: ["Cmd+Shift+U"],
+    other: ["Ctrl+Shift+U"],
+  },
   "group.move-up": {
     label: "Move tab back",
     group: "Workspace",
@@ -101,13 +111,19 @@ const specs = {
     group: "Workspace",
     mac: ["Cmd+Digit9"],
   },
+  "project.new": {
+    label: "New project",
+    group: "Workspace",
+    mac: ["Cmd+Shift+O"],
+    other: ["Ctrl+Shift+O"],
+  },
   "sidebar.toggle": {
-    label: "Show or hide sidebar",
+    label: "Show or hide projects",
     group: "Workspace",
     mac: ["Cmd+B"],
   },
   "tabs.focus": {
-    label: "Go to the list of tabs",
+    label: "Find a tab by name",
     group: "Workspace",
     mac: ["Cmd+Shift+S"],
     shared: ["Ctrl+Shift+S"],
@@ -115,7 +131,7 @@ const specs = {
   // macOS quits from the menu bar or with Command+Q, and shows no Quit
   // button to focus.
   "app.quit": {
-    label: "Focus Quit",
+    label: "Go to Quit",
     group: "Workspace",
     other: ["Ctrl+Shift+Q"],
   },
@@ -198,19 +214,19 @@ const specs = {
     mac: ["Cmd+Shift+G"],
   },
   "terminal.preview": {
-    label: "Preview output",
+    label: "Preview output or reply",
     group: "Terminal",
     mac: ["Cmd+Shift+R"],
     shared: ["Ctrl+Shift+R"],
   },
   "terminal.prompt-previous": {
-    label: "Previous marked prompt",
+    label: "Previous prompt",
     group: "Terminal",
     mac: ["Cmd+ArrowUp"],
     shared: ["Ctrl+Shift+ArrowUp"],
   },
   "terminal.prompt-next": {
-    label: "Next marked prompt",
+    label: "Next prompt",
     group: "Terminal",
     mac: ["Cmd+ArrowDown"],
     shared: ["Ctrl+Shift+ArrowDown"],
@@ -341,7 +357,7 @@ const keypad: Record<string, readonly string[]> = {
   NumpadSubtract: ["-"],
 };
 
-function pressed(chord: string, event: KeyEvent) {
+export function pressed(chord: string, event: KeyEvent) {
   const parts = chord.split("+");
   const key = parts.pop()!;
   if (
@@ -398,6 +414,25 @@ export function matchCommand(
       bindings(id, platform, keys).some((chord) => pressed(chord, event)),
     )
   );
+}
+
+/** A press of the first key of a command on macOS. An item of the menu bar
+ * makes it, so that the item does what the key does. */
+export function pressOf(id: CommandId): KeyboardEvent | undefined {
+  const parts = commands[id]?.mac?.[0].split("+");
+  const key = parts?.pop();
+  if (!parts || !key) return;
+  const letter = key.length === 1;
+  return new KeyboardEvent("keydown", {
+    key: letter ? key : "",
+    code: letter ? "Key" + key : key,
+    metaKey: parts.includes("Cmd"),
+    ctrlKey: parts.includes("Ctrl"),
+    altKey: parts.includes("Alt"),
+    shiftKey: parts.includes("Shift"),
+    bubbles: true,
+    cancelable: true,
+  });
 }
 
 const glyphs: Record<string, string> = {

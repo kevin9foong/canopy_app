@@ -1,4 +1,6 @@
+/// <reference types="vite/client" />
 import { expect, test } from "vitest";
+import menuBar from "./main.rs?raw";
 import {
   ariaShortcut,
   bindings,
@@ -99,6 +101,7 @@ test("macOS adds the Cmd shortcuts people know from other terminals", () => {
     ["Cmd+Shift+S", "tabs.focus"],
     ["Cmd+Shift+B", "board.open"],
     ["Cmd+Slash", "help.shortcuts"],
+    ["Cmd+Shift+O", "project.new"],
   ];
   for (const [chord, id] of mac) {
     expect(match(chord, "mac"), chord).toBe(id);
@@ -322,6 +325,10 @@ test("nothing matches while an input method is composing", () => {
   ).toBeUndefined();
 });
 
+test("the key that goes on to the tasks says so in the list", () => {
+  expect(commands["pane.attention"].label).toMatch(/agent or task/);
+});
+
 test("labels read the way each platform writes shortcuts", () => {
   const label = (id: CommandId, platform: Platform) =>
     shortcutLabel(id, platform, defaults);
@@ -380,4 +387,37 @@ test("Command+Shift+T reopens a closed tab on macOS, and Command+T still opens a
   // reopen a tab from the menu of a tab.
   expect(match("Ctrl+Shift+T", "other")).toBe("terminal.new");
   expect(shortcutLabel("group.reopen", "other", defaults)).toBe("");
+});
+
+test("each item of the macOS menu bar has the key of its command", () => {
+  const items = [
+    ...menuBar.matchAll(
+      /item\(\s*"([\w.-]+)",\s*"[^"]+",\s*Some\("([^"]+)"\)/g,
+    ),
+  ].flatMap(([, id, key]) => (id in commands ? [[id, key]] : []));
+  expect(items.map(([id]) => id).sort()).toEqual([
+    "board.open",
+    "group.close",
+    "group.reopen",
+    "help.shortcuts",
+    "pane.split-down",
+    "pane.split-right",
+    "project.new",
+    "settings.open",
+    "tabs.focus",
+    "terminal.new",
+    "terminal.preview",
+    "window.new",
+  ]);
+  for (const [id, key] of items)
+    expect(commands[id as CommandId].mac?.[0], id).toBe(key);
+});
+
+test("each item of the macOS menu bar names a command that has a key", () => {
+  const names = [...menuBar.matchAll(/item\(\s*"([a-z]+\.[\w-]+)"/g)].map(
+    ([, id]) => id,
+  );
+  expect(names).toContain("terminal.prompt-next");
+  for (const id of names)
+    expect(commands[id as CommandId]?.mac?.[0], id).toBeDefined();
 });

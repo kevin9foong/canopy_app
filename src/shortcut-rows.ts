@@ -1,6 +1,12 @@
 import type { CommandId } from "./commands";
 
-export type Row = CommandId | { label: string; mac: string; other: string };
+type Fixed = { label: string; mac: string; other: string; words?: string };
+export type Row = CommandId | Fixed;
+/** The keys of the form of a task. Its buttons show them too. */
+export const taskKeys = {
+  save: { label: "Save task", mac: "⌘↩", other: "Ctrl+Enter" },
+  next: { label: "Save and add next", mac: "⇧⌘↩", other: "Ctrl+Shift+Enter" },
+} satisfies Record<string, Fixed>;
 /** The rows of Keyboard shortcuts, by group. The guide lists the same rows. */
 export const rows: Record<string, Row[]> = {
   Workspace: [
@@ -13,21 +19,35 @@ export const rows: Record<string, Row[]> = {
     "window.close",
     "group.previous",
     "group.next",
+    "pane.attention",
     "group.move-up",
     "group.move-down",
-    { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "" },
+    { label: "Rename tab", mac: "Double-click", other: "Double-click" },
+    { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "", words: "switch" },
     "group.select-last",
+    "project.new",
     "sidebar.toggle",
     "tabs.focus",
     "app.quit",
     "settings.open",
     "help.shortcuts",
   ],
+  Tasks: [
+    { label: "New task on the page of tasks", mac: "N", other: "N" },
+    taskKeys.save,
+    taskKeys.next,
+    { label: "Go from task to task", mac: "Arrow keys", other: "Arrow keys" },
+  ],
   Panes: [
     "pane.menu",
     "pane.split-right",
     "pane.split-down",
-    { label: "Focus adjacent pane", mac: "⌥⌘Arrow", other: "Alt+Arrow" },
+    {
+      label: "Focus adjacent pane",
+      mac: "⌥⌘Arrow",
+      other: "Alt+Arrow",
+      words: "switch go",
+    },
     "pane.previous",
     "pane.next",
     "pane.zoom",
@@ -41,11 +61,17 @@ export const rows: Record<string, Row[]> = {
     "terminal.find-next",
     "terminal.find-previous",
     "terminal.preview",
+    { label: "Back in Preview", mac: "⌘[", other: "Alt+←" },
     "terminal.prompt-previous",
     "terminal.prompt-next",
     "terminal.copy",
     "terminal.paste",
     "terminal.select-all",
+    {
+      label: "Select while a program has the mouse",
+      mac: "⌥ and drag",
+      other: "Shift and drag",
+    },
     "terminal.clear",
     "terminal.scroll-top",
     "terminal.scroll-bottom",
@@ -54,5 +80,54 @@ export const rows: Record<string, Row[]> = {
     "terminal.font-reset",
     { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
     { label: "Delete to start of line", mac: "⌘⌫", other: "" },
+    {
+      label: "Open a link or a file",
+      mac: "⌘-click",
+      other: "Ctrl+click",
+      words: "image picture",
+    },
   ],
+  Preview: [
+    {
+      label: "Copy all of a document or a picture",
+      mac: "⌘C",
+      other: "Ctrl+C",
+    },
+    { label: "Zoom a picture in Preview", mac: "+ / −", other: "+ / −" },
+    {
+      label: "Fit a picture, or show its actual size",
+      mac: "0 / 1",
+      other: "0 / 1",
+    },
+    { label: "Contents of a document", mac: "C", other: "C" },
+  ],
+};
+
+/** Other words that people look for a command with. The list finds the row by
+ * them and does not show them. */
+export const otherWords: Partial<Record<CommandId, string>> = {
+  "board.open": "board queue",
+  "terminal.new": "open terminal",
+  "group.reopen": "undo restore",
+  "group.previous": "switch",
+  "group.next": "switch",
+  "group.select-last": "switch",
+  "tabs.focus": "switch search",
+  "sidebar.toggle": "sidebar",
+  "app.quit": "exit",
+  "settings.open": "preferences options theme dark light font",
+  "help.shortcuts": "keybindings hotkeys help",
+  "pane.split-right": "vertical horizontal",
+  "pane.split-down": "vertical horizontal",
+  "pane.previous": "switch",
+  "pane.next": "switch",
+  "pane.zoom": "maximize maximise fullscreen full screen",
+  "pane.equalize": "balance even",
+  "terminal.find": "search preview document",
+  "terminal.preview": "markdown",
+  "terminal.paste": "image picture file",
+  "terminal.clear": "screen history",
+  "terminal.font-bigger": "text zoom in larger",
+  "terminal.font-smaller": "text zoom out",
+  "terminal.font-reset": "text zoom normal",
 };

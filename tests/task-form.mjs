@@ -10,11 +10,57 @@ export async function taskForm(page, origin, capture) {
   const panel = (name) => tasks.getByRole("complementary", { name });
   const button = (name, inside = tasks) =>
     inside.getByRole("button", { name, exact: true });
+  // The key that opens the page closes it.
+  await page.getByRole("button", { name: /^Tasks/ }).waitFor();
+  await page.keyboard.press("Meta+Shift+b");
+  await tasks.locator('[data-task="1"]').waitFor();
+  await page.keyboard.press("Meta+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: /^Tasks/ }).click();
   await tasks.locator('[data-task="1"]').waitFor();
+
+  // The form of the next task shows what it starts after, also in a low
+  // window. The other tasks are in view under it.
+  const form = panel("New task");
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await tasks.locator('[data-task="5"]').hover();
+  await button("Add a task after Run the linter").click();
+  const after = form.getByRole("group", { name: "Start after" });
+  const before = after.getByRole("checkbox");
+  assert.equal(await before.count(), 5);
+  assert(await before.first().isChecked());
+  await after.getByText("Run the linter").waitFor();
+  const [box, last] = await Promise.all([
+    after.boundingBox(),
+    before.last().boundingBox(),
+  ]);
+  assert(last.y + last.height <= box.y + box.height, "Show each task");
+  // The others are chain by chain, under the first task of the chain. It is
+  // there once, also when it is the one that the form opened with.
+  const group = after.getByRole("group", { name: "Chain of 4 tasks" });
+  const inChain = () => group.getByRole("checkbox").count();
+  assert.equal(await inChain(), 4);
+  await capture("task-start-after");
+  await button("Cancel", form).click();
+  await tasks.locator('[data-task="1"]').hover();
+  await button("Add a task after Research the schema").click();
+  assert(await before.first().isChecked());
+  assert.equal(await inChain(), 4);
+  assert(await group.getByLabel("Research the schema").isChecked());
+  assert.equal(await after.getByText("Research the schema").count(), 1);
+  // A task that is chosen stays at its place in the chain.
+  await button("Cancel", form).click();
+  await tasks.locator('[data-task="4"]').hover();
+  await button("Add a task after Review both").click();
+  assert.equal(await inChain(), 4);
+  assert(await group.getByRole("checkbox").last().isChecked());
+  assert(await group.getByLabel("Review both").isChecked());
+  // The next check starts with a form of its own, so nothing is changed here.
+  assert.equal(await group.getByLabel("Review both").count(), 1);
+  await button("Cancel", form).click();
+  await page.setViewportSize({ width: 1120, height: 860 });
   await button("New task").click();
 
-  const form = panel("New task");
   const prompt = form.locator("textarea");
   const folder = form.getByLabel("Folder");
   // A paste of `draw`, a picture of this size, beside these texts. Resolves
@@ -256,19 +302,208 @@ export async function taskForm(page, origin, capture) {
   await problem.waitFor({ state: "detached" });
   assert.equal(await folder.getAttribute("aria-invalid"), "false");
 
-  // The task can be saved, because an earlier task can make the folder. The
-  // form says so again when it opens.
+  // No task can be saved there, also not one that starts after another. The
+  // queue would refuse the whole chain.
   await folder.fill("/work/gone");
   await button("Save task", form).click();
+  await problem.waitFor();
+  await form.getByRole("checkbox").first().check();
+  await button("Save task", form).click();
+  await folder.and(page.locator(":focus")).waitFor();
+  assert.equal(await panel("git che").count(), 0);
+  await folder.fill("/work/canopy");
+  await button("Save task", form).click();
+  await panel("git che").waitFor();
+  // A folder that has gone since is marked as soon as the form opens.
+  await page.evaluate(() => (window.agents.gone = "/work/canopy"));
   await button("Edit", panel("git che")).click();
   await panel("Edit task").locator(".task-folder").getByRole("alert").waitFor();
+  await page.evaluate(() => (window.agents.gone = undefined));
   await button("Cancel", panel("Edit task")).click();
 
-  // With no terminal and no folder in the project, a task starts at home.
+  // Names that begin alike are whole in the list, so a person can choose one.
+  const long = "Write the tests of the import for a team with several owners";
+  for (const part of ["part 1 of the plan", "part 2 of the plan"]) {
+    await button("New task").click();
+    await prompt.fill("git status");
+    await form.getByLabel("Name").fill(`${long} and more rules, ${part}`);
+    await button("Save task", form).click();
+    await form.waitFor({ state: "detached" });
+  }
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await tasks.locator('[data-task="2"] .step-card').click();
+  await button("Edit", panel("Build the client")).click();
+  const edit = panel("Edit task");
+  const names = edit.locator(".after label span", { hasText: long });
+  assert.equal(await names.count(), 2);
+  assert.deepEqual(
+    await names.evaluateAll((nodes) =>
+      nodes.map((n) => [
+        n.scrollWidth > n.clientWidth,
+        n.scrollHeight > n.clientHeight + 1,
+      ]),
+    ),
+    [
+      [false, false],
+      [false, false],
+    ],
+    "The end of each name is in the list",
+  );
+  // The form says why the task after this one is not there.
+  assert.equal(await edit.getByLabel("Review both").count(), 0);
+  await edit.getByText("Tasks that wait for this one are not in").waitFor();
+  await names.first().scrollIntoViewIfNeeded();
+  await capture("task-start-after-long");
+  await button("Cancel", edit).click();
+  await tasks.locator('[data-task="5"] .step-card').click();
+  await button("Edit", panel("Run the linter")).click();
+  await edit.getByLabel("Review both").waitFor();
+  assert.equal(await edit.getByText("Tasks that wait for this").count(), 0);
+  await button("Cancel", edit).click();
+
+  // The list opens at the task that the new one follows, also when that is the
+  // last one of a long chain.
+  for (let at = 1, last = "Run the linter"; at < 8; at++, last = `Step ${at}`) {
+    await tasks.locator(".step", { hasText: last }).last().hover();
+    await button("Add a task after " + last).click();
+    const [list, row] = await Promise.all([
+      after.boundingBox(),
+      after.locator("label", { has: page.locator(":checked") }).boundingBox(),
+    ]);
+    assert(row.y >= list.y && row.y + row.height <= list.y + list.height);
+    if (at < 7) await prompt.fill(`Step ${at + 1}`);
+    await button(at < 7 ? "Save task" : "Cancel", form).click();
+    await form.waitFor({ state: "detached" });
+  }
+
+  // With no terminal and no folder in the project, a task starts at home. The
+  // form says what that means for an agent.
   await tasks.getByLabel("Project").selectOption("Notes");
   await button("New task").click();
   assert.equal(await folder.inputValue(), "~");
+  const whole = form.getByText("This is your whole home folder.");
+  await whole.waitFor();
   await capture("task-folder-home");
+  await folder.fill("~/notes");
+  await whole.waitFor({ state: "detached" });
+  await folder.fill("~/");
+  await whole.waitFor();
+  // In a small window, Tab shows the note with the field.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await form.locator("textarea").first().focus();
+  while (!(await folder.evaluate((node) => node.matches(":focus"))))
+    await page.keyboard.press("Tab");
+  const [note, bar] = await Promise.all(
+    [whole, form.locator(".editor-bar")].map((node) => node.boundingBox()),
+  );
+  assert(note.y + note.height <= bar.y, "The note is above the buttons");
+  await page.setViewportSize({ width: 1120, height: 860 });
+  await mode("Command");
+  await whole.waitFor({ state: "detached" });
   await button("Cancel", form).click();
+
+  // A person writes a chain without a pointer. Each new form starts after the
+  // task before it, with the same agent and folder, and that task is in view.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  const goals = ["Read", "Plan", "Build", "Test", "Review"].map(
+    (verb) => verb + " the notes of the last meeting",
+  );
+  const inView = (name) =>
+    page.waitForFunction((name) => {
+      const node = document.querySelector(`[aria-label="${name}"]`);
+      const { x, y, width, height } = node.getBoundingClientRect();
+      const shown = document.elementFromPoint(x + width / 2, y + height / 2);
+      return node.contains(shown);
+    }, name);
+  const empty = () =>
+    page.waitForFunction(() => {
+      const node = document.activeElement;
+      return node.matches(".side textarea") && node.value === "";
+    });
+  const hint = tasks.getByText("Choose + beside a task");
+  assert.equal(await hint.count(), 0);
+  await page.keyboard.press("n");
+  await form.getByText("Codex", { exact: true }).click();
+  await folder.fill("/work/notes");
+  await prompt.focus();
+  for (const goal of goals.slice(0, -1)) {
+    await page.keyboard.type(goal);
+    await page.keyboard.press("Meta+Shift+Enter");
+    await inView(goal + ", not started");
+    await inView("Add a task after " + goal);
+    await empty();
+    // One task alone says how to make a chain. A chain shows it by itself.
+    if (goal === goals[0]) await hint.waitFor();
+    else assert.equal(await hint.count(), 0);
+  }
+  await capture("task-form-next");
+  await page.keyboard.type(goals.at(-1));
+  await page.keyboard.press("Meta+Enter");
+  await panel(goals.at(-1)).waitFor();
+  const lastCard = button(goals.at(-1) + ", not started");
+  await lastCard.and(page.locator(":focus")).waitFor();
+  await inView("Add a task after " + goals.at(-1));
+  const chain = () =>
+    page.evaluate(() =>
+      window.agents
+        .tasks()
+        .map((id) => ({ id, ...window.agents.saved(id) }))
+        .filter((task) => task.project === "Notes")
+        .map(({ id, title, dependencies, provider, cwd }) =>
+          [id, title, dependencies, provider, cwd].join(" | "),
+        ),
+    );
+  const [first] = (await chain())[0].split(" | ").map(Number);
+  assert.deepEqual(
+    await chain(),
+    goals.map((goal, index) =>
+      [
+        first + index,
+        goal,
+        index ? first + index - 1 : "",
+        "codex",
+        "/work/notes",
+      ].join(" | "),
+    ),
+  );
+
+  // Edit goes on at the end of the prompt, and the task has the keyboard again.
+  // The key works also after a click beside the fields.
+  await button("Edit", panel(goals.at(-1))).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Keep it short");
+  await panel("Edit task").getByRole("heading", { name: "Edit task" }).click();
+  await page.keyboard.press("Meta+Enter");
+  await panel("Edit task").waitFor({ state: "detached" });
+  await lastCard.and(page.locator(":focus")).waitFor();
+  assert.equal(
+    await page.evaluate((id) => window.agents.saved(id).instruction, first + 4),
+    goals.at(-1) + "\nKeep it short",
+  );
+
+  // The buttons do the same, and say so when the task joins a run.
+  await button("Run 5 tasks", tasks.locator(".board-tools")).click();
+  await button("Add a task after " + goals.at(-1)).click();
+  await button("Add to run", form).waitFor();
+  const row = await form
+    .locator(".editor-bar button")
+    .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top));
+  assert.equal(new Set(row).size, 1, "The buttons are in one row");
+  await prompt.fill("Send the notes");
+  await button("Save and add next", form).click();
+  await button("Send the notes, up next").waitFor();
+  await empty();
+  await page.keyboard.press("Escape");
+  await panel("Send the notes").waitFor();
+
+  // A command is mostly a check between the work of agents. So the task after
+  // it starts with the agent before it, and not with a command.
+  await button("Add a task after Send the notes").click();
+  await form.getByText("Command", { exact: true }).click();
+  await prompt.fill("git status");
+  await button("Save and add next", form).click();
+  await button("git status, up next").waitFor();
+  await empty();
+  assert(await form.getByRole("radio", { name: "Codex" }).isChecked());
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

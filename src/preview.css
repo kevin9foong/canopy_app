@@ -2,8 +2,13 @@
   --surface: #1c1f25;
   --raised: var(--box);
   --line: #3a414d;
+  /* The text of a document keeps this width. The dialog is wider only for a
+     table or a drawing that needs it. */
+  --text: 668px;
   box-sizing: border-box;
-  width: min(54em, 94vw);
+  width: fit-content;
+  min-width: min(var(--text) + 2 * var(--gutter) + 2px, 94vw);
+  max-width: 94vw;
   max-height: 88vh;
   padding: 0;
   background: var(--surface);
@@ -24,10 +29,26 @@
   display: flex;
   flex-direction: column;
 }
+/* A document that a link opened covers the one that has the link, which keeps
+   its place and its drawings. */
+.preview:has(~ .preview[open]),
+.preview:has(~ .preview[open])::backdrop {
+  visibility: hidden;
+}
+dialog.preview:not(.task-board) ~ .preview[open],
+dialog.preview:not(.task-board) ~ .preview[open]::backdrop {
+  animation: none;
+}
 /* Labels and buttons are no part of the text that a person selects. */
 .preview header,
-.md-code figcaption {
+.block-tools {
   user-select: none;
+}
+/* A long name makes the dialog no wider. */
+.preview > :not(.preview-body) {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
 }
 .preview header {
   display: flex;
@@ -38,6 +59,7 @@
 }
 /* A long file name ends in dots. */
 .preview header h2 {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -51,6 +73,18 @@
   color: var(--muted);
   font-size: 1em;
   font-weight: 400;
+}
+.preview header h2[data-file] > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.preview header h2[data-file] small {
+  margin: 0;
+  color: inherit;
+  font-weight: inherit;
 }
 .preview header > div {
   display: flex;
@@ -87,6 +121,7 @@
   grid-template-columns: auto auto;
   align-items: center;
   justify-content: center;
+  text-align: start;
 }
 .copy-label::after {
   content: attr(data-label);
@@ -94,8 +129,13 @@
   height: 0;
   visibility: hidden;
 }
-/* The tick is drawn as the copy lands. */
+.copy-label[data-failed],
+.copy-failed {
+  color: var(--danger);
+}
+/* The tick is drawn as the copy lands. It stands beside its word. */
 .copy-label svg {
+  justify-self: end;
   margin: -4px 4px -4px -2px;
   color: var(--accent);
   stroke-width: 1.75;
@@ -123,7 +163,7 @@
   padding: 4px 10px;
 }
 /* Every button of the header has the line of Close. */
-.preview header .copy-button {
+:is(.preview header, .preview-why, .preview-lost) .copy-button {
   border-color: var(--control);
 }
 .copy-button:is(:hover, [aria-expanded="true"]):enabled {
@@ -132,31 +172,89 @@
 .copy-button:disabled {
   opacity: 0.5;
 }
+/* The menu of the headings scrolls below its button. Over it, the second press
+   of a double-click would choose a heading. */
+.preview .pane-menu {
+  max-height: calc(88vh - 48px);
+}
+/* A long heading folds there. */
+.preview .pane-menu button {
+  padding-block: 5px;
+  line-height: 1.35;
+  text-align: start;
+  white-space: normal;
+}
+.preview .pane-menu [aria-current] {
+  font-weight: 600;
+}
 .preview kbd {
   margin-left: 4px;
   color: var(--muted);
   font: inherit;
 }
-/* A code block cuts off what reaches outside it. */
-.preview [role="region"] :focus-visible:not(a) {
+/* In a small window the name needs the room of the key marks. */
+@media (max-width: 700px) {
+  .preview header kbd {
+    display: none;
+  }
+}
+/* A code block cuts off what reaches outside it. A heading has the keyboard
+   only after a link to it, which put it at the top. */
+.preview-body [data-depth]:focus {
+  outline: none;
+}
+.preview [role="region"] :focus-visible:not(a, [data-depth]) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .preview-body {
   min-height: 0;
   overflow: auto;
+  scroll-padding-top: 12px;
+  /* A page down leaves room for the names of a table, which lie over the rows
+     at the top. */
+  scroll-padding-bottom: 24px;
   padding: 6px var(--gutter) 24px;
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
   user-select: text;
 }
+.preview-body > :not(.md-table-block, .md-code, .md-diagram) {
+  max-width: var(--text);
+}
+/* Code takes the width that a table or a drawing gave to the dialog. It does
+   not make it wider, and nor does the text of a diagram before it is drawn. */
+.preview-body > .md-code:not(:has(> img)) {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+/* Printed columns take the room that they need, as in the terminal. */
+.preview-body > .md-code[data-columns] {
+  width: auto;
+}
 .preview-body:focus-visible {
   outline: none;
 }
+.preview-body[data-reached] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .preview-empty,
+.preview-why,
 .md-lost {
   color: var(--muted);
+}
+/* A note about the document, which is no part of it. */
+.preview-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  /* As high as its button, which can come later: a line and its edges. */
+  min-height: calc(1lh + 10px);
+  user-select: none;
 }
 .preview-body :is(h3, h4, h5, h6) {
   margin: 1.3em 0 0.4em;
@@ -179,7 +277,7 @@
   color: var(--muted);
 }
 .preview-body :is(p, ul, ol, blockquote, hr),
-.preview-body :is(.md-table, .md-code, .md-plain) {
+.preview-body :is(.md-code, .md-diagram, .md-plain) {
   margin: 0.7em 0;
 }
 .preview-body :is(ul, ol) {
@@ -225,7 +323,8 @@
   color: var(--accent);
   text-underline-offset: 2px;
 }
-.preview-body .md-link {
+/* A press on it says why its file does not open here. */
+.preview-body .md-link[data-other] {
   text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
@@ -233,6 +332,35 @@
   padding: 0 0 0 14px;
   border-left: 3px solid var(--line);
   color: var(--muted);
+}
+/* An alert, as GitHub shows one. Its first line names its kind. */
+.preview-body blockquote[data-kind] {
+  border-color: var(--accent);
+  color: inherit;
+}
+.preview-body blockquote[data-kind="warning"] {
+  border-color: var(--warning, #efcb82);
+}
+.preview-body blockquote[data-kind="caution"] {
+  border-color: var(--danger);
+}
+.preview-body blockquote[data-kind] > p:first-child {
+  margin-bottom: 0;
+}
+.preview-body blockquote[data-kind] > p:nth-child(2) {
+  margin-top: 0;
+}
+.preview-body :is(sub, sup) {
+  line-height: 0;
+}
+.preview-body kbd {
+  margin: 0;
+  padding: 1px 5px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: inherit;
+  font-size: 0.85em;
 }
 .preview-body hr {
   border: 0;
@@ -260,67 +388,211 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Code has a quiet fill. Its buttons have a column of their own, so that they
+   cover no text. */
 .md-code {
-  border: 1px solid var(--line);
-  border-radius: var(--r-pop);
-  overflow: hidden;
-}
-.md-code figcaption {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 3px 4px 3px 12px;
+  align-items: flex-start;
   background: var(--raised);
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 0.85em;
-}
-.md-code figcaption button {
-  border-color: transparent;
-  padding: 2px 8px;
+  border-radius: var(--r-pop);
 }
 .md-code pre {
-  padding: 10px 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0 10px 14px;
+  border-radius: inherit;
 }
-/* Words stay whole, so a table wider than the document scrolls. */
-.md-table {
-  overflow: auto;
+.block-tools {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.md-code .block-tools {
+  padding: 5px;
+}
+/* It holds the hidden words of a copy. Without that they add a scroll of the
+   whole dialog, and Tab moves the header out of it. */
+.block-tool {
+  position: relative;
+  display: grid;
+  place-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85em;
+}
+.block-tool:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: inherit;
+}
+.block-tool:disabled {
+  opacity: 0.5;
+}
+.copy-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* A table is as wide as its words, up to the width of the dialog. */
+.preview-body .md-table-block {
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 0.7em;
+  /* The names at the top go no further down than the table. The other sides
+     have room for a ring. */
+  clip-path: inset(-9px -9px -2px);
+}
+.preview-body .md-table-block[data-fills] {
+  width: auto;
+}
+/* Words stay whole, so a table wider than the dialog scrolls to the side. */
+:is(.md-table, .md-names > div, .md-code pre) {
+  --before: 0px;
+  --after: 0px;
+}
+:is(.md-table, .md-names) {
+  isolation: isolate;
   overflow-wrap: normal;
 }
-.md-table table {
-  border-collapse: collapse;
+.md-table[data-wide] {
+  overflow: auto hidden;
+  scroll-padding: var(--head) 0 0 var(--first);
+  scrollbar-width: none;
 }
-.md-table :is(th, td) {
+/* It scrolls, so to fold its cells saves nothing. */
+:is(.md-table[data-wide], .md-names) table {
+  width: max-content;
+}
+/* These stay at the top of the document while the table passes under them. The
+   padding of the document is above them. */
+.md-names {
+  position: sticky;
+  z-index: 1;
+  top: -6px;
+  height: var(--head);
+  margin-bottom: calc(-1 * var(--head));
+  background: var(--surface);
+  user-select: none;
+}
+.md-names > div {
+  overflow: hidden;
+}
+/* The scroll bar of a wide table stays at the end of the document in view,
+   because the table can be much taller. */
+.md-table-bar {
+  position: sticky;
+  bottom: -24px;
+  overflow: auto hidden;
+}
+.md-table-bar > div {
+  width: var(--table);
+  height: 1px;
+  margin-bottom: -1px;
+}
+.md-names:has(> :empty),
+.md-table:not([data-wide]) + .md-table-bar {
+  display: none;
+}
+/* The ring is around the table: the cells that stay in view would cover it. */
+.preview [role="region"] .md-table:focus-visible {
+  outline-offset: 0;
+}
+:is(.md-table, .md-names > div, .md-code pre)[data-before] {
+  --before: 48px;
+}
+:is(.md-table, .md-names > div, .md-code pre)[data-after] {
+  --after: 48px;
+}
+:is(.md-names:not(:has(+ :focus-visible)) > div, .md-table, .md-code pre):is(
+    [data-before],
+    [data-after]
+  ):not(:focus-visible) {
+  mask-image: linear-gradient(
+    to right,
+    #000 var(--first, 0px),
+    transparent var(--first, 0px),
+    #000 calc(var(--first, 0px) + var(--before)),
+    #000 calc(100% - var(--after)),
+    transparent
+  );
+}
+/* A cell that stays in view takes its lines with it only when they are its
+   own. */
+:is(.md-table, .md-names) table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+[data-fills] > .md-table table {
+  min-width: 100%;
+}
+:is(.md-table, .md-names) :is(th, td) {
+  max-width: 22em;
   padding: 5px 12px;
-  border: 1px solid var(--line);
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
   text-align: left;
   vertical-align: top;
 }
-.md-table th {
+:is(.md-table, .md-names) :is(th, td):first-child {
+  border-left-width: 1px;
+}
+:is(.md-table, .md-names) th {
+  border-top-width: 1px;
   background: var(--raised);
 }
-.md-code figcaption > span:last-child {
-  display: flex;
-  gap: 2px;
+.md-table:not([data-wide]) th {
+  position: sticky;
+  z-index: 2;
+  top: -6px;
+}
+[data-kept] :is(th, td):first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+}
+.md-table[data-kept] td:first-child {
+  background: var(--surface);
+}
+/* A drawing stands in the document with no frame around it. */
+:is(.md-diagram, .md-table-block) > .block-tools {
+  justify-content: flex-end;
 }
 .md-diagram img {
   display: block;
-  /* The drawing has its own width, and the padding is outside it. */
-  max-width: calc(100% - 28px);
+  max-width: 100%;
   height: auto;
   margin: 0 auto;
-  padding: 14px;
 }
-.md-diagram [role="alert"] {
-  margin: 0;
-  padding: 8px 12px 0;
+.preview-body .md-problem {
+  margin-bottom: 0;
   color: var(--danger);
 }
-.preview-lost {
-  margin: 0;
+/* It lies over the text, so that it moves none of it. At the end of the
+   document it takes the margin of the last line and the padding under it. */
+.preview-body .preview-lost {
+  position: sticky;
+  bottom: -24px;
+  /* It is no text of the document, and covers the width of a wide table. */
+  max-width: none;
+  margin: -0.7em calc(-1 * var(--gutter)) -24px;
   padding: 6px var(--gutter);
-  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  border-top: 1px solid var(--line);
   color: var(--danger);
+}
+.preview .preview-lost[data-opening] {
+  color: var(--muted);
+}
+.preview-lost .copy-button {
+  margin-left: 12px;
+  color: var(--ink, #dfe4ec);
 }
 
 .preview-body .md-image {
@@ -329,13 +601,40 @@
   border-radius: 4px;
   vertical-align: middle;
 }
-.preview-image {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 8px auto;
-  border-radius: 4px;
-  /* A pattern behind transparent images, so that light and dark art shows. */
-  background: repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% /
-    16px 16px;
+/* A drawing with the word of Find in it, or a label of the diagram that the
+   dialog shows. */
+.preview [data-found] {
+  outline: 2px solid rgb(255 199 80 / 45%);
+  outline-offset: -2px;
+}
+.preview [data-found="current"] {
+  outline: 3px solid #efcb82;
+  outline-offset: -3px;
+}
+:root[data-palette="light"] .preview [data-found] {
+  outline-color: rgb(178 123 0 / 45%);
+}
+:root[data-palette="light"] .preview [data-found="current"] {
+  outline-color: #b27b00;
+}
+/* Find, as over the terminal. */
+.preview .terminal-find {
+  top: 57px;
+  right: 12px;
+  /* A row of the dialog can be as wide as the dialog. This one is not. */
+  width: auto;
+  min-width: 0;
+}
+.preview ::highlight(preview-match) {
+  background-color: rgb(255 199 80 / 32%);
+}
+.preview ::highlight(preview-current) {
+  background-color: #efcb82;
+  color: #16181d;
+}
+:root[data-palette="light"] .preview ::highlight(preview-match) {
+  background-color: rgb(255 189 26 / 32%);
+}
+:root[data-palette="light"] .preview ::highlight(preview-current) {
+  background-color: #ffc42e;
 }

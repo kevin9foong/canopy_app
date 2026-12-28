@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -572,14 +573,15 @@ async function scenario(mode, scale) {
       console.log("Reattached scrollback search and fresh input passed");
     } else if (scale) await checkScale();
     else await checkCmd();
-    const quit = page.getByRole("button", { name: "Quit" });
     if (mode === "negative") {
+      // The only shell has ended, so Quit does not ask.
+      const quit = page.getByRole("button", { name: "Quit" });
       await page.keyboard.press("Control+Shift+Q");
       assert(
         await quit.evaluate((button) => document.activeElement === button),
       );
       await page.keyboard.press("Enter");
-    } else await quit.click();
+    } else await quitCanopy(page);
     await until("owned processes gone", () =>
       owned.every((pid) => !alive(pid)),
     );

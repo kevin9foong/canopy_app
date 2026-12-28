@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefCallback } from "react";
+import { currentPlatform, matchCommand } from "./commands";
+import { defaults } from "./keymap";
 import { Menu, type MenuPosition } from "./pane-menu";
 
 /** What a copy button says for a moment after a copy. */
@@ -11,21 +13,81 @@ function useCopy() {
   const say = (next: Said) => {
     setSaid(next);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setSaid(undefined), 1600);
+    // What failed stays as long as a message of the footer. A click on the
+    // button tries again.
+    timer.current = setTimeout(
+      () => setSaid(undefined),
+      next.done ? 1600 : 8000,
+    );
   };
   const run = (copy: () => Promise<void>, copied = "Copied") =>
     void copy().then(
       () => say({ text: copied, done: true }),
-      () => say({ text: "Copy failed", done: false }),
+      () => say({ text: "Not copied", done: false }),
     );
   return { said, run };
+}
+
+// Ctrl+C copies in every other app on Windows. In a terminal the program takes
+// that key, and here there is no program.
+const copies = (event: KeyboardEvent) =>
+  matchCommand(event, currentPlatform(), defaults) === "terminal.copy" ||
+  (currentPlatform() !== "mac" &&
+    event.ctrlKey &&
+    !(event.shiftKey || event.altKey || event.metaKey) &&
+    event.key.toLowerCase() === "c");
+
+/** Lets the copy key press the button that copies all of what a dialog shows.
+ * Text that is selected has the key first, and so has a field. */
+const onCopyKey: RefCallback<HTMLButtonElement> = (button) => {
+  const dialog = button?.closest("dialog");
+  if (!button || !dialog) return;
+  const press = (event: KeyboardEvent) => {
+    if (!copies(event) || event.target instanceof HTMLInputElement) return;
+    if (getSelection()?.toString()) return;
+    event.preventDefault();
+    if (!event.repeat) button.click();
+  };
+  dialog.addEventListener("keydown", press);
+  return () => dialog.removeEventListener("keydown", press);
+};
+
+/** What the button says about its key. */
+const keyed = (label: string) =>
+  currentPlatform() === "mac"
+    ? { title: `${label} (⌘C)`, "aria-keyshortcuts": "Meta+C" }
+    : { title: `${label} (Ctrl+C)`, "aria-keyshortcuts": "Control+C" };
+
+/** The drawing of a button that shows no words. */
+const drawings = {
+  copy: "M5.5 5.5h7v7h-7zM10.5 5.5v-2h-7v7h2",
+  tick: "m3.5 8.5 3 3 6-7",
+};
+
+// A small button in the corner of a block. A copy that failed says so in
+// words, because the drawing alone would not.
+function Drawing({ label, said }: { label: string; said?: Said }) {
+  if (said && !said.done)
+    return <span className="copy-failed">{said.text}</span>;
+  return (
+    <>
+      <svg aria-hidden="true" viewBox="0 0 16 16">
+        <path d={said ? drawings.tick : drawings.copy} />
+      </svg>
+      <span className="copy-words">{said?.text ?? label}</span>
+    </>
+  );
 }
 
 // The button keeps the width of its label, so that a shorter answer moves
 // nothing beside it.
 function Label({ label, said }: { label: string; said?: Said }) {
   return (
-    <span className="copy-label" data-label={label}>
+    <span
+      className="copy-label"
+      data-label={label}
+      data-failed={said?.done === false || undefined}
+    >
       {said?.done && (
         <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="m3.5 8.5 3 3 6-7" pathLength="1" />
@@ -41,36 +103,59 @@ export function CopyButton({
   label,
   text,
   copy = () => navigator.clipboard.writeText(text),
+  drawn,
+  whole,
 }: {
   label: string;
   text: string;
+  /** Shows a drawing in place of the label. */
+  drawn?: boolean;
+  /** It copies all of what its dialog shows, as the copy key does. */
+  whole?: boolean;
   /** How to copy. The default copies the text. */
   copy?: () => Promise<void>;
 }) {
   const { said, run } = useCopy();
   return (
     <button
+      ref={whole ? onCopyKey : undefined}
       type="button"
-      className="copy-button"
+      className={drawn ? "block-tool" : "copy-button"}
+      title={drawn ? label : undefined}
+      {...(whole && keyed(label))}
       disabled={!text}
       aria-live="polite"
       onClick={() => run(copy)}
     >
-      <Label label={label} said={said} />
+      {drawn ? (
+        <Drawing label={label} said={said} />
+      ) : (
+        <Label label={label} said={said} />
+      )}
     </button>
   );
 }
 
-/** A copy button with a menu of the other ways to copy the same text. */
+/** Another way to copy the same thing, and what the button says after it. */
+export type CopyWay = {
+  label: string;
+  done: string;
+  copy: () => Promise<void>;
+};
+
+/** A button that copies all of what its dialog shows, with a menu of the other
+ * ways to copy it. */
 export function CopyMenu({
   label,
   text,
-  apps,
+  ways,
+  more: title = "Copy for another app",
 }: {
   label: string;
   text: string;
-  /** Each app that takes the text in a form of its own. */
-  apps: { name: string; copy: () => Promise<void> }[];
+  ways: CopyWay[];
+  /** The name of the menu. */
+  more?: string;
 }) {
   const { said, run } = useCopy();
   const more = useRef<HTMLButtonElement>(null);
@@ -82,8 +167,10 @@ export function CopyMenu({
   return (
     <div className="copy-menu">
       <button
+        ref={onCopyKey}
         type="button"
         className="copy-button"
+        {...keyed(label)}
         disabled={!text}
         aria-live="polite"
         onClick={() => run(() => navigator.clipboard.writeText(text))}
@@ -95,8 +182,8 @@ export function CopyMenu({
         type="button"
         className="copy-button"
         disabled={!text}
-        aria-label="Copy for another app"
-        title="Copy for another app"
+        aria-label={title}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={!!menu}
         onClick={(event) => {
@@ -110,23 +197,18 @@ export function CopyMenu({
         </svg>
       </button>
       {menu && (
-        <Menu
-          label="Copy for another app"
-          position={menu}
-          owner={more}
-          close={close}
-        >
-          {apps.map(({ name, copy }) => (
+        <Menu label={title} position={menu} owner={more} close={close}>
+          {ways.map(({ label, done, copy }) => (
             <button
-              key={name}
+              key={label}
               type="button"
               role="menuitem"
               onClick={() => {
                 close(true);
-                run(copy, "Copied for " + name);
+                run(copy, done);
               }}
             >
-              Copy for {name}
+              {label}
             </button>
           ))}
         </Menu>

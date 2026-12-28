@@ -1,0 +1,153 @@
+7[r8[?25h[?25l[?2004h[?2031h[?1004h]0;Claude Code[38;2;215;119;87m ▐[48;2;0;0;0m▛███▛█[12G[39m[49m[1mClaude[19GCode[24G[22m[38;2;168;168;168mv2.1.354[39m
+[38;2;215;119;87m▝▜[48;2;0;0;0m█████[49m█▀[12G[38;2;168;168;168mOpus[17G5.6[21G·[23GAPI[27GUsage[33GBilling[39m
+[38;2;215;119;87m ▝▝[7G▝▝[12G[38;2;168;168;168m~/shop[39m
+
+[38;2;215;119;87m▎[3G[39m[1mAuto[8Gmode[13Gis[16Gnow[20GClaude[27GCode's[34Gdefault[42Gpermission[53Gmode.[22m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mAuto[8Gmode[13Glets[18GClaude[25Ghandle[32Gpermission[43Gprompts[39m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mautomatically.[18GClaude[25Gchecks[32Geach[37Gtool[42Gcall[47Gfor[51Grisky[39m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mactions[11Gand[15Gprompt[22Ginjection[32Gbefore[39Gexecuting,[50Gruns[55Gthe[39m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mones[8Git[11Gassesses[20Gas[23Glower-risk,[35Gand[39Gblocks[46Gthe[50Grest.[39m
+[38;2;215;119;87m▎[3G]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes[38;2;168;168;168mhttps://code.claude.com/docs/en/permission-modes[39m]8;;
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+❯ [7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[41G[38;2;168;168;168m◐[43Gmedium[50G·[52G/effort[39m
+[2C[3A]0;✳ Claude Code[2D[3B[17C[1A[38;2;168;168;168m (shift+tab to cycle) · ← for agents[39m[K
+[41G[38;2;168;168;168m◐[43Gmedium[50G·[52G/effort[39m
+[2C[4A[>0q[?u]7501;?[c]7501;state=idle:app=claude-code]0;Claude Code[2D[4B[H[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[2K[1B[H[38;2;215;119;87m ▐[48;2;0;0;0m▛███▛█[12G[39m[49m[1mClaude[19GCode[24G[22m[38;2;168;168;168mv2.1.354[39m
+[38;2;215;119;87m▝▜[48;2;0;0;0m█████[49m█▀[12G[38;2;168;168;168mOpus[17G5.6[21G·[23GAPI[27GUsage[33GBilling[39m
+[38;2;215;119;87m ▝▝[7G▝▝[12G[38;2;168;168;168m~/shop[39m
+
+[38;2;215;119;87m▎[3G[39m[1mAuto[8Gmode[13Gis[16Gnow[20GClaude[27GCode's[34Gdefault[42Gpermission[53Gmode.[22m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mAuto[8Gmode[13Glets[18GClaude[25Ghandle[32Gpermission[43Gprompts[39m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mautomatically.[18GClaude[25Gchecks[32Geach[37Gtool[42Gcall[47Gfor[51Grisky[39m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mactions[11Gand[15Gprompt[22Ginjection[32Gbefore[39Gexecuting,[50Gruns[55Gthe[39m
+[38;2;215;119;87m▎[3G[38;2;168;168;168mones[8Git[11Gassesses[20Gas[23Glower-risk,[35Gand[39Gblocks[46Gthe[50Grest.[39m
+[38;2;215;119;87m▎[3G]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes[38;2;168;168;168mhttps://code.claude.com/docs/en/permission-modes[39m]8;;
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+❯ [7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42G←[44Gfor[48Gagents[39m
+[2C[3A[2D[3B[38C[1A[K
+[2C[3A(B[?2004h[2D[3B[2C[3APrompt[10Gnumber[17G1:[20Gone[24Grow[7m [27m
+
+
+[26C[3A]7501;state=working:app=claude-code[26D[3B[4A[48;2;50;50;50m[38;2;168;168;168m❯ [38;2;255;255;255mPrompt number 1: one row[39m                                  [1B[49m[K[1B[38;2;215;119;87m✶[39m [38;2;215;119;87mFlibbertigibbeti[38;2;235;159;127mng…[38;2;215;119;87m [39m[K[2C[1B[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[38;2;168;168;168m❯ [39m[7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A]0;Shop work[2D[3B[6A[38;2;215;119;87m✳[23G[38;2;168;168;168m(0s · ↓[31G2 tokens)[39m
+
+
+
+
+
+[2C[3A]7501;state=done:app=claude-code[2D[3B[6A[38;2;255;255;255m⏺[3G[39mAnswer 1 starts here.[K[2B  - Answer 1, line 1 of the work.[K[1B  -[5GAnswer[12G1,[15Gline[20G2[22Gof[25Gthe[29Gwork.[1B  - Answer 1, line 3 of the work.[K[2C[1B- Answer 1, line 4 of the work.[K
+[3G-[5GAnswer[12G1,[15Gline[20G5[22Gof[25Gthe[29Gwork.
+[3G-[5GAnswer[12G1,[15Gline[20G6[22Gof[25Gthe[29Gwork.
+
+[3GEnd[7Gof[10Ganswer[17G1.
+
+[38;2;168;168;168m✻[3GBaked[9Gfor[13G0s[16G·[18Gdone[23G7:42[28GAM[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+❯ [7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[39m
+[2C[3A[2D[3B[2C[3APrompt[10Gnumber[17G2:[20Ga[22Glong[27Gline[32Gthat[37Gwraps[43Ga[45Glong[50Gline[55Gthat[1B  wraps a long line that wraps a long line that wraps [7m [27m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[39m
+[54C[3A]7501;state=working:app=claude-code[54D[3B[5A[48;2;50;50;50m[38;2;168;168;168m❯ [38;2;255;255;255mPrompt number 2: a long line that wraps a long line that [39m [1B  [38;2;255;255;255mwraps a long line that wraps a long line that wraps[39m       [2C[1B[49m[K[1B[38;2;215;119;87m·[39m [38;2;215;119;87mGusting… [39m[K[1B[38;2;168;168;168m  ⎿  Tip: Start small, ask Claude for a plan, and check its [39m
+[6G[38;2;168;168;168medits[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[38;2;168;168;168m❯ [39m[7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[11C[8A[38;2;168;168;168m(0s · ↓[20G2 tokens)[39m
+
+
+
+
+
+
+
+[2C[3A]7501;state=done:app=claude-code[2D[3B[8A[38;2;255;255;255m⏺[3G[39mAnswer 2 starts here.[K[1B[K[2C[1B-[5GAnswer[12G2,[15Gline[20G1[22Gof[25Gthe[29Gwork.[2C[1B-[5GAnswer[12G2,[15Gline[20G2[22Gof[25Gthe[29Gwork.[1B  - Answer 2, line 3 of the work.[K[1B  -[5GAnswer[12G2,[15Gline[20G4[22Gof[25Gthe[29Gwork.[1B  - Answer 2, line 5 of the work.[K[2C[1B- Answer 2, line 6 of the work.[K
+
+[3GEnd[7Gof[10Ganswer[17G2.
+
+[38;2;168;168;168m✻[3GBrewed[10Gfor[14G0s[17G·[19Gdone[24G7:42[29GAM[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+❯ [7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[39m
+[2C[3A[2D[3B[2C[3APrompt[10Gnumber[17G3:[20Gpasted[1B  with a second line[K[2C[1Band a third one[7m [27m[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[39m
+[17C[3A]7501;state=working:app=claude-code[17D[3B[6A[48;2;50;50;50m[38;2;168;168;168m❯ [38;2;255;255;255mPrompt number 3: pasted[39m                                   [1B  [38;2;255;255;255mwith a second line[39m                                        [1B  [38;2;255;255;255mand a third one[39m                                           [2C[1B[49m[K[1B[38;2;215;119;87m✢[39m [38;2;215;119;87mRazzmatazz[38;2;235;159;127ming[38;2;215;119;87m… [39m[K[1B[38;2;168;168;168m  ⎿  Tip: Use plan mode to prepare for a complex request [39m
+[6G[38;2;168;168;168mbefore[13Gmaking[20Gchanges[28G·[30Gshift+tab[40Gto[43Gcycle[49Gto[52Gplan[57Gmode[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[38;2;168;168;168m❯ [39m[7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[8A[38;2;215;119;87m✶[12G[38;2;235;159;127mz[15G[38;2;215;119;87mg[39m
+
+
+
+
+
+
+
+[2C[3A[2D[3B[8A[38;2;255;255;255m⏺[3G[39mAnswer 3 starts[19Ghere.[1B[K[2C[1B-[5GAnswer 3, line 1 of the work.[K[2C[1B-[1B[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[1B[38;2;168;168;168m❯ [39m[7m [27m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[4C[6AAnswer[12G3,[15Gline[20G2[22Gof[25Gthe[29Gwork.[2C[1B-[5GAnswer[12G3,[15Gline[20G3[22Gof[25Gthe[29Gwork.[1B  -[K[1B[K[2B[38;2;168;168;168m❯ [39m[7m [27m[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[4C[6AAnswer[12G3,[15Gline[20G4[22Gof[25Gthe[29Gwork.[2C[1B-[1B[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[1B[38;2;168;168;168m❯ [39m[7m [27m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[4C[6AAnswer[12G3,[15Gline[20G5[22Gof[25Gthe[29Gwork.[2C[1B-[5GAnswer[12G3,[15Gline[20G6[22Gof[25Gthe[29Gwork.[1B[K[1B[K[2B[38;2;168;168;168m❯ [39m[7m [27m[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A]7501;state=done:app=claude-code[2D[3B[2C[5AEnd[7Gof[10Ganswer[17G3.[1B[K[1B[38;2;168;168;168m✻[39m [38;2;168;168;168mCrunched for 1s · done 7:42 AM[1B[39m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+❯ [7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[39m
+[2C[3A[2D[3B[2C[3APrompt[10Gnumber[17G4:[20Gtyped[26Gwhile[32Git[35Gworked[7m [27m
+
+
+[40C[3A]7501;state=working:app=claude-code[40D[3B[4A[48;2;50;50;50m[38;2;168;168;168m❯ [38;2;255;255;255mPrompt number 4: typed while it worked[39m                    [1B[49m[K[1B[38;2;215;119;87m✶[39m [38;2;215;119;87mGerminatin[38;2;235;159;127mg…[38;2;215;119;87m [39m[K[1B[38;2;168;168;168m  ⎿  Tip: Use /memory to view and manage Claude memory[39m
+
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[38;2;168;168;168m❯ [39m[7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[7A[38;2;215;119;87m✳[16G[38;2;168;168;168m(0s · ↓[24G2 tokens)[39m
+
+
+
+
+
+
+[2C[3A[2D[3B[7A[38;2;255;255;255m⏺[3G[39mAnswer 4 starts here.[K[1B[K[2C[1B-[5GAnswer[12G4,[15Gline[20G1[22Gof[25Gthe[29Gwork.[1B  -[K[1B[K[2B[38;2;168;168;168m❯ [39m[7m [27m[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[4C[6AAnswer[12G4,[15Gline[20G2[22Gof[25Gthe[29Gwork.[2C[1B-[5GAnswer[12G4,[15Gline[20G3[22Gof[25Gthe[29Gwork.[1B  -[K[1B[K[2B[38;2;168;168;168m❯ [39m[7m [27m[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[4C[6AAnswer[12G4,[15Gline[20G4[22Gof[25Gthe[29Gwork.[2C[1B-[1B[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[1B[38;2;168;168;168m❯ [39m[7m [27m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A[2D[3B[4C[6AAnswer[12G4,[15Gline[20G5[22Gof[25Gthe[29Gwork.[2C[1B-[5GAnswer[12G4,[15Gline[20G6[22Gof[25Gthe[29Gwork.[1B[K[1B[K[2B[38;2;168;168;168m❯ [39m[7m [27m[K
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[40G·[42Gesc[46Gto[49Ginterrupt[39m
+[2C[3A]7501;state=done:app=claude-code[2D[3B[2C[5AEnd[7Gof[10Ganswer[17G4.[1B[K[1B[38;2;168;168;168m✻[39m [38;2;168;168;168mCogitated for 1s · done 7:43 AM[1B[39m[K[1B[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+❯ [7m [27m
+[38;2;136;136;136m────────────────────────────────────────────────────────────[39m
+[3G[38;2;255;193;7m⏵⏵[6Gauto[11Gmode[16Gon[38;2;168;168;168m (shift+tab[30Gto[33Gcycle)[39m
+[2C[3A(B[?2004h[2D[3B[2C[1A[38;2;168;168;168mctrl+c again to[19Gexit[39m[K
+[2C[3A[2D[3B[?1004l[>4m[<u[?2031l[?2004l(B[0m[?1016l[?1006l[?1003l[?1002l[?1000l[?7h[?25h7[r8]7501;state=clear]0;
+Resume this session with:
+claude --resume 00000000-0000-0000-0000-000000000000

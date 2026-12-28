@@ -5,7 +5,7 @@
   --bar: #1c1f25;
   --card: #21252d;
   --edge: #393f4a;
-  --line: #59626f;
+  --line: var(--control);
   --ink: #f1f4fa;
   --text: #dde3ec;
   --hover: #2b313c;
@@ -32,7 +32,6 @@
   --bar: var(--panel, #eef2f7);
   --card: #fff;
   --edge: #c3ceda;
-  --line: #8a97a9;
   --ink: #202938;
   --text: #202938;
   --hover: #dae8f8;
@@ -85,21 +84,26 @@
   font: inherit;
   color: inherit;
 }
-.task-board :where(button:not(.step-card, .step-add), select, .side input) {
+.task-board
+  :where(button:not(.step-card, .step-add, .line-add), select, .side input) {
   min-height: 30px;
   padding: 4px 11px;
   border: 1px solid var(--control);
   border-radius: var(--r-control);
   background: transparent;
 }
-.task-board button:not(.step-card, .step-add, .primary):enabled:hover {
+.task-board
+  button:not(.step-card, .step-add, .line-add, .primary):enabled:hover {
   background: var(--hover);
 }
 .task-board button:enabled {
   cursor: pointer;
 }
-.task-board button:disabled {
+.task-board button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
+}
+.task-board button[aria-disabled="true"] {
+  cursor: default;
 }
 .task-board button.primary {
   border-color: var(--accent);
@@ -121,6 +125,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  /* A second row stays at the right. */
+  justify-content: flex-end;
   gap: 8px 10px;
   padding: 10px var(--gutter);
   padding-top: max(10px, calc(var(--titlebar, 0px) + 4px));
@@ -176,6 +182,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  /* The margin makes the box around it narrower than the button. */
+  max-width: none;
   margin: 0 -6px;
   padding: 0 6px;
   border-color: transparent;
@@ -189,6 +197,10 @@
   border-color: transparent;
   padding-inline: 6px;
   color: var(--needs);
+  overflow-wrap: anywhere;
+}
+.task-board .elsewhere[data-phase="done"] {
+  color: var(--done);
 }
 .board-space {
   flex: 1;
@@ -196,6 +208,23 @@
 .run-group {
   position: relative;
   display: flex;
+  /* In a second row too, the box of the clock has its room on the left. */
+  margin-left: auto;
+}
+/* In the room above the chains, so that none of them moves when it goes. */
+.board-shared {
+  height: 16px;
+  margin: -18px 0 2px;
+  line-height: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.run-turns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+  white-space: nowrap;
 }
 .task-board .run-group > button {
   border-radius: var(--r-control) 0 0 var(--r-control);
@@ -212,7 +241,24 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-.task-board .run-later .phase {
+/* The way to start before the time that is set. */
+.run-instead {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+}
+.run-instead button {
+  flex: 1;
+}
+.task-board .run-group > .run-at {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-left: 0;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.task-board .run-later .phase,
+.task-board .run-at .phase {
   color: inherit;
 }
 .run-later form {
@@ -221,10 +267,10 @@
   top: calc(100% + 6px);
   right: 0;
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: auto auto auto;
   align-items: center;
   gap: 10px;
-  width: 270px;
+  width: max-content;
   padding: 12px;
   border: 1px solid var(--box-line);
   border-radius: var(--r-pop);
@@ -242,12 +288,33 @@
   border-radius: var(--r-control);
   background: var(--page);
 }
-.run-later form button {
-  justify-self: end;
+/* Room for "Tomorrow", so that the box keeps its width. */
+.run-later form > span {
+  min-width: 5em;
 }
+/* The controls set the width of the box, and this text wraps in it. */
 .run-later form small {
   grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
   color: var(--muted);
+}
+/* In the panel, the box has its room on the right. */
+.panel-actions .run-group {
+  margin-left: 0;
+}
+/* Narrow, so that the four buttons beside it have one row. */
+.task-board .panel-actions .run-later > .icon {
+  padding: 0 5px;
+}
+.panel-actions .run-later form {
+  right: auto;
+  left: 0;
+  width: max-content;
+}
+.panel-actions .run-later small {
+  width: 0;
+  min-width: 100%;
 }
 
 /* Phases */
@@ -299,13 +366,28 @@
   padding: 24px;
   overscroll-behavior: contain;
 }
-.board-main .board-warning {
-  margin-bottom: 16px;
+/* The last chain can scroll clear of the offer to undo. */
+.board-main:has(.board-undo p) .board-body {
+  padding-bottom: 76px;
 }
-.board-message {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
+/* A message is over the tasks and over the panel, so that it is in view
+   wherever the person scrolled and also when the panel takes the whole width. */
+.board-notice {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  max-height: 30vh;
+  overflow: auto;
+  padding: 8px var(--gutter);
+  border-bottom: 1px solid var(--edge);
+  background: var(--bar);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.board-notice button {
+  color: var(--text);
 }
 .board-missed {
   flex: none;
@@ -325,6 +407,18 @@
 .board-missed strong {
   color: var(--ink);
   font-weight: 600;
+}
+/* It is in one line with the close button of the panel, and stays at the right
+   however many lines the message has. */
+.board-notice:has(> .side-close) {
+  position: relative;
+  padding-right: 52px;
+}
+.task-board .board-notice > .side-close {
+  position: absolute;
+  inset: 0 12px 0 auto;
+  height: 28px;
+  margin: auto 0;
 }
 .board-unsaved {
   display: flex;
@@ -352,6 +446,13 @@
   color: var(--muted);
 }
 
+.board-hint {
+  max-width: 60ch;
+  margin-top: 24px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .task-board:focus-visible,
 .board-body:focus-visible {
   outline: none;
@@ -361,7 +462,7 @@
 .flow-scroll {
   overflow-x: auto;
   margin: -8px -24px;
-  padding: 8px 24px;
+  padding: 8px 8px 8px 24px;
 }
 .singles .flow-scroll {
   margin: -8px;
@@ -371,25 +472,80 @@
   position: relative;
   flex: none;
 }
-.board-body > .flow-scroll + .flow-scroll,
+.chain {
+  position: relative;
+}
+.chain + .chain,
 .settled > .flow-scroll {
   margin-top: 20px;
+}
+/* The turn of a chain is in the margin of the page, so that the cards stay
+   where they are. A card that scrolls goes under it. The last pixels are for
+   the outline of the selected task. */
+.chain-turn {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  left: -24px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 24px;
+  background: linear-gradient(90deg, var(--page) 20px, transparent 20px);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+/* A card that is partly out of view fades before it gets to the number. */
+.chain-turn + .flow-scroll[data-before] {
+  mask-image: linear-gradient(90deg, transparent 30px, #000 60px);
+}
+.task-board .chain-turn select {
+  grid-area: 1 / 1;
+  width: 24px;
+  height: 44px;
+  padding: 0 0 16px;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  text-align-last: center;
+  appearance: none;
+}
+.task-board .chain-turn select:focus-visible {
+  outline-offset: -2px;
+}
+.chain-turn svg {
+  grid-area: 1 / 1;
+  align-self: end;
+  width: 14px;
+  height: 14px;
+  margin-bottom: 6px;
+  pointer-events: none;
+}
+.chain-turn:hover {
+  color: var(--ink);
 }
 .singles {
   display: grid;
   gap: 18px;
 }
-.flow-scroll + .singles {
-  margin-top: 36px;
-}
 .settled {
   margin-top: 36px;
+}
+/* The body has its own room above what comes first. */
+.settled:first-child {
+  margin-top: 0;
 }
 .settled-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
+  /* The same without its button, while a done task runs again. */
+  min-height: 30px;
 }
 .settled-head button:not(.danger) {
   border-color: transparent;
@@ -438,21 +594,25 @@
 }
 .step {
   position: absolute;
+  /* A card comes into view with the button after it. */
+  scroll-margin-inline: 48px;
 }
 .step-after {
   display: none;
 }
 .step-card {
+  /* The outline and the button beside it are in view with the card. */
+  scroll-margin: 12px 44px 12px 12px;
   position: relative;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-content: center;
   align-items: center;
-  gap: 4px 9px;
+  gap: 4px 7px;
   width: 100%;
   height: 100%;
-  padding: 0 13px;
-  border: 1px solid var(--edge);
+  padding: 0 10px;
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--card);
   text-align: left;
@@ -468,15 +628,35 @@
   font-weight: 600;
   color: var(--ink);
 }
-.step-card :is(strong, .step-line) {
+.step-card strong {
+  /* Two lines tell apart the names that begin alike. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.step-card .step-full {
+  display: none;
+}
+.step-card :is(.step-line, .step-folder) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.step-line {
+.step-foot {
   grid-column: 2 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 12px;
   color: var(--muted);
+}
+.step-folder {
+  flex: none;
+  margin-left: auto;
+  max-width: 45%;
 }
 .step[data-phase="running"] .step-card {
   border-color: color-mix(in srgb, var(--accent), transparent 35%);
@@ -492,7 +672,7 @@
 }
 .step[data-phase="idle"] .step-card {
   border-style: dashed;
-  background: transparent;
+  background: var(--page);
 }
 .step[data-phase="idle"] .step-card:hover {
   background: var(--hover);
@@ -501,13 +681,12 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-/* The way to add the next task. It waits at the end of each chain, and
-   shows on the others under the pointer. */
-.step-add {
+/* The ways to add a task. The one after the last task is always in view, and so
+   is a small one on each line. It gets its ring in a chain that has the pointer
+   or the keyboard. A task with another one after it then has a branch too,
+   below the line. */
+:is(.step-add, .line-add) {
   position: absolute;
-  z-index: 1;
-  top: 50%;
-  left: 100%;
   display: grid;
   place-content: center;
   width: 24px;
@@ -520,6 +699,26 @@
   color: var(--muted);
   opacity: 0;
   transition: opacity 0.12s;
+}
+.step-add {
+  z-index: 1;
+  top: 50%;
+  left: 100%;
+}
+.line-add {
+  opacity: 1;
+}
+.flow:not(:hover, :has(:focus-visible)) .line-add {
+  border-color: transparent;
+}
+/* Room to find it: the line between the two cards is thin. */
+.line-add::before {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
+}
+.step:not([data-last]) .step-add {
+  top: calc(100% - 12px);
 }
 .step[data-last] .step-add {
   margin-left: 14px;
@@ -534,10 +733,11 @@
   height: 1.5px;
   background: var(--line);
 }
-.step:is(:hover, :focus-within) .step-add {
+.step:is(:hover, :focus-within):not(:has(.line-add:is(:hover, :focus-visible)))
+  .step-add {
   opacity: 1;
 }
-.step-add:hover {
+:is(.step-add, .line-add):hover {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -547,7 +747,38 @@
   }
 }
 
+/* What a person can undo is over the tasks, so that nothing moves. */
+.board-undo {
+  position: absolute;
+  z-index: 1;
+  bottom: 16px;
+  left: 24px;
+  max-width: min(480px, calc(100% - 48px));
+}
+.board-undo p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 7px 7px 13px;
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  background: var(--box);
+  box-shadow: 0 8px 24px #0006;
+}
+.board-undo span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-undo button {
+  flex: none;
+}
+
 /* One panel, to read a task or to write one */
+.side:focus {
+  outline: none;
+}
 .side {
   flex: none;
   display: flex;
@@ -573,6 +804,9 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+.side-head h2:focus-visible {
+  border-radius: 2px;
+}
 .task-board .side-close {
   display: grid;
   place-content: center;
@@ -590,6 +824,8 @@
   min-height: 0;
   overflow: auto;
   padding: 0 18px 18px;
+  /* A field in use, with the note under it, stays above the bar of the form. */
+  scroll-padding-bottom: 96px;
   overscroll-behavior: contain;
 }
 .panel-state {
@@ -606,10 +842,81 @@
   font-size: 12px;
   color: var(--muted);
 }
+.panel-lost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.panel-lost button {
+  color: var(--text);
+}
 .panel-actions {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* It lies over what is under the buttons, so that nothing moves. */
+.sure-note {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-control);
+  background: var(--box);
+  box-shadow: 0 8px 24px #0006;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* In the panel, the box has its room on the right. */
+.panel-actions .run-group {
+  margin-left: 0;
+}
+.panel-actions .run-later form {
+  right: auto;
+  left: 0;
+}
+.panel-actions .run-later label {
+  display: flex;
+  white-space: nowrap;
+}
+/* A minimum height would let it shrink when a long result fills the panel. */
+.panel-top {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}
+.panel-top > .panel-state {
+  margin-top: 2px;
+}
+.panel-move {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.panel-move > span {
+  margin-right: 4px;
+}
+.panel-move > :is(button, i) {
+  width: 24px;
+  height: 24px;
+}
+.task-board .panel-move > button {
+  display: grid;
+  min-height: 0;
+  height: 24px;
+  place-content: center;
+  padding: 0;
 }
 .side h3 {
   margin-bottom: 6px;
@@ -624,6 +931,12 @@
     12px/1.5 ui-monospace,
     monospace;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Most lines need one or two rows, so the prompt under them stays in place. */
+.panel-now p {
+  min-height: 2lh;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .side pre + pre {
@@ -654,6 +967,9 @@
 .panel-quiet {
   color: var(--muted);
   line-height: 1.5;
+}
+.panel-quiet + pre {
+  margin-top: 8px;
 }
 .side dl {
   display: grid;
@@ -710,6 +1026,16 @@
 }
 .prompt-field [role="status"] {
   color: var(--muted);
+}
+/* The fields of a task have the whole width, and the start time does not. */
+.side .run-later form label {
+  display: flex;
+  gap: 8px;
+  color: inherit;
+}
+.side .run-later form input {
+  width: auto;
+  padding: 3px 6px;
 }
 .side ::placeholder {
   color: var(--muted);
@@ -872,43 +1198,107 @@
   pointer-events: none;
 }
 .after {
-  max-height: 168px;
+  flex: none;
+  /* Half a task at the end shows that the list goes on. */
+  max-height: 180px;
   overflow: auto;
 }
 .after label {
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: 8px;
   padding: 4px 2px;
   cursor: pointer;
 }
-.after label span {
+/* The first task names its chain, and the others are under it. */
+.after-chain > :not(:first-child) {
+  margin-left: 23px;
+}
+.after-chain p {
+  margin: 0;
+  padding: 4px 2px;
+  color: var(--muted);
+}
+/* Names that begin alike differ at their end, so most of a name is here. */
+.after :is(p, label span) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .task-board .after input {
   flex: none;
   width: 15px;
   height: 15px;
   min-height: 0;
-  margin: 0;
+  margin: 1px 0 0;
   accent-color: var(--accent);
 }
+.editor-note {
+  line-height: 1.5;
+}
+/* A long reason leaves the prompt in view. The panel has the whole of it. */
+.editor-why {
+  flex: none;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
 .editor-bar {
+  container-type: inline-size;
   position: sticky;
   bottom: -18px;
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: auto -18px -18px;
   padding: 12px 18px;
   border-top: 1px solid var(--edge);
   background: var(--bar);
 }
+.task-board .editor-bar button {
+  flex: none;
+  padding-inline: 8px;
+}
+.editor-bar kbd {
+  margin-left: 5px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+}
+.editor-bar .primary kbd {
+  color: inherit;
+}
+/* The keys show where the three buttons leave room for them. The names of
+   the keys on Windows are longer. The tooltips always have them. */
+@container (max-width: 360px) {
+  .editor-bar kbd {
+    display: none;
+  }
+}
+@container (max-width: 470px) {
+  :root:not([data-platform="mac"]) .editor-bar kbd {
+    display: none;
+  }
+}
+/* Why the task is not saved, above the button that the person pressed. */
+.editor-bar [role="alert"] {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 
 /* In a narrow window the flow becomes a list that says what follows what,
    and the panel takes the whole width. */
 @container (max-width: 760px) {
+  /* The tasks go down the page there. */
+  .panel-move svg {
+    transform: rotate(90deg);
+  }
   .side {
     position: absolute;
     z-index: 2;
@@ -918,6 +1308,13 @@
   }
   .side-edge {
     display: none;
+  }
+  /* Over a task that is open, but not over the buttons of a form. */
+  .board-main:has(.side-body:not(form)) .board-undo {
+    z-index: 3;
+  }
+  .board-main:has(.board-undo p) .side-body:not(form) {
+    padding-bottom: 76px;
   }
   .board-body {
     padding: 16px;
@@ -934,6 +1331,30 @@
     margin: 0;
     padding: 0;
   }
+  .board-shared {
+    margin: -8px 0 8px;
+  }
+  .chain-turn {
+    position: static;
+    display: flex;
+    align-items: center;
+    width: auto;
+    margin: 0 0 4px -4px;
+    background: none;
+  }
+  .chain-turn span {
+    min-width: 16px;
+    text-align: center;
+  }
+  .task-board .chain-turn select {
+    width: 40px;
+    height: 28px;
+    padding: 0 16px 0 0;
+  }
+  .chain-turn svg {
+    align-self: center;
+    margin: 0 0 0 -20px;
+  }
   .flow-lines,
   .step[data-last]::after {
     display: none;
@@ -945,16 +1366,27 @@
     height: auto !important;
   }
   .step-card {
-    height: 60px;
+    height: auto;
+    min-height: 60px;
+    padding-block: 8px;
     padding-right: 48px;
+  }
+  .step-card strong:has(+ .step-full),
+  .step-line[data-repeats] {
+    display: none;
+  }
+  .step-card .step-full {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
   }
   .step-after {
     display: block;
     margin: 6px 0 4px;
+    overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--muted);
   }
-  .step-add,
+  .step:not([data-last]) .step-add,
   .step[data-last] .step-add {
     top: auto;
     bottom: 18px;
@@ -963,6 +1395,26 @@
     margin: 0;
     opacity: 1;
   }
+  /* Beside "After", when that names one task. */
+  .line-add {
+    top: 0 !important;
+    left: auto !important;
+    right: 12px;
+    margin: 0;
+    border-color: var(--line) !important;
+  }
+  .line-add:has(+ .line-add),
+  .line-add + .line-add {
+    display: none;
+  }
+}
+/* The header of a small window has one row, also with a start time in it. The
+   arrow shows the way back, and the button keeps its name. */
+@media (max-width: 760px) {
+  .task-board .board-tools > button:first-child {
+    padding-inline: 6px;
+    font-size: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .phase-turn,
@@ -970,14 +1422,24 @@
     animation: none;
   }
   .step-card,
-  .step-add {
+  .step-add,
+  .line-add {
     transition: none;
   }
 }
 /* The button that opens this page, in the footer of the window. */
-.workspace footer button[data-tasks="needs"] span {
+.workspace footer .tasks span {
+  margin: 0;
+}
+.workspace footer .tasks [data-phase="needs"] {
   color: #efcb82;
 }
-:root[data-palette="light"] .workspace footer button[data-tasks="needs"] span {
+.workspace footer .tasks [data-phase="done"] {
+  color: #83d4ac;
+}
+:root[data-palette="light"] .workspace footer .tasks [data-phase="needs"] {
   color: var(--warning);
+}
+:root[data-palette="light"] .workspace footer .tasks [data-phase="done"] {
+  color: var(--success);
 }

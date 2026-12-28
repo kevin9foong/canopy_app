@@ -68,8 +68,10 @@ export async function files(page, origin, capture) {
     await page.mouse.click(x, y);
     if (modifier) await page.keyboard.up(modifier);
   };
+  // Escape goes back from a file that a link opened, and then closes.
   const close = async () => {
-    await page.keyboard.press("Escape");
+    for (let open = await page.locator("dialog").count(); open; open--)
+      await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await focused();
   };
@@ -136,7 +138,7 @@ export async function files(page, origin, capture) {
     await click("docs/plan.md");
     assert.match(
       await page.locator("main").getAttribute("title"),
-      /-click to open link$/,
+      /-click to open in Preview$/,
     );
     assert.deepEqual(await read(), []);
 
@@ -164,18 +166,18 @@ export async function files(page, origin, capture) {
 
     // A Mermaid file shows as a drawing, with its source to copy.
     await click("flow.mmd", modifier);
-    const drawing = dialog.locator(".md-diagram img");
+    const drawing = dialog.locator(".picture-stage img");
     await drawing.waitFor();
     assert.match(await drawing.getAttribute("src"), /^blob:/);
     await dialog.getByRole("button", { name: "Copy source" }).first().waitFor();
     await close();
 
-    // An image shows at its own size and copies as a PNG.
+    // An image copies as a PNG.
     await click("out/chart.png", modifier);
-    const image = dialog.locator("img.preview-image");
+    const image = dialog.locator(".picture-stage img");
     await image.waitFor();
     await page.waitForFunction(
-      () => document.querySelector("img.preview-image").naturalWidth === 1,
+      () => document.querySelector(".picture-stage img").naturalWidth === 1,
     );
     assert.match(await image.getAttribute("src"), /^blob:/);
     assert.equal(await image.getAttribute("alt"), "chart.png");
@@ -187,10 +189,10 @@ export async function files(page, origin, capture) {
     // A vector image is drawn to a PNG for the clipboard.
     await click("report/trend.svg", modifier);
     await page.waitForFunction(
-      () => document.querySelector("img.preview-image")?.naturalWidth === 320,
+      () => document.querySelector(".picture-stage img")?.naturalWidth === 320,
     );
     await page.evaluate(() => (window.copied = undefined));
-    await dialog.getByRole("button", { name: "Copy image" }).click();
+    await page.keyboard.press(modifier + "+c");
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(await page.evaluate(() => window.copied), "image/png 320x160");
     if (capture) await capture("files");
@@ -203,6 +205,53 @@ export async function files(page, origin, capture) {
       .filter({ hasText: "Could not open gone.md" })
       .waitFor();
     assert.equal(await dialog.count(), 0);
+
+    // A file of a type that Preview does not open looks like text, and a press
+    // on it says so. So does a file that a program linked.
+    await page.evaluate(() => {
+      window.canopyFixture.output(
+        "\r\nEdited src/reader.ts and \x1b]8;;file:///code/app/run.py\x1b\\[Runner]\x1b]8;;\x1b\\\r\n",
+      );
+      window.canopyFixture.advance(25);
+    });
+    await page.locator(".xterm-rows").filter({ hasText: "Runner" }).waitFor();
+    for (const [needle, type, cursor, path] of [
+      ["src/reader.ts", ".ts", 0, "src/reader.ts"],
+      ["[Runner]", ".py", 1, "/code/app/run.py"],
+    ]) {
+      const { x, y } = await centre(needle);
+      await page.mouse.move(x - 4, y);
+      await page.mouse.move(x, y);
+      await page.keyboard.down(modifier);
+      await page.mouse.click(x, y);
+      await page.keyboard.up(modifier);
+      await page
+        .getByRole("alert")
+        .getByText(
+          `Preview does not open ${type} files. Copy the path to open it in another app.`,
+        )
+        .waitFor();
+      assert.equal(await page.locator(".xterm-cursor-pointer").count(), cursor);
+      assert.equal(await dialog.count(), 0);
+      // Its menu has the path, and no Preview that would not open it.
+      await page.mouse.click(x, y, { button: "right" });
+      const menu = page.getByRole("menu", { name: "Pane actions" });
+      await menu
+        .getByRole("menuitem", { name: "Copy path", exact: true })
+        .waitFor();
+      assert.equal(await menu.getByText("Open in Preview").count(), 0);
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      // The message has the button that it asks for.
+      await page
+        .locator("footer")
+        .getByRole("button", { name: "Copy path", exact: true })
+        .click();
+      await page.waitForFunction((path) => window.copied === path, path);
+      await page
+        .locator(".xterm textarea:focus")
+        .waitFor({ state: "attached" });
+    }
 
     // A path that folds over two rows is one link, from either row.
     await page.evaluate(() => {
@@ -327,33 +376,36 @@ export async function files(page, origin, capture) {
     await click("bad.png", modifier);
     await dialog
       .getByRole("alert")
-      .filter({ hasText: "Could not show bad.png" })
+      .filter({
+        hasText:
+          "Could not show bad.png. The file is damaged or is not an image. Ask the agent to make it again.",
+      })
       .waitFor();
     assert.equal(await dialog.locator("img").count(), 0);
-    assert.ok(
-      await dialog.getByRole("button", { name: "Copy image" }).isDisabled(),
+    assert.equal(
+      await dialog.getByRole("button", { name: "Copy image" }).count(),
+      0,
     );
     await close();
     await click("bad.md", modifier);
     await dialog.getByText("Could not show bad.png").waitFor();
     await dialog.getByText("Image: Chart of sales").waitFor();
+    // A link to it would only fail again.
+    assert.equal(await dialog.getByRole("link").count(), 0);
     assert.equal(await dialog.locator("img").count(), 0);
     await close();
 
-    // A vector image with no size of its own copies as large as it shows.
+    // A vector image with no size of its own is not small, in the dialog or
+    // as a copy.
     await click("box.svg", modifier);
     await image.waitFor();
-    const { width, height } = await image.evaluate((img) =>
-      img.decode().then(() => ({ width: img.width, height: img.height })),
+    await page.waitForFunction(
+      () => document.querySelector(".picture-stage img").width > 600,
     );
-    assert.ok(width > 600, `shown ${width} pixels wide`);
     await page.evaluate(() => (window.copied = undefined));
     await dialog.getByRole("button", { name: "Copy image" }).click();
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(
-      await page.evaluate(() => window.copied),
-      `image/png ${width}x${height}`,
-    );
+    assert.equal(await page.evaluate(() => window.copied), "image/png 800x200");
     await close();
 
     // A document shows the images that it names. A path that is not whole
@@ -365,9 +417,10 @@ export async function files(page, origin, capture) {
       desk.file(
         "docs/report.md",
         "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
-          "![Gone](img/gone.png) ![Logo](https://example.com/logo.png)\n\n" +
+          "![Gone](img/gone.png). ![Logo](https://example.com/logo.png)\n\n" +
           "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n\n" +
-          "[Lost](lost.md) [Step](plan.md:3)\n",
+          "[Lost](lost.md) [Step](plan.md:3)\n\n" +
+          "It is in `src/export/stream.ts:12`, and out/rows.csv has the rows.\n",
       );
       window.canopyFixture.output("\r\nReport in docs/report.md\r\n");
       window.canopyFixture.advance(25);
@@ -394,8 +447,22 @@ export async function files(page, origin, capture) {
     );
     assert.match(await shown.first().getAttribute("src"), /^blob:/);
     await dialog.getByText("Image: Gone").waitFor();
-    await dialog.getByText("Could not show gone.png").waitFor();
+    // Each says why.
+    await dialog
+      .getByText("Could not show gone.png. It is not in /code/app/docs/img.")
+      .waitFor();
+    await dialog
+      .getByText("Ask the agent where it is.", { exact: false })
+      .waitFor();
+    // The text goes on after it with one full stop. The name is no link: the
+    // file would be missing there too.
+    assert.doesNotMatch(
+      await dialog.locator(".preview-body").innerText(),
+      /\.\./,
+    );
+    assert.equal(await dialog.getByRole("link", { name: "Gone" }).count(), 0);
     await dialog.getByText("Image: Logo").waitFor();
+    await dialog.getByText("(not loaded from the web)").waitFor();
     // Each file is read one time, and the web address is not read.
     assert.deepEqual((await read()).slice(before).sort(), [
       "1 docs/img/gone.png",
@@ -406,6 +473,65 @@ export async function files(page, origin, capture) {
     // a file that Preview does not show stays as text.
     await dialog.getByText("Source", { exact: true }).waitFor();
     assert.equal(await dialog.getByRole("link", { name: "Source" }).count(), 0);
+    // A press on it says why, in the words of the terminal. So does a press on
+    // a path, and one beside a path does not.
+    const elsewhere = (type, end) =>
+      dialog
+        .getByRole("alert")
+        .getByText(
+          `Preview does not open ${type} files. Copy the path to open it in another app${end}`,
+          { exact: true },
+        );
+    const pathLine = dialog.getByText("It is in", { exact: false });
+    await dialog.getByText("Source", { exact: true }).click();
+    // A person sees that it is a link. Its path works from the folder of the
+    // pane, and not from the one of the document.
+    assert.equal(
+      await dialog
+        .getByText("Source", { exact: true })
+        .evaluate((link) => getComputedStyle(link).textDecorationStyle),
+      "dotted",
+    );
+    await elsewhere(".rs", ": src/main.rs").waitFor();
+    await dialog.getByRole("button", { name: "Copy path" }).click();
+    const copied = dialog.getByRole("button", { name: "Copied" });
+    await copied.waitFor();
+    assert.equal(await page.evaluate(() => window.copied), "src/main.rs");
+    // It worked, so it is not in the colour of the failure around it.
+    const colour = (node) => getComputedStyle(node).color;
+    assert.notEqual(
+      await copied.evaluate(colour),
+      await dialog.getByRole("alert").evaluate(colour),
+    );
+    await pathLine.locator("code").click();
+    await elsewhere(".ts", ".").waitFor();
+    // The path is one press away, and the keyboard stays with the document.
+    await dialog.getByRole("button", { name: "Copy path" }).click();
+    await dialog.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.copied),
+      "src/export/stream.ts",
+    );
+    assert.ok(
+      await dialog
+        .getByRole("region")
+        .evaluate((node) => node === document.activeElement),
+    );
+    const words = await pathLine.evaluate((line) => {
+      const text = line.lastChild;
+      const range = document.createRange();
+      range.setStart(text, text.data.indexOf("out/"));
+      range.setEnd(text, text.data.indexOf(" has"));
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+    await page.mouse.click(words.x, words.y);
+    await elsewhere(".csv", ".").waitFor();
+    await dialog.getByRole("link", { name: "Lost" }).click();
+    await dialog.getByText("Could not open lost.md").waitFor();
+    await pathLine.click({ position: { x: 4, y: 8 } });
+    await dialog.getByRole("heading", { name: "Report", exact: true }).click();
+    assert.equal(await dialog.getByText("Preview does not open").count(), 0);
     // A linked file that arrives after Preview closed does not open it
     // again.
     await page.evaluate(() => window.canopyDesk.hold("docs/plan.md"));
@@ -428,11 +554,13 @@ export async function files(page, origin, capture) {
     await dialog
       .getByRole("heading", { name: "Report", exact: true })
       .waitFor();
-    // A linked file that cannot be read says so, and the document stays.
+    // A linked file that cannot be read says why, and the document stays.
     await dialog.getByRole("link", { name: "Lost" }).click();
     await dialog
       .getByRole("alert")
-      .filter({ hasText: "Could not open lost.md" })
+      .filter({
+        hasText: "Could not open lost.md. It is not in /code/app/docs.",
+      })
       .waitFor();
     await dialog
       .getByRole("heading", { name: "Report", exact: true })
@@ -442,6 +570,101 @@ export async function files(page, origin, capture) {
     assert.equal(await dialog.locator("h2 small").innerText(), "plan.md");
     assert.equal((await read()).at(-1), "1 docs/plan.md");
     assert.equal(await dialog.getByRole("alert").count(), 0);
+    await close();
+
+    // The message lies over a long document, and moves none of its text. A
+    // click beside the document leaves the keys with it. Only the first 24
+    // images show, and the next one says so.
+    await page.evaluate((png) => {
+      // The time that a message stays ends when the scenario says so.
+      const start = window.setTimeout;
+      window.setTimeout = (run, ms, ...rest) => {
+        if (ms !== 8000) return start(run, ms, ...rest);
+        window.endMessage = run;
+        return 0;
+      };
+      const row = (word) => `|${` ${word} |`.repeat(14)}\n`;
+      const names = Array.from({ length: 25 }, (_, at) => `${at + 1}.png`);
+      for (const name of names) window.canopyDesk.file(name, png, true);
+      window.canopyDesk.file(
+        "long.md",
+        `# Long\n\n${"A line.\n\n".repeat(40)}[Lost](lost.md)\n\n` +
+          "A line.\n\n".repeat(40) +
+          row("Requests") +
+          row("---") +
+          row("1200") +
+          "\n" +
+          names.map((name) => `![${name}](${name})`).join(" ") +
+          "\n\nThe end.\n",
+      );
+      window.canopyDesk.file("empty.mmd", "\n");
+      window.canopyFixture.output("\r\nWrote long.md and empty.mmd\r\n");
+      window.canopyFixture.advance(25);
+    }, png);
+    await page
+      .locator(".xterm-rows")
+      .filter({ hasText: "empty.mmd" })
+      .waitFor();
+    await click("long.md", modifier);
+    await dialog
+      .getByText("Could not show 25.png. Preview shows the first 24 images")
+      .waitFor();
+    await dialog.locator("img").nth(23).waitFor();
+    const lost = dialog.getByRole("link", { name: "Lost" });
+    await lost.scrollIntoViewIfNeeded();
+    const spot = await lost.boundingBox();
+    await lost.click();
+    await dialog.getByRole("alert").waitFor();
+    assert.deepEqual(await lost.boundingBox(), spot);
+    // Chrome can lose a key that comes while the last one still scrolls.
+    const goes = async (key, there) => {
+      for (let n = 0; n < 60; n++) {
+        if (n % 10 === 0) await page.keyboard.press(key);
+        await page.waitForTimeout(50);
+        if (await dialog.locator(".preview-body").evaluate(there)) return;
+      }
+      assert.fail(`${key} does not scroll the document`);
+    };
+    for (const [x, y] of [
+      // The shade, and the title.
+      [4, 4],
+      await dialog
+        .locator("h2")
+        .boundingBox()
+        .then((box) => [box.x + 4, box.y + 4]),
+    ]) {
+      await goes("Home", (body) => body.scrollTop === 0);
+      await page.mouse.click(x, y);
+      await goes(
+        "End",
+        (body) => body.scrollTop + body.clientHeight >= body.scrollHeight - 1,
+      );
+    }
+    // The last line is above the message.
+    const [end, message] = await Promise.all([
+      dialog.getByText("The end.").boundingBox(),
+      dialog.getByRole("alert").boundingBox(),
+    ]);
+    assert.ok(end.y + end.height <= message.y + 1);
+    // It is as wide as the document, also where a table makes that wide.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, width: 1120 });
+    const [inside, whole] = await dialog
+      .getByRole("alert")
+      .evaluate((node) => [
+        node.closest(".preview-body").clientWidth,
+        node.offsetWidth,
+      ]);
+    assert.ok(Math.abs(whole - inside) <= 1, `${whole} of ${inside} px`);
+    await page.setViewportSize(viewport);
+    // It goes away by itself.
+    await page.evaluate(() => window.endMessage());
+    await dialog.getByRole("alert").waitFor({ state: "detached" });
+    await close();
+
+    // A diagram file with nothing in it is an empty file.
+    await click("empty.mmd", modifier);
+    await dialog.getByText("This file is empty.").waitFor();
     await close();
 
     // A link can name a line of the file.
@@ -480,6 +703,9 @@ export async function files(page, origin, capture) {
       await click("slow.md", modifier);
       await page.mouse.move(40, 300);
       await click("fast.md", modifier);
+      // The footer says so while the file takes long to read.
+      const footer = page.locator("footer");
+      await footer.getByText("Opening fast.md…").waitFor();
       await page.evaluate(
         async (paths) => {
           for (const path of paths) {
@@ -496,6 +722,7 @@ export async function files(page, origin, capture) {
         "Fast",
       ]);
       await close();
+      assert.equal(await footer.getByText("Opening").count(), 0);
       await page.evaluate(() => {
         window.canopyDesk.hold("slow.md");
         window.canopyDesk.hold("fast.md");
@@ -705,6 +932,8 @@ export async function files(page, origin, capture) {
       });
       await say(
         "\x1bc\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h" +
+          // A message over the panes lies on the first rows.
+          "\r\n".repeat(6) +
           "look at [Image #7] and [Image\r\n  #8] but [Image #9]\r\n",
       );
       await page.locator(".xterm-rows").filter({ hasText: "#9]" }).waitFor();

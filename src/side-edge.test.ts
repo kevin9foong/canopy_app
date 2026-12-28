@@ -6,7 +6,9 @@ afterEach(() => vi.unstubAllGlobals());
 test("a side starts at its first width and keeps to its limits", () => {
   expect(sideWidth(terminalsSide, undefined, 700)).toBe(169);
   expect(sideWidth(terminalsSide, undefined, 1440)).toBe(233);
-  expect(sideWidth(taskSide, undefined, 1440)).toBe(400);
+  expect(sideWidth(taskSide, undefined, 1120)).toBe(400);
+  expect(sideWidth(taskSide, undefined, 1440)).toBe(480);
+  expect(sideWidth(taskSide, undefined, 2560)).toBe(640);
   expect(sideWidth(terminalsSide, 10, 1440)).toBe(152);
   expect(sideWidth(taskSide, 5000, 1440)).toBe(1120);
 });

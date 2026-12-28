@@ -1,6 +1,11 @@
 import type { Terminal } from "@xterm/xterm";
 import { expect, it, vi } from "vitest";
-import { findTerminal, refreshWraps, visibleMatches } from "./find";
+import {
+  findTerminal,
+  refreshWraps,
+  textMatches,
+  visibleMatches,
+} from "./find";
 
 // Model the specific clusters and widths used below, including the empty
 // continuation cell of a wide glyph and xterm's reusable cell argument.
@@ -71,6 +76,13 @@ it("paints all literal hits including the selected one without moving it", () =>
   expect(findTerminal(term, "a.", 1)).toBe("1 of 2");
   expect(findTerminal(term, "missing", 0)).toBe("No matches");
   expect(term.getSelectionPosition()).toBeUndefined();
+});
+
+it("says when only a capital letter hides the match", () => {
+  const { term } = terminal(9, [line("an error")]);
+  expect(findTerminal(term, "Error", 0)).toBe("No matches. Try small letters.");
+  expect(findTerminal(term, "Errors", 0)).toBe("No matches");
+  expect(findTerminal(term, "error", 0)).toBe("1 of 1");
 });
 
 it("counts again without a move while its match is there", () => {
@@ -263,4 +275,12 @@ it("finds text after a letter that grows when it is composed", () => {
     line("\u0958\u0958\u0958 \u0939\u093f\u0902\u0926\u0940"),
   ]);
   expect(findTerminal(term, "\u0926\u0940", 0)).toBe("1 of 1");
+});
+
+it("finds a word in a text, with its case only when a capital asks for it", () => {
+  const text = "An error, an Error and ERRORS.";
+  expect(textMatches(text, "error")).toEqual([3, 13, 23]);
+  expect(textMatches(text, "Error")).toEqual([13]);
+  expect(textMatches("aaaa", "aa")).toEqual([0, 2]);
+  expect(textMatches(text, "")).toEqual([]);
 });

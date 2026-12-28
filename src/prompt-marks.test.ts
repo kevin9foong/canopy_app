@@ -25,7 +25,12 @@ function marker(line: number) {
 function fixture() {
   const normal = { type: "normal", baseY: 0, viewportY: 0, cursorY: 0 };
   const alternate = { ...normal, type: "alternate" };
-  const buffer = { normal, alternate, active: normal };
+  const buffer = {
+    normal,
+    alternate,
+    active: normal,
+    onBufferChange: () => ({ dispose() {} }),
+  };
   const markers: ReturnType<typeof marker>[] = [];
   const handlers = new Map<number, (data: string) => unknown>();
   let reset: (() => boolean) | undefined;
@@ -383,4 +388,20 @@ test("an agent on the alternate screen leaves no marks behind", async () => {
   expect(prompts.jump(-1)).toBeUndefined();
   await write(term, "\x1b[?1049l");
   expect(prompts.jump(-1)).toBe(false);
+});
+
+test("a full-screen agent has its own way to a prompt, until it goes", async () => {
+  const says = (app: string) => `\x1b]7501;state=idle:app=${app}\x07`;
+  const { term, prompts } = await terminal("\x1b[?1049h" + says("claude-code"));
+  expect(prompts.jump(-1)).toBeUndefined();
+  expect(prompts.ownWay(-1, true)).toContain("press Ctrl+O, then {");
+  expect(prompts.ownWay(1, true)).toContain("press Ctrl+O, then }");
+  await write(term, says("codex"));
+  expect(prompts.ownWay(-1, true)).toContain("fn+F3");
+  expect(prompts.ownWay(-1, false)).toContain("press F3");
+  // The next program that fills the screen is an editor.
+  await write(term, "\x1b[?1049l\x1b[?1049h");
+  expect(prompts.ownWay(-1, true)).toBeUndefined();
+  await write(term, says("codex") + says("other"));
+  expect(prompts.ownWay(-1, true)).toBeUndefined();
 });

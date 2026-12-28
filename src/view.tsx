@@ -55,6 +55,9 @@ import type { Typing } from "./type-ahead";
 
 // xterm says only inside that data came from a person. The rest is what the
 // terminal answers to a program.
+const fillsScreen =
+  "This program fills the screen, so Canopy has no prompts to go to.";
+
 type Internals = {
   _core?: {
     coreService?: { onUserInput?(listener: () => void): unknown };
@@ -688,13 +691,25 @@ export function App({
         case "terminal.prompt-previous":
         case "terminal.prompt-next": {
           if (event.target !== term.textarea) return;
-          const previous = command === "terminal.prompt-previous";
-          const found = prompts.jump(previous ? -1 : 1);
-          // A program that has the whole screen gets the key.
-          if (found === undefined) return;
+          const direction = command === "terminal.prompt-previous" ? -1 : 1;
+          const found = prompts.jump(direction);
+          const way =
+            found === undefined &&
+            prompts.ownWay(direction, platform === "mac");
+          // Another program that has the whole screen gets the key. A key with
+          // ⌘ never reaches a program.
+          if (found === undefined && !way && !event.metaKey) return;
           taken();
-          if (!found)
-            setHint(previous ? "No earlier prompt." : "No later prompt.");
+          setHint(
+            found
+              ? ""
+              : way ||
+                  (found === undefined
+                    ? fillsScreen
+                    : direction === -1
+                      ? "No earlier prompt."
+                      : "No later prompt."),
+          );
           return;
         }
         case "terminal.font-bigger":

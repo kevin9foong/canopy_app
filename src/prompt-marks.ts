@@ -7,6 +7,14 @@ const limit = 1000;
 const field = /^[❯›](\s|$)/;
 const printed = /^[❯›]\s\S/;
 
+type Agent = "claude-code" | "codex";
+// How a person goes to another prompt in an agent that has the whole screen.
+// Canopy cannot: only the agent has the rows above that screen.
+const ownWay = (agent: Agent, back: boolean, mac: boolean) =>
+  agent === "claude-code"
+    ? `In Claude Code, press Ctrl+O, then ${back ? "{ for the previous" : "} for the next"} prompt.`
+    : `In Codex, scroll ${back ? "up" : "down"}, or press ${mac ? "fn+F3" : "F3"} to find a prompt.`;
+
 export function promptMarks(term: Terminal) {
   let marks: IMarker[] = [];
   // Above the first prompt of an agent, and above those of its later turns.
@@ -17,10 +25,13 @@ export function promptMarks(term: Terminal) {
   // that came after it. No prompt yet: the command still runs.
   let output: IMarker | undefined;
   let ended: IMarker | undefined;
+  // The agent that reported last and has not gone since.
+  let agent: Agent | undefined;
 
   const handler = term.parser.registerOscHandler(133, (data) => {
     const [kind] = data.split(";");
     if (kind !== "A" && kind !== "C") return false;
+    agent = undefined;
     const buffer = term.buffer.active;
     if (buffer.type !== "normal") return false;
     if (kind === "C") {
@@ -45,8 +56,16 @@ export function promptMarks(term: Terminal) {
 
   // An agent marks no prompts, but it says when it starts to work (OSC 7501).
   const reports = term.parser.registerOscHandler(7501, (data) => {
+    const name = /(?:^|:)\s*app\s*=\s*([^:]*?)\s*(?::|$)/.exec(data)?.[1];
+    if (name)
+      agent = name === "claude-code" || name === "codex" ? name : undefined;
     if (/(^|:)\s*state\s*=\s*working\s*(:|$)/.test(data)) markTurn();
     return false;
+  });
+
+  // The next program that fills the screen can be another one.
+  const left = term.buffer.onBufferChange(({ type }) => {
+    if (type === "normal") agent = undefined;
   });
 
   const text = (line: number) =>
@@ -121,7 +140,7 @@ export function promptMarks(term: Terminal) {
     },
     /** Scroll to the previous (-1) or the next prompt. After the last one
      * comes the end of the output. False: there is none. Undefined: a program
-     * has the whole screen, and the key is for it. */
+     * has the whole screen, and Canopy does not have its prompts. */
     jump(direction: -1 | 1): boolean | undefined {
       const buffer = term.buffer.active;
       if (buffer.type !== "normal") return;
@@ -142,6 +161,11 @@ export function promptMarks(term: Terminal) {
       term.scrollToLine(target);
       return true;
     },
+    /** What to do in a program that has the whole screen, where `jump` finds
+     * nothing. Undefined: Canopy does not know the program. */
+    ownWay(direction: -1 | 1, mac: boolean) {
+      return agent && ownWay(agent, direction === -1, mac);
+    },
     /** The buffer lines that the last finished command printed: from the
      * first line to the line of the prompt after it, which is not a part.
      * `cut` says that the first lines left the buffer. */
@@ -161,6 +185,7 @@ export function promptMarks(term: Terminal) {
     dispose() {
       handler.dispose();
       reports.dispose();
+      left.dispose();
       reset.dispose();
       clear();
     },

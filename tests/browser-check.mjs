@@ -249,6 +249,39 @@ async function scenario(browser, files) {
       .waitFor();
   }
   await capture("agent-prompt");
+  // "No earlier prompt." goes when the keys find one again.
+  const none = page
+    .locator("footer")
+    .getByText("No earlier prompt.", { exact: true });
+  for (let more = 0; more < 9 && !(await none.count()); more++)
+    await page.keyboard.press("Control+Shift+ArrowUp");
+  await none.waitFor();
+  await page.keyboard.press("Control+Shift+ArrowDown");
+  await none.waitFor({ state: "detached", timeout: 500 });
+
+  // An agent that fills the screen has its prompts itself. Its key does
+  // nothing there, so the footer says what does.
+  const had = await inputs();
+  await page.evaluate(() =>
+    window.canopyFixture.output(
+      "\x1b[?1049h\x1b[H\x1b]7501;state=idle:app=claude-code\x07Full screen",
+    ),
+  );
+  await advance(25);
+  await rows.filter({ hasText: "Full screen" }).waitFor();
+  await page.keyboard.press("Control+Shift+ArrowUp");
+  await page
+    .locator("footer")
+    .getByText(
+      "In Claude Code, press Ctrl+O, then { for the previous prompt.",
+      { exact: true },
+    )
+    .waitFor();
+  await advance(25);
+  assert.deepEqual(await inputs(), had);
+  await capture("agent-full-screen");
+  await page.evaluate(() => window.canopyFixture.output("\x1b[?1049l"));
+  await advance(25);
 
   await live();
   await page.evaluate(() => window.canopyFixture.disconnect());

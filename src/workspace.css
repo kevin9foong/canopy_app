@@ -130,6 +130,12 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* In a small window the name needs the room, and the sign says why. */
+@media (max-width: 800px) {
+  .workspace footer .bell .why {
+    display: none;
+  }
+}
 @media (forced-colors: active) {
   .workspace nav button[aria-current] {
     outline: 2px solid Highlight;
@@ -208,7 +214,6 @@
   --tab-bell: var(--warning);
   --tab-done: var(--success);
   position: absolute;
-  /* The tail of a letter goes a little past the margin. */
   z-index: 1;
   top: 0;
   right: 8px;
@@ -222,6 +227,12 @@
   white-space: nowrap;
   user-select: none;
   cursor: default;
+}
+/* The text starts below the name. Both margins together stay as they are, so
+   the terminal keeps its rows. */
+.pane-name + main {
+  margin-top: 14px;
+  margin-bottom: 4px;
 }
 .pane-name span {
   overflow: hidden;

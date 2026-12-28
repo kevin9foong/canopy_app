@@ -606,9 +606,11 @@ export function createDesk(shell: () => Fixture) {
     bell(id: number, why: BellV1 = "rang") {
       shells.get(id)!.bell = why;
     },
-    /** An agent asks a question. It waits also after a person looked at it. */
-    asks(id: number) {
-      asking.add(id);
+    /** An agent asks a question. It waits also after a person looked at it,
+     * until it has the answer. */
+    asks(id: number, yes = true) {
+      if (yes) asking.add(id);
+      else asking.delete(id);
     },
     /** The shell waits at its prompt, or runs a program again. */
     idle(id: number, yes = true) {

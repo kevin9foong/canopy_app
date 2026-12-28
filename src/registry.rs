@@ -835,6 +835,17 @@ impl Registry {
         }
     }
 
+    /// How many panes wait for a person, in all windows.
+    #[cfg(target_os = "macos")]
+    pub fn waiting(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        let sessions = state.sessions.values();
+        sessions
+            .filter_map(|entry| entry.session.as_ref())
+            .filter(|session| session.bell().is_some())
+            .count()
+    }
+
     fn entry(&self, window: u32, id: u32) -> Result<Arc<Entry>> {
         let state = self.state.lock().unwrap();
         state.window(window)?.check(id)?;
@@ -2477,6 +2488,46 @@ fn done_in_a_pane_beside_the_keyboard_is_news_until_a_person_goes_there() -> Res
     registry.apply(1, ActionV1::Select { id: 2 })?;
     assert!(done()?.is_empty());
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_pane_that_waits_counts_in_each_window_until_it_has_its_answer() -> Result<()> {
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let create = ActionV1::Create {
+        target: None,
+        axis: None,
+    };
+    let second = registry.apply(1, create)?.active;
+    let to_new_window = ActionV1::Move {
+        id: second,
+        window: 0,
+        target: None,
+    };
+    registry.apply(1, to_new_window)?;
+    let windows = registry.list(1)?.windows;
+    let other = *windows.iter().find(|id| **id != 1).unwrap();
+    assert_eq!(registry.waiting(), 0);
+    let report = |window: u32, id: u32, state: &str, count: usize| -> Result<()> {
+        let data = format!("printf '\\033]7501;state={state}\\007'\n");
+        registry.route(window, id, RequestV1::Input { data })?;
+        let sent = Instant::now();
+        while registry.waiting() != count {
+            ensure!(sent.elapsed().as_secs() < 10, "no report arrived");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    };
+    report(1, 1, "blocked", 1)?;
+    report(other, second, "blocked", 2)?;
+    // A look at the pane is no answer.
+    registry.route(1, 1, RequestV1::Read { after: None })?;
+    assert_eq!(registry.waiting(), 2);
+    report(1, 1, "working", 1)?;
+    report(other, second, "done", 0)
 }
 
 #[cfg(all(test, windows))]

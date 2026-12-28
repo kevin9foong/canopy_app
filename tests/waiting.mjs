@@ -71,6 +71,18 @@ export async function waiting(page, origin) {
   await bell.waitFor({ state: "detached" });
   assert.equal((await look(1)).line, "none");
 
+  // An agent that waits in the pane with the keyboard says so beside its name:
+  // a person who comes back to several panes finds it. Its line stays quiet.
+  await desk("asks", 1);
+  await pane(1).locator('.pane-name .tab-bell[data-why="asks"]').waitFor();
+  assert.equal(
+    await pane(1).getAttribute("aria-description"),
+    "Waits for your answer",
+  );
+  assert.equal((await look(1)).line, "none");
+  await desk("asks", 1, false);
+  await pane(1).locator(".tab-bell").waitFor({ state: "detached" });
+
   // While Canopy is behind another app, one agent that starts to wait asks
   // for attention one time, also when its pane is in view.
   const asked = async () =>
@@ -241,10 +253,7 @@ export async function waiting(page, origin) {
     .boundingBox()
     .then(({ y, height }) => ({ bottom: y + height }));
   const text = await pane(1).locator(".xterm-rows > div").first().boundingBox();
-  assert.ok(
-    bottom <= text.y + 3,
-    `the name ends at ${bottom}, text at ${text.y}`,
-  );
+  assert.ok(bottom <= text.y, `the name ends at ${bottom}, text at ${text.y}`);
   // A pane that hides the others says so, and how to get them back.
   await press("Meta+Shift+Enter");
   await label(2)
@@ -301,6 +310,15 @@ export async function waiting(page, origin) {
   }
 
   assert.equal(drawn.size, 3);
+
+  // In a small window the name has the room, and the sign says why.
+  await page.setViewportSize({ width: 640, height: 480 });
+  for (const why of ["asks", "failed"]) {
+    await desk("bell", 1, why);
+    await strip.locator(`.tab-bell[data-why="${why}"]`).waitFor();
+    assert.equal(await bell.innerText(), "Fix the refund webhook");
+  }
+  await page.setViewportSize({ width: 1120, height: 720 });
 
   // A screen reader hears a pane by the name that the footer uses.
   await start("?platform=mac&titlebar#tabs");

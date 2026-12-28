@@ -1953,7 +1953,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 data-waiting={waiting.includes(id) ? bellOf(id) : undefined}
                 aria-label={paneNameOf(id)}
                 aria-description={
-                  waiting.includes(id)
+                  bellOf(id)
                     ? bellWords[bellOf(id)!]
                     : onlyDone.includes(id)
                       ? "Done"
@@ -1980,7 +1980,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                     ) : (
                       <>
                         <TabSign
-                          bell={(id !== active && bellOf(id)) || false}
+                          bell={bellOf(id) || false}
                           done={onlyDone.includes(id)}
                           working={atWork.has(id)}
                         />
@@ -2167,8 +2167,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         >
                           <TabBell why={why!} />
                           <span>
-                            {why === "asks" && "Waits: "}
-                            {why === "failed" && "Error: "}
+                            {(why === "asks" || why === "failed") && (
+                              <span className="why">
+                                {why === "asks" ? "Waits: " : "Error: "}
+                              </span>
+                            )}
                             {tabNameOf(nextWaiting)}
                           </span>
                           {others > 0 && "+" + others}

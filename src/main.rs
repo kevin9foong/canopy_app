@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[cfg(target_os = "macos")]
 mod agents;
+#[cfg(target_os = "macos")]
+mod badge;
 mod board;
 mod catalog;
 #[cfg(target_os = "macos")]
@@ -1023,11 +1025,24 @@ fn run() -> anyhow::Result<()> {
                 observe_fixture(app.handle().clone());
             }
             let handle = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            let (mut badge, mut looks) = (badge::Badge::default(), 0u8);
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_millis(100));
                 handle
                     .state::<Recovery>()
                     .flush(&handle.state::<Registry>(), false);
+                #[cfg(target_os = "macos")]
+                {
+                    looks = (looks + 1) % 10;
+                    // The icon belongs to the app, and any window can reach it.
+                    if let (0, Some(window)) = (looks, handle.webview_windows().values().next()) {
+                        if let Some(count) = badge.look(handle.state::<Registry>().waiting()) {
+                            let count = (count > 0).then_some(count as i64);
+                            let _ = window.set_badge_count(count);
+                        }
+                    }
+                }
                 if fs::remove_file(&wake).is_ok() {
                     if let Err(e) = show(&handle) {
                         eprintln!("reopen failed: {e}")

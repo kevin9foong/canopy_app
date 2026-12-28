@@ -803,6 +803,14 @@ export function Board({
               {singles.length > 0 && (
                 <div className="singles">{singles.map(chart)}</div>
               )}
+              {/* The empty page said it too. A person needs it now. */}
+              {mine.length > 0 &&
+                flows(mine).every((flow) => flow.places.length === 1) && (
+                  <p className="board-hint">
+                    Choose + beside a task to add the one that starts when it is
+                    done. Tasks that are not joined can run at the same time.
+                  </p>
+                )}
               {settled.length > 0 && (
                 <section className="settled" aria-label="Done">
                   <div className="settled-head">

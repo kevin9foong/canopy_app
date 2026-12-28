@@ -331,6 +331,13 @@
   color: var(--muted);
 }
 
+.board-hint {
+  max-width: 60ch;
+  margin-top: 24px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .task-board:focus-visible,
 .board-body:focus-visible {
   outline: none;

@@ -289,6 +289,8 @@ export async function taskForm(page, origin, capture) {
       const node = document.activeElement;
       return node.matches(".side textarea") && node.value === "";
     });
+  const hint = tasks.getByText("Choose + beside a task");
+  assert.equal(await hint.count(), 0);
   await page.keyboard.press("n");
   await form.getByText("Codex", { exact: true }).click();
   await folder.fill("/work/notes");
@@ -299,6 +301,9 @@ export async function taskForm(page, origin, capture) {
     await inView(goal + ", not started");
     await inView("Add a task after " + goal);
     await empty();
+    // One task alone says how to make a chain. A chain shows it by itself.
+    if (goal === goals[0]) await hint.waitFor();
+    else assert.equal(await hint.count(), 0);
   }
   await capture("task-form-next");
   await page.keyboard.type(goals.at(-1));

@@ -255,11 +255,14 @@ impl Terminals {
                 return Ok(bound.pane);
             }
         }
-        let args = match task.provider.as_str() {
+        let mut args = match task.provider.as_str() {
             "claude" => ["--resume", session],
             _ => ["resume", session],
-        };
-        let pane = self.open(task, Some(window), args.map(str::to_owned).to_vec())?;
+        }
+        .map(str::to_owned)
+        .to_vec();
+        args.extend(agents::choice(&task.provider, &task.model, &task.effort));
+        let pane = self.open(task, Some(window), args)?;
         let bound = Bound {
             pane,
             turns: 0,
@@ -292,8 +295,8 @@ impl Terminals {
                     "claude" => uuid::Uuid::new_v4().to_string(),
                     _ => String::new(),
                 };
-                let opened = args(&task.provider, &session, prompt)
-                    .and_then(|args| self.open(task, None, args));
+                let opened =
+                    args(task, &session, prompt).and_then(|args| self.open(task, None, args));
                 let pane = match opened {
                     Ok(pane) => pane,
                     Err(error) => return AgentReport::failed(format!("{error:#}")),
@@ -498,8 +501,8 @@ impl Terminals {
     }
 }
 
-fn args(provider: &str, session: &str, prompt: &Prompt) -> anyhow::Result<Vec<String>> {
-    let mut args: Vec<String> = match provider {
+fn args(task: &Task, session: &str, prompt: &Prompt) -> anyhow::Result<Vec<String>> {
+    let mut args: Vec<String> = match task.provider.as_str() {
         // Claude Code decides on most commands itself, so the person is asked
         // less. Where auto mode is off, the agent can still edit its folder.
         "claude" => [
@@ -516,7 +519,8 @@ fn args(provider: &str, session: &str, prompt: &Prompt) -> anyhow::Result<Vec<St
         "codex" => Vec::new(),
         _ => anyhow::bail!("Its terminal was closed"),
     };
-    args.extend(prompt.args(provider)?);
+    args.extend(agents::choice(&task.provider, &task.model, &task.effort));
+    args.extend(prompt.args(&task.provider)?);
     Ok(args)
 }
 

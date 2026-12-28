@@ -5,7 +5,12 @@ export type ImageV1 = {
  * The number in the marker of the image, such as `[Image #1]`.
  */
 number: number, path: string, };
-export type DraftV1 = { title: string, instruction: string, images?: Array<ImageV1>, project: string, cwd: string, provider: string, mode: string, session: string, dependencies: Array<number>, inputs: Array<InputV1>, passOn?: string, 
+export type DraftV1 = { title: string, instruction: string, images?: Array<ImageV1>, project: string, cwd: string, provider: string, 
+/**
+ * The model and the effort of the agent. Without them, the agent uses its
+ * own settings.
+ */
+model?: string, effort?: string, mode: string, session: string, dependencies: Array<number>, inputs: Array<InputV1>, passOn?: string, 
 /**
  * The tasks in `dependencies` whose result it does not get.
  */
@@ -23,3 +28,21 @@ export type SuggestionsV1 = {
  * The end of the text that a suggestion replaces.
  */
 word: string, items: Array<SuggestionV1>, };
+export type ModelV1 = { 
+/**
+ * Empty for the model that the person set in the agent.
+ */
+id: string, name: string, 
+/**
+ * The agent lists it apart from the models that it recommends.
+ */
+other: boolean, 
+/**
+ * From the least to the most.
+ */
+efforts: Array<string>, 
+/**
+ * The effort to choose with this model. Without one, the agent itself
+ * changes an effort in its settings that the model does not have.
+ */
+effort?: string, };

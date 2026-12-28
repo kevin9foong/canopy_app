@@ -37,7 +37,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const name = settings.font;
     const absent = !!name && !!width && !installedFonts([name], width).length;
-    const timer = window.setTimeout(() => setMissing(absent ? name : ""), 400);
+    if (!absent) return setMissing("");
+    const timer = window.setTimeout(() => setMissing(name), 400);
     return () => window.clearTimeout(timer);
   }, [settings.font, width]);
   const change = (patch: Partial<Settings>) => {

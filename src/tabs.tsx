@@ -1,3 +1,4 @@
+import type { BellV1 } from "./catalog";
 import { listKeys } from "./navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import "./tabs.css";
@@ -13,12 +14,19 @@ export type Tab = {
   /** Work in the tab is done and waits to be seen. */
   done: boolean;
   /** A program in the tab waits for a person, or rang the bell. */
-  bell: boolean;
+  bell: BellV1 | false;
   ended: boolean;
   panes: number;
   // Only tabs in the same section can swap places: one folder of a project,
   // or no project.
   section: string | undefined;
+};
+
+/** What a bell means. */
+export const bellWords: Record<BellV1, string> = {
+  asks: "Waits for your answer",
+  failed: "Stopped with an error",
+  rang: "Needs attention",
 };
 
 /** The sign of a tab that needs attention. */
@@ -40,7 +48,7 @@ export const tabHint = ({ path, ...tab }: Tab) =>
 /** What the signs of a tab say, for a screen reader and for its tooltip. */
 export const tabDescription = (tab: Tab) =>
   [
-    tab.bell ? "Needs attention" : tab.done && "Done",
+    tab.bell ? bellWords[tab.bell] : tab.done && "Done",
     tab.ended && "Session ended",
     tab.panes > 1 && tab.panes + " panes",
     tab.path,

@@ -39,6 +39,7 @@ import {
 } from "./commands";
 import { hasPendingInput } from "./input";
 import {
+  bellWords,
   TabBell,
   tabDescription,
   tabHint,
@@ -309,23 +310,30 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setRang((current) => new Set(current).add(id));
     attention();
   };
-  const asks = (id: number) =>
-    !!catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended);
-  const waiting = order.filter((id) => id !== active && asks(id));
+  const bellOf = (id: number) =>
+    catalog?.sessions.find((s) => s.id === id && !s.ended)?.bell;
+  const waiting = order.filter((id) => id !== active && bellOf(id));
   // One in view comes first. From a pane that waits itself, the next one is
   // the first after it, so that a person who gives no answer reaches them all.
   const nextWaiting = [
-    ...(asks(active!) ? [] : inView),
+    ...(bellOf(active!) ? [] : inView),
     ...order.slice(order.indexOf(active!) + 1),
     ...order,
   ].find((id) => waiting.includes(id!));
-  // An agent can start to wait while the footer says that none does.
-  useLayoutEffect(() => {
-    if (nextWaiting) setSaid((old) => (old === noneWaits ? "" : old));
-  }, [nextWaiting]);
-  const bells = [...new Set([...waiting, ...rang])];
   // A pane that needs attention says that alone.
   const onlyDone = finished.filter((id) => !waiting.includes(id));
+  const nextDone = onlyDone[0];
+  // An agent can start to wait while the footer says that none does.
+  useLayoutEffect(() => {
+    if (nextWaiting || nextDone)
+      setSaid((old) => (old === noneWaits ? "" : old));
+  }, [nextWaiting, nextDone]);
+  const bells = [...new Set([...waiting, ...rang])];
+  // The panes with a bell for each reason, the most urgent reason first.
+  const reasons = (["asks", "failed", "rang"] as const).map((why) => ({
+    why,
+    panes: bells.filter((id) => (bellOf(id) ?? "rang") === why),
+  }));
   // A pane in view asks for attention itself, in `ring`.
   const heard = waiting.filter((id) => !inView.includes(id)).join();
   // A tab counts one time. In the tab in view, each pane counts.
@@ -1027,7 +1035,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // How many more need attention than the one that the footer names.
   const others = count(waiting) - 1;
-  const more = others > 0 ? ` and ${others} more` : "";
+  const why = nextWaiting ? bellOf(nextWaiting) : undefined;
+  const waits =
+    why &&
+    `${bellWords[why]}: ${tabNameOf(nextWaiting!)}` +
+      (others > 0
+        ? `. ${others} more ${others > 1 ? "need" : "needs"} attention`
+        : "");
   const tabNames = (panes: number[]) =>
     [...new Set(panes.map(tabNameOf))].join(", ");
   const tell = (sign: string, panes: number[]) => {
@@ -1127,7 +1141,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ],
       current: g === group,
       done: g.ids.some((pane) => finished.includes(pane)),
-      bell: g.ids.some((pane) => bells.includes(pane)),
+      bell:
+        reasons.find(({ panes }) => g.ids.some((id) => panes.includes(id)))
+          ?.why ?? false,
       ended: !!g.ended,
       panes: g.ids.length,
       section: placeOf(g.id),
@@ -1259,10 +1275,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return () => showTab(groups[groups.length - 1].id);
       // The key is taken also when nothing waits: on Windows the shell would
       // read it as Ctrl+U and delete the line that the person types. A task
-      // that needs the person is on the page of tasks.
+      // that needs the person is on the page of tasks. A visit takes the sign
+      // of a done agent away, so the key goes on from there to the tasks.
       case "pane.attention":
         return () => {
-          if (nextWaiting) return void change(nextWaiting);
+          const next = nextWaiting ?? nextDone;
+          if (next) return void change(next);
           const none = () => setSaid(noneWaits);
           if (!manager.progress) return none();
           void manager.progress({ kind: "list" }).then(
@@ -1788,7 +1806,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         aria-live="polite"
         aria-atomic="true"
       >
-        {[tell("Needs attention", bells), tell("Done", onlyDone)]
+        {[
+          ...reasons.map(({ why, panes }) => tell(bellWords[why], panes)),
+          tell("Done", onlyDone),
+        ]
           .filter(Boolean)
           .join(". ")}
       </div>
@@ -1903,7 +1924,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 aria-label={paneNameOf(id)}
                 aria-description={
                   waiting.includes(id)
-                    ? "Needs attention"
+                    ? bellWords[bellOf(id)!]
                     : onlyDone.includes(id)
                       ? "Done"
                       : undefined
@@ -2084,16 +2105,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       {nextWaiting && (
                         <button
                           className="tab-news bell"
-                          aria-label={
-                            "Needs attention: " + tabNameOf(nextWaiting) + more
-                          }
+                          aria-label={waits}
                           aria-keyshortcuts={aria("pane.attention")}
-                          title={`Needs attention: ${tabNameOf(nextWaiting)}${more} (${hint("pane.attention")})`}
+                          title={`${waits} (${hint("pane.attention")})`}
                           disabled={switching}
                           onClick={() => void change(nextWaiting)}
                         >
                           <TabBell />
-                          <span>{tabNameOf(nextWaiting)}</span>
+                          <span>
+                            {why === "failed" && "Error: "}
+                            {tabNameOf(nextWaiting)}
+                          </span>
                           {others > 0 && "+" + others}
                         </button>
                       )}
@@ -2101,9 +2123,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         <button
                           className="tab-news"
                           aria-label={"Done: " + tabNames(onlyDone)}
-                          title={"Done: " + tabNames(onlyDone)}
+                          // The key goes to an agent that waits first.
+                          aria-keyshortcuts={
+                            nextWaiting ? undefined : aria("pane.attention")
+                          }
+                          title={
+                            "Done: " +
+                            tabNames(onlyDone) +
+                            (nextWaiting ? "" : ` (${hint("pane.attention")})`)
+                          }
                           disabled={switching}
-                          onClick={() => void change(onlyDone[0])}
+                          onClick={() => void change(nextDone)}
                         >
                           Done ({count(onlyDone)})
                         </button>

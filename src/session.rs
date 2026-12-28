@@ -1,3 +1,4 @@
+use crate::catalog::BellV1;
 use anyhow::{Context, Result};
 use portable_pty::{native_pty_system, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -537,6 +538,17 @@ impl Grid {
         let status = &self.control.status;
         (self.bell || status.blocked() || status.failed()) && !self.ended
     }
+    /// The reason of a bell. A question comes first: it holds up the program.
+    fn why(&self) -> BellV1 {
+        let status = &self.control.status;
+        if status.blocked() {
+            BellV1::Asks
+        } else if status.failed() {
+            BellV1::Failed
+        } else {
+            BellV1::Rang
+        }
+    }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
     }
@@ -941,8 +953,9 @@ impl Session {
 
     /// A program waits for a person or stopped with an error, or rang the bell
     /// and no view has read the output since.
-    pub fn has_bell(&self) -> bool {
-        self.grid.lock().unwrap().has_bell()
+    pub fn bell(&self) -> Option<BellV1> {
+        let grid = self.grid.lock().unwrap();
+        grid.has_bell().then(|| grid.why())
     }
 
     /// True when the end of this session can lose work. On macOS that is a
@@ -1105,7 +1118,7 @@ fn a_bell_stays_until_a_view_reads_the_output() {
     g.push(b"\x1b]2;build\x07done");
     assert!(!g.has_bell());
     g.push(b"\x07");
-    assert!(g.has_bell());
+    assert!(g.has_bell() && g.why() == BellV1::Rang);
     g.read(None);
     assert!(!g.has_bell());
     // A bell between the two bytes of an escape sequence still rings.
@@ -1132,7 +1145,7 @@ fn a_program_that_waits_is_marked_until_it_has_its_answer() {
     let mut g = Grid::new(10, 40);
     g.push(b"\x1b]7501;state=blocked:kind=permission\x07");
     g.read(None);
-    assert!(g.has_bell());
+    assert!(g.has_bell() && g.why() == BellV1::Asks);
     g.push(b"\x1b]7501;state=working\x07");
     assert!(!g.has_bell());
     // A full reset takes the reports away.
@@ -1145,7 +1158,7 @@ fn a_program_that_failed_is_marked_until_a_person_looks() {
     let mut g = Grid::new(10, 40);
     g.push(b"\x1b]7501;state=working\x07\x1b]7501;state=error\x07");
     g.read(None);
-    assert!(g.has_bell() && !g.has_done());
+    assert!(g.has_bell() && !g.has_done() && g.why() == BellV1::Failed);
     g.look();
     assert!(!g.has_bell() && !g.has_done());
 }

@@ -16,7 +16,7 @@ export async function waiting(page, origin) {
       .waitFor({ state: "attached" });
   const footer = page.locator("footer");
   const needs = "Needs attention: ";
-  const bell = footer.getByRole("button", { name: needs });
+  const bell = footer.locator("button.bell");
   const named = (name) => bell.getByText(name, { exact: true }).waitFor();
   const strip = page.getByRole("tablist", { name: "Terminal tabs" });
   const tab = (name) => strip.getByRole("tab", { name, exact: true });
@@ -101,7 +101,7 @@ export async function waiting(page, origin) {
   await bell.getByText("+2").waitFor();
   assert.equal(
     await bell.getAttribute("aria-label"),
-    needs + "Fix the refund webhook and 2 more",
+    needs + "Fix the refund webhook. 2 more need attention",
   );
   const visit = async (go, id) => {
     await go();
@@ -158,11 +158,24 @@ export async function waiting(page, origin) {
   await done.getByText("Done (2)", { exact: true }).waitFor();
   assert.equal(
     await done.getAttribute("title"),
-    "Done: API, Port Button to tokens",
+    "Done: API, Port Button to tokens (⇧⌘U)",
   );
   assert.equal(await said.textContent(), "Done: API, Port Button to tokens");
-  await done.click();
-  await focused(1);
+  // While an agent waits, the key is for that one.
+  await desk("bell", 4);
+  await bell.waitFor();
+  assert.equal(
+    await done.getAttribute("title"),
+    "Done: API, Port Button to tokens",
+  );
+  await press("Meta+Shift+u");
+  await focused(4);
+  await bell.waitFor({ state: "detached" });
+  // Then it goes through the ones that are done.
+  for (const id of [1, 2, 3]) {
+    await press("Meta+Shift+u");
+    await focused(id);
+  }
 
   // Agents side by side: each one that is done has a dot in its pane, and the
   // footer counts them. A visit takes the dot away. One that waits says that
@@ -196,6 +209,27 @@ export async function waiting(page, origin) {
   await focused(1);
   await done.waitFor({ state: "detached" });
   assert.equal(await dot(1), "none");
+
+  // The words of a bell say why: a question, an error, or only a bell. The
+  // footer shows the word for an error, and a question comes before it.
+  await start("?platform=mac&titlebar#tabs");
+  await press("Meta+t");
+  await focused(2);
+  await desk("title", 1, "Fix the refund webhook");
+  const about = () =>
+    strip.getByRole("tab").first().getAttribute("aria-description");
+  for (const [why, words, shown] of [
+    ["asks", "Waits for your answer", "Fix the refund webhook"],
+    ["failed", "Stopped with an error", "Error: Fix the refund webhook"],
+    ["rang", "Needs attention", "Fix the refund webhook"],
+  ]) {
+    await desk("bell", 1, why);
+    const all = words + ": Fix the refund webhook";
+    await page.locator(`footer button.bell[title="${all} (⇧⌘U)"]`).waitFor();
+    assert.equal(await bell.innerText(), shown);
+    assert.equal(await about(), words);
+    assert.equal(await said.textContent(), all);
+  }
 
   // A screen reader hears a pane by the name that the footer uses.
   await start("?platform=mac&titlebar#tabs");
@@ -244,6 +278,15 @@ export async function waiting(page, origin) {
   await nothing.waitFor();
   await desk("asks", 1);
   await bell.waitFor();
+  assert.equal(await nothing.count(), 0);
+  // It never stands beside an agent that is done.
+  await start("?platform=mac&titlebar#tabs");
+  await press("Meta+t");
+  await focused(2);
+  await press("Meta+Shift+u");
+  await nothing.waitFor();
+  await desk("done", 1);
+  await done.waitFor();
   assert.equal(await nothing.count(), 0);
   await start("#tabs");
   await page.keyboard.type("x");

@@ -1,4 +1,5 @@
 import type { Client, SessionManager } from "../../src/client";
+import type { BellV1 } from "../../src/catalog";
 import type { ActionV1, WindowStateV1 } from "../../src/layout";
 import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
@@ -15,7 +16,7 @@ type Fixture = {
     inspect(): { requests: { kind: string; data?: string }[] };
   };
 };
-type Shell = Fixture & { ended: boolean; done: boolean; bell: boolean };
+type Shell = Fixture & { ended: boolean; done: boolean; bell: BellV1 | false };
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -206,7 +207,7 @@ export function createDesk(shell: () => Fixture) {
         id,
         ended,
         ...(done && { done }),
-        ...((bell || asking.has(id)) && { bell: true }),
+        ...(asking.has(id) ? { bell: "asks" } : bell && { bell }),
       })),
   });
   const manager: SessionManager = {
@@ -579,8 +580,8 @@ export function createDesk(shell: () => Fixture) {
       shells.get(id)!.done = true;
     },
     /** A program in a pane that is not in view needs attention. */
-    bell(id: number) {
-      shells.get(id)!.bell = true;
+    bell(id: number, why: BellV1 = "rang") {
+      shells.get(id)!.bell = why;
     },
     /** An agent asks a question. It waits also after a person looked at it. */
     asks(id: number) {

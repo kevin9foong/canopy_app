@@ -464,11 +464,7 @@ impl State {
                     .as_ref()
                     .is_some_and(Session::has_done)
                     .then_some(true),
-                bell: entry
-                    .session
-                    .as_ref()
-                    .is_some_and(Session::has_bell)
-                    .then_some(true),
+                bell: entry.session.as_ref().and_then(Session::bell),
             })
             .collect();
         Ok(WindowStateV1 {

@@ -1,6 +1,16 @@
 use serde::Serialize;
 use ts_rs::TS;
 
+/// Why a terminal needs a person: a program in it waits for an answer, its
+/// work stopped with an error, or it rang the bell.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum BellV1 {
+    Asks,
+    Failed,
+    Rang,
+}
+
 #[derive(Clone, Debug, Serialize, TS)]
 pub struct SessionInfoV1 {
     pub id: u32,
@@ -10,7 +20,7 @@ pub struct SessionInfoV1 {
     pub done: Option<bool>,
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub bell: Option<bool>,
+    pub bell: Option<BellV1>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -22,7 +32,8 @@ pub struct CatalogV1 {
 #[test]
 fn catalog_bindings_match() {
     let source = format!(
-        "// Generated from src/catalog.rs\nexport {}\nexport {}\n",
+        "// Generated from src/catalog.rs\nexport {}\nexport {}\nexport {}\n",
+        BellV1::decl(),
         SessionInfoV1::decl(),
         CatalogV1::decl()
     );

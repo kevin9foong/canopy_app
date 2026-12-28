@@ -70,11 +70,22 @@ export function overnight(client: Client): SessionManager {
     draftOf(id).dependencies.every(
       (d) => last(d)?.status === "done" && !coming(d),
     );
+  /** The line of a project, and the chain that has the turn. */
+  function lineOf(project: string) {
+    const mine = line.filter((c) => draftOf(c[0]).project === project);
+    const turn = mine.find((chain) => chain.includes(turns.get(project)!));
+    return { mine, turn };
+  }
+  function turnOf(id: number) {
+    const { mine, turn } = lineOf(draftOf(id).project);
+    const order = [turn ?? [], ...mine.filter((chain) => chain !== turn)];
+    const place = order.findIndex((chain) => chain.includes(id));
+    return place < 0 ? undefined : place;
+  }
   /** A task of the chain that goes before the one of this task. */
   function behind(id: number, at: number) {
     const { project } = draftOf(id);
-    const mine = line.filter((c) => draftOf(c[0]).project === project);
-    const turn = mine.find((chain) => chain.includes(turns.get(project)!));
+    const { mine, turn } = lineOf(project);
     // The line waits for what a person started outside it.
     const outside = cards
       .filter((c) => c.draft.project === project && coming(c.id))
@@ -92,6 +103,11 @@ export function overnight(client: Client): SessionManager {
     const place = order.findIndex((chain) => chain.includes(id));
     if (place < 0 || outside.includes(id) || !ready(id)) return;
     return order.slice(0, place).reverse().flat().find(goes);
+  }
+  /** None of these chains has the turn any more. */
+  function yieldTurn(chains: number[][]) {
+    for (const [project, id] of turns)
+      if (chains.some((chain) => chain.includes(id))) turns.delete(project);
   }
   /** With `join`, only for a chain that is in line. Without it, the chains
    * that run or wait already go first. */
@@ -113,11 +129,27 @@ export function overnight(client: Client): SessionManager {
       if (old) old.push(...chain.filter((id) => !old.includes(id)));
       else if (!join) {
         line = line.filter((c) => !mine(c));
+        yieldTurn([chain]);
         if (at(flow) < going.length) front.push(chain);
         else line.push(chain);
       }
     }
     line = [...front, ...line];
+  }
+  /** Out of the line, so that they wait for no turn. */
+  function leave(ids: number[]) {
+    line = line
+      .map((chain) => chain.filter((id) => !ids.includes(id)))
+      .filter((chain) => chain.length > 0);
+  }
+  /** These chains get this order, in the places that they have in line. One
+   * that has started keeps its place. */
+  function changeTurns(ids: number[]) {
+    const at = (chain: number[]) => ids.findIndex((id) => chain.includes(id));
+    const free = line.filter((c) => at(c) >= 0 && !c.some(running));
+    const next = [...free].sort((a, b) => at(a) - at(b));
+    yieldTurn(free);
+    line = line.map((c) => (free.includes(c) ? next.shift()! : c));
   }
   function start() {
     for (const { id, at } of [...waiting]) {
@@ -285,11 +317,17 @@ export function overnight(client: Client): SessionManager {
       return { backups: [] };
     },
     async queue(action) {
+      if (action.kind === "turns") {
+        const ids = action.ids.filter((id) => waiting.some((w) => w.id === id));
+        if (action.turns) {
+          lineUp(ids, false);
+          changeTurns(ids);
+        } else leave(ids);
+        start();
+        return;
+      }
       waiting = waiting.filter((w) => !action.ids.includes(w.id));
-      if (action.kind === "run" && action.turns === false)
-        line = line
-          .map((chain) => chain.filter((id) => !action.ids.includes(id)))
-          .filter((chain) => chain.length > 0);
+      if (action.kind === "run" && action.turns === false) leave(action.ids);
       else if (action.kind === "run") lineUp(action.ids, !action.turns);
       if (action.kind === "run")
         waiting.push(
@@ -318,6 +356,7 @@ export function overnight(client: Client): SessionManager {
             summary: "",
             attempt: attempt?.id ?? null,
             behind: behind(id, queued.at),
+            turn: turnOf(id),
             started: String(queued.at),
             finished: "",
           };

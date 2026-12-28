@@ -404,21 +404,32 @@
 .chain-turn + .flow-scroll[data-before] {
   mask-image: linear-gradient(90deg, transparent 30px, #000 60px);
 }
-.task-board .chain-turn button {
-  display: grid;
-  place-content: center;
+.task-board .chain-turn select {
+  grid-area: 1 / 1;
   width: 24px;
-  min-height: 24px;
-  padding: 0;
+  height: 44px;
+  padding: 0 0 16px;
   border-color: transparent;
-}
-.chain-turn button:hover {
-  color: var(--ink);
-}
-.task-board .chain-turn button[aria-disabled] {
   background: transparent;
-  color: var(--muted);
-  opacity: 0.4;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  text-align-last: center;
+  appearance: none;
+}
+.task-board .chain-turn select:focus-visible {
+  outline-offset: -2px;
+}
+.chain-turn svg {
+  grid-area: 1 / 1;
+  align-self: end;
+  width: 14px;
+  height: 14px;
+  margin-bottom: 6px;
+  pointer-events: none;
+}
+.chain-turn:hover {
+  color: var(--ink);
 }
 .singles {
   display: grid;
@@ -987,6 +998,15 @@
   .chain-turn span {
     min-width: 16px;
     text-align: center;
+  }
+  .task-board .chain-turn select {
+    width: 40px;
+    height: 28px;
+    padding: 0 16px 0 0;
+  }
+  .chain-turn svg {
+    align-self: center;
+    margin: 0 0 0 -20px;
   }
   .flow-lines,
   .step[data-last]::after {

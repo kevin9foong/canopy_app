@@ -16,6 +16,11 @@ summary: string, attempt: number | null,
  */
 behind?: number, 
 /**
+ * It waits, and its chain takes turns. The chain with the lowest number
+ * goes first.
+ */
+turn?: number, 
+/**
  * When it started, or when it may start. Milliseconds since 1970.
  */
 started: string, finished: string, };

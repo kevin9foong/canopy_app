@@ -287,7 +287,7 @@ export async function overnight(page, capture) {
       .evaluateAll((nodes) =>
         nodes.map((node) =>
           [
-            node.querySelector(".chain-turn")?.textContent,
+            node.querySelector(".chain-turn select")?.value,
             node.querySelector("[data-task]").dataset.task,
           ].join(":"),
         ),
@@ -297,23 +297,23 @@ export async function overnight(page, capture) {
   await turns.check();
   assert.deepEqual(await order(), ["1:1", "2:5", "3:7"]);
   // The order of the page is the order of the turns, and a person can set it.
-  await button("Move “Import” up").focus();
-  await page.keyboard.press("Enter");
-  await tasks.locator('.chain:nth-of-type(2) [data-task="7"]').waitFor();
-  assert.deepEqual(await order(), ["1:1", "2:7", "3:5"]);
+  // One choice moves a chain by several turns, and it keeps the keyboard.
+  const turnOf = (name) =>
+    tasks.getByLabel(`Turn of “${name}”`, { exact: true });
+  const inRow = (at, id) =>
+    tasks.locator(`.chain:nth-of-type(${at}) [data-task="${id}"]`).waitFor();
+  await turnOf("Import").focus();
+  await turnOf("Import").selectOption("1");
+  await inRow(1, 7);
+  assert.deepEqual(await order(), ["1:7", "2:1", "3:5"]);
   assert(
-    await button("Move “Import” up").evaluate(
-      (node) => node === document.activeElement,
-    ),
+    await turnOf("Import").evaluate((node) => node === document.activeElement),
   );
-  await button("Move “Research the schema” down").click();
-  await tasks.locator('.chain:nth-of-type(1) [data-task="7"]').waitFor();
-  await button("Move “Research the schema” up").click();
-  await tasks.locator('.chain:nth-of-type(1) [data-task="1"]').waitFor();
-  assert.equal(
-    await button("Move “Research the schema” up").getAttribute("aria-disabled"),
-    "true",
-  );
+  await turnOf("Import").selectOption("3");
+  await inRow(3, 7);
+  await turnOf("Run the linter").selectOption("3");
+  await inRow(2, 7);
+  assert.deepEqual(await order(), ["1:1", "2:7", "3:5"]);
   // It is still so when the page opens again.
   await button("Terminal").click();
   await footer.click();
@@ -371,7 +371,48 @@ export async function overnight(page, capture) {
   // Only the first task has the time. The others say what they wait for.
   await waits(2, "After “Research the schema”");
   await waits(5, "After the chain “Research the schema”");
+
+  // Until then, a person can change the turns and their order.
+  const starts = (id) =>
+    step(id)
+      .getByText(/^Starts at /)
+      .waitFor();
+  assert.deepEqual(await order(), ["1:1", "2:5"]);
+  await turnOf("Run the linter").selectOption("1");
+  await starts(5);
+  await waits(1, "After “Run the linter”");
+  assert.deepEqual(await order(), ["1:5", "2:1"]);
+  await capture("tasks-turns-time");
+  await turns.uncheck();
+  await starts(1);
+  await starts(5);
+  assert.deepEqual(await order(), [":5", ":1"]);
+  await turns.check();
+  await waits(1, "After “Run the linter”");
+  // A new chain waits for Run, so it has no turn beside them. One that gets
+  // the same time goes last.
+  await button("New task").click();
+  await prompt.or(command).fill("Write the notes");
+  await button("Save task", editor).click();
+  await editor.waitFor({ state: "detached" });
+  assert.deepEqual(await order(), ["1:5", "2:1", ":7"]);
+  assert(await turns.isChecked());
+  await button("Run later").click();
+  await tasks.getByLabel("Start at").fill("00:00");
+  await button("Schedule").click();
+  await waits(7, "After the chain “Research the schema”");
+  await turnOf("Write the notes").selectOption("2");
+  await waits(7, "After “Run the linter”");
+  await waits(1, "After “Write the notes”");
+  // It is still so when the page opens again.
+  await button("Terminal").click();
+  await footer.click();
+  assert(await turns.isChecked());
+  assert.deepEqual(await order(), ["1:5", "2:7", "3:1"]);
   await button("Stop all").click();
+  await phase(7, "idle");
+  await button("Remove", panel("Write the notes")).click();
+  await button("Remove for good", panel("Write the notes")).click();
   await turns.uncheck();
   await button("Run 5 tasks").click();
   await phase(1, "running");

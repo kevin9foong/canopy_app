@@ -1,2 +1,2 @@
 // Generated from src/queue.rs
-export type QueueActionV1 = { "kind": "run", ids: Array<number>, at: string | null, turns?: boolean, } | { "kind": "stop", ids: Array<number>, };
+export type QueueActionV1 = { "kind": "run", ids: Array<number>, at: string | null, turns?: boolean, } | { "kind": "stop", ids: Array<number>, } | { "kind": "turns", ids: Array<number>, turns: boolean, };

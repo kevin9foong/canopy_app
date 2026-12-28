@@ -142,47 +142,43 @@ function Summary({
   );
 }
 
-/** The turn of a chain, and buttons that give it an earlier or a later one.
- * One that cannot move has no buttons. */
+/** The turn of a chain, as a list of the turns that it can have. */
 function ChainTurn({
   name,
   turn,
   of,
-  moves,
-  move,
+  free,
+  change,
 }: {
   name: string;
   turn: number;
   of: number;
-  moves?: { up: boolean; down: boolean };
-  move: (by: -1 | 1) => void;
+  /** The turns that it can have, with its own. */
+  free: number[];
+  change: (turn: number) => void;
 }) {
-  const button = (by: -1 | 1, word: "up" | "down") => {
-    const label = `Move “${name}” ${word}`;
+  const place = `Runs as number ${turn} of ${of}`;
+  if (free.length < 2)
     return (
-      <button
-        data-move={word}
-        aria-label={label}
-        title={label}
-        // One that is disabled would lose the keyboard at the last step.
-        aria-disabled={!moves![word] || undefined}
-        onClick={() => {
-          if (moves![word]) move(by);
-        }}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d={by < 0 ? "m4 10 4-4 4 4" : "m4 6 4 4 4-4"} />
-        </svg>
-      </button>
+      <div className="chain-turn">
+        <span title={place}>{turn}</span>
+      </div>
     );
-  };
   return (
-    <div className="chain-turn" role="group" aria-label={`Turn of “${name}”`}>
-      {moves && button(-1, "up")}
-      <span title={`Runs as number ${turn} of ${of}`} aria-live="polite">
-        {turn}
-      </span>
-      {moves && button(1, "down")}
+    <div className="chain-turn">
+      <select
+        aria-label={`Turn of “${name}”`}
+        title={place + ". Choose another turn."}
+        value={turn}
+        onChange={(event) => change(Number(event.target.value))}
+      >
+        {free.map((turn) => (
+          <option key={turn}>{turn}</option>
+        ))}
+      </select>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m5 6 3-3 3 3M5 10l3 3 3-3" />
+      </svg>
     </div>
   );
 }
@@ -374,7 +370,40 @@ export function Board({
       ["idle", "running", "next"].includes(all.get(id)!.phase),
     ),
   );
-  const choice = chains.length > 0 && going.length > 1;
+  /** When a chain starts, if it waits for a time. */
+  const timeOf = (flow: Flow) => {
+    const times = idsOf(flow).flatMap((id) => {
+      const { phase, activity } = all.get(id)!;
+      const at = Number(activity?.started);
+      return phase === "next" && at > now ? at : [];
+    });
+    return times.length ? Math.min(...times) : undefined;
+  };
+  const planned = open.filter(timeOf);
+  const placeOf = (flow: Flow) =>
+    Math.min(
+      ...idsOf(flow).map((id) => all.get(id)!.activity?.turn ?? Infinity),
+    );
+  // The chains that wait for a time can take turns or not, whatever the person
+  // chose last.
+  const inTurn =
+    planned.length > 1
+      ? planned.every((flow) => placeOf(flow) < Infinity)
+      : turns;
+  const choice = (chains.length > 0 || planned.length > 1) && going.length > 1;
+  /** The chains that start with this one, at its time or with Run, in the order
+   * of their turns. */
+  function lineOf(flow: Flow) {
+    const time = timeOf(flow);
+    const starts = (other: Flow) =>
+      timeOf(other) === time &&
+      (!!time || idsOf(other).some((id) => all.get(id)!.phase === "idle"));
+    return starts(flow)
+      ? [...open, ...settled]
+          .filter(starts)
+          .sort((a, b) => placeOf(a) - placeOf(b) || 0)
+      : [];
+  }
   /** The folders of each chain. One that is there twice has two chains. */
   const used = going.flatMap((flow) => [
     ...new Set(idsOf(flow).map((id) => all.get(id)!.card.draft.cwd)),
@@ -384,7 +413,12 @@ export function Board({
   const movable = open.filter((flow) =>
     idsOf(flow)
       .map((id) => all.get(id)!)
-      .every((s) => s.phase === "idle" || (s.phase === "done" && !s.fresh)),
+      .every(
+        (s) =>
+          s.phase === "idle" ||
+          (s.phase === "next" && !!timeOf(flow)) ||
+          (s.phase === "done" && !s.fresh),
+      ),
   );
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
   const step = selected === undefined ? undefined : all.get(selected);
@@ -590,18 +624,30 @@ export function Board({
   const run = (ids: number[], turns?: boolean, at?: number) =>
     act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null, turns }));
   const runAll = (at?: number) =>
-    void run(turns ? chains.flat() : idle.map((s) => s.card.id), turns, at);
-  /** Give a chain the turn of the one before or after it. */
-  function moveChain(flow: Flow, by: -1 | 1) {
-    const order = movable.filter((other) => other !== flow);
-    order.splice(movable.indexOf(flow) + by, 0, flow);
-    const button = document.activeElement;
+    void run(inTurn ? chains.flat() : idle.map((s) => s.card.id), inTurn, at);
+  /** Let the chains take turns, or not. Those that wait for a time do so too. */
+  function takeTurns(on: boolean) {
+    const ids = planned.flatMap(idsOf);
+    return act(async () => {
+      if (ids.length) await queue?.({ kind: "turns", ids, turns: on });
+      setTurns(on);
+      localStorage.setItem(turnsKey, `${on}`);
+    });
+  }
+  /** Give a chain this turn. The ones between move up or down. */
+  function moveChain(flow: Flow, turn: number) {
+    const line = lineOf(flow);
+    const free = line.filter((other) => movable.includes(other));
+    const order = free.filter((other) => other !== flow);
+    order.splice(free.indexOf(line[turn - 1]), 0, flow);
+    const field = document.activeElement;
     return act(async () => {
       const ids = order.flatMap(idsOf);
       const moved = await request({ kind: "order", ids });
+      if (timeOf(flow)) await queue?.({ kind: "turns", ids, turns: true });
       flushSync(() => setCards(moved));
       // A chain that moves on the page loses the keyboard.
-      if (button instanceof HTMLElement) button.focus();
+      if (field instanceof HTMLElement) field.focus();
     });
   }
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
@@ -698,7 +744,7 @@ export function Board({
             {more && (
               <button
                 title="Run every task of this chain"
-                onClick={() => void run(chain, turns)}
+                onClick={() => void run(chain, inTurn)}
               >
                 Run chain ({chain.length})
               </button>
@@ -832,7 +878,7 @@ export function Board({
         )}
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space">
-          {choice && !turns && shared && (
+          {choice && !inTurn && shared && (
             <small aria-hidden="true">
               Chains that run together can change the same files
             </small>
@@ -843,26 +889,29 @@ export function Board({
             Stop all
           </button>
         )}
-        {idle.length > 0 && queue && (
+        {(idle.length > 0 || choice) && queue && (
           <div className="run-group">
             {choice && (
               <label className="run-turns" title={turnsHint}>
                 <input
                   type="checkbox"
                   aria-description={turnsHint}
-                  checked={turns}
-                  onChange={(event) => {
-                    setTurns(event.target.checked);
-                    localStorage.setItem(turnsKey, `${event.target.checked}`);
-                  }}
+                  checked={inTurn}
+                  onChange={(event) => void takeTurns(event.target.checked)}
                 />
                 One chain at a time
               </label>
             )}
-            <button className="primary" onClick={() => runAll()}>
-              {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
-            </button>
-            <RunLater start={runAll} />
+            {idle.length > 0 && (
+              <>
+                <button className="primary" onClick={() => runAll()}>
+                  {idle.length === 1
+                    ? "Run 1 task"
+                    : `Run ${idle.length} tasks`}
+                </button>
+                <RunLater start={runAll} />
+              </>
+            )}
           </div>
         )}
         <button
@@ -934,23 +983,20 @@ export function Board({
                 </p>
               )}
               {open.map((flow) => {
-                const turn = chains.findIndex((ids) =>
-                  idsOf(flow).some((id) => ids.includes(id)),
+                const line = inTurn ? lineOf(flow) : [];
+                const free = line.flatMap((other, at) =>
+                  movable.includes(other) ? at + 1 : [],
                 );
-                const at = movable.indexOf(flow);
+                const turn = line.indexOf(flow) + 1;
                 return (
                   <div className="chain" key={flow.places[0].id}>
-                    {turns && chains.length > 1 && turn >= 0 && (
+                    {line.length > 1 && (
                       <ChainTurn
                         name={all.get(flow.places[0].id)!.card.draft.title}
-                        turn={turn + 1}
-                        of={chains.length}
-                        moves={
-                          at < 0
-                            ? undefined
-                            : { up: at > 0, down: at < movable.length - 1 }
-                        }
-                        move={(by) => void moveChain(flow, by)}
+                        turn={turn}
+                        of={line.length}
+                        free={free.includes(turn) ? free : []}
+                        change={(turn) => void moveChain(flow, turn)}
                       />
                     )}
                     {chart(flow)}

@@ -32,6 +32,10 @@ pub enum QueueActionV1 {
     },
     /// Take tasks out of the queue and stop the ones that run.
     Stop { ids: Vec<u32> },
+    /// The chains of these tasks take turns, in the order of `ids`, or each
+    /// starts at its own time. It holds for tasks that still wait, and starts
+    /// none.
+    Turns { ids: Vec<u32>, turns: bool },
 }
 
 struct Live {
@@ -66,6 +70,8 @@ pub struct Now {
     /// The tasks that wait for the turn of their chain, each with a task of
     /// the chain before it.
     pub behind: BTreeMap<Id, Id>,
+    /// The place in line of the chain of each task that waits.
+    pub turns: BTreeMap<Id, u32>,
     pub live: BTreeSet<Id>,
     pub runs: BTreeSet<Id>,
     pub problems: BTreeMap<Id, String>,
@@ -289,6 +295,48 @@ fn line_up(db: &Store, work: &mut Work, ids: &[u32], join: bool) -> Result<()> {
     }
     work.line.retain(|chain| !chain.tasks.is_empty());
     Ok(())
+}
+/// Take these tasks out of the line, so that they wait for no turn.
+fn leave(work: &mut Work, ids: &[u32]) {
+    for chain in &mut work.line {
+        chain
+            .tasks
+            .retain(|task| !ids.iter().any(|id| Id::from(*id) == *task));
+    }
+    work.line.retain(|chain| !chain.tasks.is_empty());
+}
+/// Put the chains of these tasks in this order, in the places that they have in
+/// line. A chain that has started keeps its place.
+fn change_turns(work: &mut Work, ids: &[u32], time: i64) {
+    let mut line = vec![];
+    let (mut places, mut moved) = (vec![], vec![]);
+    for (place, chain) in std::mem::take(&mut work.line).into_iter().enumerate() {
+        let due = |(id, at): &(Id, i64)| *at <= time && chain.tasks.contains(id);
+        let started = chain.tasks.iter().any(|id| work.live.contains_key(id))
+            || (chain.turn && work.waiting.iter().any(due));
+        let asked = |id: &u32| chain.tasks.contains(&Id::from(*id));
+        match ids.iter().position(asked) {
+            Some(order) if !started => {
+                places.push(place);
+                moved.push((
+                    order,
+                    Chain {
+                        turn: false,
+                        ..chain
+                    },
+                ));
+            }
+            _ => line.push((place, chain)),
+        }
+    }
+    moved.sort_by_key(|(order, _)| *order);
+    line.extend(
+        places
+            .into_iter()
+            .zip(moved.into_iter().map(|(_, chain)| chain)),
+    );
+    line.sort_by_key(|(place, _)| *place);
+    work.line = line.into_iter().map(|(_, chain)| chain).collect();
 }
 fn head(db: &Store, task: Id) -> Result<Key> {
     let board = db.board()?;
@@ -578,8 +626,15 @@ impl Runner {
     }
     pub(crate) fn now(&self, db: &Store) -> Now {
         let work = self.work.0.lock().unwrap();
+        let (turn, rest): (Vec<_>, Vec<_>) = work.line.iter().partition(|chain| chain.turn);
+        let line = (0..).zip(turn.into_iter().chain(rest));
+        let mut turns: BTreeMap<_, _> = line
+            .flat_map(|(place, chain)| chain.tasks.iter().map(move |id| (*id, place)))
+            .collect();
+        turns.retain(|id, _| work.waiting.iter().any(|(task, _)| task == id));
         Now {
             behind: behind(db, &work, now()),
+            turns,
             waiting: work.waiting.iter().copied().collect(),
             live: work.live.keys().copied().collect(),
             runs: work.live.values().filter_map(|live| live.run).collect(),
@@ -664,11 +719,7 @@ impl Runner {
                     );
                 }
                 if turns == Some(false) {
-                    for chain in &mut work.line {
-                        for id in &ids {
-                            chain.tasks.remove(&Id::from(*id));
-                        }
-                    }
+                    leave(&mut work, &ids);
                 } else {
                     line_up(&db, &mut work, &ids, turns.is_none())?;
                 }
@@ -692,6 +743,17 @@ impl Runner {
                     if let Some(live) = work.live.get(&id) {
                         live.stop.store(true, Ordering::Release);
                     }
+                }
+                self.work.1.notify_all();
+            }
+            QueueActionV1::Turns { mut ids, turns } => {
+                let mut work = self.work.0.lock().unwrap();
+                ids.retain(|id| work.waiting.iter().any(|(task, _)| *task == Id::from(*id)));
+                if turns {
+                    line_up(&db, &mut work, &ids, false)?;
+                    change_turns(&mut work, &ids, now());
+                } else {
+                    leave(&mut work, &ids);
                 }
                 self.work.1.notify_all();
             }
@@ -1100,6 +1162,25 @@ impl Page {
         let at = at.map(|at| at.to_string());
         self.runner
             .request(self.path.clone(), QueueActionV1::Run { ids, at, turns })
+    }
+    #[cfg(unix)]
+    fn turns(&self, ids: &[Id], turns: bool) -> Result<()> {
+        let ids = ids.iter().map(|id| *id as u32).collect();
+        self.runner
+            .request(self.path.clone(), QueueActionV1::Turns { ids, turns })
+    }
+    /// The first tasks of the chains that take turns, in the order of the page.
+    #[cfg(unix)]
+    fn order(&self) -> Result<Vec<Id>> {
+        let list = crate::progress::ProgressActionV1::List;
+        let list = serde_json::to_value(self.runner.progress(self.path.clone(), list)?)?;
+        let rows = list["activity"].as_array().unwrap().iter();
+        let mut turns: Vec<_> = rows
+            .filter_map(|row| Some((row["turn"].as_u64()?, row["id"].as_i64()?)))
+            .collect();
+        turns.sort();
+        turns.dedup_by_key(|(turn, _)| *turn);
+        Ok(turns.into_iter().map(|(_, id)| id).collect())
     }
     /// The status of each task, once nothing runs.
     fn settle(&self) -> Result<BTreeMap<u64, String>> {
@@ -1546,5 +1627,112 @@ fn the_next_chain_waits_for_a_task_that_started_by_itself() -> Result<()> {
     std::fs::write(page.dir.join("go"), "")?;
     page.settle()?;
     assert_eq!(page.trace(), "wait b1");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn chains_that_wait_for_a_time_can_change_their_turns_until_it_comes() -> Result<()> {
+    let page = Page::new("before")?;
+    let a = page.chain("a", &["echo a1 >>../trace", "echo a2 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let c = page.chain("c", &["echo c1 >>../trace"])?;
+    let all = [&a[..], &b, &c].concat();
+    page.start(&all, Some(now() + 3_600_000), Some(false))?;
+    assert!(page.order()?.is_empty());
+    assert_eq!(page.behind()?, BTreeMap::new());
+    page.turns(&all, true)?;
+    assert_eq!(page.order()?, [a[0], b[0], c[0]]);
+    assert_eq!(page.behind()?, BTreeMap::from([(b[0], a[0]), (c[0], b[0])]));
+    page.turns(&[c[0], a[0], a[1], b[0]], true)?;
+    assert_eq!(page.order()?, [c[0], a[0], b[0]]);
+    assert_eq!(page.behind()?, BTreeMap::from([(a[0], c[0]), (b[0], a[0])]));
+    page.turns(&all, false)?;
+    assert!(page.order()?.is_empty());
+    page.turns(&[b[0], c[0], a[0], a[1]], true)?;
+    // Another time keeps the turns, and only the time starts the tasks.
+    page.run(&all, Some(now() + 7_200_000))?;
+    assert_eq!(page.order()?, [b[0], c[0], a[0]]);
+    assert!(page.states()?.values().all(|state| state == "queued"));
+    assert_eq!(page.trace(), "");
+    page.run(&all, None)?;
+    page.settle()?;
+    assert_eq!(page.trace(), "b1 c1 a1 a2");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_of_turns_after_the_time_moves_only_what_still_waits() -> Result<()> {
+    let page = Page::new("after")?;
+    let a = page.chain("a", &["echo a1 >>../trace", WAIT, "echo a3 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let c = page.chain("c", &["echo c1 >>../trace"])?;
+    let d = page.chain("d", &["echo d1 >>../trace"])?;
+    let all = [&a[..], &b, &c, &d].concat();
+    page.start(&all, Some(now() + 200), Some(true))?;
+    page.until(a[1], "running")?;
+    // The page can still show all of them as they were before the time.
+    page.turns(&[&d[..], &c, &a, &b].concat(), true)?;
+    assert_eq!(page.order()?, [a[2], d[0], c[0], b[0]]);
+    let behind = [(d[0], a[1]), (c[0], d[0]), (b[0], c[0])];
+    assert_eq!(page.behind()?, BTreeMap::from(behind));
+    // Without turns, one that waits only for its turn starts at once.
+    page.turns(&d, false)?;
+    page.until(d[0], "done")?;
+    std::fs::write(page.dir.join("go"), "")?;
+    page.settle()?;
+    assert_eq!(page.trace(), "a1 d1 wait a3 c1 b1");
+    // All of them are done, so nothing runs again.
+    page.turns(&all, true)?;
+    page.settle()?;
+    assert_eq!(page.trace(), "a1 d1 wait a3 c1 b1");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_rest_of_a_chain_can_go_after_another_one_at_a_later_time() -> Result<()> {
+    let page = Page::new("rest")?;
+    let a = page.chain("a", &[WAIT, "echo a2 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    page.start(&a[..1], None, Some(true))?;
+    page.until(a[0], "running")?;
+    page.start(&[a[1], b[0]], Some(now() + 3_600_000), Some(true))?;
+    std::fs::write(page.dir.join("go"), "")?;
+    page.until(a[0], "done")?;
+    assert_eq!(page.order()?, [a[1], b[0]]);
+    page.turns(&[b[0], a[1]], true)?;
+    assert_eq!(page.order()?, [b[0], a[1]]);
+    page.run(&[a[1], b[0]], None)?;
+    page.settle()?;
+    assert_eq!(page.trace(), "wait b1 a2");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn after_a_restart_the_tasks_are_there_and_none_waits_for_the_time() -> Result<()> {
+    let mut page = Page::new("again")?;
+    let a = page.chain("a", &["echo a1 >>../trace"])?;
+    let b = page.chain("b", &["echo b1 >>../trace"])?;
+    let all = [&a[..], &b].concat();
+    page.start(&all, Some(now() + 3_600_000), Some(true))?;
+    // The page moves a chain in the list too.
+    let ids = vec![b[0] as u32, a[0] as u32];
+    page.board(crate::board::BoardActionV1::Order { ids })?;
+    page.turns(&[b[0], a[0]], true)?;
+    page.runner.shutdown();
+    page.runner = Runner::default();
+    assert_eq!(page.states()?, BTreeMap::new());
+    let cards = page.board(crate::board::BoardActionV1::List)?;
+    let ids: Vec<_> = cards.iter().map(|card| Id::from(card.id)).collect();
+    assert_eq!(ids, [b[0], a[0]]);
+    // A page from before the restart starts nothing by itself.
+    page.turns(&all, true)?;
+    assert_eq!(page.settle()?, BTreeMap::new());
+    page.start(&ids, None, Some(true))?;
+    page.settle()?;
+    assert_eq!(page.trace(), "b1 a1");
     Ok(())
 }

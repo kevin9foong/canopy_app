@@ -78,7 +78,8 @@ export type QueueActionV1 =
       at: string | null;
       turns?: boolean;
     }
-  | { kind: "stop"; ids: Array<number> };
+  | { kind: "stop"; ids: Array<number> }
+  | { kind: "turns"; ids: Array<number>; turns: boolean };
 export type ProgressActionV1 =
   { kind: "list" } | { kind: "details"; id: number };
 export type OutputV1 = { name: string; text: string };
@@ -105,6 +106,7 @@ export type ActivityV1 = {
   summary: string;
   attempt: number | null;
   behind?: number;
+  turn?: number;
   started: string;
   finished: string;
 };

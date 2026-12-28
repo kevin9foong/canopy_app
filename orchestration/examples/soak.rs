@@ -90,9 +90,13 @@ impl Turn {
         let transfer = preview(store, id)?;
         if let Some((parent, output)) = source {
             ensure!(transfer.sources.get("prior") == Some(&parent));
-            let payload: Value =
-                serde_json::from_str(transfer.instruction.lines().last().context("payload")?)?;
-            ensure!(payload == json!({"prior": output}));
+            // A request for the next task can follow the input JSON.
+            let payload = transfer
+                .instruction
+                .lines()
+                .find(|line| line.starts_with('{'))
+                .context("missing input JSON")?;
+            ensure!(serde_json::from_str::<Value>(payload)? == json!({"prior": output}));
         }
         ensure!(router.send_preview(store, id, now()?, &transfer, |cmd| {
             let Command::Claude { stdin, .. } = cmd else {

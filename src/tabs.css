@@ -138,7 +138,8 @@
   text-overflow: ellipsis;
 }
 /* What differs keeps its room, and a long name gives way before it until only
-   its first letters are left. */
+   its first letters are left. The share of a very long name is so large that
+   the place does not give even part of a pixel, which would cut it. */
 .tab-place {
   flex: 0 1 auto;
   max-width: 60%;
@@ -151,7 +152,7 @@
   font-size: 12px;
 }
 :is(.tab-strip, .workspace nav) .tab-label:has(+ .tab-place) {
-  flex: 0 1000 auto;
+  flex: 0 1000000 auto;
 }
 [data-ended] .tab-label {
   text-decoration: line-through;

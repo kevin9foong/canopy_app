@@ -584,6 +584,19 @@ export async function taskForm(page, origin, capture) {
     const kept = saved.getByLabel("Use result", { exact: true });
     assert.equal(await kept.count(), 1);
     assert(!(await kept.isChecked()));
+    // So does a task that goes between the two.
+    await button("Cancel", saved).click();
+    await button("Add a task between “Review both” and “Tidy up”").focus();
+    await page.keyboard.press("Enter");
+    await prompt.fill("Check the links");
+    await button("Save task", form).click();
+    await form.waitFor({ state: "detached" });
+    await tasks.locator(".step-card", { hasText: "Tidy up" }).click();
+    await button("Edit", panel("Tidy up")).click();
+    await saved.waitFor();
+    assert(await saved.getByLabel("Check the links").isChecked());
+    assert.equal(await kept.count(), 1);
+    assert(!(await kept.isChecked()));
   }
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

@@ -175,7 +175,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 
 You can also edit a task that runs. That run does not get the change. **Save for next run** lets it go on. When it ends, the task needs you if other tasks wait for it: choose **Run again**, or **Mark as done** to keep the result that it has. **Stop and run**, pressed twice, stops the agent and starts it over with the new prompt. What it did in the folder stays.
 
-A change to a done task makes its result out of date, and also those of the done tasks after it. They must all run again. The form says how many. **Save and run** runs the task at once.
+A change to a done task makes its result out of date, and also those of the done tasks after it. They must all run again. The form says how many. **Save and run** runs the task at once. A new run of a done task does the same to the tasks after it. **Run from here** runs them all again.
 
 **Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. A task that you stopped needs you while other tasks wait for it: choose **Run again**, or **Mark as done** when its work is good. **Quit** also stops the tasks, and Canopy does not start them again by itself.
 

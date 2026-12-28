@@ -212,20 +212,19 @@ export function flows(cards: CardV1[]): Flow[] {
   return result;
 }
 
+/** A run of it can be asked for. A person has to check a task that Canopy lost. */
+const canRun = (step?: Step) =>
+  !!step &&
+  ["idle", "needs"].includes(step.phase) &&
+  !["review", "waiting"].includes(step.activity?.status ?? "");
+
 /** The task and all that must be done before it, without what is done or
- * already on its way. A person has to check a task that Canopy lost. */
+ * already on its way. */
 export function toRun(id: number, all: Map<number, Step>): number[] {
   const found = new Set<number>([id]);
   for (const next of found)
-    for (const source of before(all.get(next)!.card.draft)) {
-      const step = all.get(source);
-      if (
-        step &&
-        ["idle", "needs"].includes(step.phase) &&
-        !["review", "waiting"].includes(step.activity?.status ?? "")
-      )
-        found.add(source);
-    }
+    for (const source of before(all.get(next)!.card.draft))
+      if (canRun(all.get(source))) found.add(source);
   return [...found].reverse();
 }
 
@@ -248,12 +247,23 @@ export const holds = ({ activity }: Step) =>
  * first, but one that only holds up its chain does not. */
 export const startable = (step: Step) => step.phase === "idle" || holds(step);
 
-/** How many tasks after this one are done. When it runs again, their results
- * no longer count. */
-export const doneAfter = (id: number, all: Map<number, Step>) =>
+const after = (id: number, all: Map<number, Step>) =>
   [
     ...followers(
       id,
       [...all.values()].map((step) => step.card),
     ),
-  ].filter((after) => all.get(after)!.phase === "done").length;
+  ].map((after) => all.get(after)!);
+
+/** How many tasks after this one are done. When it runs again, their results
+ * no longer count. */
+export const doneAfter = (id: number, all: Map<number, Step>) =>
+  after(id, all).filter((step) => step.phase === "done").length;
+
+/** This task and all after it, without what is already on its way. */
+export const fromHere = (id: number, all: Map<number, Step>) => [
+  id,
+  ...after(id, all)
+    .filter((step) => step.phase === "done" || canRun(step))
+    .map((step) => step.card.id),
+];

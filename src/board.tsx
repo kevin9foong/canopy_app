@@ -13,6 +13,7 @@ import type { BackupV1 } from "./control-api";
 import {
   doneAfter,
   flows,
+  fromHere,
   phaseWord,
   startable,
   steps,
@@ -960,6 +961,15 @@ export function Board({
                       Run again
                     </button>
                   )}
+                  {step.phase === "done" &&
+                    doneAfter(step.card.id, all) > 0 && (
+                      <button
+                        title="Run this task again, and then every task after it"
+                        onClick={() => void run(fromHere(step.card.id, all))}
+                      >
+                        Run from here ({fromHere(step.card.id, all).length})
+                      </button>
+                    )}
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}

@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  flows,
+  followers,
+  fromHere,
+  plain,
+  startable,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +128,33 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+test("every state of a task that holds up its chain needs the person", () => {
+  for (const status of [
+    "waiting",
+    "failed",
+    "interrupted",
+    "review",
+    "changed",
+    "stopped",
+    "unstarted",
+  ]) {
+    const cards = [card(1), card(2, [1])];
+    const all = steps(cards, [did(1, status), did(2, "queued")], new Set(), 0);
+    expect(all.get(1)!.phase, status).toBe("needs");
+    expect(all.get(2)!.line, status).toBe("Waits for “T1”");
+    // Run at the top of the page starts it when nothing is wrong with it.
+    expect(startable(all.get(1)!), status).toBe(
+      ["changed", "stopped", "unstarted"].includes(status),
+    );
+  }
+});
+
+test("a done task runs again with those after it, but not what goes on", () => {
+  const cards = [1, 2, 3, 4, 5, 6].map((id) => card(id, id > 1 ? [1] : []));
+  const states = ["done", "done", "stale", "failed", "running", "review"];
+  const activity = states.map((status, n) => did(n + 1, status));
+  const all = steps([...cards, card(7)], activity, new Set(), 0);
+  expect(fromHere(1, all)).toEqual([1, 2, 3, 4]);
 });

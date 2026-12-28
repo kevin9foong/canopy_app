@@ -203,6 +203,16 @@ export async function taskChange(page, origin, capture) {
   const also = "the 3 done tasks after it must also run again.";
   await schema.getByText(also).waitFor();
   await capture("task-done-before-others");
+  // One press runs them all again, one after the other.
+  await button("Run from here (4)", schema).click();
+  await phase(1, "running");
+  for (const id of [2, 3, 4]) await phase(id, "next");
+  await finish(1, "done", "Two tables.");
+  for (const id of [2, 3]) await phase(id, "running");
+  for (const id of [2, 3]) await finish(id, "done", "It works.");
+  await phase(4, "running");
+  await finish(4, "done", "No remarks.");
+  for (const id of [1, 2, 3, 4]) await phase(id, "done");
   await button("Edit", schema).click();
   await form.getByText(also).waitFor();
   await capture("task-edit-done");

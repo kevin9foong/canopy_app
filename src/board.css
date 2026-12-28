@@ -974,14 +974,19 @@
 }
 /* Blue is the colour of a run. Yellow is only for what needs the person. */
 .run-note {
+  --tone: var(--accent);
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent), transparent 60%);
+  border: 1px solid color-mix(in srgb, var(--tone), transparent 60%);
   border-radius: var(--r-control);
-  background: color-mix(in srgb, var(--accent), transparent 90%);
+  background: color-mix(in srgb, var(--tone), transparent 90%);
   line-height: 1.5;
 }
+.run-note[data-ended] {
+  --tone: var(--needs);
+  background: var(--needs-fill);
+}
 .run-note strong {
-  color: var(--accent);
+  color: var(--tone);
 }
 .side dl {
   display: grid;

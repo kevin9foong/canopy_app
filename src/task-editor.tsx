@@ -160,6 +160,8 @@ export type EditorProps = {
   next?: CardV1;
   /** The saved task runs now, and that run goes on without the change. */
   live: boolean;
+  /** A task after it is in the queue, and starts when this run ends well. */
+  leadsOn: boolean;
   /** That run can stop, so that the task runs with the change now. */
   stops: boolean;
   /** How many tasks after a done one are done as well. */
@@ -202,6 +204,7 @@ export function TaskEditor({
   after,
   next,
   live,
+  leadsOn,
   stops,
   doneAfter,
   again,
@@ -555,7 +558,7 @@ export function TaskEditor({
           </p>
         )}
         {missed && (
-          <p className="run-note">
+          <p className="run-note" data-ended={!live || undefined}>
             <strong>
               {live
                 ? "This run does not get your change."
@@ -566,7 +569,9 @@ export function TaskEditor({
                 (stops ? ", or stop it now and start over" : "") +
                 (stops && agent ? " with a fresh context." : ".")
               : "Save and run to use it."}
-            {live && late.size > 0 && " Later tasks wait for the new run."}
+            {live &&
+              leadsOn &&
+              " If you save before this run ends, later tasks that have not started wait for the new run."}
           </p>
         )}
         {doneAfter > 0 && !missed && (

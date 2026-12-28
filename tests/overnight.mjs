@@ -119,7 +119,7 @@ export async function overnight(page, capture) {
   await open(2);
   await button("Edit", panel("Build the client")).click();
   await form.getByText(note).waitFor();
-  await form.getByText("Later tasks wait for the new run.").waitFor();
+  await form.getByText("If you save before this run ends").waitFor();
   assert.equal(await button("Save and run", form).count(), 0);
   await capture("tasks-edit-running");
   // The panel says the same beside the new prompt, also to a person who comes
@@ -320,7 +320,7 @@ export async function overnight(page, capture) {
   await phase(7, "running");
   await button("Edit", linted).click();
   await form.getByText(note).waitFor();
-  assert.equal(await form.getByText("The tasks after it").count(), 0);
+  assert.equal(await form.getByText("If you save before").count(), 0);
   await finish(7, "failed", "No linter here");
   await button("Save and run", form).waitFor();
   await form.getByText("This run ended without your change.").waitFor();

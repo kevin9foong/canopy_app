@@ -18,6 +18,7 @@ async function simulate(
   t: import("node:test").TestContext,
   version: string,
   failure?: string,
+  useDownloadUrl = false,
 ) {
   const tag = "v" + version;
   const commit = "a".repeat(40);
@@ -27,7 +28,13 @@ async function simulate(
   const installer = "Canopy_" + version + "_x64-setup.exe";
   const prefix =
     "https://github.com/kevin9foong/canopy_app/releases/download/" + tag + "/";
-  const windows = { url: prefix + installer, signature: "windows" };
+  const apiUrl =
+    "https://api.github.com/repos/kevin9foong/canopy_app/releases/assets/";
+  const windows = {
+    url: useDownloadUrl ? prefix + installer : apiUrl + 77,
+    signature: "windows",
+  };
+  if (failure === "wrong asset") windows.url = apiUrl + 78;
   const assets = [installer, "latest.json"];
   let manifest!: { platforms: Record<string, typeof windows> }, edit!: string[];
   let built = false;
@@ -87,8 +94,10 @@ async function simulate(
         return JSON.stringify({
           draft: failure !== "published",
           tag_name: tag,
-          assets: assets.map((name) => ({
+          assets: assets.map((name, index) => ({
             name,
+            id: manifest && failure === "replaced" ? index + 80 : index + 77,
+            url: apiUrl + (index + 77),
             state: "uploaded",
             size: 100,
           })),
@@ -100,6 +109,8 @@ async function simulate(
           version,
           platforms: {
             "windows-x86_64": failure === "metadata" ? {} : windows,
+            "windows-x86_64-nsis":
+              failure === "nsis" ? { ...windows, url: apiUrl + 78 } : windows,
             "darwin-x86_64": {},
             "darwin-x86_64-app": {},
             "darwin-universal": {},
@@ -121,6 +132,7 @@ async function simulate(
   try {
     await dispatch(version, {});
     assert.deepEqual(manifest.platforms["windows-x86_64"], windows);
+    assert.deepEqual(manifest.platforms["windows-x86_64-nsis"], windows);
     const macKeys = ["darwin-aarch64", "darwin-aarch64-app"];
     assert.deepEqual(
       Object.keys(manifest.platforms)
@@ -151,11 +163,16 @@ for (const version of ["2.2.0", "2.2.0-rc.1"])
   test("publishes " + version + " with an Apple silicon update", (t) =>
     simulate(t, version),
   );
+test("accepts the tagged download URL for the same installer", (t) =>
+  simulate(t, "2.2.0", undefined, true));
 for (const [failure, reason] of Object.entries({
   moved: /tag moved/,
   windows: /ended with failure/,
   published: /Expected a draft/,
   metadata: /Invalid Windows/,
+  "wrong asset": /Invalid Windows/,
+  nsis: /Windows NSIS/,
+  replaced: /Windows installer/,
   upload: /Missing Canopy/,
   superseded: /Another release/,
 }))

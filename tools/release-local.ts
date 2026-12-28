@@ -35,7 +35,13 @@ const api = (path: string, ...args: string[]) =>
 const release = (...args: string[]) => gh("release", ...args, "--repo", repo);
 
 type WorkflowRun = { status: string; conclusion: string | null };
-type Asset = { name: string; state: string; size: number };
+type Asset = {
+  id: number;
+  url: string;
+  name: string;
+  state: string;
+  size: number;
+};
 async function waitFor<T>(
   runId: number,
   check: (run: WorkflowRun, path: string) => T,
@@ -123,14 +129,26 @@ function publish(
   );
   const windows = manifest.platforms?.["windows-x86_64"];
   const base = `${remote}/releases/download/${tag}/`;
+  if (manifest.version?.replace(/^v/, "") !== tag.slice(1))
+    throw Error(`Expected updater version ${tag}, got ${manifest.version}`);
+  // tauri-action uses GitHub's asset API URL. A tag download URL also
+  // identifies the installer, but neither may refer to a different asset.
+  const installer = assets.find(
+    (a) => a.name === `Canopy_${tag.slice(1)}_x64-setup.exe`,
+  );
+  if (!installer) throw Error("Missing Windows installer");
   if (
-    manifest.version?.replace(/^v/, "") !== tag.slice(1) ||
     !windows?.signature?.trim() ||
-    !assets.some(
-      (a) => a.name.endsWith("-setup.exe") && windows.url === base + a.name,
-    )
+    !windows.url ||
+    (windows.url !== installer.url && windows.url !== base + installer.name)
   )
-    throw Error("Invalid Windows updater entry or missing installer");
+    throw Error("Invalid Windows updater entry for " + installer.name);
+  const nsis = manifest.platforms["windows-x86_64-nsis"];
+  if (
+    nsis &&
+    (nsis.url !== windows.url || nsis.signature !== windows.signature)
+  )
+    throw Error("Windows NSIS updater does not match the installer");
   if (!signature) throw Error("Missing Mac updater signature");
   const mac = { signature, url: base + basename(archive) };
   // A retried draft may still advertise an older universal build.
@@ -143,7 +161,7 @@ function publish(
   release("upload", tag, dmg, archive, archive + ".sig", "--clobber");
   release("upload", tag, latest, "--clobber");
   const uploaded = draft(id, tag);
-  if (!uploaded.some((a) => base + a.name === windows.url))
+  if (!uploaded.some((a) => a.id === installer.id && a.name === installer.name))
     throw Error("Missing Windows installer");
   for (const file of [dmg, archive, archive + ".sig", latest])
     if (!uploaded.some((a) => a.name === basename(file)))

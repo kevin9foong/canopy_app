@@ -157,6 +157,9 @@
 .preview-body {
   min-height: 0;
   overflow: auto;
+  /* A page down leaves room for the names of a table, which lie over the rows
+     at the top. */
+  scroll-padding-bottom: 24px;
   padding: 6px var(--gutter) 24px;
   font-size: 14px;
   line-height: 1.6;
@@ -321,71 +324,87 @@
   color: var(--muted);
   font-size: 0.85em;
 }
-/* Words stay whole, so a table wider than the dialog scrolls. Its box is lower
-   than the dialog, so that its names and its scroll bar are in view together.
-   Any other table scrolls with the document. */
-:is(.md-table, .md-code pre) {
+/* Words stay whole, so a table wider than the dialog scrolls to the side. */
+:is(.md-table, .md-names > div, .md-code pre) {
   --before: 0px;
   --after: 0px;
-  --below: 0px;
 }
-.md-table {
+:is(.md-table, .md-names) {
   isolation: isolate;
   overflow-wrap: normal;
 }
 .md-table[data-wide] {
-  max-height: calc(88vh - 110px);
-  overflow: auto;
+  overflow: auto hidden;
   scroll-padding: var(--head) 0 0 var(--first);
+  scrollbar-width: none;
 }
 /* It scrolls, so to fold its cells saves nothing. */
-.md-table[data-wide] table {
+:is(.md-table[data-wide], .md-names) table {
   width: max-content;
+}
+/* These stay at the top of the document while the table passes under them. The
+   padding of the document is above them. */
+.md-names {
+  position: sticky;
+  z-index: 1;
+  top: -6px;
+  height: var(--head);
+  margin-bottom: calc(-1 * var(--head));
+  background: var(--surface);
+  user-select: none;
+}
+.md-names > div {
+  overflow: hidden;
+}
+/* The scroll bar of a wide table stays at the end of the document in view,
+   because the table can be much taller. */
+.md-table-bar {
+  position: sticky;
+  bottom: -24px;
+  overflow: auto hidden;
+}
+.md-table-bar > div {
+  width: var(--table);
+  height: 1px;
+  margin-bottom: -1px;
+}
+.md-names:has(> :empty),
+.md-table:not([data-wide]) + .md-table-bar {
+  display: none;
 }
 /* The ring is around the table: the cells that stay in view would cover it. */
 .preview [role="region"] .md-table:focus-visible {
   outline-offset: 0;
 }
-:is(.md-table, .md-code pre)[data-before] {
+:is(.md-table, .md-names > div, .md-code pre)[data-before] {
   --before: 48px;
 }
-:is(.md-table, .md-code pre)[data-after] {
+:is(.md-table, .md-names > div, .md-code pre)[data-after] {
   --after: 48px;
 }
-.md-table[data-below] {
-  --below: 48px;
-}
-:is(.md-table, .md-code pre):is([data-before], [data-after], [data-below]):not(
-    :focus-visible
-  ) {
-  mask-image:
-    linear-gradient(
-      to right,
-      #000 var(--first, 0px),
-      transparent var(--first, 0px),
-      #000 calc(var(--first, 0px) + var(--before)),
-      #000 calc(100% - var(--bar, 0px) - var(--after)),
-      transparent calc(100% - var(--bar, 0px)),
-      #000 calc(100% - var(--bar, 0px))
-    ),
-    linear-gradient(
-      to top,
-      #000 var(--foot, 0px),
-      transparent var(--foot, 0px),
-      #000 calc(var(--foot, 0px) + var(--below))
-    );
-  mask-composite: intersect;
+:is(.md-names:not(:has(+ :focus-visible)) > div, .md-table, .md-code pre):is(
+    [data-before],
+    [data-after]
+  ):not(:focus-visible) {
+  mask-image: linear-gradient(
+    to right,
+    #000 var(--first, 0px),
+    transparent var(--first, 0px),
+    #000 calc(var(--first, 0px) + var(--before)),
+    #000 calc(100% - var(--after)),
+    transparent
+  );
 }
 /* A cell that stays in view takes its lines with it only when they are its
    own. */
-.md-table table {
+:is(.md-table, .md-names) table {
   border-collapse: separate;
   border-spacing: 0;
 }
 [data-fills] > .md-table table {
   min-width: 100%;
 }
-.md-table :is(th, td) {
+:is(.md-table, .md-names) :is(th, td) {
   max-width: 22em;
   padding: 5px 12px;
   border: solid var(--line);
@@ -393,30 +412,25 @@
   text-align: left;
   vertical-align: top;
 }
-.md-table :is(th, td):first-child {
+:is(.md-table, .md-names) :is(th, td):first-child {
   border-left-width: 1px;
 }
-.md-table th {
-  position: sticky;
-  z-index: 2;
-  /* The padding of the document is above it. */
-  top: -6px;
+:is(.md-table, .md-names) th {
   border-top-width: 1px;
   background: var(--raised);
 }
-.md-table[data-wide] th {
-  top: 0;
+.md-table:not([data-wide]) th {
+  position: sticky;
+  z-index: 2;
+  top: -6px;
 }
-.md-table[data-kept] :is(th, td):first-child {
+[data-kept] :is(th, td):first-child {
   position: sticky;
   z-index: 1;
   left: 0;
 }
 .md-table[data-kept] td:first-child {
   background: var(--surface);
-}
-.md-table[data-kept] th:first-child {
-  z-index: 3;
 }
 .md-code figcaption > span:last-child {
   display: flex;

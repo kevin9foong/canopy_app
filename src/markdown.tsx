@@ -361,34 +361,64 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
 }
 
 /** A table with a button that copies it. The names of its columns stay in view.
- * One that is wider than the dialog scrolls in a box of its own, which keeps
- * the first column in view too and fades at each side where it goes on. */
+ * One that is wider than the dialog scrolls to the side in a box of its own,
+ * which keeps the first column in view too and fades at each side where it goes
+ * on. Every table goes up and down with the document. */
 function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = scroller.current!;
-    const scrolled = () => look(box);
+    const table = box.querySelector("table")!;
+    const names = box.previousElementSibling!.firstElementChild as HTMLElement;
+    const bar = box.nextElementSibling as HTMLElement;
+    const cells = [...table.querySelectorAll("th")];
+    // Where the table put the bar. The bar tells of that move later, when the
+    // table can be further on.
+    let put = 0;
+    const scrolled = () => {
+      names.scrollLeft = bar.scrollLeft = box.scrollLeft;
+      put = bar.scrollLeft;
+      look(box);
+      look(names);
+    };
+    const pulled = () => {
+      if (bar.scrollLeft !== put) box.scrollLeft = bar.scrollLeft;
+    };
     const measure = () => {
       // Its cells fold when that makes it fit, so it is measured so.
-      const { scrollLeft, scrollTop } = box;
+      const { scrollLeft } = box;
       box.removeAttribute("data-wide");
+      for (const cell of cells) cell.style.width = "";
       const wide = box.scrollWidth - box.clientWidth > 1;
       box.toggleAttribute("data-wide", wide);
       // The keyboard goes to it only to scroll it.
       if (wide) box.tabIndex = 0;
       else box.removeAttribute("tabindex");
-      const [name] = box.getElementsByTagName("th");
+      // In whole pixels, or the line between two columns can go.
+      const widths = cells.map((cell) => getComputedStyle(cell).width);
+      if (wide)
+        cells.forEach((cell, at) => {
+          cell.style.width = Math.ceil(parseFloat(widths[at])) + "px";
+        });
+      const [{ offsetWidth: first, offsetHeight: head }] = cells;
+      const { offsetWidth: whole } = table;
       // A wide first column would leave no room for the others.
-      const kept = wide && name.offsetWidth < box.clientWidth * 0.4;
+      const kept = wide && first < box.clientWidth * 0.4;
       box.toggleAttribute("data-kept", kept);
       const size = (name: string, pixels: number) =>
-        box.style.setProperty(name, pixels + "px");
-      size("--first", kept ? name.offsetWidth : 0);
-      size("--head", name.offsetHeight);
-      size("--bar", box.offsetWidth - box.clientWidth);
-      size("--foot", box.offsetHeight - box.clientHeight);
-      box.scrollTo(scrollLeft, scrollTop);
-      look(box);
+        box.parentElement!.style.setProperty(name, pixels + "px");
+      size("--first", kept ? first : 0);
+      size("--head", head);
+      size("--table", whole);
+      names.replaceChildren();
+      names.toggleAttribute("data-kept", kept);
+      if (wide) {
+        const copy = table.cloneNode() as HTMLTableElement;
+        copy.append(table.tHead!.cloneNode(true));
+        names.append(copy);
+      }
+      box.scrollLeft = scrollLeft;
+      scrolled();
     };
     measure();
     // The box changes its own size here, which an observer may not do.
@@ -398,12 +428,14 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
       frame = requestAnimationFrame(measure);
     });
     sizes.observe(box);
-    sizes.observe(box.firstElementChild!);
+    sizes.observe(table);
     box.addEventListener("scroll", scrolled, { passive: true });
+    bar.addEventListener("scroll", pulled, { passive: true });
     return () => {
       sizes.disconnect();
       cancelAnimationFrame(frame);
       box.removeEventListener("scroll", scrolled);
+      bar.removeEventListener("scroll", pulled);
     };
   }, []);
   let fills = false;
@@ -443,11 +475,19 @@ function Table({ table, follow }: { table: Tokens.Table; follow: Follow }) {
           ])
         }
       />
+      {/* The names of a wide table again, over its own. A box that scrolls to
+          the side keeps its names from staying in view in the document. */}
+      <div className="md-names" inert>
+        <div />
+      </div>
       <div ref={scroller} className="md-table">
         <table>
           <thead>{head}</thead>
           <tbody>{rows}</tbody>
         </table>
+      </div>
+      <div className="md-table-bar" tabIndex={-1} aria-hidden="true">
+        <div />
       </div>
     </div>
   );

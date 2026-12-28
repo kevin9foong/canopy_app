@@ -727,7 +727,8 @@ export async function preview(page, origin) {
   );
   assert.ok(await body.evaluate((body) => body.scrollTop > 100));
   await close();
-  // A wide one scrolls both ways in its own box. Its short cells do not fold.
+  // A wide one goes to the side in a box of its own, and up and down with the
+  // document. Its short cells do not fold.
   const names =
     "Region,Median,Slowest,Requests,Errors,Memory,Runbook,Person,Last".split(
       ",",
@@ -743,23 +744,34 @@ export async function preview(page, origin) {
     ],
     "After the regions.",
   );
-  // Its last row in view fades while there are more rows under it. The line
-  // at its left is as clear at the end as it is in the middle, or not.
-  const ends = async () => {
-    await dialog.evaluate((dialog) =>
-      Promise.all(dialog.getAnimations().map(({ finished }) => finished)),
-    );
-    const { x, y, high } = await table.evaluate((table) => {
-      const { x, y } = table.getBoundingClientRect();
-      return { x, y, high: table.clientHeight };
-    });
-    return !same(await colour(x, y + high - 3), await colour(x, y + high / 2));
-  };
-  assert.equal(await ends(), true, "a table with more rows has no fade");
-  await table.evaluate((table) => (table.scrollTop = table.scrollHeight));
-  await table.locator("xpath=self::*[not(@data-below)]").waitFor();
-  assert.equal(await ends(), false, "a table at its last row fades");
-  await table.evaluate((table) => (table.scrollTop = 0));
+  // Page Down passes no row, and the names of the columns stay at the top.
+  const past = new Set();
+  for (let top = -1; top !== (await body.evaluate((body) => body.scrollTop));) {
+    top = await body.evaluate((body) => body.scrollTop);
+
+    for (const row of await body.evaluate((body) => {
+      const view = body.getBoundingClientRect();
+      const names = body
+        .querySelector(".md-names, thead")
+        .getBoundingClientRect();
+      return [...body.querySelectorAll("tbody tr")]
+        .filter((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return top >= names.bottom - 2 && bottom <= view.bottom + 1;
+        })
+        .map((row) => row.cells[0].textContent);
+    }))
+      past.add(row);
+    if (top > 200) {
+      const { y } = await body.locator(".md-names").boundingBox();
+      const edge = (await body.boundingBox()).y;
+      assert.ok(Math.abs(y - edge) <= 1, `the names are at ${y - edge} px`);
+    }
+    await page.keyboard.press("PageDown");
+    await page.waitForTimeout(250);
+  }
+  assert.equal(past.size, 30, `Page Down shows ${past.size} of 30 rows`);
+  await body.evaluate((body) => (body.scrollTop = 200));
   await table.hover();
   await page.mouse.wheel(4000, 0);
   await page.waitForFunction(() => {
@@ -767,9 +779,26 @@ export async function preview(page, origin) {
       document.querySelector(".md-table");
     return scrollLeft && scrollLeft + clientWidth >= scrollWidth - 1;
   });
-  await table.evaluate((table) => (table.scrollTop = table.scrollHeight));
-  for (const text of ["row-29", "Last", "after 29 days"])
+  await body.evaluate((body) => (body.scrollTop = body.scrollHeight));
+  for (const text of ["row-29", "after 29 days"])
     assert.ok(await seen(text), text + " is out of view");
+  // Each name is over its column, also with the table at its far side.
+  assert.deepEqual(
+    await body.evaluate((body) => {
+      const lefts = (part) =>
+        [...body.querySelectorAll(part + " th")].map((cell) =>
+          Math.round(cell.getBoundingClientRect().left),
+        );
+      const [names, own] = [".md-names", ".md-table"].map(lefts);
+      return names.length === 10 && names.map((left, at) => left - own[at]);
+    }),
+    Array(10).fill(0),
+  );
+  // The scroll bar at the end of the view moves the table.
+  await body.locator(".md-table-bar").evaluate((bar) => (bar.scrollLeft = 120));
+  await page.waitForFunction(
+    () => document.querySelector(".md-table").scrollLeft === 120,
+  );
   const height = (text) =>
     table
       .getByText(text, { exact: true })

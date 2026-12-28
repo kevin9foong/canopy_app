@@ -103,6 +103,22 @@ export async function diagrams(page, origin) {
   );
   await dialog.getByText("pie is not a diagram here").waitFor();
 
+  // One of no known kind says so in plain words.
+  await show([
+    "```mermaid",
+    "flowchrt LR",
+    "    A --> B",
+    "```",
+    "",
+    "The end",
+  ]);
+  await dialog
+    .getByText(
+      "Could not draw this diagram. Its first line does not name a kind of diagram, such as “flowchart LR”. Copy the source and ask the agent to fix it.",
+      { exact: true },
+    )
+    .waitFor();
+
   // A selection that is one diagram shows only the diagram.
   await show(["  graph TD", "    A[Plan] --> B[Ship]"]);
   await figures.locator("img").waitFor();

@@ -81,7 +81,11 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
         const text = error instanceof Error ? error.message : String(error);
         setDrawn({
           state: "failed",
-          message: text.split("\n", 1)[0].replace(/[\s.:]*$/, "."),
+          // The library repeats the whole first line, and calls it a
+          // configuration.
+          message: text.startsWith("No diagram type detected")
+            ? "Its first line does not name a kind of diagram, such as “flowchart LR”."
+            : text.split("\n", 1)[0].replace(/[\s.:]*$/, "."),
         });
       },
     );

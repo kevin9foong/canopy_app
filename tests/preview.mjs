@@ -237,7 +237,7 @@ export async function preview(page, origin) {
     ]);
     assert.equal(
       await body.locator(".md-link").getAttribute("title"),
-      "src/main.rs\nPreview does not open .rs files",
+      "src/main.rs\nPreview does not open .rs files. It opens Markdown, Mermaid and image files.",
     );
 
     // One click opens one page: an image in a link is part of the link. A
@@ -700,10 +700,28 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("Then tell me", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
-  // It says why, and offers no reply that it is not sure of.
-  await body.getByText("it does not end with a long reply").waitFor();
+  // It says so, and offers no reply that it is not sure of.
+  await body
+    .getByText("This is the whole screen, not only the last reply.")
+    .waitFor();
   assert.equal(await last.count(), 0);
   await close();
+  // With nothing on the screen, it says what a person can preview.
+  await page.evaluate(() => {
+    window.canopyFixture.reset("");
+    window.canopyFixture.advance(25);
+  });
+  await page.waitForFunction(
+    () => !document.querySelector(".xterm-rows").textContent.trim(),
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body
+    .getByText(
+      "Nothing to preview. Select text in the terminal, or Ctrl+click the path of a file. Preview opens Markdown, Mermaid and image files.",
+    )
+    .waitFor();
+  await close();
+  await print(drawn.replace("Sautéed for 1s", "Brewed for 3s"), "Brewed");
   // An app that cannot say what agents wrote still shows the screen.
   await page.evaluate(() => window.canopyDesk.replies(undefined));
   await page.keyboard.press("Control+Shift+R");

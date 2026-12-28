@@ -104,14 +104,29 @@ const blockLine = /^\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||`{3}|~{3})/;
 // Text in columns: two spaces inside a line, and not after a sentence.
 const inColumns = /[^\s.?!:] {2,}\S/;
 
+// The first word of a line in a log: the short name of a commit, a date or a
+// time, which can stand in brackets.
+const stamp = /^\s*(\[?[\da-f][\da-f:.,/T+-]{4,}Z?\]?)\s/i;
+
+/** Whether each line starts with a stamp, all of one length. Folded prose does
+ * not: its lines start with any word. */
+function isLog(lines: string[]) {
+  const stamps = lines.map((line) => stamp.exec(line)?.[1] ?? "");
+  return (
+    lines.length > 1 &&
+    /\d/.test(stamps.join("")) &&
+    stamps.every((one) => one && one.length === stamps[0].length)
+  );
+}
+
 /**
  * Text of a terminal, in which a line that ended early still ends there.
  * Markdown joins the lines of a paragraph. That is right for prose that was
  * folded to fit, and wrong for what a program printed line by line. A folded
  * line has no room for the first word of the next one: at the edge of the
  * terminal, or at the width of its paragraph. When most lines of a paragraph
- * end early, or stand in columns, a program printed them. Two spaces at its
- * end keep a line in Markdown.
+ * end early, or stand in columns, a program printed them. Each line of a log
+ * is one, however long it is. Two spaces at its end keep a line in Markdown.
  */
 export function keepLines(text: string, cols: number): string {
   const lines = text.split("\n");
@@ -139,6 +154,10 @@ export function keepLines(text: string, cols: number): string {
           !blockLine.test(lines[at + 1]) &&
           !/^#/.test(lines[at]),
       );
+    if (isLog(part)) {
+      for (const at of ends) lines[at] += "  ";
+      continue;
+    }
     const widest = Math.max(...part.map((line) => line.length));
     const full = Math.max(widest * 0.8, Math.min(60, edge));
     const early = ends.filter((at) => joined(at) <= full);

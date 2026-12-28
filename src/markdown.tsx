@@ -8,7 +8,14 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import { fileBeside, fileKind, fileName, notShown } from "./file-links";
+import {
+  badImage,
+  fileBeside,
+  fileKind,
+  fileName,
+  notShown,
+  shownFiles,
+} from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -130,12 +137,15 @@ function Picture({
       src={url}
       alt={alt}
       title={href}
-      onError={() => setLost("The file is damaged or is not an image.")}
+      onError={() => setLost(badImage)}
     />
   ) : (
     <>
-      {/* A link to a file that is not there would fail in the same way. */}
-      <Linked value={linked || lost.startsWith(missing)}>{children}</Linked>
+      {/* A link to a file that is not there, or is no image, would fail in the
+          same way. */}
+      <Linked value={linked || lost.startsWith(missing) || lost === badImage}>
+        {children}
+      </Linked>
       {load && web.test(href) ? (
         <span className="md-lost"> (not loaded from the web)</span>
       ) : (
@@ -193,7 +203,11 @@ function Link({
   ) : (
     <span
       className="md-link"
-      title={other && !fileKind(other) ? `${href}\n${notShown(other)}` : href}
+      title={
+        other && !fileKind(other)
+          ? `${href}\n${notShown(other)}. It opens ${shownFiles}.`
+          : href
+      }
     >
       <Linked value={true}>{children}</Linked>
     </span>

@@ -354,7 +354,10 @@ export async function files(page, origin, capture) {
     await click("bad.png", modifier);
     await dialog
       .getByRole("alert")
-      .filter({ hasText: "Could not show bad.png" })
+      .filter({
+        hasText:
+          "Could not show bad.png. The file is damaged or is not an image. Ask the agent to make it again.",
+      })
       .waitFor();
     assert.equal(await dialog.locator("img").count(), 0);
     assert.ok(
@@ -364,6 +367,8 @@ export async function files(page, origin, capture) {
     await click("bad.md", modifier);
     await dialog.getByText("Could not show bad.png").waitFor();
     await dialog.getByText("Image: Chart of sales").waitFor();
+    // A link to it would only fail again.
+    assert.equal(await dialog.getByRole("link").count(), 0);
     assert.equal(await dialog.locator("img").count(), 0);
     await close();
 

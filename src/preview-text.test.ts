@@ -375,11 +375,30 @@ test("a line of a program stays a line, and folded prose stays one", () => {
       "-rw-r--r--  1 ann  staff   1204 Dec 28 09:12 the-plan-of-the-export.md\n-rw-r--r--  1 ann  staff  88012 Dec 28 09:14 the-pages-of-the-export.csv",
     ),
   ).toEqual([0]);
+  // A log has a line for each entry, however long it is.
+  const log = [
+    "4c1a09f fix(export): read each page three times before the export stops at that page",
+    "b20dd3e feat(export): write each page as it arrives, and keep 500 rows of it in memory",
+    "9ee71c2 docs(export): say how the owner of a form hears that the export is complete",
+  ];
+  expect(kept(log.join("\n"))).toEqual([0, 1]);
+  expect(kept(log.map((line) => "2026-12-28 " + line).join("\n"))).toEqual([
+    0, 1,
+  ]);
+  expect(kept(log.map((line) => "[09:12:44] " + line).join("\n"))).toEqual([
+    0, 1,
+  ]);
   // Prose that was folded at 72 columns, at the edge of the terminal, and as
   // an item of a list.
   const prose =
     "The export reads a form in pages and writes each page as it arrives. It\nkeeps 500 rows in memory, so a form with many responses needs no more of\nit than a small one. A page that fails is read three times.";
   expect(kept(prose)).toEqual([]);
+  // The words of a line can look like the name of a commit.
+  expect(
+    kept(
+      "The team was slow to fold each of the lines, and the look of it had\nfaded long before the day on which the first of the new pages went out.",
+    ),
+  ).toEqual([]);
   expect(kept("- " + prose.replaceAll("\n", "\n  "))).toEqual([]);
   expect(
     kept("It reads a form in pages and\nwrites each of them.", 38),

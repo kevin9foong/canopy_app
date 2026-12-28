@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { currentPlatform } from "./commands";
 import { CopyButton, CopyMenu } from "./copy-button";
 import { fenced, notionMarkdown, slackHtml } from "./copy-for";
 import { Diagram } from "./diagram";
-import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
+import {
+  badImage,
+  fileBeside,
+  fileName,
+  imageType,
+  shownFiles,
+  type FileKind,
+} from "./file-links";
 import {
   Files,
   Images,
@@ -275,7 +283,7 @@ export function Preview({
           <p className="preview-why">
             {source.last.text
               ? "This is the screen. The last reply is further up."
-              : "This is the screen, because it does not end with a long reply."}
+              : "This is the whole screen, not only the last reply."}
             {source.last.text && (
               <button
                 type="button"
@@ -289,8 +297,7 @@ export function Preview({
         )}
         {image && image === broken ? (
           <p role="alert">
-            Could not show {fileName(file!.path)}. The file is damaged or is not
-            an image.
+            Could not show {fileName(file!.path)}. {badImage}
           </p>
         ) : image ? (
           <img
@@ -319,7 +326,7 @@ export function Preview({
           <p className="preview-empty">
             {file
               ? "This file is empty."
-              : "Nothing to preview. Select text in the terminal first."}
+              : `Nothing to preview. Select text in the terminal, or ${currentPlatform() === "mac" ? "⌘-click" : "Ctrl+click"} the path of a file. Preview opens ${shownFiles}.`}
           </p>
         )}
         {lost && (

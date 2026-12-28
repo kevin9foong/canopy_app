@@ -39,6 +39,13 @@ export const notShown = (path: string) => {
   return `Preview does not open ${type ? `.${type}` : "such"} files`;
 };
 
+/** What Preview shows, for a person who asked for something else. */
+export const shownFiles = "Markdown, Mermaid and image files";
+
+/** What is wrong with an image that does not show, and what to do. */
+export const badImage =
+  "The file is damaged or is not an image. Ask the agent to make it again.";
+
 /** The media type of an image path. */
 export const imageType = (path: string) =>
   types[extension(path)] ?? "image/" + extension(path);

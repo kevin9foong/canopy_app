@@ -44,13 +44,23 @@ export async function taskForm(page, origin, capture) {
   await capture("task-start-after");
   // The next task can wait without the result. Another choice for what runs
   // it keeps that, and only an agent has something to choose here.
-  const uses = form.getByLabel("Use the result of the task before it");
-  const passes = form.getByLabel("Pass on to the next task");
+  const uses = form.getByLabel("Use the result of “Run the linter”");
+  const passes = form.getByLabel("What should the next task know?");
   assert(await uses.isChecked());
   await uses.uncheck();
   await passes.fill("The rules that still fail");
   await uses.scrollIntoViewIfNeeded();
   await capture("task-pass-on");
+  // It names what is chosen, and a first task has no result to use.
+  const any = form.getByLabel(/^Use the result/);
+  await before.nth(1).check();
+  await form.getByLabel(/^Use the results of “.*” and “.*”$/).waitFor();
+  await before.nth(1).uncheck();
+  await before.first().uncheck();
+  await any.waitFor({ state: "hidden" });
+  assert(await passes.isVisible());
+  await before.first().check();
+  assert(!(await any.isChecked()));
   await form.getByText("Command", { exact: true }).click();
   await uses.waitFor({ state: "hidden" });
   await passes.waitFor({ state: "hidden" });
@@ -76,7 +86,10 @@ export async function taskForm(page, origin, capture) {
   assert.equal(await group.getByLabel("Review both").count(), 1);
   await button("Cancel", form).click();
   await page.setViewportSize({ width: 1120, height: 860 });
+  // The first task of a chain.
   await button("New task").click();
+  await any.waitFor({ state: "hidden" });
+  await capture("task-first");
 
   const prompt = form.locator('textarea[name="instruction"]');
   const folder = form.getByLabel("Folder");
@@ -527,5 +540,27 @@ export async function taskForm(page, origin, capture) {
   await button("git status, up next").waitFor();
   await empty();
   assert(await form.getByRole("radio", { name: "Codex" }).isChecked());
+
+  {
+    // Nobody asks what the next task should know when that task does not use it.
+    await page.reload();
+    await page.getByRole("button", { name: /^Tasks/ }).click();
+    await tasks.locator('[data-task="4"]').hover();
+    await button("Add a task after Review both").click();
+    await prompt.fill("Tidy up");
+    await uses.waitFor({ state: "hidden" });
+    await form.getByLabel("Use the result of “Review both”").uncheck();
+    await button("Save task", form).click();
+    await tasks.locator('[data-task="4"]').click();
+    await button("Edit").click();
+    const saved = panel("Edit task");
+    const asks = saved.getByLabel("What should the next task know?");
+    await saved.waitFor();
+    await asks.waitFor({ state: "hidden" });
+    await button("Cancel", saved).click();
+    await tasks.locator('[data-task="1"]').click();
+    await button("Edit").click();
+    await asks.waitFor();
+  }
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

@@ -1225,7 +1225,7 @@
   overflow: auto;
 }
 .after label,
-.side form .uses-results label {
+.side form .uses-result:not([hidden]) {
   display: flex;
   align-items: start;
   gap: 8px;
@@ -1242,7 +1242,7 @@
   color: var(--muted);
 }
 /* Names that begin alike differ at their end, so most of a name is here. */
-.after :is(p, label span) {
+:is(.after :is(p, label span), .uses-result span) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -1250,10 +1250,27 @@
   overflow-wrap: anywhere;
   line-height: 1.35;
 }
-.side form .uses-results label {
+.side form .uses-result {
   color: inherit;
 }
-.task-board :is(.after, .uses-results) input {
+.side form label[hidden] {
+  display: none;
+}
+/* The choice about the result belongs to the list over it. */
+.start-after {
+  flex: none;
+  display: grid;
+  gap: 12px;
+}
+.start-after:not(:has(> :not([hidden]))) {
+  display: none;
+}
+/* It grows with its text. */
+.side .one-line {
+  field-sizing: content;
+  max-height: 12em;
+}
+.task-board :is(.after, .uses-result) input {
   flex: none;
   width: 15px;
   height: 15px;

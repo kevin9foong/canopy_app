@@ -519,9 +519,18 @@ export function TaskEditor({
   const nextKeys =
     platform === "mac" ? "Meta+Shift+Enter" : "Control+Shift+Enter";
   const wait = busy || adding > 0 || picking;
-  const follows = named(
-    cards.filter((c) => picked.includes(c.id)).map((c) => c.draft.title),
-  );
+  // A terminal that closed is not a task before this one any more.
+  const ahead = cards.filter((c) => picked.includes(c.id));
+  const follows = named(ahead.map((c) => c.draft.title));
+  // Nobody knows yet what comes after the last task, so that one can say.
+  const later = next
+    ? [next]
+    : cards.filter((c) => card && before(c.draft).includes(card.id));
+  const unread =
+    later.length > 0 &&
+    later.every(
+      ({ draft }) => draft.provider === "shell" || draft.ignoresResults,
+    );
   return (
     <aside
       className="side"
@@ -717,64 +726,63 @@ export function TaskEditor({
             )
           )}
         </div>
-        {elsewhere.length + chains.length > 0 && (
-          <fieldset className="after" ref={list}>
-            <legend>Start after</legend>
-            {elsewhere.map(choice)}
-            {chains.map(({ head, size, tasks }) =>
-              size === 1 ? (
-                choice(head)
-              ) : (
-                <div
-                  key={head.id}
-                  className="after-chain"
-                  role="group"
-                  aria-label={`Chain of ${size} tasks`}
-                >
-                  {/* It names the chain, also when nobody can choose it. */}
-                  {tasks[0] !== head && (
-                    <p dir="auto" title={head.draft.title}>
-                      {head.draft.title}
-                    </p>
-                  )}
-                  {tasks.map(choice)}
-                </div>
-              ),
-            )}
-          </fieldset>
-        )}
-        {card && late.size > 0 && elsewhere.length + chains.length > 0 && (
-          <p className="panel-quiet">
-            Tasks that wait for this one are not in the list. To start after one
-            of them, edit that task first.
-          </p>
-        )}
-        {/* Out of view they keep what the person chose, for another agent. */}
-        <div className="uses-results" hidden={!agent || !picked.length}>
-          <label>
+        <div className="start-after">
+          {elsewhere.length + chains.length > 0 && (
+            <fieldset className="after" ref={list}>
+              <legend>Start after</legend>
+              {elsewhere.map(choice)}
+              {chains.map(({ head, size, tasks }) =>
+                size === 1 ? (
+                  choice(head)
+                ) : (
+                  <div
+                    key={head.id}
+                    className="after-chain"
+                    role="group"
+                    aria-label={`Chain of ${size} tasks`}
+                  >
+                    {/* It names the chain, also when nobody can choose it. */}
+                    {tasks[0] !== head && (
+                      <p dir="auto" title={head.draft.title}>
+                        {head.draft.title}
+                      </p>
+                    )}
+                    {tasks.map(choice)}
+                  </div>
+                ),
+              )}
+            </fieldset>
+          )}
+          {card && late.size > 0 && elsewhere.length + chains.length > 0 && (
+            <p className="panel-quiet">
+              Tasks that wait for this one are not in the list. To start after
+              one of them, edit that task first.
+            </p>
+          )}
+          {/* Out of view it keeps what the person chose, for another agent. */}
+          <label className="uses-result" hidden={!agent || !follows}>
             <input
               type="checkbox"
               name="usesResults"
               defaultChecked={!old?.ignoresResults}
               onChange={() => touch()}
             />
-            {picked.length > 1
-              ? "Use the results of the tasks before it"
-              : "Use the result of the task before it"}
+            <span dir="auto">
+              Use the {ahead.length > 1 ? "results" : "result"} of {follows}
+            </span>
           </label>
         </div>
-        <div hidden={!agent}>
-          <label>
-            Pass on to the next task
-            <textarea
-              name="passOn"
-              rows={2}
-              placeholder="Outcome, files changed, decisions, open problems"
-              defaultValue={old?.passOn}
-              onChange={() => touch()}
-            />
-          </label>
-        </div>
+        <label hidden={!agent || unread}>
+          What should the next task know?
+          <textarea
+            name="passOn"
+            className="one-line"
+            rows={1}
+            placeholder="Outcome, files changed, decisions, open problems"
+            defaultValue={old?.passOn}
+            onChange={() => touch()}
+          />
+        </label>
         <label>
           Name
           <input

@@ -196,6 +196,11 @@ export function flows(cards: CardV1[]): Flow[] {
       inColumn.forEach((id, row) => rows.set(id, row));
       heights[at] = inColumn.length;
     }
+    // Tab and a small window go through a column from its top.
+    ids.sort(
+      (a, b) =>
+        columns.get(a)! - columns.get(b)! || rows.get(a)! - rows.get(b)!,
+    );
     const height = Math.max(...heights);
     result.push({
       columns: width,

@@ -60,6 +60,7 @@ test("a task that goes into the upper branch leaves that branch on top", () => {
   const [first, lower, last] = [card(1), card(3, [1]), card(4, [2, 3])];
   const cards = [first, card(2, [5]), lower, last, card(5, [1])];
   expect(row(cards, 5)).toBeLessThan(row(cards, 3));
+  expect(flows(cards)[0].places.map((p) => p.id)).toEqual([1, 5, 3, 2, 4]);
   const below = [first, card(2, [1]), card(3, [5]), last, card(5, [1])];
   expect(row(below, 2)).toBeLessThan(row(below, 5));
 });

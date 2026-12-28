@@ -1371,6 +1371,9 @@ fn queue_bindings_match() {
     );
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod terminal_tests;
+
 #[cfg(test)]
 fn queue_workspace(name: &str) -> Result<PathBuf> {
     let temp = std::env::temp_dir();

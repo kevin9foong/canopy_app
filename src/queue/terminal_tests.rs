@@ -1,0 +1,756 @@
+use super::*;
+use crate::{launch::Launch, launch::Program, registry::Registry, usage::Sources};
+use canopy_scheduler::{Image, Input, Task};
+use serde_json::Value;
+use std::{os::unix::fs::PermissionsExt, sync::OnceLock};
+
+// Reports and writes its log as the real tools do. Each line that a person
+// types is a turn.
+const AGENT: &str = r#"#!/bin/sh
+logs=$PWD/logs/projects/p; mkdir -p "$logs"
+session=00000000-0000-0000-0000-000000000000
+for arg; do
+  case $last in --session-id|--resume) session=$arg;; esac
+  last=$arg
+done
+state() { printf '\033]7501;state=%s:app=claude-code%s\007' "$1" "$2"; }
+turn() {
+  state working :msg=TG9va2luZw==
+  case $1 in
+  one|two)
+    touch "$1"; n=0
+    until [ -e one ] && [ -e two ]; do n=$((n+1)); [ $n -gt 200 ] && exit 9; sleep 0.05; done
+    answer="$1 ready";;
+  *'"01":"one ready"'*) answer="got it";;
+  Ask*) state blocked :kind=permission; read -r answer; state working;;
+  Hang*) perl -MPOSIX -e 'POSIX::setsid(); exec "sleep", "4071"' & wait;;
+  Quit*) exit 3;;
+  Error*) state error; return;;
+  Link*) answer='See the pull request (https://example.com/a/long/address/12)'; shown='See the pull request';;
+  Leave*) sleep 1; state idle; sleep 1; exit 0;;
+  *BRAVO*) answer="after BRAVO";;
+  *) answer="$1";;
+  esac
+  printf '{"type":"assistant","cwd":"%s","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$PWD" "$answer" >>"$logs/$session.jsonl"
+  printf '%s\n' "${shown:-$answer}"; shown=
+  state done
+}
+printf '\033]7501;?\007'
+stty -echo -icanon; dd bs=1 count=80 2>/dev/null | grep -q 'states=idle' || exit 8; stty icanon
+[ "$1" = --resume ] && sleep 1
+state idle
+[ "$1" = --resume ] || turn "$last"
+while read -r line; do turn "$line"; done
+"#;
+
+fn agent_path() -> std::ffi::OsString {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    let bin = BIN.get_or_init(|| {
+        let bin = queue_workspace("bin").unwrap();
+        let exe = bin.join("claude");
+        std::fs::write(&exe, AGENT).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    });
+    format!("{}:/usr/bin:/bin", bin.display()).into()
+}
+
+fn page(name: &str) -> Result<(Page, Arc<Registry>)> {
+    crate::agents::use_path(agent_path());
+    let page = Page::new(name)?;
+    let folder = |name: &str| page.dir.join(name);
+    let sources = Sources {
+        codex: folder("codex"),
+        claude: folder("logs"),
+        profile: folder("profile"),
+    };
+    let registry = with_terminals(&page, Some(sources))?;
+    Ok((page, registry))
+}
+
+fn with_terminals(page: &Page, sources: Option<Sources>) -> Result<Arc<Registry>> {
+    let registry = Arc::new(Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: page.dir.clone(),
+    })?);
+    page.runner
+        .use_terminals(Terminals::new(registry.clone(), sources));
+    Ok(registry)
+}
+
+impl Page {
+    fn agent(&self, prompt: &str, after: &[Id]) -> Result<Id> {
+        let mut task = Task::new(prompt, prompt);
+        task.provider = "claude".into();
+        task.cwd = self.dir.to_string_lossy().into_owned();
+        task.dependencies = after.to_vec();
+        Ok(self.runner.open(&self.path)?.create(task)?.task)
+    }
+    fn read(&self, action: crate::progress::ProgressActionV1) -> Result<Value> {
+        Ok(serde_json::to_value(
+            self.runner.progress(self.path.clone(), action)?,
+        )?)
+    }
+    fn row(&self, id: Id) -> Result<Value> {
+        let list = self.read(crate::progress::ProgressActionV1::List)?;
+        let rows = list["activity"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["id"] == id);
+        Ok(row.cloned().unwrap_or_default())
+    }
+    /// The row of a task, once it has this status and words.
+    fn shows(&self, id: Id, status: &str, summary: &str) -> Result<Value> {
+        let mut row = Value::Null;
+        // An installed agent has to wait for its model.
+        let looks = std::env::var_os("CANOPY_TRUSTED").map_or(400, |_| 1600);
+        for _ in 0..looks {
+            row = self.row(id)?;
+            if row["status"] == status && row["summary"] == summary {
+                return Ok(row);
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let terminals = self.runner.shared.terminals.get();
+        let screen = row["terminal"]
+            .as_u64()
+            .and_then(|pane| terminals?.registry.screen(pane as u32));
+        let screen = screen.unwrap_or_default().0;
+        anyhow::bail!("Expected {status} “{summary}”. It stayed at {row:#}\n{screen}")
+    }
+    /// Waits for a status when the words do not matter.
+    fn becomes(&self, id: Id, status: &str) -> Result<Value> {
+        for _ in 0..400 {
+            let row = self.row(id)?;
+            if row["status"] == status {
+                return Ok(row);
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        anyhow::bail!("Expected {status}. It stayed at {:#}", self.row(id)?)
+    }
+    fn ask(&self, action: QueueActionV1) -> Result<u32> {
+        let made = self.runner.request(self.path.clone(), 1, action)?;
+        made.context("Nothing made")
+    }
+    fn stop(&self, id: Id) -> Result<()> {
+        let ids = vec![id as u32];
+        self.runner
+            .request(self.path.clone(), 1, QueueActionV1::Stop { ids })?;
+        Ok(())
+    }
+    fn join(&self, terminal: u32) -> Result<Id> {
+        let (title, project) = ("Mine".into(), String::new());
+        let id = self.ask(QueueActionV1::Join {
+            terminal,
+            title,
+            project,
+        })?;
+        Ok(id.into())
+    }
+    /// A terminal that a person started, outside of any task.
+    fn terminal(&self, registry: &Registry, args: &[&str]) -> Result<u32> {
+        let program = Program {
+            args: args.iter().map(Into::into).collect(),
+            path: agent_path(),
+        };
+        registry.open_program(None, "", &self.dir, "Mine", &program)
+    }
+    fn end(self, registry: &Registry) -> Result<()> {
+        self.runner.shutdown();
+        registry.shutdown();
+        let folder = self.path.parent().unwrap();
+        if folder != self.dir {
+            std::fs::remove_dir_all(folder)?;
+        }
+        Ok(())
+    }
+}
+
+fn pane(row: &Value) -> u32 {
+    row["terminal"].as_u64().expect("no terminal") as u32
+}
+
+// Two agents wait for each other's file, so they pass only side by side. The
+// shell command after them has the folder to itself and gets both files.
+#[test]
+fn agents_share_a_folder_and_pass_their_answers_on() -> Result<()> {
+    let (page, registry) = page("agents")?;
+    let one = page.agent("one", &[])?;
+    let two = page.agent("two", &[])?;
+    let check = page.add("ls one two", &[one, two])?;
+    let mut last = Task::new("last", "Review {{01}}");
+    last.provider = "claude".into();
+    last.cwd = page.dir.to_string_lossy().into_owned();
+    last.dependencies = vec![one, check];
+    let output = "output".into();
+    last.inputs.insert(
+        "01".into(),
+        Input {
+            source: one,
+            output,
+        },
+    );
+    let last = page.runner.open(&page.path)?.create(last)?.task;
+    let before = registry.list(1)?;
+    page.run(&[last, check, two, one], None)?;
+    page.shows(last, "done", "got it")?;
+    page.shows(one, "done", "one ready")?;
+    page.shows(check, "done", "one")?;
+    // Each agent has a tab, and the person still has theirs.
+    let after = registry.list(1)?;
+    assert_eq!(after.groups.len(), before.groups.len() + 3);
+    assert_eq!(after.active, before.active);
+    page.end(&registry)
+}
+
+#[test]
+fn a_person_steers_a_task_in_its_terminal_until_another_task_has_the_result() -> Result<()> {
+    let (page, registry) = page("steer")?;
+    let first = page.agent("Ask me", &[])?;
+    page.run(&[first], None)?;
+    let row = page.shows(first, "waiting", "Waits for your answer")?;
+    registry.press(pane(&row), "ALPHA\r");
+    page.shows(first, "done", "ALPHA")?;
+    // Nobody has this result, so the task takes what comes next.
+    registry.press(pane(&row), "BRAVO CHARLIE\r");
+    let row = page.shows(first, "done", "after BRAVO")?;
+    let next = page.agent("Go on", &[first])?;
+    page.run(&[next], None)?;
+    page.shows(next, "done", "after BRAVO")?;
+    // The terminal is the person's again, and both results stay.
+    registry.press(pane(&row), "Something else\r");
+    for _ in 0..100 {
+        if page.row(first)?["terminal"].is_null() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    thread::sleep(std::time::Duration::from_secs(1));
+    let row = page.row(first)?;
+    assert!(row["terminal"].is_null(), "{row:#}");
+    assert_eq!(
+        (&row["status"], &row["summary"]),
+        (&"done".into(), &"after BRAVO".into())
+    );
+    assert_eq!(page.row(next)?["status"], "done");
+    page.end(&registry)
+}
+
+#[test]
+fn a_task_starts_after_the_work_in_an_open_terminal() -> Result<()> {
+    let (page, registry) = page("join")?;
+    // It works now.
+    let mine = page.terminal(&registry, &["claude", "Ask me"])?;
+    let work = page.join(mine)?;
+    assert_eq!(page.join(mine)?, work, "one task for one piece of work");
+    let next = page.agent("Go on", &[work])?;
+    page.run(&[next], None)?;
+    page.shows(work, "waiting", "Waits for your answer")?;
+    assert_eq!(page.row(next)?["status"], "queued");
+    registry.press(mine, "BRAVO\r");
+    page.shows(work, "done", "BRAVO")?;
+    page.shows(next, "done", "after BRAVO")?;
+
+    // It is done already.
+    let mine = page.terminal(&registry, &["claude", "Ready"])?;
+    while registry.work(mine).is_none_or(|work| work.turns == 0) {
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let work = page.join(mine)?;
+    page.shows(work, "done", "Ready")?;
+    Store::open(&page.path)?.remove(work)?;
+    let again = page.join(mine)?;
+    assert_ne!(again, work, "a removed task does not come back");
+    page.shows(again, "done", "Ready")?;
+
+    // Commands, and a shell that has nothing to do.
+    let good = page.join(page.terminal(&registry, &["sleep", "1"])?)?;
+    let bad = page.join(page.terminal(&registry, &["sh", "-c", "sleep 1; exit 3"])?)?;
+    let shell = registry.list(1)?.sessions[0].id;
+    let idle = page.join(shell)?;
+    page.shows(idle, "open", "")?;
+    page.shows(bad, "failed", "It ended with exit code 3")?;
+    page.becomes(good, "done")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_task_ends_when_its_agent_or_its_terminal_does() -> Result<()> {
+    let (page, registry) = page("ends")?;
+    let quits = page.agent("Quit", &[])?;
+    let hangs = page.agent("Hang", &[])?;
+    let closed = page.agent("Hang too", &[])?;
+    page.run(&[quits, hangs, closed], None)?;
+    page.shows(quits, "failed", "The agent closed before it was done")?;
+    page.shows(hangs, "running", "Looking")?;
+    let row = page.shows(closed, "running", "Looking")?;
+    registry.close(pane(&row))?;
+    page.shows(closed, "failed", "Its terminal was closed")?;
+    page.stop(hangs)?;
+    page.shows(hangs, "cancelled", "")?;
+    for _ in 0..100 {
+        let left = std::process::Command::new("pgrep")
+            .args(["-xf", "sleep 4071"])
+            .output()?;
+        if !left.status.success() {
+            return page.end(&registry);
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    anyhow::bail!("A command goes on after its task")
+}
+
+#[test]
+fn a_task_opens_again_and_a_new_run_puts_the_old_terminal_away() -> Result<()> {
+    let (page, registry) = page("again")?;
+    let id = page.agent("Hello", &[])?;
+    page.run(&[id], None)?;
+    let first = pane(&page.shows(id, "done", "Hello")?);
+    page.run(&[id], None)?;
+    for _ in 0..200 {
+        if registry.work(first).is_none() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(registry.work(first).is_none());
+    let row = page.shows(id, "done", "Hello")?;
+    registry.close(pane(&row))?;
+    assert!(page.row(id)?["terminal"].is_null());
+
+    let opened = page.ask(QueueActionV1::Open { id: id as u32 })?;
+    let details = crate::progress::ProgressActionV1::Details { id: id as u32 };
+    let session = page.read(details)?["history"][0]["session"].clone();
+    let log = format!("logs/projects/p/{}.jsonl", session.as_str().unwrap());
+    let said = std::fs::read_to_string(page.dir.join(&log))?;
+    assert_eq!(pane(&page.row(id)?), opened);
+    thread::sleep(std::time::Duration::from_millis(500));
+    registry.press(opened, "More\r");
+    for _ in 0..100 {
+        if std::fs::read_to_string(page.dir.join(&log))?.len() > said.len() {
+            return page.end(&registry);
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    anyhow::bail!("The session did not go on")
+}
+
+/// Checks for a while that nothing changes a task.
+fn stays(page: &Page, id: Id, is: impl Fn(&Value) -> bool) -> Result<()> {
+    for _ in 0..40 {
+        let row = page.row(id)?;
+        ensure!(is(&row), "It changed: {row:#}");
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_terminal_with_no_work_holds_nothing_back() -> Result<()> {
+    let (page, registry) = page("idle")?;
+    let idle = page.join(registry.list(1)?.sessions[0].id)?;
+    page.shows(idle, "open", "")?;
+    let shell = page.add("echo free", &[])?;
+    page.run(&[shell], None)?;
+    page.shows(shell, "done", "free")?;
+    for _ in 0..200 {
+        if !page.runner.active() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!page.runner.active());
+    page.remove(idle)?;
+
+    // The shell ran a command before the agent, which did nothing yet.
+    let marks =
+        "printf '\\033]133;C\\007\\033]133;D;0\\007\\033]133;C\\007'; exec claude --resume 11111111-1111-1111-1111-111111111111";
+    let mine = page.terminal(&registry, &["sh", "-c", marks])?;
+    while registry.work(mine).is_none_or(|w| w.agent.is_none()) {
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(registry.work(mine).unwrap().turns, 1);
+    let work = page.join(mine)?;
+    page.shows(work, "open", "")?;
+    stays(&page, work, |row| row["status"] == "open")?;
+    registry.press(mine, "Now\r");
+    page.shows(work, "done", "Now")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_task_is_not_done_when_its_agent_leaves_early() -> Result<()> {
+    let (page, registry) = page("leaves")?;
+    let id = page.agent("Leave", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "waiting", "Stopped before it was done")?;
+    page.shows(id, "failed", "The agent closed before it was done")?;
+    // What the person runs there next is not of the task.
+    let words = "printf '\\033]133;C\\007\\033]133;D;0\\007'\r";
+    registry.press(pane(&row), words);
+    stays(&page, id, |row| row["status"] == "failed")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_task_has_the_reply_of_its_own_agent() -> Result<()> {
+    let (page, registry) = page("own")?;
+    let id = page.agent("Ask", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "waiting", "Waits for your answer")?;
+    let logs = page.dir.join("logs/projects/p");
+    let other = logs.join("22222222-2222-2222-2222-222222222222.jsonl");
+    let text = serde_json::json!([{"type": "text", "text": "Done"}]);
+    let line = serde_json::json!({
+        "type": "assistant", "cwd": page.dir, "message": {"content": text}
+    });
+    let answer = "The migration is Done and 3 tests fail";
+    registry.press(pane(&row), &format!("{answer}\r"));
+    // The log of the other agent is always the newest.
+    for _ in 0..40 {
+        std::fs::write(&other, format!("{line}\n"))?;
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    page.shows(id, "done", answer)?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_newer_reply_counts_until_the_task_changes() -> Result<()> {
+    let (page, registry) = page("newer")?;
+    let id = page.agent("Hello", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "done", "Hello")?;
+    // A command that has the folder does not hold back what the person does.
+    let shell = page.add("sleep 3", &[])?;
+    page.run(&[shell], None)?;
+    page.shows(shell, "running", "")?;
+    registry.press(pane(&row), "BRAVO\r");
+    page.shows(id, "done", "after BRAVO")?;
+
+    let cards = page.board(crate::board::BoardActionV1::List)?;
+    let card = cards.iter().find(|card| Id::from(card.id) == id).unwrap();
+    let mut save = serde_json::json!({
+        "kind": "save", "id": id, "revision": card.revision, "draft": card.draft
+    });
+    save["draft"]["instruction"] = "A new prompt".into();
+    page.board(serde_json::from_value(save)?)?;
+    assert_eq!(page.row(id)?["status"], "stale");
+    registry.press(pane(&row), "thanks\r");
+    stays(&page, id, |row| row["status"] == "stale")?;
+    assert!(page.row(id)?["terminal"].is_null());
+    page.end(&registry)
+}
+
+#[test]
+fn stop_ends_an_agent_that_the_person_went_on_with() -> Result<()> {
+    let (page, registry) = page("second")?;
+    let id = page.agent("Hello", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "done", "Hello")?;
+    registry.press(pane(&row), "Hang\r");
+    page.shows(id, "running", "Looking")?;
+    page.stop(id)?;
+    page.shows(id, "cancelled", "")?;
+    stays(&page, id, |row| row["status"] == "cancelled")?;
+    assert!(registry.work(pane(&row)).is_none());
+    page.end(&registry)
+}
+
+#[test]
+fn a_task_that_opens_again_keeps_its_terminal_and_result() -> Result<()> {
+    let (page, registry) = page("reopen")?;
+    let id = page.agent("Ask", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "waiting", "Waits for your answer")?;
+    registry.press(pane(&row), "Hello\r");
+    let row = page.shows(id, "done", "Hello")?;
+    registry.close(pane(&row))?;
+    let opened = page.ask(QueueActionV1::Open { id: id as u32 })?;
+    // The agent starts for a second, which is not new work.
+    stays(&page, id, |row| {
+        row["status"] == "done" && row["terminal"] == opened
+    })?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_new_run_keeps_the_limit_of_tasks() -> Result<()> {
+    let (page, registry) = page("limit")?;
+    let ids: Vec<_> = (0..6)
+        .map(|n| page.agent(&format!("Ask {n}"), &[]))
+        .collect::<Result<_>>()?;
+    for _ in 0..2 {
+        page.run(&ids, None)?;
+        let mut most = 0;
+        for _ in 0..600 {
+            let (mut done, mut works) = (0, 0);
+            let list = page.read(crate::progress::ProgressActionV1::List)?;
+            for row in list["activity"].as_array().unwrap() {
+                match row["status"].as_str() {
+                    Some("waiting") => {
+                        works += 1;
+                        registry.press(pane(row), "ok\r");
+                    }
+                    Some("running") => works += 1,
+                    Some("done") => done += 1,
+                    _ => {}
+                }
+            }
+            most = most.max(works);
+            if done == ids.len() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(most, PLACES);
+        for id in &ids {
+            assert_eq!(page.row(*id)?["status"], "done");
+        }
+    }
+    page.end(&registry)
+}
+
+#[test]
+fn a_chain_goes_on_after_the_person_finishes_a_task() -> Result<()> {
+    let (page, registry) = page("resumed")?;
+    let stopped = page.agent("Hang", &[])?;
+    let next = page.agent("After it", &[stopped])?;
+    page.run(&[stopped, next], None)?;
+    page.shows(stopped, "running", "Looking")?;
+    page.stop(stopped)?;
+    page.shows(stopped, "stopped", "Stopped")?;
+    let id = stopped as u32;
+    let opened = page.ask(QueueActionV1::Open { id })?;
+    while registry.work(opened).unwrap().agent.is_none() {
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    registry.press(opened, "BRAVO\r");
+    page.shows(stopped, "done", "after BRAVO")?;
+    page.shows(next, "done", "after BRAVO")?;
+
+    let failed = page.agent("Error", &[])?;
+    let next = page.agent("After it", &[failed])?;
+    page.run(&[failed, next], None)?;
+    let row = page.shows(failed, "failed", "Claude Code stopped with an error")?;
+    registry.press(pane(&row), "BRAVO\r");
+    page.shows(next, "done", "after BRAVO")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_failed_new_run_of_the_task_before_holds_nothing_back() -> Result<()> {
+    let (page, registry) = page("before")?;
+    let folder = page.dir.join("ready");
+    std::fs::create_dir(&folder)?;
+    let first = page.add("cd ready", &[])?;
+    let second = page.agent("Hello", &[first])?;
+    let last = page.add("echo last", &[second])?;
+    page.run(&[first, second], None)?;
+    let row = page.shows(second, "done", "Hello")?;
+    std::fs::remove_dir(folder)?;
+    page.run(&[first], None)?;
+    page.becomes(first, "failed")?;
+    registry.press(pane(&row), "BRAVO\r");
+    page.shows(second, "done", "after BRAVO")?;
+    page.run(&[last], None)?;
+    page.shows(last, "done", "last")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_command_is_done_when_an_agent_starts_right_after_it() -> Result<()> {
+    let (page, registry) = page("ahead")?;
+    let marks = "printf '\\033]133;C\\007'; sleep 2; printf '\\033]133;D;0\\007'; \
+                 printf '\\033]133;C\\007'; exec claude --resume 11111111-1111-1111-1111-111111111111";
+    let mine = page.terminal(&registry, &["sh", "-c", marks])?;
+    while registry.work(mine).unwrap().now == crate::session::Now::Rest {
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let work = page.join(mine)?;
+    page.becomes(work, "done")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_second_turn_keeps_to_its_session() -> Result<()> {
+    let (page, registry) = page("session")?;
+    let mine = page.agent("Hello", &[])?;
+    let other = page.agent("the pull", &[])?;
+    page.run(&[mine], None)?;
+    let row = page.shows(mine, "done", "Hello")?;
+    page.run(&[other], None)?;
+    page.shows(other, "done", "the pull")?;
+    // The terminal shows the words of the link and not its address.
+    registry.press(pane(&row), "Link\r");
+    let answer = "See the pull request (https://example.com/a/long/address/12)";
+    page.shows(mine, "done", answer)?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_result_that_cannot_be_passed_on_is_tried_once() -> Result<()> {
+    let (page, registry) = page("once")?;
+    std::fs::write(page.dir.join("answer"), "ok")?;
+    let first = page.add("cat answer", &[])?;
+    let mut task = Task::new("next", "Review {{01}}");
+    task.provider = "claude".into();
+    task.cwd = page.dir.to_string_lossy().into_owned();
+    task.dependencies = vec![first];
+    let output = "stdout".into();
+    let input = Input {
+        source: first,
+        output,
+    };
+    task.inputs.insert("01".into(), input);
+    let next = page.runner.open(&page.path)?.create(task)?.task;
+    page.run(&[first, next], None)?;
+    page.shows(first, "done", "ok")?;
+    let row = page.becomes(next, "done")?;
+    // It looks like a secret, so it does not go to an agent.
+    std::fs::write(page.dir.join("answer"), "token=abc")?;
+    page.run(&[first], None)?;
+    page.shows(first, "done", "token=abc")?;
+    page.run(&[next], None)?;
+    page.becomes(next, "failed")?;
+    let attempts = || -> Result<usize> { Ok(Store::open(&page.path)?.attempt_ids(next)?.len()) };
+    let before = attempts()?;
+    registry.press(pane(&row), "BRAVO\r");
+    thread::sleep(std::time::Duration::from_secs(4));
+    assert!(attempts()? <= before + 1);
+    page.end(&registry)
+}
+
+// These use the accounts of the person who runs them, so they are not part of
+// the suite: cargo test installed_agents -- --ignored
+// Their folder must be one that both tools trust.
+fn installed(name: &str) -> Result<(Page, Arc<Registry>)> {
+    let mut page = Page::new(name)?;
+    let folder = std::env::var_os("CANOPY_TRUSTED").context("Set CANOPY_TRUSTED")?;
+    page.path = page.dir.join("tasks.sqlite");
+    let sources = Sources::from_env(&page.dir);
+    let registry = with_terminals(&page, sources)?;
+    page.dir = PathBuf::from(folder).join(page.dir.file_name().unwrap());
+    std::fs::create_dir(&page.dir)?;
+    Ok((page, registry))
+}
+
+#[test]
+#[ignore]
+fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
+    let (page, registry) = installed("installed")?;
+    // The first use deletes each image that no task has.
+    page.runner.open(&page.path)?;
+    // As after the person removed the first image.
+    let red = include_bytes!("../../tests/fixtures/red.png").as_slice();
+    let blue = include_bytes!("../../tests/fixtures/blue.png").as_slice();
+    let mut images = vec![];
+    for (number, bytes) in [(2, red), (3, blue)] {
+        let path = crate::task_images::save(page.path.parent().unwrap(), bytes)?;
+        images.push(Image { number, path });
+    }
+    let mut ids = vec![];
+    for provider in ["claude", "codex"] {
+        let mut task = Task::new(
+            provider,
+            &format!(
+                "Create {provider}.txt with two lowercase English words and one space: the \
+                 colour of [Image #3], then the colour of [Image #2]. Then reply with only DONE."
+            ),
+        );
+        task.images = images.clone();
+        task.provider = provider.into();
+        task.cwd = page.dir.to_string_lossy().into_owned();
+        ids.push(page.runner.open(&page.path)?.create(task)?.task);
+    }
+    page.run(&ids, None)?;
+    for id in ids {
+        page.shows(id, "done", "DONE")?;
+    }
+    for file in ["claude.txt", "codex.txt"] {
+        let text = std::fs::read_to_string(page.dir.join(file))?;
+        assert_eq!(text.trim(), "blue red");
+    }
+    page.end(&registry)
+}
+
+#[test]
+#[ignore]
+fn installed_agents_take_words_midway_and_pass_the_answer_on() -> Result<()> {
+    let (page, registry) = installed("steered")?;
+    let mut last = vec![];
+    for provider in ["claude", "codex"] {
+        let add = |prompt: &str, after: &[Id]| -> Result<Id> {
+            let mut task = Task::new(prompt, prompt);
+            task.provider = provider.into();
+            task.cwd = page.dir.to_string_lossy().into_owned();
+            task.dependencies = after.to_vec();
+            Ok(page.runner.open(&page.path)?.create(task)?.task)
+        };
+        let first = add(
+            "Run the shell command `sleep 8`. Then reply with only the word ALPHA.",
+            &[],
+        )?;
+        let next = add(
+            "Reply with only the word that the task before this one gave.",
+            &[first],
+        )?;
+        page.run(&[first, next], None)?;
+        last.push((first, next));
+    }
+    for (first, _) in &last {
+        while page.row(*first)?["terminal"].is_null() || page.row(*first)?["summary"] == "Starting"
+        {
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    thread::sleep(std::time::Duration::from_secs(6));
+    for (first, _) in &last {
+        let pane = pane(&page.row(*first)?);
+        registry.press(pane, "Change of plan. Reply with only the word BRAVO.");
+        thread::sleep(std::time::Duration::from_millis(400));
+        registry.press(pane, "\r");
+    }
+    for (first, next) in last {
+        page.shows(first, "done", "BRAVO")?;
+        page.shows(next, "done", "BRAVO")?;
+    }
+    page.end(&registry)
+}
+
+#[test]
+#[ignore]
+fn installed_agents_end_their_command_when_stopped() -> Result<()> {
+    let (page, registry) = installed("stopped")?;
+    let mut tasks = vec![];
+    for (provider, seconds) in [("claude", 571), ("codex", 572)] {
+        let sleep = format!("sleep {seconds}");
+        let prompt = format!("Run the shell command `{sleep}` in the foreground. Then reply DONE.");
+        let mut task = Task::new(&prompt, &prompt);
+        task.provider = provider.into();
+        task.cwd = page.dir.to_string_lossy().into_owned();
+        tasks.push((page.runner.open(&page.path)?.create(task)?.task, sleep));
+    }
+    let wait = |command: &str, expected: bool, looks: usize| -> Result<()> {
+        for _ in 0..looks {
+            let found = std::process::Command::new("pgrep")
+                .args(["-xf", command])
+                .output()?;
+            if found.status.success() == expected {
+                return Ok(());
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        anyhow::bail!("{command}: expected {expected}")
+    };
+    page.run(&tasks.iter().map(|(id, _)| *id).collect::<Vec<_>>(), None)?;
+    for (_, sleep) in &tasks {
+        wait(sleep, true, 1200)?;
+    }
+    for (id, sleep) in &tasks {
+        page.stop(*id)?;
+        page.shows(*id, "cancelled", "")?;
+        // Codex drops what it left behind after a minute, so this is short.
+        wait(sleep, false, 40)?;
+    }
+    page.end(&registry)
+}

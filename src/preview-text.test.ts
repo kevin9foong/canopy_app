@@ -421,7 +421,7 @@ test("a line of a program stays a line, and folded prose stays one", () => {
 });
 
 test("columns that a program printed keep their spaces", () => {
-  const code = (text: string) => "```\n" + text + "\n```";
+  const code = (text: string) => "```text columns\n" + text + "\n```";
   const shown = (text: string) => keepLines(text, 120);
   for (const text of [
     "total 848\n-rw-r--r--@  1 ann  staff    1204 Dec 28 09:12 plan.md\n-rw-r--r--@ 12 ann  staff  119040 Dec 28 09:14 pages.csv",

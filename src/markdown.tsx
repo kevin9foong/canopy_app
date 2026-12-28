@@ -405,7 +405,10 @@ function CodeBlock({
   if (/^(mermaid|mmd)$/i.test(name))
     return <Diagram source={text} bare={/\sbare$/.test(lang)} />;
   return (
-    <figure className="md-code">
+    <figure
+      className="md-code"
+      data-columns={/\scolumns$/.test(lang) || undefined}
+    >
       <figcaption>
         <span>{name || "text"}</span>
         <CopyButton label="Copy" text={text} />

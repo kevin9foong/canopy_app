@@ -275,6 +275,15 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Printed columns take the room that they need, as in the terminal. */
+.preview:has(.md-code[data-columns]) {
+  width: fit-content;
+  min-width: min(702px, 94vw);
+  max-width: 94vw;
+}
+.preview-body > .md-code[data-columns] {
+  width: auto;
+}
 .md-code {
   border: 1px solid var(--line);
   border-radius: var(--r-pop);

@@ -217,7 +217,7 @@ export function keepLines(text: string, cols: number): string {
     if (columns) {
       const [from, to] = columns;
       const mark = " ".repeat(sharedIndent(part.slice(from, to))) + "```";
-      lines[start + from] = mark + "\n" + lines[start + from];
+      lines[start + from] = mark + "text columns\n" + lines[start + from];
       lines[start + to - 1] += "\n" + mark;
       continue;
     }

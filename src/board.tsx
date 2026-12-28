@@ -602,7 +602,10 @@ export function Board({
               <SureButton
                 label="Mark as done"
                 sureLabel="Mark as done, though it failed"
-                title="Go on with the next tasks"
+                title={
+                  (later.length ? "Go on with the next tasks. " : "") +
+                  "This cannot be undone."
+                }
                 note={`This run failed. Press again to let ${titlesOf(later)} go on with what it left.`}
                 // What starts next can change files at once, so an undo would
                 // come too late.

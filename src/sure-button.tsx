@@ -50,6 +50,8 @@ export function SureButton({
       aria-describedby={told ? id : undefined}
       onBlur={() => setSure(false)}
       onKeyDown={(event) => {
+        // A key that a person holds is one press too.
+        if (event.repeat && event.key === "Enter") event.preventDefault();
         if (event.key !== "Escape" || !sure) return;
         // The panel and the page stay open.
         event.preventDefault();

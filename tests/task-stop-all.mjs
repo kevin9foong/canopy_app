@@ -80,6 +80,14 @@ export async function taskStopAll(page, origin, capture) {
   await page.keyboard.press("Tab");
   await button("Stop all").waitFor();
   await phase(5, "running");
+  // A key that a person holds is one press.
+  await button("Stop all").focus();
+  for (let n = 0; n < 4; n++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await sure.waitFor();
+  await phase(5, "running");
+  await page.keyboard.press("Escape");
+  await button("Stop all").waitFor();
   await open(5);
   await button("Stop all").click();
   await sure.waitFor();
@@ -213,6 +221,10 @@ export async function taskStopAll(page, origin, capture) {
   await finish(2, "failed", "No connection");
   await button("Build the client, needs you").click();
   const client = panel("Build the client");
+  assert.equal(
+    await button("Mark as done", client).getAttribute("title"),
+    "Go on with the next tasks. This cannot be undone.",
+  );
   await button("Mark as done", client).dblclick();
   await client
     .getByText(
@@ -230,7 +242,9 @@ export async function taskStopAll(page, origin, capture) {
   // Nothing goes on after this one.
   await finish(4, "failed", "No connection");
   await button("Review both, needs you").click();
-  await button("Mark as done", panel("Review both")).click();
+  const accept = button("Mark as done", panel("Review both"));
+  assert.equal(await accept.getAttribute("title"), "This cannot be undone.");
+  await accept.click();
   await phase(4, "done");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });

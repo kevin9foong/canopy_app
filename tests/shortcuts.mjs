@@ -188,8 +188,44 @@ export async function shortcuts(page, origin) {
     await prompt.and(page.locator(":focus")).waitFor();
     assert.equal(await prompt.inputValue(), "Half a thought");
   }
+
+  // The list opens over Preview too, with the shortcuts about Preview. What
+  // the person types takes the place of that word.
+  await page.goto(origin + "/index.html?platform=mac&projects#tabs");
+  await page.reload();
+  await focused(1);
+  await page.evaluate(() => window.canopyDesk.output(1, "\r\nSome output\r\n"));
+  await page
+    .locator('[data-pane="1"] .xterm-rows')
+    .filter({ hasText: "Some output" })
+    .waitFor();
+  await press("Meta+Shift+r");
+  const preview = page.getByRole("dialog", { name: "Preview" });
+  const text = preview.getByRole("region", { name: "Preview content" });
+  await text.waitFor();
+  for (const shut of ["Escape", "Meta+w"]) {
+    await press("Meta+Slash");
+    await help.waitFor();
+    const names = await help.locator("dt").allInnerTexts();
+    assert.ok(names.includes("Find"), `about Preview: ${names}`);
+    assert.ok(!names.includes("New tab"), `about Preview: ${names}`);
+    await page.keyboard.type("new tab");
+    await help.getByText("New tab", { exact: true }).waitFor();
+    await press(shut);
+    await help.waitFor({ state: "detached" });
+    // The keyboard is back in the document, which is still open.
+    await text.and(page.locator(":focus")).waitFor();
+  }
+  await press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await focused(1);
+  await press("Meta+Slash");
+  await help.waitFor();
+  assert.equal(await help.getByLabel("Find a shortcut").inputValue(), "");
+  await press("Escape");
+  await help.waitFor({ state: "detached" });
   await page.setViewportSize(size);
   console.log(
-    "Browser passed all shortcuts in view, in an empty window and over the tasks",
+    "Browser passed all shortcuts in view, in an empty window, over the tasks and over Preview",
   );
 }

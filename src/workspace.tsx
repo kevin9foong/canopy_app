@@ -1307,17 +1307,17 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   useLayoutEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (ahead.has(event)) return;
-      // The page of tasks has keys of its own, so the list opens over it too.
-      const tasks =
-        board &&
-        !board.hidden &&
+      // The page of tasks and Preview have keys of their own, so the list
+      // opens over them too.
+      const covered =
+        (preview || (board && !board.hidden)) &&
         matchCommand(event, currentPlatform(), keys) !== "help.shortcuts";
       if (
         quitting ||
         projectDialog ||
         help ||
         settings ||
-        (!empty && (menu || closing || renaming || preview || tasks))
+        (!empty && (menu || closing || renaming || covered))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.
@@ -1665,11 +1665,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const appDialogs = (
     <>
       {help &&
-        // After the page of tasks, which it can cover: the last dialog is the
-        // one that closes first.
+        // After the page of tasks and Preview, which it can cover: the last
+        // dialog is the one that closes first.
         createPortal(
           <ShortcutHelp
             keys={keys}
+            about={preview && "Preview"}
             onChange={setKeys}
             onClose={() => setHelp(false)}
           />,

@@ -7,16 +7,19 @@ import "./palette.css";
 
 export function ShortcutHelp({
   keys,
+  about = "",
   onChange,
   onClose,
 }: {
   keys: Keymap;
+  /** The words that the list starts with: what the person has open. */
+  about?: string;
   onChange: (next: Keymap) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(about);
   const platform = currentPlatform();
   function apply(next: Keymap) {
     const saved = saveKeymap(next);
@@ -45,6 +48,8 @@ export function ShortcutHelp({
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
+    // What the person types takes the place of the words.
+    element.querySelector("input")!.select();
     return () => element.close();
   }, []);
 

@@ -84,7 +84,7 @@ export const otherWords: Partial<Record<CommandId, string>> = {
   "pane.next": "switch",
   "pane.zoom": "maximize maximise fullscreen full screen",
   "pane.equalize": "balance even",
-  "terminal.find": "search",
+  "terminal.find": "search preview document",
   "terminal.preview": "markdown",
   "terminal.clear": "screen history",
   "terminal.font-bigger": "text zoom in larger",

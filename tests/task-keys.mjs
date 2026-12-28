@@ -203,5 +203,22 @@ export async function taskKeys(page, origin, capture) {
   assert.equal(await count.getAttribute("aria-keyshortcuts"), "Meta+Shift+U");
   await press("Tab", "Meta+Shift+u");
   await at(heading("Run the linter"), "the task that needs a person on macOS");
+
+  // Stop all goes away once the tasks ended. The keyboard is then on a card,
+  // and not on the + of an earlier form, where Enter would open a new one.
+  await press("Escape");
+  const plus = button("Add a task after Review both");
+  await plus.focus();
+  await press("Enter");
+  await panel("New task").waitFor();
+  await press("Escape");
+  await at(plus, "back at the +");
+  await tasks.getByRole("button", { name: "Stop all" }).focus();
+  await press("Enter");
+  const sure = tasks.getByRole("button", { name: /^Stop \d/ });
+  if (await sure.count()) await press("Enter");
+  await button("Run 4 tasks").waitFor();
+  await tasks.locator(".step-card:focus").waitFor();
+  assert.equal(await panel("New task").count(), 0);
   console.log("Browser passed the tasks page with the keyboard alone");
 }

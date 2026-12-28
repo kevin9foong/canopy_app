@@ -424,13 +424,16 @@ export function Board({
     const active = document.activeElement;
     if (active !== document.body && !active?.closest("[inert]")) return;
     const { id, at } = opened.current;
+    const panel = node.querySelector<HTMLElement>(".side h2");
     const next =
-      node.querySelector<HTMLElement>(".side h2") ??
+      panel ??
       (opener.current?.isConnected ? opener.current : null) ??
       find(id) ??
       cards[Math.min(at, cards.length - 1)] ??
       node.querySelector<HTMLElement>(".board-body")!;
     next.focus({ preventScroll: true });
+    // It gets the keyboard back once, and not when some other button goes away.
+    if (!panel) opener.current = null;
   });
 
   const saves = useRef(Promise.resolve());

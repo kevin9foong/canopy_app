@@ -22,6 +22,8 @@ export type Step = {
   fresh: boolean;
   /** A person stopped it, so it started once. */
   stopped: boolean;
+  /** The open terminal where it works. */
+  terminal?: number;
 };
 
 export const phases: Record<string, Phase> = {
@@ -288,6 +290,7 @@ export function steps(
           ahead: at === "next" ? aheadOf(item!) : undefined,
           fresh,
           stopped,
+          terminal: item?.terminal,
         },
       ];
     }),

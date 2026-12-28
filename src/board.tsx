@@ -79,6 +79,8 @@ type BoardProps = Pick<
   initialText?: string;
   /** Run this line in a new terminal tab. */
   inTerminal?: (line: string) => void;
+  /** Open the page at this task. A new object asks again. */
+  at?: { project: string; task: number };
   openLink: (url: string) => void;
   close: () => void;
 };
@@ -603,6 +605,7 @@ export function Board({
   folder,
   initialText,
   inTerminal,
+  at,
   openLink,
   close,
 }: BoardProps) {
@@ -974,6 +977,24 @@ export function Board({
     if (!panel) opener.current = null;
   });
 
+  // The task that the sidebar asked for, until its card is in view.
+  const sought = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    if (!at || held()) return;
+    setChosen(at.project);
+    setEdit(undefined);
+    setSelected(at.task);
+    sought.current = at.task;
+  }, [at]);
+  useLayoutEffect(() => {
+    const node = dialog.current!.querySelector(
+      `[data-task="${sought.current}"]`,
+    );
+    if (!node) return;
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+    sought.current = undefined;
+  });
+
   const saves = useRef(Promise.resolve());
   useLayoutEffect(() => {
     if (!visibleBoard) return;
@@ -1126,7 +1147,8 @@ export function Board({
       ...list,
       ...all.values(),
     ]);
-    if (!edit && waiting && waiting !== step) show(waiting.card.id);
+    // The sidebar asked for one task, and that one stays.
+    if (!at && !edit && waiting && waiting !== step) show(waiting.card.id);
     setArrival("done");
   }
   useLayoutEffect(() => {
@@ -2420,46 +2442,23 @@ export function Board({
 
 /** The button in the footer. It says what the tasks of every project do while
  * the page is closed, so a person only opens the page when there is a reason. */
+/** The way to this page. It says what the tasks of every project do. */
 export function TasksButton({
-  progress,
-  watching,
+  activity,
+  seen,
+  lost,
   ...button
-}: Pick<SessionManager, "progress"> & {
-  watching: boolean;
+}: {
+  activity: ActivityV1[];
+  /** The results that a person has opened, once the tasks are read. */
+  seen?: ReadonlySet<number>;
+  lost: boolean;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const [counts, setCounts] = useState<{
-    needs: number;
-    fresh: number;
-    running: number;
-  }>();
-  const [lost, setLost] = useState(false);
-  useLayoutEffect(() => {
-    if (!progress || !watching) return;
-    let stop = false;
-    let timer: number;
-    async function look() {
-      const next = await progress!({ kind: "list" }).catch(() => undefined);
-      if (stop) return;
-      setLost(!next);
-      if (next) {
-        const seen = loadSeen(next.activity);
-        const count = (test: (item: ActivityV1) => boolean) =>
-          next.activity.filter(test).length;
-        setCounts({
-          needs: count((item) => phaseOf(item) === "needs"),
-          fresh: count((item) => isNew(item, seen)),
-          running: count((item) => phaseOf(item) === "running"),
-        });
-      }
-      timer = window.setTimeout(look, 3000);
-    }
-    void look();
-    return () => {
-      stop = true;
-      window.clearTimeout(timer);
-    };
-  }, [progress, watching]);
-  const { needs = 0, fresh = 0, running = 0 } = counts ?? {};
+  const count = (test: (item: ActivityV1) => boolean) =>
+    activity.filter(test).length;
+  const needs = count((item) => phaseOf(item) === "needs");
+  const fresh = seen ? count((item) => isNew(item, seen)) : 0;
+  const running = count((item) => phaseOf(item) === "running");
   const notes: [Phase, string][] = [];
   if (needs)
     notes.push(["needs", `${needs} ${needs > 1 ? "need" : "needs"} you`]);
@@ -2476,7 +2475,7 @@ export function TasksButton({
           </span>
         ))}
         {/* With no counts at all, the button would look as if all is calm. */}
-        {lost && !counts && " · could not load"}
+        {lost && !seen && " · could not load"}
       </span>
     </button>
   );

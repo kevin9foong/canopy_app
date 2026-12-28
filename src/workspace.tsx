@@ -90,6 +90,7 @@ import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
 import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
+import { busyTasks, taskBell, TaskRow, useTasks } from "./task-rows";
 import { closeTopDialog, escapeDialog } from "./dialog-keys";
 import "./workspace.css";
 import "./dialog.css";
@@ -250,7 +251,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
+    /** The task that the sidebar asked for. */
+    at?: { project: string; task: number };
   }>();
+  const tasks = useTasks(manager, !board || !!board.hidden);
+  const busyRows = useMemo(
+    () => busyTasks(tasks.cards, tasks.activity),
+    [tasks.cards, tasks.activity],
+  );
   const [screenReader, setScreenReader] = useState(
     () => loadSettings().screenReader,
   );
@@ -1485,6 +1493,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? (id, steps) => void moveGroup(id, steps)
       : undefined,
   );
+  const sessionOf = (pane: number) =>
+    catalog?.sessions.find((session) => session.id === pane);
+  const taskOf = (pane: number) =>
+    tasks.activity.find((task) => task.terminal === pane);
   // The sidebar and the strip show the same tabs in the same words.
   const tabOf = (g: (typeof groups)[number]): Tab => {
     return {
@@ -1492,11 +1504,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ...labelOf(g),
       path: pathOf(g),
       current: g === group,
-      working: g.ids.some((pane) => atWork.has(pane)),
+      working: g.ids.some(
+        (pane) => atWork.has(pane) || phaseOf(taskOf(pane)) === "running",
+      ),
       done: g.ids.some((pane) => finished.includes(pane)),
       bell:
         reasons.find(({ panes }) => g.ids.some((id) => panes.includes(id)))
-          ?.why ?? false,
+          ?.why ??
+        g.ids.map((pane) => taskBell(taskOf(pane))).find((why) => why) ??
+        false,
       ended: !!g.ended,
       panes: g.ids.length,
       section: placeOf(g.id),
@@ -1993,7 +2009,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         onKeyDown={(event) =>
           listKeys(
             event,
-            "[data-tab], .open-folder, .add-folder, .new-project",
+            "[data-tab], .open-folder, .add-folder, .task-row, .new-project",
             ["ArrowUp", "ArrowDown"],
             leaveSidebar,
           )
@@ -2094,6 +2110,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 {tabsOf(tabs).map(terminalRow)}
               </div>
             ))}
+            {busyRows
+              .filter(
+                ({ card, terminal }) =>
+                  card.draft.project === project.name &&
+                  !(terminal && sessionOf(terminal)),
+              )
+              .map((step) => (
+                <TaskRow
+                  key={step.card.id}
+                  step={step}
+                  open={() =>
+                    setBoard({
+                      at: { project: project.name, task: step.card.id },
+                    })
+                  }
+                />
+              ))}
           </div>
         ))}
         {manager.project && (
@@ -2338,6 +2371,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             folder={at && here?.folders[at.folder]}
             inTerminal={native ? inTerminal : undefined}
             openLink={(url) => void manager.open?.(url)}
+            at={board.at}
             initialText={board.initialText}
             close={() => setBoard({ hidden: true })}
           />,
@@ -2593,8 +2627,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       {appButtons}
                       {manager.board && (
                         <TasksButton
-                          progress={manager.progress}
-                          watching={!board || !!board.hidden}
+                          activity={tasks.activity}
+                          seen={tasks.seen}
+                          lost={tasks.lost}
                           aria-keyshortcuts={aria("board.open")}
                           title={`Tasks (${hint("board.open")})`}
                           aria-haspopup="dialog"

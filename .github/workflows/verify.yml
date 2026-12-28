@@ -5,9 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
-# PRs targeting main share a group. Keep pushes to main and other refs separate.
+# Keep only the latest run for each pull request and for main.
 concurrency:
-  group: verify-${{ github.base_ref == 'main' && 'pr-main' || github.ref }}
+  group: verify-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   windows:

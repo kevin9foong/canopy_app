@@ -5,11 +5,10 @@ on:
     branches: [main]
 permissions:
   contents: read
-# A new push to a pull request stops the run for the push before it.
-# On main, one run finishes while only the newest push waits its turn.
+# PRs targeting main share a group. Keep pushes to main and other refs separate.
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: verify-${{ github.base_ref == 'main' && 'pr-main' || github.ref }}
+  cancel-in-progress: true
 jobs:
   windows:
     # Exercise the same release controls on Server 2022 while investigating

@@ -131,6 +131,36 @@ export async function taskStopAll(page, origin, capture) {
   );
   await capture("task-long-progress");
 
+  // Stop is the first button of a task, beside Edit. One press ends a task that
+  // started wrong. When the agent worked for a while, Stop asks, and the second
+  // press is in the same place.
+  await stop.click();
+  await phase(1, "idle");
+  await button("Run", panel("Research the schema")).click();
+  await phase(1, "running");
+  await page.evaluate(() => {
+    const real = Date.now;
+    Date.now = () => real() + 180_000;
+    window.back = () => (Date.now = real);
+  });
+  await stop.dblclick();
+  const again = button("Stop this run", panel("Research the schema"));
+  await again.waitFor();
+  assert.deepEqual(await again.boundingBox(), before);
+  await tasks
+    .getByText("A new run starts over with a fresh context.")
+    .waitFor();
+  await capture("task-stop-asks");
+  await phase(1, "running");
+  await page.keyboard.press("Escape");
+  await stop.waitFor();
+  await stop.click();
+  await again.click();
+  await phase(1, "idle");
+  await page.evaluate(() => window.back());
+  await button("Run", panel("Research the schema")).click();
+  await phase(1, "running");
+
   // A project with no task has its next step in the middle of the page.
   await tasks.getByLabel("Project").selectOption("FormSG");
   await button("Draft the form, not started").click();

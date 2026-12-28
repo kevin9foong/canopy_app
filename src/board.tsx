@@ -142,6 +142,10 @@ function Summary({
   );
 }
 
+/** How long a task runs before its work is worth a question. Until then, a
+ * person stops it because it started wrong. */
+const WORTH = 2 * 60_000;
+
 /** The next time that the clock shows this, in milliseconds. */
 export function nextTime(time: string, now: number) {
   const [hours, minutes] = time.split(":").map(Number);
@@ -600,7 +604,17 @@ export function Board({
         )}
         {phase === "idle" && again("Run")}
         {phase === "running" && (
-          <button onClick={() => void stop([id])}>Stop</button>
+          <SureButton
+            label="Stop"
+            sureLabel="Stop this run"
+            note={
+              card.draft.provider === "shell"
+                ? "Press again to end this command. A new run starts from the beginning."
+                : "Press again to end this run. A new run starts over with a fresh context."
+            }
+            loses={() => Date.now() - Number(item!.started) > WORTH}
+            act={() => void stop([id])}
+          />
         )}
         {phase === "next" && (
           <button onClick={() => void stop([id])}>Don’t run</button>

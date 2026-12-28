@@ -65,9 +65,9 @@ A project has a name and a list of folders. When you leave the name empty, the p
 
 Escape closes the dialog and keeps what you typed for the next time. **Cancel** discards it.
 
-To change a project, choose the pencil beside its name in the sidebar. A project that has no folder yet shows **Add a folder…** there. A terminal stays in the project while the project lists its folder. When you remove the folder, the terminal moves to **Scratch** and keeps running. You can rename a project while one of its folders is missing. Task cards keep the project name that they were saved with.
+To change a project, choose the pencil beside its name in the sidebar. A project that has no folder yet shows **Add a folder…** there. A terminal stays in the project while the project lists its folder. When you remove the folder, the terminal moves to **No project** and keeps running. You can rename a project while one of its folders is missing. Task cards keep the project name that they were saved with.
 
-To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **Scratch**, or choose **Move to Scratch**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
+To move a tab into a project, drag its row in the sidebar onto the project, or onto one of its folders. You can also choose **Move to “Project”** in the menu of the tab, which works in the tab strip and from the keyboard. On the project, the tab gets the folder that its shell is in, or else the first one. If the project has no folders yet, the folder that the shell is in becomes its first. Drag it onto **No project**, or choose **Move out of its project**, to take it out. Press Escape to cancel. The shells keep running and stay in their current folder. After you quit and open Canopy again, a terminal in a project starts inside its project folder.
 
 To make the sidebar wider or narrower, drag the line at its edge. The panel of a task on the **Tasks** page has the same line. From the keyboard, press Tab until the line is marked, then use the arrow keys. Canopy keeps each width after a relaunch, and a double-click on the line brings the first width back.
 
@@ -75,7 +75,7 @@ With no tab open, the sidebar still lists your projects. Choose a folder there t
 
 To put the tabs of a folder in another order, drag a row up or down in the sidebar. A line shows where the tab goes.
 
-To delete a project, choose the pencil, then **Delete project…**. Its terminals keep running and move to **Scratch**. The folders and their files stay on your computer.
+To delete a project, choose the pencil, then **Delete project…**. Its terminals keep running and move to **No project**. The folders and their files stay on your computer.
 
 **Close the window** to leave shells and queued work running. Launch Canopy again to reconnect. **Close pane** ends that shell. On macOS, a shell that waits at its prompt closes at once. A shell that runs a program asks first, and **End session** stops the shell and its processes. On Windows, Canopy asks each time. On macOS, a shell that exits closes its pane: type `exit` or press Ctrl+D at an empty prompt. A session that had ended before the window opened stays, and shows **Session ended**. On Windows, the pane of a shell that exits stays until you close it. **Quit** ends all sessions across windows. On Windows, Ctrl+Shift+Q focuses Quit and Enter activates it. On macOS, choose **Quit Canopy** in the menu bar or press ⌘Q. While a shell runs a program, or the queue runs a task, Canopy asks first: Enter quits, and Esc keeps Canopy open. When every shell waits at its prompt, Canopy quits at once, and the next launch opens the same tabs in the same folders. If Canopy cannot save the tabs, it stays open and says so, and **Quit without saving** ends it. Finish or stop active work first.
 
@@ -100,7 +100,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Go to tab 1 to 8 | ⌘1 – ⌘8 |
 | Last tab | ⌘9 |
 | New project | ⇧⌘O |
-| Show or hide sidebar | ⌘B |
+| Show or hide projects | ⌘B |
 | Go to the list of tabs | ⇧⌘S |
 | Settings | ⌘, |
 | Keyboard shortcuts | ⌘/ |

@@ -332,8 +332,8 @@ export function DeleteProject({
         Delete “{name}”?
       </h2>
       <p id="delete-note">
-        Its terminals keep running and move to Scratch. The folders and their
-        files stay on your computer.
+        Its terminals keep running, with no project. The folders and their files
+        stay on your computer.
       </p>
       {error && <p role="alert">{error}</p>}
       <div>

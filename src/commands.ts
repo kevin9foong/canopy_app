@@ -108,7 +108,7 @@ const specs = {
     other: ["Ctrl+Shift+O"],
   },
   "sidebar.toggle": {
-    label: "Show or hide sidebar",
+    label: "Show or hide projects",
     group: "Workspace",
     mac: ["Cmd+B"],
   },

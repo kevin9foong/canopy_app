@@ -90,6 +90,14 @@
 .workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
+/* The list that the button shows is open. */
+.workspace footer > button[aria-expanded="true"] {
+  background: var(--tab-current);
+  color: var(--tab-text-current);
+}
+:root[data-palette="light"] .workspace footer > button[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--tab-line);
+}
 .workspace nav button:hover {
   background: var(--tab-hover);
 }

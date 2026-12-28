@@ -42,7 +42,7 @@ function placeAt(x: number, y: number): TabPlace | undefined {
   };
 }
 
-// The rows beside a tab are those of its folder, or of Scratch. The tab passes
+// The rows beside a tab are those of its folder, or those with no project. The tab passes
 // each one at the middle of that row.
 function slotAt(id: number, x: number, y: number): Slot | undefined {
   const group = (node?: Element | null) =>

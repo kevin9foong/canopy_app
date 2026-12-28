@@ -78,7 +78,7 @@ export async function projectsDialog(page, origin) {
   await focused(1);
   await desk("addProject", "Borealis", []);
   await heading("Borealis").waitFor();
-  // Scratch has nothing to edit.
+  // Tabs with no project have nothing to edit.
   assert.equal(await sidebar.locator(".edit-project").count(), 2);
   await sidebar.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(2);
@@ -174,7 +174,7 @@ export async function projectsDialog(page, origin) {
   await closed();
   await focused(2);
   await heading("Cedar").waitFor();
-  assert.deepEqual(await headings(), ["Scratch", "Cedar", "Bravo"]);
+  assert.deepEqual(await headings(), ["No project", "Cedar", "Bravo"]);
   assert.deepEqual(await under("Cedar"), ["Terminal 2"]);
 
   // A long list scrolls to the folder that was added, inside the dialog.
@@ -222,7 +222,7 @@ export async function projectsDialog(page, origin) {
   await question.waitFor();
   await question
     .getByText(
-      "Its terminals keep running and move to Scratch. " +
+      "Its terminals keep running, with no project. " +
         "The folders and their files stay on your computer.",
     )
     .waitFor();
@@ -238,7 +238,7 @@ export async function projectsDialog(page, origin) {
   await press("Escape");
   await closed();
   await focused(2);
-  assert.deepEqual(await headings(), ["Scratch", "Cedar", "Bravo"]);
+  assert.deepEqual(await headings(), ["No project", "Cedar", "Bravo"]);
 
   // A delete that fails says so, and the answer keeps the keyboard.
   await edit("Cedar").click();
@@ -251,12 +251,12 @@ export async function projectsDialog(page, origin) {
   await alert("refused").waitFor();
   await onNow(button("Delete project"));
 
-  // The terminal of a deleted project runs on under Scratch.
+  // The terminal of a deleted project runs on with no project.
   await button("Delete project").click();
   await closed();
   await focused(2);
-  assert.deepEqual(await headings(), ["Scratch", "Bravo"]);
-  assert.deepEqual(await under("Scratch"), ["Terminal 1", "Terminal 2"]);
+  assert.deepEqual(await headings(), ["No project", "Bravo"]);
+  assert.deepEqual(await under("No project"), ["Terminal 1", "Terminal 2"]);
   await page.keyboard.type("still here");
   await page.waitForFunction(() => window.canopyDesk.typed(2) === "still here");
 

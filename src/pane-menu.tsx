@@ -190,7 +190,7 @@ export function TabMenu({
           role="menuitem"
           onClick={() => choose({ project })}
         >
-          Move to {label}
+          {project === null ? label : `Move to ${label}`}
         </button>
       ))}
       {destinations.length > 0 && <hr />}

@@ -1,6 +1,7 @@
-/* The sidebar lists the same tabs, so it takes the same colours. */
+/* The sidebar lists the same tabs, so it takes the same colours, and so does
+   its button. */
 .tab-strip,
-.workspace nav {
+.workspace :is(nav, footer) {
   --tab-chrome: #1c1f25;
   --tab-line: #30353e;
   --tab-hover: #272c35;
@@ -228,7 +229,7 @@
 .tab-strip button:disabled {
   cursor: default;
 }
-:root[data-palette="light"] :is(.tab-strip, .workspace nav) {
+:root[data-palette="light"] :is(.tab-strip, .workspace nav, .workspace footer) {
   --tab-chrome: #eef2f7;
   --tab-line: #b8c3d1;
   --tab-hover: #e1e8f1;

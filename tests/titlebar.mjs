@@ -123,12 +123,22 @@ export async function titlebar(page, origin) {
     ["Projects", "Tasks"],
   );
   assert.equal(new Set(icons.map((button) => button.width)).size, 1);
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Projects", exact: true })
-      .getAttribute("title"),
-    "Show or hide sidebar (⌘B)",
-  );
+  // The button says what a press does, and looks pressed while its list is
+  // open.
+  const projects = page.getByRole("button", { name: "Projects", exact: true });
+  const look = () =>
+    projects.evaluate((node) => [
+      node.title,
+      getComputedStyle(node).backgroundColor,
+    ]);
+  const [show, plain] = await look();
+  assert.equal(show, "Show projects (⌘B)");
+  await page.keyboard.press("Meta+b");
+  await page.getByRole("navigation", { name: "Terminals" }).waitFor();
+  const [hide, pressed] = await look();
+  assert.equal(hide, "Hide projects (⌘B)");
+  assert.notEqual(pressed, plain);
+  await page.keyboard.press("Meta+b");
 
   // The toolbar of the tasks page fills the top of the window, and its buttons clear
   // the window buttons.

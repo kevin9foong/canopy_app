@@ -340,7 +340,7 @@ async function exercise(root) {
       });
     for (const [target, folder] of [
       [button("New tab in Highway"), 1],
-      [page.getByRole("heading", { name: "Scratch" }), null],
+      [page.getByRole("heading", { name: "No project" }), null],
       [page.getByRole("heading", { name: "Public services" }), 0],
     ]) {
       await dragTo(target);

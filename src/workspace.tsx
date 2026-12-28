@@ -1095,7 +1095,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
-  // A tab can go to another project, or to Scratch.
+  // A tab can go to another project, or out of its project.
   const canAssign = !!native && !!manager.assignTab;
   const { held, row: dragRow } = useTabDrag(
     groups.map((g) => g.id),
@@ -1550,24 +1550,18 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           )
         }
       >
-        {/* An empty Scratch says nothing in a window with no tab. */}
+        {/* An empty list of tabs with no project says nothing in a window with no tab. */}
         {!empty && (
           <div
             className="project-section"
             data-project=""
             data-drop={(over && over.project === undefined) || undefined}
           >
-            <h2
-              title={
-                manager.project && !metadataMissing
-                  ? "Tabs with no project"
-                  : undefined
-              }
-            >
+            <h2>
               {metadataMissing
                 ? "Unverified terminals"
                 : manager.project
-                  ? "Scratch"
+                  ? "No project"
                   : "Terminals"}
             </h2>
             {scratch.map(terminalRow)}
@@ -1989,9 +1983,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       <button
                         aria-expanded={expanded}
                         title={
-                          hint("sidebar.toggle")
-                            ? `Show or hide sidebar (${hint("sidebar.toggle")})`
-                            : "Show or hide sidebar"
+                          (expanded ? "Hide projects" : "Show projects") +
+                          (hint("sidebar.toggle") &&
+                            ` (${hint("sidebar.toggle")})`)
                         }
                         onClick={toggleSidebar}
                       >
@@ -2186,7 +2180,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           destinations={
             canAssign
               ? [
-                  { project: null, label: "Scratch" },
+                  { project: null, label: "Move out of its project" },
                   ...projects.projects.map(({ id, name }) => ({
                     project: id,
                     label: `“${name}”`,

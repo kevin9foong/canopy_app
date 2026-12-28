@@ -193,9 +193,73 @@ export async function tabs(page, origin) {
   await press("Meta+b");
   await strip.waitFor();
 
+  // A tab turns a sign while work goes on. A look at the tab keeps it, and
+  // the sign stands still for a person who wants less motion.
+  const working = strip.locator('[role="tab"][aria-description*="Working"]');
+  const motion = () =>
+    working
+      .locator(".tab-working")
+      .evaluate((node) => getComputedStyle(node).animationName);
+  await page.evaluate(() => window.canopyDesk.working(2));
+  await working.waitFor();
+
+  // Tabs that start to work at different times turn on one beat. The spinner
+  // that an agent draws in its title is not in the name.
+  await page.evaluate(() => {
+    window.canopyDesk.title(3, "⠹ Write a tree story");
+    window.canopyDesk.working(3);
+  });
+  await tab("Write a tree story").waitFor();
+  const beats = await strip
+    .locator(".tab-working")
+    .evaluateAll((nodes) =>
+      nodes.flatMap((node) => node.getAnimations().map((a) => a.startTime)),
+    );
+  assert.deepEqual(beats, [0, 0]);
+  await page.evaluate(() => {
+    window.canopyDesk.working(3, false);
+    window.canopyDesk.title(3, "");
+  });
+  await tab("Terminal 1").waitFor();
+
+  assert.notEqual(await motion(), "none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await motion(), "none");
+  await page.emulateMedia({ reducedMotion: null });
+  await tab("vim notes.md").click();
+  await focused(2);
+  assert.equal(await working.getAttribute("aria-selected"), "true");
+  await tab("Terminal 1").click();
+  await focused(3);
+
+  // The circle closes into the dot, so both are one element, and the name
+  // beside it stays in its place.
+  const circle = await working.locator(".tab-circle").elementHandle();
+  const nameAt = () =>
+    tab("vim notes.md")
+      .locator(".tab-label")
+      .evaluate((node) => node.getBoundingClientRect().x);
+  const place = await nameAt();
+
   // Work that is done in a background tab marks it. Selecting the tab clears the mark.
   await page.evaluate(() => window.canopyDesk.done(2));
+  await working.waitFor({ state: "detached" });
   await strip.locator('[role="tab"][aria-description*="Done"]').waitFor();
+  assert.ok(
+    await circle.evaluate(
+      (node) => node.isConnected && node.matches(".tab-done"),
+    ),
+  );
+  assert.deepEqual(
+    await circle.evaluate((node) =>
+      node
+        .getAnimations()
+        .filter((a) => a instanceof CSSAnimation)
+        .map((a) => a.playState),
+    ),
+    ["paused"],
+  );
+  assert.equal(await nameAt(), place);
   await tab("vim notes.md").click();
   await focused(2);
   await strip

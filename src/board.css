@@ -5,7 +5,7 @@
   --bar: #1c1f25;
   --card: #21252d;
   --edge: #393f4a;
-  --line: #59626f;
+  --line: var(--control);
   --ink: #f1f4fa;
   --text: #dde3ec;
   --hover: #2b313c;
@@ -32,7 +32,6 @@
   --bar: var(--panel, #eef2f7);
   --card: #fff;
   --edge: #c3ceda;
-  --line: #8a97a9;
   --ink: #202938;
   --text: #202938;
   --hover: #dae8f8;
@@ -431,7 +430,7 @@
   width: 100%;
   height: 100%;
   padding: 0 13px;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--card);
   text-align: left;

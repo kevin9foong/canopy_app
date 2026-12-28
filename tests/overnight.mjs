@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { edge } from "./settings.mjs";
 
 // A person builds a flow of agents, runs it, leaves, and comes back to what
 // needs them. The agents of this page are simulated.
@@ -58,6 +59,21 @@ export async function overnight(page, capture) {
   assert.equal(two.x, three.x);
   assert(one.x < two.x && two.x < four.x);
   assert.notEqual(two.y, three.y);
+
+  // The edge of a task and of its + shows in both themes.
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate((theme) => {
+      document.documentElement.dataset.palette = theme;
+    }, theme);
+    for (const part of [".step-card", ".step-add"]) {
+      const control = step(4).locator(part);
+      // The colour of an edge changes in a moment.
+      await page.waitForTimeout(200);
+      const ratio = await edge(control, ".task-board");
+      assert.ok(ratio >= 3, `${part}, ${theme}: ${ratio}`);
+    }
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.palette);
 
   // One button runs everything. A task starts when those before it are done.
   await button("Run 5 tasks").click();

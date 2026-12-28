@@ -1,5 +1,29 @@
 import assert from "node:assert/strict";
 
+/** The contrast between the edge of a control and what is around it. */
+export const edge = (control, around) =>
+  control.evaluate((node, around) => {
+    const pixel = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true });
+    const light = (colour) => {
+      pixel.fillStyle = colour;
+      pixel.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map((part) => {
+        const value = part / 255;
+        return value <= 0.04045
+          ? value / 12.92
+          : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const [high, low] = [
+      light(getComputedStyle(node).borderTopColor),
+      light(getComputedStyle(node.closest(around)).backgroundColor),
+    ].sort((a, b) => b - a);
+    return (high + 0.05) / (low + 0.05);
+  }, around);
+
 // Settings apply at once to every open terminal and stay after a relaunch.
 export async function settings(page, origin, capture) {
   const key = "canopy.settings.v1";
@@ -554,30 +578,6 @@ export async function settings(page, origin, capture) {
   await focused(1);
   await press("Control+Comma");
   await dialog.waitFor();
-  const edge = (control, around) =>
-    control.evaluate((node, around) => {
-      const pixel = document
-        .createElement("canvas")
-        .getContext("2d", { willReadFrequently: true });
-      const light = (colour) => {
-        pixel.fillStyle = colour;
-        pixel.fillRect(0, 0, 1, 1);
-        const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map(
-          (part) => {
-            const value = part / 255;
-            return value <= 0.04045
-              ? value / 12.92
-              : ((value + 0.055) / 1.055) ** 2.4;
-          },
-        );
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      };
-      const [high, low] = [
-        light(getComputedStyle(node).borderTopColor),
-        light(getComputedStyle(node.closest(around)).backgroundColor),
-      ].sort((a, b) => b - a);
-      return (high + 0.05) / (low + 0.05);
-    }, around);
   for (const mode of ["Dark", "Light"]) {
     await theme(mode).check();
     for (const name of await names()) {

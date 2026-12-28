@@ -281,10 +281,10 @@ async function scenario(browser, files) {
   assert.deepEqual(await inputs(), had);
   await capture("agent-full-screen");
   // Find sees only that screen, and says how the agent finds the rest.
-  const find = page.locator(".terminal-find");
+  const finder = page.locator(".terminal-find");
   await page.keyboard.press("Control+Shift+f");
-  await find.getByLabel("Find terminal").fill("refund");
-  await find
+  await finder.getByLabel("Find terminal").fill("refund");
+  await finder
     .getByText(
       "No matches on this screen. In Claude Code, press Ctrl+O, then /.",
       { exact: true },

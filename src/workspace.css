@@ -442,11 +442,13 @@
   height: 16px;
 }
 /* A terminal and the button that closes it, in the place where a folder has
-   its plus. The place is kept, so no name moves when the button shows. */
+   its plus. A name has that place too until the button shows, and then ends
+   before it. */
 .terminal-row {
   position: relative;
 }
-.workspace nav .terminal-row > button:first-child {
+.workspace nav .terminal-row:hover > button:first-child,
+.workspace nav .terminal-row > [aria-current] {
   padding-right: 32px;
 }
 .workspace nav .close-terminal {

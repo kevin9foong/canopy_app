@@ -49,7 +49,20 @@ export async function sidebar(page, origin) {
   assert.equal(await opacity(cross(label)), 0);
   assert.ok((await opacity(cross("Terminal 3"))) > 0);
   const before = await row(2).boundingBox();
+  // A long name has the whole row until the cross takes its end.
+  const words = () => nav.getByText("a program with a name").boundingBox();
+  const wide = await words();
+  assert.ok(
+    before.x + before.width - wide.x - wide.width <= 8,
+    "the name goes to the end of its row",
+  );
   await row(2).hover();
+  const beside = await words();
+  assert.equal(beside.x, wide.x);
+  assert.ok(
+    beside.x + beside.width <= (await cross(label).boundingBox()).x,
+    "the name ends before the cross",
+  );
   assert.ok((await opacity(cross(label))) > 0);
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.deepEqual(await row(2).boundingBox(), before);

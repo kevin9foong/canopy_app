@@ -36,6 +36,9 @@ export async function usage(page, origin, capture) {
   await page.reload();
   await focused(1);
 
+  // The meter has fewer words in a small window, as a step below checks.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
   // No agent reports limits and Claude Code is not installed: no meter.
   assert.equal(await meter.count(), 0);
   const quit = page.getByRole("button", { name: "Quit", exact: true });
@@ -295,5 +298,6 @@ export async function usage(page, origin, capture) {
     await panel.waitFor({ state: "detached" });
     await focused(1);
   }
+  await page.setViewportSize(size);
   console.log("Browser passed the agent usage meter, panel and Claude connect");
 }

@@ -804,7 +804,7 @@ export function Board({
                 <div className="singles">{singles.map(chart)}</div>
               )}
               {/* The empty page said it too. A person needs it now. */}
-              {mine.length > 0 &&
+              {mine.length > settled.length &&
                 flows(mine).every((flow) => flow.places.length === 1) && (
                   <p className="board-hint">
                     Choose + beside a task to add the one that starts when it is

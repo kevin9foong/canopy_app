@@ -46,6 +46,8 @@ export async function overnight(page, capture) {
   await button("Mark as done", panel("Draft the form")).click();
   const settled = tasks.getByRole("region", { name: "Done", exact: true });
   await settled.getByText("Done (1)", { exact: true }).waitFor();
+  // With nothing left to run, the page does not say how to make a chain.
+  assert.equal(await tasks.getByText("Choose + beside a task").count(), 0);
   await tasks.getByLabel("Project").selectOption("Canopy");
   await step(5).waitFor();
 

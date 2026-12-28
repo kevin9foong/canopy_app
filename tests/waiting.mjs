@@ -392,6 +392,8 @@ export async function waiting(page, origin) {
   const size = page.viewportSize();
   await page.setViewportSize({ width: 1120, height: 720 });
   await start("#overnight");
+  // An earlier scenario can have opened a run with the same number.
+  await page.evaluate(() => localStorage.setItem("canopy.tasks.seen", "[]"));
   await press("Control+Shift+b");
   await tasks.getByRole("button", { name: "Run 5 tasks" }).click();
   await tasks.locator('[data-task="5"][data-phase="running"]').waitFor();

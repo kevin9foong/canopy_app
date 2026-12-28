@@ -82,7 +82,7 @@ test("a file that does not open says where Canopy looked", () => {
     [
       "docs/plan.md",
       "/code/app/docs/plan.md not found",
-      "It is not in /code/app/docs. If it is elsewhere, use its full path.",
+      "It is not in /code/app/docs. Ask the agent for its full path.",
     ],
     [
       "/plan.md",
@@ -99,7 +99,7 @@ test("a file that does not open says where Canopy looked", () => {
     [
       "a.md",
       "the folder of this pane is not known",
-      "Canopy does not know the folder of this pane, so use the full path.",
+      "Canopy does not know the folder of this pane. Ask the agent for the full path.",
     ],
     [
       "//host/a.md",

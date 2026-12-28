@@ -190,7 +190,7 @@ export async function messages(page, origin, capture = async () => {}) {
   await desk("output", 3, "\r\ndocs/none.md\r\n");
   await open("docs/none.md");
   await says(
-    "Could not open none.md. It is not in /code/app/docs. If it is elsewhere, use its full path.",
+    "Could not open none.md. It is not in /code/app/docs. Ask the agent for its full path.",
   );
   assert.equal(await footer.getByText("Moved to Birch").count(), 0);
   // It can stand over the panes, where it stays twice as long.
@@ -233,7 +233,7 @@ export async function messages(page, origin, capture = async () => {}) {
     const before = await height();
     await open("docs/missing.md");
     const text =
-      "Could not open missing.md. It is not in /code/app/docs. If it is elsewhere, use its full path.";
+      "Could not open missing.md. It is not in /code/app/docs. Ask the agent for its full path.";
     await says(text);
     assert.equal(await height(), before);
     assert.equal(
@@ -307,8 +307,9 @@ export async function messages(page, origin, capture = async () => {}) {
   assert.ok(outside < 0, `the number is ${outside} px outside its button`);
   await page.setViewportSize(size);
 
-  // A copy that fails says what to do, for long enough to read it. The next
-  // click tries again. The clipboard of the computer stays as it is.
+  // A copy that fails says so, for long enough to read it, and moves nothing
+  // beside it. The next click tries again. The clipboard of the computer stays
+  // as it is.
   await page.evaluate(() => {
     let refused = true;
     Object.defineProperty(navigator, "clipboard", {
@@ -323,11 +324,12 @@ export async function messages(page, origin, capture = async () => {}) {
   });
   await open("docs/plan.md");
   const preview = page.getByRole("dialog", { name: "Preview" });
-  await preview.getByRole("button", { name: "Copy Markdown" }).click();
-  const again = preview.getByRole("button", {
-    name: "Could not copy. Try again.",
-  });
+  const copy = preview.getByRole("button", { name: "Copy Markdown" });
+  const place = await copy.boundingBox();
+  await copy.click();
+  const again = preview.getByRole("button", { name: "Not copied" });
   await again.waitFor();
+  assert.deepEqual(await again.boundingBox(), place);
   // Longer than "Copied" stays, which is no wait that the scenario holds.
   await page.waitForTimeout(1800);
   await later(7);

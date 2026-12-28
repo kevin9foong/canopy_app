@@ -24,9 +24,9 @@ mod mac;
 #[cfg(test)]
 mod resize_tests;
 mod status;
+pub use status::Work;
 #[cfg(target_os = "macos")]
-pub use status::End;
-pub use status::{Now, Work};
+pub use status::{End, Now};
 #[cfg(test)]
 mod wrap_tests;
 

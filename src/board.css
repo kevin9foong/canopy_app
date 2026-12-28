@@ -569,6 +569,8 @@
   min-height: 0;
   overflow: auto;
   padding: 0 18px 18px;
+  /* A field in use, with the note under it, stays above the bar of the form. */
+  scroll-padding-bottom: 96px;
   overscroll-behavior: contain;
 }
 .panel-state {

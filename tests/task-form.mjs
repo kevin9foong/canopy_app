@@ -276,6 +276,16 @@ export async function taskForm(page, origin, capture) {
   await whole.waitFor({ state: "detached" });
   await folder.fill("~/");
   await whole.waitFor();
+  // In a small window, Tab shows the note with the field.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await form.locator("textarea").first().focus();
+  while (!(await folder.evaluate((node) => node.matches(":focus"))))
+    await page.keyboard.press("Tab");
+  const [note, bar] = await Promise.all(
+    [whole, form.locator(".editor-bar")].map((node) => node.boundingBox()),
+  );
+  assert(note.y + note.height <= bar.y, "The note is above the buttons");
+  await page.setViewportSize({ width: 1120, height: 860 });
   await mode("Command");
   await whole.waitFor({ state: "detached" });
   await button("Cancel", form).click();

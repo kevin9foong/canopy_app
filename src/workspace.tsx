@@ -1951,7 +1951,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 data-pane={id}
                 data-focused={id === active}
                 data-waiting={waiting.includes(id) ? bellOf(id) : undefined}
-                data-done={onlyDone.includes(id) || undefined}
                 aria-label={paneNameOf(id)}
                 aria-description={
                   waiting.includes(id)

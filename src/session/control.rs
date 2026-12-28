@@ -46,7 +46,7 @@ fn folder(bytes: &[u8]) -> Option<String> {
 }
 
 // The name of this computer, as shells write it in OSC 7.
-fn local_name() -> Option<&'static str> {
+pub fn local_name() -> Option<&'static str> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         #[cfg(target_os = "macos")]

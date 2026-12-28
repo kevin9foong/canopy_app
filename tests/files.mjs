@@ -923,6 +923,64 @@ export async function files(page, origin, capture) {
     assert.equal((await read()).at(-1), "1 /pictures/2.png");
     await close();
 
+    // Codex names the computer in its links and reads the mouse. A click on
+    // an image opens Preview, and Codex does not hear of it: its own panel
+    // cannot draw the image.
+    await page.evaluate(() => (window.canopyComputer = "Work-Mac"));
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="red"/></svg>',
+    ).toString("base64");
+    await page.evaluate(
+      (svg) => window.canopyDesk.file("/pictures/dash.svg", svg, true),
+      svg,
+    );
+    await say(
+      "\x1bc\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h" +
+        "\r\n".repeat(6) +
+        "\x1b]8;;file://work-mac/pictures/2.png\x1b\\HeroLink\x1b]8;;\x1b\\ " +
+        "\x1b]8;;file://work-mac/pictures/dash.svg\x1b\\DashLink\x1b]8;;\x1b\\ " +
+        "\x1b]8;;file://work-mac/docs/plan.md\x1b\\PlanLink\x1b]8;;\x1b\\ " +
+        "\x1b]8;;file://other/pictures/2.png\x1b\\FarLink\x1b]8;;\x1b\\\r\n",
+    );
+    await page.locator(".xterm-rows").filter({ hasText: "FarLink" }).waitFor();
+    // The presses that the program heard of.
+    const presses = () =>
+      page.evaluate(
+        () =>
+          window.canopyFixture
+            .inspect()
+            .requests.filter(
+              ({ kind, data }) =>
+                kind === "input" && /\x1b\[<(?:0|8|16);\d+;\d+M/.test(data),
+            ).length,
+      );
+    const heard = await presses();
+    for (const [needle, path, key] of [
+      ["HeroLink", "/pictures/2.png"],
+      ["DashLink", "/pictures/dash.svg"],
+      ["DashLink", "/pictures/dash.svg", modifier],
+    ]) {
+      await click(needle, key);
+      await dialog.locator("img").waitFor();
+      assert.equal((await read()).at(-1), "1 " + path);
+      await close();
+      // The pointer did not leave the cell, and a click opens it again.
+      const { x, y } = await centre(needle);
+      await page.mouse.move(x + 1, y);
+      await page.mouse.click(x, y);
+      await dialog.locator("img").waitFor();
+      await close();
+    }
+    assert.equal(await presses(), heard);
+    // Every other link is for the program.
+    const opened = (await read()).length;
+    for (const needle of ["PlanLink", "FarLink"]) await click(needle);
+    await page.waitForTimeout(100);
+    assert.equal(await presses(), heard + 2);
+    assert.equal((await read()).length, opened);
+    assert.equal(await dialog.count(), 0);
+    await say("\x1bc");
+
     // Claude Code writes the marker of a pasted image with no link, and it
     // reads the mouse. It breaks a line at the space in the marker.
     if (modifier === "Meta") {

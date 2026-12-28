@@ -289,6 +289,7 @@ export function App({
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";
+    const hasMouse = () => term.modes.mouseTrackingMode !== "none";
     // The link under the pointer.
     let under: LinkHere | undefined;
     const openWebLink = (event: MouseEvent, uri: string) => {
@@ -306,7 +307,9 @@ export function App({
       under = link;
       if (link?.open)
         node.title =
-          `${linkKey(currentPlatform())} to open ` +
+          (link.picture && hasMouse()
+            ? "Click to open "
+            : `${linkKey(currentPlatform())} to open `) +
           (link.kind === "web" ? "link" : "in Preview");
       else node.removeAttribute("title");
     };
@@ -322,7 +325,12 @@ export function App({
         const path = linkedFile(uri);
         if (/^https?:/.test(uri)) enterWeb(event, uri);
         else if (path)
-          enter({ kind: "file", text: path, open: () => show.current?.(path) });
+          enter({
+            kind: "file",
+            text: path,
+            open: () => show.current?.(path),
+            picture: fileKind(path) === "image",
+          });
         else if (/^file:/i.test(uri))
           enter({ kind: "file", text: linkedPath(uri) });
       },
@@ -458,7 +466,6 @@ export function App({
     // on Windows. In a shell Option keeps its own uses: a drag selects a block
     // of columns, and a click moves the cursor. The arrow keys of that click
     // are not for a program that has the mouse.
-    const hasMouse = () => term.modes.mouseTrackingMode !== "none";
     // The terminal drops a selection when the program hears of the pointer. The
     // way to the menu and to Copy is not for the program.
     const onSelected = (event: MouseEvent) => {
@@ -471,22 +478,51 @@ export function App({
     };
     for (const type of ["mousedown", "mousemove"] as const)
       node.addEventListener(type, onSelected, true);
+    // Codex opens a linked image in a panel that cannot draw it here: a PNG
+    // shows only its size, and an SVG its source. So a click on the link opens
+    // Preview, and the program does not hear of it. Shift and Option select.
+    let pressed: string | undefined;
+    const onPicture = (event: MouseEvent) => {
+      const link = under?.picture && hasMouse() ? under : undefined;
+      if (event.type === "click") {
+        if (pressed && link?.text === pressed) link.open?.();
+        pressed = undefined;
+        return;
+      }
+      pressed = undefined;
+      if (!link || event.button || event.shiftKey || event.altKey) return;
+      // A click with Control on macOS asks for the menu of the pane.
+      if (mac && event.ctrlKey) return;
+      pressed = link.text;
+      event.preventDefault();
+      event.stopPropagation();
+      term.focus();
+    };
     let away = false;
     const onLeave = () => void (away = true);
     const onReturn = ({ clientX, clientY }: MouseEvent) => {
-      if (!away || !screen || term.modes.mouseTrackingMode !== "none") return;
+      if (!away || !screen) return;
       away = false;
       const cell = screen.clientWidth / term.cols;
       const beside =
         clientX + cell < screen.getBoundingClientRect().right ? cell : -cell;
       for (const x of [clientX + beside, clientX])
         screen.dispatchEvent(
-          new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY }),
+          new MouseEvent("mousemove", {
+            // The part that finds links listens here, and the part that tells
+            // the program of the pointer listens further out.
+            bubbles: !hasMouse(),
+            clientX: x,
+            clientY,
+          }),
         );
     };
     screen?.addEventListener("mouseleave", onLeave);
     node.addEventListener("mousemove", onReturn, true);
     node.addEventListener("mousedown", onReturn, true);
+    // After onReturn, which finds the link under a pointer that came back.
+    for (const type of ["mousedown", "click"] as const)
+      node.addEventListener(type, onPicture, true);
     const diagrams = inlineDiagrams(term, {
       mac,
       replies: async () => (await drawings.current.diagramReplies?.()) ?? [],
@@ -1101,6 +1137,8 @@ export function App({
         node.removeEventListener(type, onSelected, true);
       node.removeEventListener("mousemove", onReturn, true);
       node.removeEventListener("mousedown", onReturn, true);
+      for (const type of ["mousedown", "click"] as const)
+        node.removeEventListener(type, onPicture, true);
       field.removeEventListener("input", search);
       findControl.current = null;
       field.removeEventListener("blur", onFindBlur);

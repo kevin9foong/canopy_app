@@ -16,6 +16,7 @@ use ts_rs::TS;
 use windows_sys::Win32::System::JobObjects::*;
 
 mod control;
+pub use control::local_name;
 #[cfg(test)]
 mod control_tests;
 #[cfg(target_os = "macos")]

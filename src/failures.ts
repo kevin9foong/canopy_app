@@ -69,10 +69,7 @@ export function imageFailed(number: number, reason: unknown): string {
   // runs in.
   if (reason === "Command pasted_image not found")
     return "Restart Canopy to open pasted images.";
-  return (
-    `Could not find image ${number}. ` +
-    (/ runs? in this pane$/.test(String(reason))
-      ? "Claude Code does not run in this pane. Resume its session here, then try again."
-      : "This Claude Code session has no such image. Paste it again to open it.")
-  );
+  return / runs? in this pane$/.test(String(reason))
+    ? `Could not find image ${number}. Resume its Claude Code session in this pane first.`
+    : `Could not find image ${number} in this Claude Code session. Paste it again.`;
 }

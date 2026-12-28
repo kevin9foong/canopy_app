@@ -619,7 +619,8 @@ fn dispatch(shared: Shared, path: PathBuf) {
                     if work.live.len() >= PLACES {
                         break;
                     }
-                    if at > time || behind.contains_key(&task) {
+                    let ends = work.live.contains_key(&task);
+                    if at > time || ends || behind.contains_key(&task) {
                         continue;
                     }
                     let next = head(&db, task).and_then(|key| {
@@ -726,7 +727,12 @@ impl Runner {
             turns,
             waiting: work.waiting.iter().copied().collect(),
             missed: work.missed.iter().copied().collect(),
-            live: work.live.keys().copied().collect(),
+            live: work
+                .live
+                .keys()
+                .filter(|id| !work.waiting.iter().any(|(task, _)| task == *id))
+                .copied()
+                .collect(),
             runs: work.live.values().filter_map(|live| live.run).collect(),
             problems: work.problems.clone(),
         }
@@ -821,8 +827,20 @@ impl Runner {
                 let ids: Vec<_> = ids.into_iter().map(Id::from).collect();
                 work.missed.retain(|(task, _)| !ids.contains(task));
                 for &id in &ids {
-                    if work.live.contains_key(&id) {
-                        continue;
+                    // The page shows a result just before its run lets go. A new
+                    // run then waits for that, and is not lost.
+                    if let Some(live) = work.live.get(&id) {
+                        let last = db.attempt_ids(id)?.first().copied();
+                        let over = match last {
+                            Some(last) => {
+                                Some(db.attempt(last)?.run) == live.run
+                                    && db.outcome(last)?.is_some()
+                            }
+                            None => false,
+                        };
+                        if !over {
+                            continue;
+                        }
                     }
                     work.problems.remove(&id);
                     match work.waiting.iter_mut().find(|(task, _)| *task == id) {
@@ -1951,6 +1969,36 @@ fn chains_that_wait_for_a_time_can_change_their_turns_until_it_comes() -> Result
     page.run(&all, None)?;
     page.settle()?;
     assert_eq!(page.trace(), "b1 c1 a1 a2");
+    Ok(())
+}
+
+#[test]
+fn a_new_run_that_comes_as_the_last_one_ends_is_not_lost() -> Result<()> {
+    let page = Page::new("rerun")?;
+    let id = page.add("echo ready", &[])?;
+    page.run(&[id], None)?;
+    page.settle()?;
+    let runs = || -> Result<usize> { Ok(page.runner.open(&page.path)?.attempt_ids(id)?.len()) };
+    assert_eq!(runs()?, 1);
+    // The page shows the result a moment before its run lets go.
+    let db = page.runner.open(&page.path)?;
+    let run = db.attempt(db.attempt_ids(id)?[0])?.run;
+    let ending = Live {
+        run: Some(run),
+        stop: Arc::new(AtomicBool::new(false)),
+        folder: page.dir.clone(),
+        agent: false,
+    };
+    let (work, changed) = &*page.runner.work;
+    work.lock().unwrap().live.insert(id, ending);
+    page.run(&[id], None)?;
+    let (waits, before) = (page.states()?, runs()?);
+    work.lock().unwrap().live.remove(&id);
+    changed.notify_all();
+    assert_eq!(waits, states(&[(1, "queued")]));
+    assert_eq!(before, 1);
+    assert_eq!(page.settle()?, states(&[(1, "done")]));
+    assert_eq!(runs()?, 2);
     Ok(())
 }
 

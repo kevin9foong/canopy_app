@@ -230,7 +230,7 @@ export function Preview({
       if (name && href.startsWith("#"))
         return () => {
           const heading = headingIn(body.current!, name);
-          setLost(heading ? "" : `This document has no heading "${name}"`);
+          setLost(heading ? "" : `This document has no heading "${name}".`);
           if (!heading) return;
           const place = {
             top: body.current!.scrollTop,

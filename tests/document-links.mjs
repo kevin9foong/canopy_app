@@ -185,7 +185,7 @@ export async function documentLinks(page, origin, capture) {
     await link("Nowhere").click();
     await dialog
       .getByRole("alert")
-      .filter({ hasText: 'This document has no heading "nowhere"' })
+      .filter({ hasText: 'This document has no heading "nowhere".' })
       .waitFor();
 
     // Escape closes them all.

@@ -63,7 +63,7 @@ import "./dialog.css";
 import "./colours.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
-const starting = "Opening a terminal…";
+const starting = ["Opening a tab…", "Opening a pane…"];
 
 // What each action does, in the words of the person who asked for it.
 const tried = {
@@ -623,7 +623,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     // A shell can take a moment to start, and the keyboard waits for it.
     const slow =
       !quiet && ["create", "open", "reopen"].includes(action.kind)
-        ? setTimeout(() => setSaid(starting), 500)
+        ? setTimeout(
+            () =>
+              setSaid(
+                starting[action.kind === "create" && action.target ? 1 : 0],
+              ),
+            500,
+          )
         : undefined;
     if (quiet)
       background.current = new Promise<void>((done) => (settle = done));
@@ -713,7 +719,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         !projects.projects.length
       )
         setSaid(
-          `Select “${fileName(action.folders[0])}” in the list to open a terminal there.`,
+          `Select “${fileName(action.folders[0])}” in the list to open a tab there.`,
         );
       if (action.kind === "assign")
         setSaid(
@@ -744,7 +750,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } finally {
       busy.current = false;
       clearTimeout(slow);
-      setSaid((old) => (old === starting ? "" : old));
+      setSaid((old) => (starting.includes(old) ? "" : old));
       if (quiet) {
         background.current = undefined;
         settle();
@@ -2201,7 +2207,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           role="status"
                           text={said}
                           over={
-                            said === starting ? undefined : () => setSaid("")
+                            starting.includes(said)
+                              ? undefined
+                              : () => setSaid("")
                           }
                           back={focus}
                         />

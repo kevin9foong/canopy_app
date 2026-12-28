@@ -800,6 +800,16 @@ impl Session {
                     launch.shell.display(),
                     launch.cwd.display()
                 )
+            })
+            .map_err(|error| {
+                if launch.shell.exists() {
+                    return error;
+                }
+                // Canopy chooses the shell when it starts.
+                anyhow::anyhow!(
+                    "The shell {} moved or is gone. Quit Canopy and open it again",
+                    launch.shell.display()
+                )
             })?;
         drop(pair.slave);
         #[cfg(windows)]
@@ -1210,6 +1220,23 @@ fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
     wait("the shell did not end", &|| session.ended());
     assert!(!session.busy());
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_that_is_gone_says_how_to_get_another_one() {
+    let shell = std::env::temp_dir().join("no such shell");
+    let started = Session::start(&crate::launch::Launch {
+        shell: shell.clone(),
+        cwd: std::env::temp_dir(),
+    });
+    assert_eq!(
+        format!("{:#}", started.err().unwrap()),
+        format!(
+            "The shell {} moved or is gone. Quit Canopy and open it again",
+            shell.display()
+        )
+    );
 }
 
 // A real shell: what a command prints is not news, and its end is.

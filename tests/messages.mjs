@@ -148,14 +148,14 @@ export async function messages(page, origin, capture = async () => {}) {
   await naming.waitFor({ state: "detached" });
 
   // A first project leaves the keyboard where it was, so the footer says how
-  // to open a terminal in it. A sentence stays longer than "Moved to Atlas".
+  // to open a tab in it. A sentence stays longer than "Moved to Atlas".
   await press("Meta+b");
   await page.getByRole("button", { name: "New project…" }).click();
   const project = page.getByRole("dialog", { name: "New project" });
   await project.getByLabel("Name", { exact: true }).fill("Beacon");
   await project.getByLabel("Folders").fill("/code/beacon");
   await project.getByRole("button", { name: "Create" }).click();
-  const next = "Select “beacon” in the list to open a terminal there.";
+  const next = "Select “beacon” in the list to open a tab there.";
   await says(next);
   await later(3);
   await says(next);
@@ -191,7 +191,7 @@ export async function messages(page, origin, capture = async () => {}) {
   await desk("output", 3, "\r\ndocs/none.md\r\n");
   await open("docs/none.md");
   await says(
-    "Could not open none.md. It is not in /code/app/docs. If it is elsewhere, use its full path.",
+    "Could not open none.md. It is not in /code/app/docs. Ask the agent for its full path.",
   );
   assert.equal(await footer.getByText("Moved to Birch").count(), 0);
   // It can stand over the panes, where it stays twice as long.
@@ -234,7 +234,7 @@ export async function messages(page, origin, capture = async () => {}) {
     const before = await height();
     await open("docs/missing.md");
     const text =
-      "Could not open missing.md. It is not in /code/app/docs. If it is elsewhere, use its full path.";
+      "Could not open missing.md. It is not in /code/app/docs. Ask the agent for its full path.";
     await says(text);
     assert.equal(await height(), before);
     assert.equal(
@@ -318,8 +318,9 @@ export async function messages(page, origin, capture = async () => {}) {
   assert.ok(outside < 0, `the number is ${outside} px outside its button`);
   await page.setViewportSize(size);
 
-  // A copy that fails says what to do, for long enough to read it. The next
-  // click tries again. The clipboard of the computer stays as it is.
+  // A copy that fails says so, for long enough to read it, and moves nothing
+  // beside it. The next click tries again. The clipboard of the computer stays
+  // as it is.
   await page.evaluate(() => {
     let refused = true;
     Object.defineProperty(navigator, "clipboard", {
@@ -337,11 +338,12 @@ export async function messages(page, origin, capture = async () => {}) {
   await says("Could not copy. Click the terminal, then copy again.");
   await open("docs/plan.md");
   const preview = page.getByRole("dialog", { name: "Preview" });
-  await preview.getByRole("button", { name: "Copy Markdown" }).click();
-  const again = preview.getByRole("button", {
-    name: "Could not copy. Try again.",
-  });
+  const copy = preview.getByRole("button", { name: "Copy Markdown" });
+  const place = await copy.boundingBox();
+  await copy.click();
+  const again = preview.getByRole("button", { name: "Not copied" });
   await again.waitFor();
+  assert.deepEqual(await again.boundingBox(), place);
   // Longer than "Copied" stays, which is no wait that the scenario holds.
   await page.waitForTimeout(1800);
   await later(7);
@@ -421,12 +423,12 @@ export async function messages(page, origin, capture = async () => {}) {
   await holdWaits();
   await desk("holdStep", "create");
   await press("Meta+t");
-  await says("Opening a terminal…");
+  await says("Opening a tab…");
   await later(60);
-  await says("Opening a terminal…");
+  await says("Opening a tab…");
   await desk("letGo", "create");
   await tabsOpen(before + 1);
-  await footer.getByText("Opening a terminal…").waitFor({ state: "detached" });
+  await footer.getByText("Opening a tab…").waitFor({ state: "detached" });
   // One tab that closes can come back too.
   const last = await page.evaluate(() => window.canopyDesk.state().active);
   await focused(last);
@@ -469,9 +471,13 @@ export async function messages(page, origin, capture = async () => {}) {
   await tabsOpen(11);
 
   // A pane that closed in a split does not come back. The key says so.
+  // A pane that is slow to start is not called a tab.
   await page.goto(origin + "/index.html?platform=mac#tabs");
   await focused(1);
+  await desk("holdStep", "create");
   await press("Meta+d");
+  await says("Opening a pane…");
+  await desk("letGo", "create");
   await focused(2);
   await desk("idle", 2);
   await press("Meta+w");

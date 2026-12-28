@@ -66,13 +66,13 @@ export function fileFailed(path: string, reason: unknown): string {
       `${what}. It is not in ${folder || "/"}. ` +
       (/^([\\/~]|[A-Za-z]:)/.test(path)
         ? "Check that it was not moved or deleted."
-        : "If it is elsewhere, use its full path.")
+        : "Ask the agent for its full path.")
     );
   if (text.endsWith(" is not a file")) return `${what}. It is not a file.`;
   const [, size] = / is larger than (\d+ MB)$/.exec(text) ?? [];
   if (size) return `${what}. It is larger than ${size}.`;
   if (text === "the folder of this pane is not known")
-    return `${what}. Canopy does not know the folder of this pane, so use the full path.`;
+    return `${what}. Canopy does not know the folder of this pane. Ask the agent for the full path.`;
   return failed(what, reason);
 }
 

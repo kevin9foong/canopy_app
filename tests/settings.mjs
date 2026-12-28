@@ -239,6 +239,8 @@ export async function settings(page, origin, capture) {
     0,
   );
   await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
+  // It does not stay for the time that a new name gets.
+  await note.waitFor({ state: "detached", timeout: 300 });
 
   // Match system follows the appearance of the computer while it changes.
   await page.emulateMedia({ colorScheme: "dark" });

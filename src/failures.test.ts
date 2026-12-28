@@ -46,6 +46,22 @@ test("a failure says what failed, why, and what to do", () => {
   );
 });
 
+test("each sentence of the runtime that says what to do reaches the person", () => {
+  const files = import.meta.glob<string>("./{projects,session,launch}.rs", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+  const sentences = Object.values(files).flatMap((text) =>
+    [...text.matchAll(/"([^"\\\n]+\. [A-Z][^"\\\n]+)"/g)].map(([, said]) =>
+      said.replace(/\{[^}]*\}/g, "/code/app"),
+    ),
+  );
+  expect(sentences).not.toEqual([]);
+  for (const said of sentences)
+    expect(failed("Could not open a new tab", said)).toContain(said);
+});
+
 test("a terminal whose window did not open says how to get it back", () => {
   for (const [platform, way] of [
     ["mac", "click Canopy in the Dock"],
@@ -76,7 +92,7 @@ test("a file that does not open says where Canopy looked", () => {
     [
       "docs/plan.md",
       "/code/app/docs/plan.md not found",
-      "It is not in /code/app/docs. If it is elsewhere, use its full path.",
+      "It is not in /code/app/docs. Ask the agent for its full path.",
     ],
     [
       "/plan.md",
@@ -93,7 +109,7 @@ test("a file that does not open says where Canopy looked", () => {
     [
       "a.md",
       "the folder of this pane is not known",
-      "Canopy does not know the folder of this pane, so use the full path.",
+      "Canopy does not know the folder of this pane. Ask the agent for the full path.",
     ],
     [
       "//host/a.md",

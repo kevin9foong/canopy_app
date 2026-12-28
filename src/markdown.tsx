@@ -188,7 +188,8 @@ function Link({
   const open = follow && web.test(href) ? () => follow(href) : file;
   if (useContext(Linked)) return children;
   // A person who rests on a link that does nothing sees why.
-  const other = extension.exec(href)?.[1];
+  const path = filePath.exec(href)?.[1];
+  const other = path && !fileKind(path) ? path : undefined;
   return open ? (
     <a
       href={href}
@@ -203,10 +204,9 @@ function Link({
   ) : (
     <span
       className="md-link"
+      data-other={other}
       title={
-        other && !fileKind(other)
-          ? `${href}\n${notShown(other)}. It opens ${shownFiles}.`
-          : href
+        other ? `${href}\n${notShown(other)}. It opens ${shownFiles}.` : href
       }
     >
       <Linked value={true}>{children}</Linked>
@@ -216,9 +216,9 @@ function Link({
 
 type Follow = ((url: string) => void) | undefined;
 const web = /^https?:\/\//;
-// The extension of a file that a link names, before a line or a heading.
-const extension =
-  /^(?![a-z][a-z0-9+.-]*:)[^?#]*?(\.\w+)(?::\d+(?:[:-]\d+)*)?(?:[?#]|$)/i;
+// The path of a file that a link names, before a line or a heading.
+const filePath =
+  /^(?![a-z][a-z0-9+.-]*:)([^?#]*?\.\w+)(?::\d+(?:[:-]\d+)*)?(?:[?#]|$)/i;
 // Box-drawing characters mean the text was laid out in columns already.
 export const drawn = /[\u2500-\u257f]/;
 const named: Record<string, string> = {

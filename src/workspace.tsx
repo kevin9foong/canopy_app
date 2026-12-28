@@ -32,7 +32,7 @@ import {
   type ScreenText,
 } from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
-import { fileKind, fileName, notShown } from "./file-links";
+import { fileKind, fileName, openElsewhere } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -1932,10 +1932,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         ? void showFile(id, path).catch(() =>
                             setError("Could not open " + fileName(path)),
                           )
-                        : setError(
-                            notShown(path) +
-                              ". Copy the path to open it in another app.",
-                          ))
+                        : setError(openElsewhere(path)))
                   }
                   openPasted={
                     manager.pastedImage && currentPlatform() === "mac"

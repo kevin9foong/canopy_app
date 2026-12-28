@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isLightPalette, useLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
+import { fenced } from "./copy-for";
 
 type Drawn =
   | { state: "loading" }
@@ -94,6 +95,8 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [source, bare, light]);
+  const problem =
+    drawn.state === "failed" && `Could not draw this diagram. ${drawn.message}`;
   const figure = (
     <figure className="md-code md-diagram">
       <figcaption>
@@ -101,9 +104,16 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
           {drawn.state === "drawn" ? `mermaid · ${drawn.kind}` : "mermaid"}
         </span>
         <span>
+          {/* The agent needs the error too, to fix the diagram. */}
           <CopyButton
-            label="Copy source"
-            text={drawn.state === "drawn" ? drawn.source : source}
+            label={problem ? "Copy source and error" : "Copy source"}
+            text={
+              problem
+                ? `${problem}\n\n${fenced(source, "mermaid")}`
+                : drawn.state === "drawn"
+                  ? drawn.source
+                  : source
+            }
           />
           {drawn.state === "drawn" && (
             <CopyButton label="Copy SVG" text={drawn.svg} />
@@ -119,10 +129,10 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
         />
       ) : (
         <>
-          {drawn.state === "failed" && (
+          {problem && (
             <p role="alert">
-              Could not draw this diagram. {drawn.message} Copy the source and
-              ask the agent to fix it.
+              {problem} Copy the source and the error, and ask the agent to fix
+              it.
             </p>
           )}
           <pre tabIndex={0} aria-busy={drawn.state === "loading"}>

@@ -7,7 +7,10 @@ import {
   badImage,
   fileBeside,
   fileName,
+  findPaths,
   imageType,
+  openElsewhere,
+  otherFiles,
   shownFiles,
   type FileKind,
 } from "./file-links";
@@ -93,6 +96,27 @@ export function fileText(data: ArrayBuffer): string {
   return new TextDecoder(encoding).decode(data);
 }
 
+/** The path under the pointer, of a file that Preview does not open. */
+function otherFileAt(x: number, y: number): string | undefined {
+  const at = document.caretRangeFromPoint(x, y);
+  const text = at?.startContainer;
+  if (!(text instanceof Text)) return;
+  if (text.parentElement!.closest("a, button, pre")) return;
+  // Only the text around the pointer: a paragraph can be long.
+  const from = Math.max(0, at!.startOffset - 500);
+  const near = text.data.slice(from, at!.startOffset + 500);
+  // The caret goes to the nearest text, which can be beside the pointer.
+  const range = document.createRange();
+  return findPaths(near, otherFiles).find(({ path, start }) => {
+    range.setStart(text, from + start);
+    range.setEnd(text, from + start + path.length);
+    return [...range.getClientRects()].some(
+      (box) =>
+        box.left <= x && x <= box.right && box.top <= y && y <= box.bottom,
+    );
+  })?.path;
+}
+
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each.
 export function Preview({
@@ -157,7 +181,7 @@ export function Preview({
     const load = imageLoader(file?.path, (path) => reader.current!(path));
     return (href) => (reader.current ? load(href) : undefined);
   }, [file]);
-  // The linked file that could not be read, and why.
+  // Why the file that a person asked for does not open.
   const [lost, setLost] = useState("");
   // Another file in the same dialog starts at its top. The link that
   // opened it is gone, and it had the keyboard: the document takes it.
@@ -179,7 +203,7 @@ export function Preview({
             void opener
               .current?.(path)
               .catch((reason) =>
-                setLost(`${fileName(path)}. ${because(reason)}`),
+                setLost(`Could not open ${fileName(path)}. ${because(reason)}`),
               );
           }
         : undefined;
@@ -273,6 +297,14 @@ export function Preview({
             currentTarget.dataset.reached = "";
         }}
         onBlur={({ currentTarget }) => delete currentTarget.dataset.reached}
+        // A path of a file that Preview does not open is text, and a press on
+        // it says so, as in the terminal.
+        onClick={({ target, clientX, clientY }) => {
+          if (getSelection()?.toString()) return;
+          const link = (target as Element).closest<HTMLElement>("[data-other]");
+          const path = link?.dataset.other ?? otherFileAt(clientX, clientY);
+          if (path) setLost(openElsewhere(path, !!link));
+        }}
       >
         {"cut" in source && source.cut && (
           <p className="preview-empty">
@@ -330,7 +362,7 @@ export function Preview({
         )}
         {lost && (
           <p role="alert" className="preview-lost">
-            Could not open {lost}
+            {lost}
           </p>
         )}
       </div>

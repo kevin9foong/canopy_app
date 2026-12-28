@@ -401,7 +401,8 @@ export async function files(page, origin, capture) {
         "# Report\n\n![Red](img/red.png) ![Again](img/red.png)\n\n" +
           "![Gone](img/gone.png). ![Logo](https://example.com/logo.png)\n\n" +
           "See the [Plan](plan.md#ship) and the [Source](../src/main.rs).\n\n" +
-          "[Lost](lost.md) [Step](plan.md:3)\n",
+          "[Lost](lost.md) [Step](plan.md:3)\n\n" +
+          "It is in `src/export/stream.ts:12`, and out/rows.csv has the rows.\n",
       );
       window.canopyFixture.output("\r\nReport in docs/report.md\r\n");
       window.canopyFixture.advance(25);
@@ -451,6 +452,35 @@ export async function files(page, origin, capture) {
     // a file that Preview does not show stays as text.
     await dialog.getByText("Source", { exact: true }).waitFor();
     assert.equal(await dialog.getByRole("link", { name: "Source" }).count(), 0);
+    // A press on it says why, in the words of the terminal. So does a press on
+    // a path, and one beside a path does not.
+    const elsewhere = (type, end) =>
+      dialog
+        .getByRole("alert")
+        .getByText(
+          `Preview does not open ${type} files. Copy the path to open it in another app${end}`,
+          { exact: true },
+        );
+    const pathLine = dialog.getByText("It is in", { exact: false });
+    await dialog.getByText("Source", { exact: true }).click();
+    await elsewhere(".rs", ": ../src/main.rs").waitFor();
+    await pathLine.locator("code").click();
+    await elsewhere(".ts", ".").waitFor();
+    const words = await pathLine.evaluate((line) => {
+      const text = line.lastChild;
+      const range = document.createRange();
+      range.setStart(text, text.data.indexOf("out/"));
+      range.setEnd(text, text.data.indexOf(" has"));
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+    await page.mouse.click(words.x, words.y);
+    await elsewhere(".csv", ".").waitFor();
+    await dialog.getByRole("link", { name: "Lost" }).click();
+    await dialog.getByText("Could not open lost.md").waitFor();
+    await pathLine.click({ position: { x: 4, y: 8 } });
+    await dialog.getByRole("heading", { name: "Report", exact: true }).click();
+    assert.equal(await dialog.getByText("Preview does not open").count(), 0);
     // A linked file that arrives after Preview closed does not open it
     // again.
     await page.evaluate(() => window.canopyDesk.hold("docs/plan.md"));

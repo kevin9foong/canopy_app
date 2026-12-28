@@ -39,6 +39,11 @@ export const notShown = (path: string) => {
   return `Preview does not open ${type ? `.${type}` : "such"} files`;
 };
 
+/** The same for a person who pressed its path, with what they can do. A link
+ * does not show its path, so the words must. */
+export const openElsewhere = (path: string, link?: boolean) =>
+  `${notShown(path)}. Copy the path to open it in another app${link ? `: ${path}` : "."}`;
+
 /** What Preview shows, for a person who asked for something else. */
 export const shownFiles = "Markdown, Mermaid and image files";
 

@@ -90,7 +90,13 @@ export async function diagrams(page, origin) {
   const broken = figures.nth(2);
   assert.match(
     await broken.getByRole("alert").textContent(),
-    /^Could not draw this diagram\. Error at line 2.*[^.]\. Copy the source and ask the agent to fix it\.$/,
+    /^Could not draw this diagram\. Error at line 2.*[^.]\. Copy the source and the error, and ask the agent to fix it\.$/,
+  );
+  await broken.getByRole("button", { name: "Copy source and error" }).click();
+  await broken.getByRole("button", { name: "Copied" }).waitFor();
+  assert.match(
+    await clipboard(),
+    /^Could not draw this diagram\. Error at line 2.*\.\n\n```mermaid\nflowchart LR\n {4}A -->\n```$/,
   );
   assert.equal(await broken.locator("img").count(), 0);
   assert.equal(
@@ -114,7 +120,7 @@ export async function diagrams(page, origin) {
   ]);
   await dialog
     .getByText(
-      "Could not draw this diagram. Its first line does not name a kind of diagram, such as “flowchart LR”. Copy the source and ask the agent to fix it.",
+      "Could not draw this diagram. Its first line does not name a kind of diagram, such as “flowchart LR”. Copy the source and the error, and ask the agent to fix it.",
       { exact: true },
     )
     .waitFor();

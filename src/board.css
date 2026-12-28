@@ -247,6 +247,23 @@
   grid-column: 1 / -1;
   color: var(--muted);
 }
+/* In the panel, the box has its room on the right. */
+.panel-actions .run-group {
+  margin-left: 0;
+}
+/* Narrow, so that the four buttons beside it have one row. */
+.task-board .panel-actions .run-later > .icon {
+  padding: 0 5px;
+}
+.panel-actions .run-later form {
+  right: auto;
+  left: 0;
+  width: max-content;
+}
+.panel-actions .run-later small {
+  width: 0;
+  min-width: 100%;
+}
 
 /* Phases */
 .phase {
@@ -689,6 +706,16 @@
 }
 .prompt-field [role="status"] {
   color: var(--muted);
+}
+/* The fields of a task have the whole width, and the start time does not. */
+.side .run-later form label {
+  display: flex;
+  gap: 8px;
+  color: inherit;
+}
+.side .run-later form input {
+  width: auto;
+  padding: 3px 6px;
 }
 .side ::placeholder {
   color: var(--muted);

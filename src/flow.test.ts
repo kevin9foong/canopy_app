@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  flows,
+  followers,
+  limitEnds,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -112,6 +120,17 @@ test("a task that Canopy lost is not run again by the one after it", () => {
   const cards = [card(1), card(2, [1])];
   const all = steps(cards, [did(1, "review")], new Set(), 0);
   expect(toRun(2, all)).toEqual([2]);
+});
+
+test.each([
+  ["You've hit your session limit · resets 3am (Asia/Singapore)", "03:00"],
+  ["You've hit your usage limit. Try again at 12:05 PM.", "12:05"],
+  ["Claude usage limit reached. Your limit resets at 12am.", "00:00"],
+  // The page has no field for a day.
+  ["You've hit your weekly limit · resets Dec 30, 3pm", undefined],
+  ["Tests failed at 3pm", undefined],
+])("the end of a limit is a time to start: %s", (reason, time) => {
+  expect(limitEnds(reason)).toBe(time);
 });
 
 test("the line of a task is plain text", () => {

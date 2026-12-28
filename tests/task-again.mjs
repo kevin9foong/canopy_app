@@ -36,6 +36,31 @@ export async function taskAgain(page, origin, capture) {
   await phase(5, "running");
   await phase(2, "needs");
   assert.equal(await again.count(), 0);
+
+  // One that stopped at a usage limit can wait for the end of the limit, which
+  // the clock beside Run again has already.
+  await finish(5, "failed", "You've hit your limit · resets 3am (Asia/Tokyo)");
+  await phase(5, "needs");
+  await tasks.locator('[data-task="5"] .step-card').click();
+  const panel = tasks.getByRole("complementary", { name: "Run the linter" });
+  const press = (name) => panel.getByRole("button", { name, exact: true });
+  await press("Run later").click();
+  const time = panel.getByLabel("Start at");
+  assert.equal(await time.inputValue(), "03:00");
+  const [box, side] = await Promise.all([
+    panel.locator(".run-later form").boundingBox(),
+    panel.boundingBox(),
+  ]);
+  assert(box.x >= side.x && box.x + box.width <= side.x + side.width);
+  await capture("task-run-again-later");
+  await page.keyboard.press("Enter");
+  await phase(5, "next");
+  await panel
+    .getByRole("status")
+    .getByText(/Starts at 3:00/)
+    .waitFor();
+  await press("Don’t run").click();
+  await phase(5, "needs");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed one press that runs what failed again");

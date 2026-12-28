@@ -12,6 +12,7 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  limitEnds,
   phaseWord,
   steps,
   toRun,
@@ -148,9 +149,16 @@ export function nextTime(time: string, now: number) {
   return at.getTime();
 }
 
-function RunLater({ start }: { start: (at: number) => void }) {
+function RunLater({
+  start,
+  usual = "22:00",
+}: {
+  start: (at: number) => void;
+  /** The time that the field has at first. */
+  usual?: string;
+}) {
   const [open, setOpen] = useState(false);
-  const [time, setTime] = useState("22:00");
+  const [time, setTime] = useState(usual);
   const at = time ? nextTime(time, Date.now()) : 0;
   const today = new Date(at).getDate() === new Date().getDate();
   return (
@@ -561,7 +569,18 @@ export function Board({
       <>
         {phase === "needs" && (
           <>
-            {again("Run again")}
+            {/* A usage limit ends at a time that the person knows. */}
+            {item?.status === "failed" && attemptId ? (
+              <div className="run-group">
+                {again("Run again")}
+                <RunLater
+                  usual={limitEnds(item.summary)}
+                  start={(at) => void run(toRun(id, all), at)}
+                />
+              </div>
+            ) : (
+              again("Run again")
+            )}
             {attemptId && item?.status !== "review" && (
               <button
                 title="Go on with the next tasks"

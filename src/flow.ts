@@ -51,6 +51,18 @@ export function clock(ms: number) {
   });
 }
 
+/** The time at which a usage limit ends, when the agent says so, as a field for
+ * a time has it. */
+export function limitEnds(reason: string): string | undefined {
+  const [, hours, minutes = "00", half] =
+    /\b(?:resets|try again)(?: at)? (\d{1,2})(?::(\d\d))? ?([ap]m)\b/i.exec(
+      reason,
+    ) ?? [];
+  if (!half) return;
+  const hour = (Number(hours) % 12) + (half.toLowerCase() === "pm" ? 12 : 0);
+  return `${String(hour).padStart(2, "0")}:${minutes}`;
+}
+
 export function span(ms: number) {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "under a minute";

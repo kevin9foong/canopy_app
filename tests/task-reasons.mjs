@@ -157,7 +157,7 @@ export async function taskReasons(page, origin, capture) {
   // One that failed and waits to run again still tells how it went.
   const client = panel("Build the client");
   await card(2).click();
-  await button("Run", client).click();
+  await client.getByRole("button", { name: /^Run( this task)?$/ }).click();
   await phase(2, "running");
   await finish(2, "failed", "Usage limit reached");
   await phase(2, "needs");

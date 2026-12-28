@@ -989,7 +989,7 @@ export function App({
             <p role="alert">
               {refused
                 ? "Could not reconnect. Try again, or close this pane."
-                : "Connection lost. The program can still be running."}
+                : "Connection lost. The terminal can still be running, but what you type does not reach it."}
             </p>
             {/* A disabled button would lose the keyboard. */}
             <button aria-disabled={trying} onClick={reconnect}>

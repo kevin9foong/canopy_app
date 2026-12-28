@@ -28,7 +28,8 @@ export async function lost(page, origin) {
   };
   const says = (id, text) =>
     pane(id).getByRole("alert").getByText(text, { exact: true }).waitFor();
-  const lost = "Connection lost. The program can still be running.";
+  const lost =
+    "Connection lost. The terminal can still be running, but what you type does not reach it.";
   const reconnect = (id) =>
     pane(id).getByRole("button", { name: "Reconnect", exact: true });
   const row = (id, text) =>

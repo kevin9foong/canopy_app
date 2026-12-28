@@ -50,20 +50,18 @@ const notWhole = (paths: string[]) => {
 };
 
 /** Gives `target` the keyboard when a change ends and its dialog is still
- * open: the change failed. The button that started it was off in that time,
- * and so lost the keyboard. A field keeps it. */
+ * open: the change failed, and `target` is where the person puts it right. */
 function useFocusAfter(busy: boolean, target: RefObject<HTMLElement | null>) {
   const ran = useRef(busy);
   useEffect(() => {
-    if (
-      ran.current &&
-      !busy &&
-      !(document.activeElement instanceof HTMLInputElement)
-    )
-      target.current?.focus();
+    if (ran.current && !busy) target.current?.focus();
     ran.current = busy;
   }, [busy]);
 }
+
+/** The reasons of the runtime that are about the name. Each other reason that a
+ * person can put right is about a folder. */
+const aboutName = /^(a project named|(enter a )?project name) /i;
 
 /** What a person typed in the dialog of a project and did not save. */
 export type ProjectDraft = { name: string; folders: string[]; typed: string };
@@ -123,7 +121,7 @@ export function ProjectDialog({
     if (project && !project.folders.length) field.current!.focus();
     return () => element.close();
   }, []);
-  useFocusAfter(busy, nameField);
+  useFocusAfter(busy, aboutName.test(error) ? nameField : field);
   const list = useRef<HTMLUListElement>(null);
   /** Adds folders to the list, or says which one it cannot take. */
   const add = (paths: string[]) => {

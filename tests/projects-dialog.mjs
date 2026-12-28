@@ -148,6 +148,23 @@ export async function projectsDialog(page, origin) {
   assert.equal(await dialog.getByRole("alert").count(), 0);
   await press("Backspace");
 
+  // A folder that is gone says what to do, and the place to do it has the
+  // keyboard: after a press on Save, and after Enter in the name.
+  await desk("loseFolder", "/code/gone");
+  const gone = alert(
+    "Could not find /code/gone. Check the path, or choose the folder again",
+  );
+  await field.fill("/code/gone");
+  await button("Save").click();
+  await gone.waitFor();
+  await onNow(field);
+  assert.equal(await field.inputValue(), "/code/gone");
+  await named.fill("Cedar");
+  await press("Enter");
+  await gone.waitFor();
+  await onNow(field);
+  await field.fill("");
+
   // A saved project keeps its place, and the terminal its folder.
   await named.fill("Cedar");
   // A folder that is removed and added again is the same folder.

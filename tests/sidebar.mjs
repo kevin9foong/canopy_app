@@ -225,6 +225,51 @@ export async function sidebar(page, origin) {
   assert.equal(await row(4).getAttribute("aria-current"), "true");
   await focused(4);
 
+  // The line around the place is whole, also over the row of the current tab.
+  await folder("docs").locator('[data-tab="5"]').click();
+  await focused(5);
+  await drag(4, folder("docs"));
+  assert.equal(await folder("docs").getAttribute("data-drop"), "true");
+  const [around, inside] = [
+    await folder("docs").boundingBox(),
+    await row(5).boundingBox(),
+  ];
+  const png = await page.screenshot({
+    clip: {
+      x: around.x,
+      y: Math.round(inside.y + inside.height / 2),
+      width: 1,
+      height: 1,
+    },
+  });
+  const [drawn, wanted] = await page.evaluate(async (png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+    const pixel = () => [...canvas.getImageData(0, 0, 1, 1).data].join();
+    canvas.drawImage(await createImageBitmap(new Blob([bytes])), 0, 0);
+    const seen = pixel();
+    canvas.fillStyle = getComputedStyle(
+      document.documentElement,
+    ).getPropertyValue("--accent");
+    canvas.fillRect(0, 0, 1, 1);
+    return [seen, pixel()];
+  }, png.toString("base64"));
+  assert.equal(drawn, wanted);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await row(4).click();
+  await focused(4);
+
+  // Under the pointer the row of a folder says that it opens a tab.
+  const says = (name) =>
+    nav
+      .getByRole("button", { name: "New tab in " + name })
+      .evaluate((node) => getComputedStyle(node, "::after").content);
+  assert.equal(await says("api"), "none");
+  await nav.getByRole("button", { name: "New tab in api" }).hover();
+  assert.match(await says("api"), /^"New tab"/);
+  assert.equal(await says("docs"), "none");
+
   // The tab is under its folder, and that folder comes after the one before it
   // in the strip and for the keys.
   await folder("docs").locator('[data-tab="5"]').waitFor();

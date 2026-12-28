@@ -1,6 +1,7 @@
 use crate::files::typed_folder;
-use anyhow::{ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
@@ -90,10 +91,19 @@ pub fn directory(raw: &str) -> Result<String> {
         ordinary_path(path),
         "“{raw}” is not on a local or mapped drive. Choose another folder"
     );
-    let canonical = path
-        .canonicalize()
-        .with_context(|| format!("Cannot access folder {raw}"))?;
-    ensure!(canonical.is_dir(), "Not a folder: {raw}");
+    let canonical = path.canonicalize().map_err(|error| match error.kind() {
+        ErrorKind::NotFound | ErrorKind::NotADirectory => {
+            anyhow!("Could not find {raw}. Check the path, or choose the folder again")
+        }
+        ErrorKind::PermissionDenied => {
+            anyhow!("Canopy has no permission to open {raw}. Allow it, or choose another folder")
+        }
+        _ => anyhow!(error).context(format!("Cannot access folder {raw}")),
+    })?;
+    ensure!(
+        canonical.is_dir(),
+        "{raw} is a file. Choose the folder that it is in"
+    );
     let resolved = canonical.to_str().context("Invalid folder encoding")?;
     ensure!(!resolved.contains(char::is_control), "Invalid folder path");
     #[cfg(windows)]
@@ -223,8 +233,12 @@ impl ProjectV1 {
             .folders
             .get(folder as usize)
             .context("Unknown project folder")?;
-        ensure!(directory(path)? == *path, "Project folder changed: {path}");
-        Ok(path.into())
+        match directory(path) {
+            Ok(folder) if folder == *path => Ok(path.into()),
+            Err(error) if !matches!(Path::new(path).try_exists(), Ok(false)) => Err(error),
+            // Nothing is there, or a link that leads to another folder.
+            _ => bail!("{path} moved or is gone. Edit the project to choose its folder again"),
+        }
     }
 }
 
@@ -257,10 +271,26 @@ mod tests {
         assert!(validate(1, name.clone(), paths, &[]).is_err());
         let first = project.cwd(0)?;
         fs::remove_dir(&first)?;
-        assert!(project.cwd(0).is_err());
-        assert!(validate(1, name.clone(), project.folders.clone(), &[]).is_err());
+        // Each reason says what the person can do in the place where it shows.
+        let gone = project.folders[0].clone();
+        assert_eq!(
+            project.cwd(0).unwrap_err().to_string(),
+            format!("{gone} moved or is gone. Edit the project to choose its folder again")
+        );
+        let refused = |folder: &str| {
+            validate(1, name.clone(), vec![folder.to_owned()], &[])
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            refused(&gone),
+            format!("Could not find {gone}. Check the path, or choose the folder again")
+        );
         fs::write(&first, [])?;
-        assert!(validate(1, name, project.folders, &[]).is_err());
+        assert_eq!(
+            refused(&gone),
+            format!("{gone} is a file. Choose the folder that it is in")
+        );
         fs::remove_dir_all(root)?;
         Ok(())
     }

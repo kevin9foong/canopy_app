@@ -382,6 +382,16 @@
   flex: 1;
   text-align: left;
 }
+/* The row of a folder looks like one that opens or folds the folder. Before a
+   press it says what it does, beside its plus. */
+.workspace nav .open-folder:is(:hover, :focus-visible):has(svg ~ svg)::after {
+  content: "New tab" / "";
+  flex: none;
+  font-size: 12px;
+}
+.workspace nav .open-folder svg ~ svg {
+  order: 1;
+}
 /* A tab that is dragged to a project: its row steps back, its name follows the
    pointer, and the place where it would go has a line around it. */
 .workspace nav {
@@ -401,11 +411,17 @@
 .terminal-row[data-slot="after"] {
   box-shadow: 0 2px var(--accent);
 }
-.project-section[data-drop],
-.project-folder[data-drop] {
+:is(.project-section, .project-folder)[data-drop] {
+  position: relative;
+}
+/* Over the rows, which have a place of their own and would cover an outline. */
+:is(.project-section, .project-folder)[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
   border-radius: var(--r-control);
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  pointer-events: none;
 }
 .dragged-tab {
   position: fixed;

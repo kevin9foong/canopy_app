@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [3.0.1](https://github.com/kevin9foong/canopy_app/compare/v3.0.0...v3.0.1) (2026-12-28)
+
+### Bug Fixes
+
+* **tasks:** avoid passing another session’s reply to the next task ([#267](https://github.com/kevin9foong/canopy_app/issues/267)) ([fabcab9](https://github.com/kevin9foong/canopy_app/commit/fabcab910f5aec925206352502a9f7936b7e5629))
+* **tasks:** include tasks waiting for an answer in Stop all ([#268](https://github.com/kevin9foong/canopy_app/issues/268)) ([a130705](https://github.com/kevin9foong/canopy_app/commit/a130705080336cec61642cf3cc7de5a97e0758f7))
+* **tasks:** resume an agent session in only one terminal ([#269](https://github.com/kevin9foong/canopy_app/issues/269)) ([aee1c09](https://github.com/kevin9foong/canopy_app/commit/aee1c09fa69bfa014a5cdf37166e01857ce5b1bb))
+* **tasks:** show newer results when a task switches between an agent and a command ([#270](https://github.com/kevin9foong/canopy_app/issues/270)) ([37ccf4a](https://github.com/kevin9foong/canopy_app/commit/37ccf4aa2081671efcc523a3534b22f393a16d16))
+
 ## [3.0.0](https://github.com/kevin9foong/canopy_app/compare/v2.1.0...v3.0.0) (2026-12-28)
 
 ### ⚠ BREAKING CHANGES

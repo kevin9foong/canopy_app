@@ -706,6 +706,7 @@ fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
             group.insert_items(
                 &[
                     &item("board.open", "Tasks", Some("Cmd+Shift+B"))?,
+                    &item("tabs.focus", "Find a Tab by Name", Some("Cmd+Shift+S"))?,
                     &line()?,
                     &item("terminal.prompt-previous", "Previous Prompt", None)?,
                     &item("terminal.prompt-next", "Next Prompt", None)?,

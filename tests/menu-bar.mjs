@@ -35,6 +35,12 @@ export async function menuBar(page, origin) {
     assert.equal(await tabs(), 2, item);
   }
 
+  // The way to find a tab gives the keyboard to the list of tabs.
+  await choose("tabs.focus");
+  await page.locator('[role="tab"][aria-selected="true"]:focus').waitFor();
+  await page.keyboard.press("Escape");
+  await focused(2);
+
   // The prompts have items too. With no mark to go to, an item types nothing
   // into the program, as its key would.
   await choose("terminal.prompt-previous");

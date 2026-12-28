@@ -394,6 +394,7 @@ test("each item of the macOS menu bar has the key of its command", () => {
     "board.open",
     "help.shortcuts",
     "settings.open",
+    "tabs.focus",
     "terminal.new",
     "window.new",
   ]);

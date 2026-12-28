@@ -584,7 +584,7 @@ export async function find(page, origin, capture = async () => {}) {
       await nav.locator('[data-tab="2"]').click();
       await focused(2);
       await actions.click();
-      assert.match(await text(), /Move to “.+”\n+Only tabs in Scratch/);
+      assert.match(await text(), /Move to “.+”\n+Only tabs with no project/);
       await press("Escape");
       // The menu of a tab has one item for many projects, so Close tab is in a
       // small window. The list has their whole names.
@@ -639,7 +639,7 @@ export async function find(page, origin, capture = async () => {}) {
       );
       const paste = page.getByRole("menuitem", { name: "Paste", exact: true });
       await screen.click({ button: "right" });
-      assert.match(await paste.innerText(), /Ctrl ⇧ V/);
+      assert.match(await paste.innerText(), /Ctrl\+Shift\+V/);
       await paste.click();
       await typed("npm test");
       await focused(1);

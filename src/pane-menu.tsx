@@ -223,13 +223,7 @@ export function TabMenu({
         aria-keyshortcuts={ariaShortcut("terminal.new", platform, keys)}
         onClick={() => choose("new")}
       >
-        New tab{" "}
-        <kbd>
-          {shortcutLabel("terminal.new", platform, keys).replace(
-            "Ctrl+Shift+",
-            "Ctrl ⇧ ",
-          )}
-        </kbd>
+        New tab <kbd>{shortcutLabel("terminal.new", platform, keys)}</kbd>
       </button>
       <button
         role="menuitem"
@@ -335,9 +329,7 @@ export function PaneMenu({
   const paste = platform !== "mac";
   const listed = destinations && destinations.groups.length > FEW_PLACES;
   const [moving, setMoving] = useState(false);
-  // Windows menus keep their compact form: "Ctrl ⇧ D".
-  const hint = (id: CommandId) =>
-    shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
+  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
   if (moving && destinations)
     return (
       <MoveList

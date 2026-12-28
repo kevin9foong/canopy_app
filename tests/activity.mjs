@@ -301,7 +301,10 @@ async function exercise(root, scale) {
           await item.getAttribute("aria-keyshortcuts"),
           "Control+Shift+" + key,
         );
-        assert.equal(await item.locator("kbd").textContent(), "Ctrl ⇧ " + key);
+        assert.equal(
+          await item.locator("kbd").textContent(),
+          "Ctrl+Shift+" + key,
+        );
       }
       await page.keyboard.press("Escape");
       await menu.waitFor({ state: "hidden" });

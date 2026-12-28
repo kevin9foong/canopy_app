@@ -93,7 +93,7 @@ export async function preview(page, origin) {
     // know the key. The menu shows the key.
     await page.getByRole("button", { name: "Pane actions" }).click();
     const item = page.getByRole("menuitem", { name: "Preview output" });
-    assert.match(await item.innerText(), query ? /⇧⌘R$/ : /Ctrl ⇧ R$/);
+    assert.match(await item.innerText(), query ? /⇧⌘R$/ : /Ctrl\+Shift\+R$/);
     await item.click();
     await body.getByText("Report done.", { exact: true }).waitFor();
     assert.equal(await body.getByText("user@host").count(), 0);

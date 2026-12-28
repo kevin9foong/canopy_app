@@ -337,8 +337,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const fit = others.filter((g) => compatible(g.id));
     if (fit.length === others.length) return;
     return (
-      (fit.length ? "Only tabs in " : "No other tab in ") +
-      (placeOf(active!) ? "this folder" : "Scratch")
+      (fit.length ? "Only tabs " : "No other tab ") +
+      (placeOf(active!) ? "in this folder" : "with no project")
     );
   };
   const views = useMemo(

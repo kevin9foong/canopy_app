@@ -60,7 +60,7 @@ test("a file that does not open says where Canopy looked", () => {
     [
       "docs/plan.md",
       "/code/app/docs/plan.md not found",
-      "It is not in /code/app/docs. If it is in another folder, use its full path.",
+      "It is not in /code/app/docs. If it is elsewhere, use its full path.",
     ],
     [
       "/plan.md",

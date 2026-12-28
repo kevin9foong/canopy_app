@@ -190,7 +190,7 @@ export async function messages(page, origin, capture = async () => {}) {
   await desk("output", 3, "\r\ndocs/none.md\r\n");
   await open("docs/none.md");
   await says(
-    "Could not open none.md. It is not in /code/app/docs. If it is in another folder, use its full path.",
+    "Could not open none.md. It is not in /code/app/docs. If it is elsewhere, use its full path.",
   );
   assert.equal(await footer.getByText("Moved to Birch").count(), 0);
   // It can stand over the panes, where it stays twice as long.
@@ -233,7 +233,7 @@ export async function messages(page, origin, capture = async () => {}) {
     const before = await height();
     await open("docs/missing.md");
     const text =
-      "Could not open missing.md. It is not in /code/app/docs. If it is in another folder, use its full path.";
+      "Could not open missing.md. It is not in /code/app/docs. If it is elsewhere, use its full path.";
     await says(text);
     assert.equal(await height(), before);
     assert.equal(

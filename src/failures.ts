@@ -53,7 +53,7 @@ export function fileFailed(path: string, reason: unknown): string {
       `${what}. It is not in ${folder || "/"}. ` +
       (/^([\\/~]|[A-Za-z]:)/.test(path)
         ? "Check that it was not moved or deleted."
-        : "If it is in another folder, use its full path.")
+        : "If it is elsewhere, use its full path.")
     );
   if (text.endsWith(" is not a file")) return `${what}. It is not a file.`;
   const [, size] = / is larger than (\d+ MB)$/.exec(text) ?? [];

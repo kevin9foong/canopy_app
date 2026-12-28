@@ -237,6 +237,8 @@ export async function taskKeys(page, origin, capture) {
   assert.equal(await panel("New task").count(), 0);
 
   // With no task that needs a person, the key goes to a new result.
+  // An earlier scenario can have opened a run with the same number.
+  await page.evaluate(() => localStorage.setItem("canopy.tasks.seen", "[]"));
   await press("Meta+Shift+u");
   await at(heading("Run the linter"), "the task that failed");
   await button("Run again", panel("Run the linter")).click();

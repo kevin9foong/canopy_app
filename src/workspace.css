@@ -364,8 +364,25 @@
 .project-folder + .project-folder {
   margin-top: 6px;
 }
-.workspace nav .open-folder {
+/* The name of a folder is only a name. Its plus opens a tab, and is in line
+   with the cross of each tab below it. */
+.folder-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin-bottom: 2px;
+  padding: 0 4px 0 8px;
   color: var(--tab-text);
+}
+.workspace nav .open-folder {
+  flex: none;
+  justify-content: center;
+  width: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  color: inherit;
 }
 .workspace nav :is(.open-folder, .new-project):hover {
   color: var(--tab-text-current);

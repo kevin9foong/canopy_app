@@ -1583,26 +1583,32 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   undefined
                 }
               >
-                <button
-                  title={`New tab in ${label}\n${path}`}
-                  aria-label={"New tab in " + label}
-                  className="open-folder"
-                  disabled={switching}
-                  onClick={(event) => {
-                    // A double-click asks for one tab, which keeps the keyboard.
-                    if (event.detail > 1) focus();
-                    else
-                      void apply({ kind: "open", project: project.id, folder });
-                  }}
-                >
+                <div className="folder-heading" title={path}>
                   <svg aria-hidden="true" viewBox="0 0 16 16">
                     <path d="M1.5 3h5l2 2h6v8h-13z" />
                   </svg>
                   <span className="tab-label">{label}</span>
-                  <svg aria-hidden="true" viewBox="0 0 16 16">
-                    <path d="M8 3v10M3 8h10" />
-                  </svg>
-                </button>
+                  <button
+                    title={"New tab in " + label}
+                    aria-label={"New tab in " + label}
+                    className="open-folder"
+                    disabled={switching}
+                    onClick={(event) => {
+                      // A double-click asks for one tab, which keeps the keyboard.
+                      if (event.detail > 1) focus();
+                      else
+                        void apply({
+                          kind: "open",
+                          project: project.id,
+                          folder,
+                        });
+                    }}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="M8 3v10M3 8h10" />
+                    </svg>
+                  </button>
+                </div>
                 {tabs.map(terminalRow)}
               </div>
             ))}

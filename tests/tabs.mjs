@@ -1000,7 +1000,7 @@ export async function tabs(page, origin) {
   await focused(2);
   await sidebar.waitFor();
   assert.equal(await strip.count(), 0);
-  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
   await strip.waitFor();
   assert.deepEqual(await names(), ["Terminal 1", "Terminal 2"]);
   // A strip with all its tabs in view has no faded edge.

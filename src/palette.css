@@ -47,7 +47,6 @@
     color: var(--ink);
   }
   .workspace nav h2,
-  .empty-project,
   .project-dialog small,
   .pane-menu kbd,
   .empty-window kbd,

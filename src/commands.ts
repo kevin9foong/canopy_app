@@ -101,8 +101,14 @@ const specs = {
     group: "Workspace",
     mac: ["Cmd+Digit9"],
   },
+  "project.new": {
+    label: "New project",
+    group: "Workspace",
+    mac: ["Cmd+Shift+O"],
+    other: ["Ctrl+Shift+O"],
+  },
   "sidebar.toggle": {
-    label: "Show or hide sidebar",
+    label: "Show or hide projects",
     group: "Workspace",
     mac: ["Cmd+B"],
   },

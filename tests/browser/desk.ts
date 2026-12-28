@@ -168,7 +168,18 @@ export function createDesk(shell: () => Fixture) {
     if (projects.some((p) => p.id !== id && p.name.toLowerCase() === key))
       throw "project name already exists";
   };
+  // The folders that are not on the disk. A folder that the project has
+  // already is taken as it is, as in projects.rs.
+  const gone = new Set<string>();
+  const checkFolders = (folders: string[], known: string[] = []) => {
+    const lost = folders.find(
+      (path) => gone.has(path) && !known.includes(path),
+    );
+    if (lost)
+      throw `Could not find ${lost}. Check the path, or choose the folder again`;
+  };
   const addProject = (name: string, folders: string[]) => {
+    checkFolders(folders);
     checkName(0, name);
     projects.push({ id: ++lastProject, name, folders: [...folders] });
   };
@@ -454,6 +465,7 @@ export function createDesk(shell: () => Fixture) {
       async editProject(id, name, folders) {
         await pass("edit");
         const found = project(id);
+        checkFolders(folders, found.folders);
         checkName(id, name);
         rebind(id, found.folders, folders);
         Object.assign(found, { name, folders });
@@ -492,6 +504,8 @@ export function createDesk(shell: () => Fixture) {
       projects.find((p) => p.name === from)!.name = to;
     },
     projects: () => structuredClone(projects),
+    /** This folder is not on the disk. */
+    loseFolder: (path: string) => void gone.add(path),
     bindings: () => [...bindings].map(([id, binding]) => ({ id, ...binding })),
     /** The folder picker answers these folders, or fails with a message. */
     picks(answer: string[] | string) {

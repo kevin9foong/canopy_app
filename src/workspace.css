@@ -90,6 +90,23 @@
 .workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
+.workspace footer .footer-word {
+  margin: 0;
+}
+/* In a small window the room is for the name of the tab that waits. */
+@media (max-width: 800px) {
+  .workspace footer .footer-word {
+    display: none;
+  }
+}
+/* The list that the button shows is open. */
+.workspace footer > button[aria-expanded="true"] {
+  background: var(--tab-current);
+  color: var(--tab-text-current);
+}
+:root[data-palette="light"] .workspace footer > button[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--tab-line);
+}
 .workspace nav button:hover {
   background: var(--tab-hover);
 }
@@ -388,8 +405,22 @@
   color: var(--tab-text-current);
 }
 .workspace nav .tab-label {
-  flex: 1;
+  flex: 1 1 auto;
   text-align: left;
+}
+/* The row of a folder looks like one that opens or folds the folder. Before a
+   press it says what it does, beside its plus. The name keeps its room: words
+   that do not fit go to a second line, which does not show. */
+.workspace nav .open-folder:is(:hover, :focus-visible):has(svg ~ svg)::after {
+  content: "\200b New\a0tab" / "";
+  flex: 0 1000000 auto;
+  height: 16px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+}
+.workspace nav .open-folder svg ~ svg {
+  order: 1;
 }
 /* A tab that is dragged to a project: its row steps back, its name follows the
    pointer, and the place where it would go has a line around it. */
@@ -410,11 +441,17 @@
 .terminal-row[data-slot="after"] {
   box-shadow: 0 2px var(--accent);
 }
-.project-section[data-drop],
-.project-folder[data-drop] {
+:is(.project-section, .project-folder)[data-drop] {
+  position: relative;
+}
+/* Over the rows, which have a place of their own and would cover an outline. */
+:is(.project-section, .project-folder)[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
   border-radius: var(--r-control);
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  pointer-events: none;
 }
 .dragged-tab {
   position: fixed;
@@ -504,6 +541,10 @@
   font-size: 12px;
   color: var(--muted);
 }
+.project-dialog #project-draft {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
 .project-dialog p {
   overflow-wrap: anywhere;
   margin: 4px 0 0;
@@ -589,11 +630,6 @@
    fields. */
 .project-dialog .delete-project {
   margin: 0 auto 0 -8px;
-}
-.empty-project {
-  margin: 8px;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* macOS quits from the menu bar or with Command+Q, and the tab strip has

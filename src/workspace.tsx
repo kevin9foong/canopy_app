@@ -20,7 +20,12 @@ import type { CatalogV1 } from "./catalog";
 import type { ActionV1, WindowStateV1 } from "./layout";
 import type { SessionManager } from "./client";
 import type { ProjectsV1, ProjectV1, ProjectActionV1 } from "./projects";
-import { DeleteProject, ProjectDialog, folderLabel } from "./project-ui";
+import {
+  DeleteProject,
+  ProjectDialog,
+  folderLabel,
+  type ProjectDraft,
+} from "./project-ui";
 import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
@@ -170,6 +175,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setError("");
     setProjectDialog(next);
   };
+  // What was typed for a project and not saved, by its id. A new project has
+  // no id yet.
+  const drafts = useRef(new Map<number | undefined, ProjectDraft>()).current;
+  const keepDraft = (id?: number, draft?: ProjectDraft) => {
+    if (draft) drafts.set(id, draft);
+    else drafts.delete(id);
+  };
+  // A project was just made, and the sidebar has to show it.
+  const made = useRef(false);
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
@@ -510,7 +524,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       (!group?.ids.includes(id) && groups.some((g) => g.ids.includes(id)));
     if (!zoomed.every(stays)) setZoomed((old) => old.filter(stays));
     if (calm) {
-      selected.current?.scrollIntoView({ block: "nearest" });
+      // The new project is the last one. It shows even when the tab in use
+      // then goes out of view.
+      (made.current
+        ? [...document.querySelectorAll(".project-section")].at(-1)
+        : selected.current
+      )?.scrollIntoView({ block: "nearest" });
+      made.current = false;
       focus();
     }
   }, [
@@ -630,8 +650,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       action.folder,
                     )
                   : await manager.apply(action as ActionV1);
-      if (["add", "edit", "delete"].includes(action.kind))
+      if (["add", "edit", "delete"].includes(action.kind)) {
         setProjectDialog(undefined);
+        keepDraft("id" in action ? action.id : undefined);
+      }
+      if (action.kind === "add") {
+        made.current = true;
+        if (active) setExpanded(true);
+        else setEmptySidebar(true);
+      }
       if (action.kind !== "select" && manager.projects) {
         try {
           setProjects(await manager.projects());
@@ -1074,7 +1101,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     for (let i = 0; i < Math.abs(steps); i++)
       await apply({ kind: "reorder", id, step: Math.sign(steps) });
   };
-  // A tab can go to another project, or to Scratch.
+  // A tab can go to another project, or out of its project.
   const canAssign = !!native && !!manager.assignTab;
   const { held, row: dragRow } = useTabDrag(
     groups.map((g) => g.id),
@@ -1148,6 +1175,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (id === "group.reopen")
       return manager.reopen && reopenable
         ? () => void apply({ kind: "reopen" })
+        : undefined;
+    if (id === "project.new")
+      return native && manager.project
+        ? () => showProjectDialog({ kind: "new" })
         : undefined;
     // A window with no terminal can still open one, or another window, and
     // show or hide the projects.
@@ -1526,7 +1557,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           )
         }
       >
-        {/* An empty Scratch says nothing in a window with no tab. */}
+        {/* An empty list of tabs with no project says nothing in a window with no tab. */}
         {!empty && (
           <div
             className="project-section"
@@ -1537,7 +1568,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               {metadataMissing
                 ? "Unverified terminals"
                 : manager.project
-                  ? "Scratch"
+                  ? "No project"
                   : "Terminals"}
             </h2>
             {scratch.map(terminalRow)}
@@ -1570,8 +1601,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 </button>
               )}
             </div>
-            {folders.length === 0 && (
-              <p className="empty-project">No folders</p>
+            {/* A project with no folder can open no tab, so its row asks for
+                one, in the place where the folder goes. */}
+            {folders.length === 0 && manager.editProject && (
+              <button
+                className="open-folder"
+                aria-label={"Add a folder to " + project.name}
+                aria-haspopup="dialog"
+                disabled={switching}
+                onClick={() => showProjectDialog({ kind: "edit", project })}
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16">
+                  <path d="M1.5 3h5l2 2h6v8h-13z" />
+                </svg>
+                <span className="tab-label">Add a folder…</span>
+              </button>
             )}
             {folders.map(({ path, label, tabs }, folder) => (
               <div
@@ -1619,6 +1663,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             className="new-project"
             disabled={switching}
             aria-haspopup="dialog"
+            aria-keyshortcuts={ariaShortcut(
+              "project.new",
+              currentPlatform(),
+              keys,
+            )}
+            title={`New project (${shortcutLabel("project.new", currentPlatform(), keys)})`}
             onClick={() => showProjectDialog({ kind: "new" })}
           >
             <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1631,13 +1681,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       <SideEdge {...terminals} label="Resize sidebar" leave={leaveSidebar} />
     </>
   );
+  const edited =
+    projectDialog?.kind === "edit" ? projectDialog.project : undefined;
   const projectQuestion =
     projectDialog?.kind === "delete" ? (
       <DeleteProject
         name={projectDialog.project.name}
         busy={switching}
         error={error}
-        close={() => showProjectDialog()}
+        close={() => showProjectDialog({ ...projectDialog, kind: "edit" })}
         confirm={() =>
           void apply({ kind: "delete", id: projectDialog.project.id })
         }
@@ -1645,32 +1697,31 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ) : (
       projectDialog && (
         <ProjectDialog
-          project={
-            projectDialog.kind === "edit" ? projectDialog.project : undefined
-          }
+          project={edited}
+          draft={drafts.get(edited?.id)}
           busy={switching}
           error={error}
+          clear={() => setError("")}
           choose={
             manager.chooseFolders && (() => manager.chooseFolders!(false))
           }
           listFolders={manager.listFolders}
-          close={() => showProjectDialog()}
+          close={(draft) => {
+            keepDraft(edited?.id, draft);
+            showProjectDialog();
+          }}
           save={(name, folders) =>
             void apply(
-              projectDialog.kind === "edit"
-                ? {
-                    kind: "edit",
-                    id: projectDialog.project.id,
-                    name,
-                    folders,
-                  }
+              edited
+                ? { kind: "edit", id: edited.id, name, folders }
                 : { kind: "add", name, folders },
             )
           }
-          remove={() =>
-            projectDialog.kind === "edit" &&
-            showProjectDialog({ ...projectDialog, kind: "delete" })
-          }
+          remove={(draft) => {
+            if (!edited) return;
+            keepDraft(edited.id, draft);
+            showProjectDialog({ kind: "delete", project: edited });
+          }}
         />
       )
     );
@@ -1949,12 +2000,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   controls={
                     <>
                       <button
-                        aria-label="Toggle sidebar"
+                        aria-label="Projects"
                         aria-expanded={expanded}
                         title={
-                          hint("sidebar.toggle")
-                            ? `Show or hide sidebar (${hint("sidebar.toggle")})`
-                            : "Show or hide sidebar"
+                          (expanded ? "Hide projects" : "Show projects") +
+                          (hint("sidebar.toggle") &&
+                            ` (${hint("sidebar.toggle")})`)
                         }
                         onClick={toggleSidebar}
                       >
@@ -1968,6 +2019,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           />
                           <path d="M6 3v10" />
                         </svg>
+                        <span className="footer-word">Projects</span>
                       </button>
                       <button
                         aria-label="New tab"
@@ -2148,7 +2200,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           destinations={
             canAssign
               ? [
-                  { project: null, label: "Scratch" },
+                  { project: null, label: "Move out of its project" },
                   ...projects.projects.map(({ id, name }) => ({
                     project: id,
                     label: `“${name}”`,

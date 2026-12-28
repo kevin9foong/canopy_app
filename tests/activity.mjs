@@ -154,10 +154,8 @@ async function exercise(root, scale) {
     }
 
     await probe(1);
-    if (
-      (await button("Toggle sidebar").getAttribute("aria-expanded")) === "false"
-    )
-      await button("Toggle sidebar").click();
+    if ((await button("Projects").getAttribute("aria-expanded")) === "false")
+      await button("Projects").click();
     const name = "Public services and infrastructure development workspace";
     const folder =
       "public-services-infrastructure-worktree-integration-preview";
@@ -165,7 +163,7 @@ async function exercise(root, scale) {
     fs.mkdirSync(path);
     await addProject(name, path);
     await addProject("Backlog", "");
-    await nav.getByText("No folders", { exact: true }).scrollIntoViewIfNeeded();
+    await button("Add a folder to Backlog").scrollIntoViewIfNeeded();
     await button("New tab in " + folder).waitFor();
     assert.equal(await nav.locator("[data-tab]").count(), 1);
     await capture("projects");

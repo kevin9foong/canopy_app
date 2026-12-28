@@ -364,5 +364,15 @@ export async function taskForm(page, origin, capture) {
   await empty();
   await page.keyboard.press("Escape");
   await panel("Send the notes").waitFor();
+
+  // A command is mostly a check between the work of agents. So the task after
+  // it starts with the agent before it, and not with a command.
+  await button("Add a task after Send the notes").click();
+  await form.getByText("Command", { exact: true }).click();
+  await prompt.fill("git status");
+  await button("Save and add next", form).click();
+  await button("git status, up next").waitFor();
+  await empty();
+  assert(await form.getByRole("radio", { name: "Codex" }).isChecked());
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

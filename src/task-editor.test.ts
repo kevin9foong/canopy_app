@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
-import type { DraftV1 } from "./board-api";
-import { draftFrom, nameOf } from "./task-editor";
+import type { CardV1, DraftV1 } from "./board-api";
+import { agentAfter, draftFrom, nameOf } from "./task-editor";
 
 vi.stubGlobal("document", {
   documentElement: { dataset: { platform: "mac" } },
@@ -18,6 +18,25 @@ const form = {
 test("a task takes its name from the first line of the prompt", () => {
   expect(draftFrom(form, "Canopy").title).toBe("Fix the login test");
   expect(nameOf("x".repeat(80))).toHaveLength(60);
+});
+
+test("a task after a command starts with the last agent", () => {
+  const card = (id: number, provider: string, after: number[] = []) =>
+    ({
+      id,
+      draft: draftFrom({ ...form, provider, after }, "Canopy"),
+    }) as CardV1;
+  const agents = ["claude", "codex", "shell"];
+  const chain = [card(1, "codex"), card(2, "shell", [1]), card(3, "claude")];
+  expect(agentAfter(1, chain, agents)).toBe("codex");
+  expect(agentAfter(2, chain, agents)).toBe("codex");
+  // With no agent in the chain, the last one of the project.
+  const alone = [card(1, "codex"), card(2, "codex"), card(3, "shell")];
+  expect(agentAfter(3, alone, agents)).toBe("codex");
+  expect(agentAfter(3, [alone[2]], agents)).toBe("claude");
+  // Windows without the local Codex runs only commands.
+  expect(agentAfter(2, chain, ["shell"])).toBe("shell");
+  expect(agentAfter(undefined, chain, agents)).toBe("claude");
 });
 
 test("an agent and a command keep the images", () => {

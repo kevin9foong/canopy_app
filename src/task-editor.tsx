@@ -35,6 +35,28 @@ export function agentsHere(localCodex: boolean, own?: string): string[] {
   return own && !here.includes(own) ? [...here, own] : here;
 }
 
+/** The agent of the task before, or for a command the last agent before it in
+ * the chain, else the last one in the project. A command is mostly a check
+ * between the work of agents. */
+export function agentAfter(
+  id: number | undefined,
+  cards: CardV1[],
+  agents: string[],
+) {
+  const usable = ({ draft }: CardV1) =>
+    draft.provider !== "shell" && agents.includes(draft.provider);
+  const chain = cards.filter((c) => c.id === id);
+  for (const { draft } of chain)
+    for (const card of cards)
+      if (before(draft).includes(card.id) && !chain.includes(card))
+        chain.push(card);
+  const project = cards.filter(
+    (c) => c.draft.project === chain[0]?.draft.project,
+  );
+  const last = chain.find(usable) ?? project.filter(usable).at(-1);
+  return last?.draft.provider ?? agents[0];
+}
+
 /** The first line of the prompt is a good name for most tasks. */
 export function nameOf(instruction: string) {
   const line = instruction.trim().split("\n")[0].trim();
@@ -147,10 +169,7 @@ export function TaskEditor({
   const form = useRef<HTMLFormElement>(null);
   const prompt = useRef<HTMLTextAreaElement>(null);
   const [provider, setProvider] = useState(
-    old?.provider ??
-      (source && agents.includes(source.provider)
-        ? source.provider
-        : agents[0]),
+    old?.provider ?? agentAfter(after, cards, agents),
   );
   const [picked, setPicked] = useState<number[]>(() =>
     old

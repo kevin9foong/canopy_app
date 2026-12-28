@@ -21,7 +21,7 @@ function useCopy() {
   const run = (copy: () => Promise<void>, copied = "Copied") =>
     void copy().then(
       () => say({ text: copied, done: true }),
-      () => say({ text: "Could not copy. Try again.", done: false }),
+      () => say({ text: "Not copied", done: false }),
     );
   return { said, run };
 }

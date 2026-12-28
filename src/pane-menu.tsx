@@ -9,10 +9,18 @@ import type { Keymap } from "./keymap";
 import {
   ariaShortcut,
   currentPlatform,
+  linkKey,
   shortcutLabel,
   type CommandId,
 } from "./commands";
 
+/** What the output links at a point: a web address, the path of a file, or the
+ * marker of a pasted image. */
+export type LinkHere = {
+  kind: "web" | "file" | "image";
+  text: string;
+  open: () => void;
+};
 export type PaneAction =
   | "right"
   | "down"
@@ -20,6 +28,7 @@ export type PaneAction =
   | "rename"
   | "find"
   | "previous-prompt"
+  | "next-prompt"
   | "preview"
   | "close"
   | "paste"
@@ -34,6 +43,8 @@ export interface MenuPosition {
   tab?: boolean;
   /** The panes of that tab when the menu opened. */
   ids?: number[];
+  /** The link in the output that was pressed. */
+  link?: LinkHere;
   /** The menu ends at `y`: it opens above the button that asked for it. */
   above?: boolean;
   /** The menu ends at `x`: its right side is that of its button. */
@@ -330,13 +341,16 @@ export function PaneMenu({
   const platform = currentPlatform();
   const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
   // An agent can draw over the selected rows while the menu is open.
-  const [copy] = useState(selection);
+  const [selected] = useState(selection);
+  // A press on a link can select it, and one item copies it.
+  const { link } = position;
+  const copy = selected.trim() === link?.text ? "" : selected;
   const [drags] = useState(hasMouse);
   // On macOS the page would have to ask before it reads the clipboard. The key
   // and the menu bar do not ask, so the menu names the key.
   const paste = platform !== "mac";
   const select =
-    !copy && drags
+    !selected && drags
       ? `Hold ${paste ? "Shift" : "⌥"} and drag to select text.`
       : "";
   const listed = destinations && destinations.groups.length > FEW_PLACES;
@@ -359,6 +373,26 @@ export function PaneMenu({
     );
   return (
     <Menu label="Pane actions" position={position} close={close}>
+      {link && (
+        <>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close(true);
+              link.open();
+            }}
+          >
+            {link.kind === "web" ? "Open link" : "Open in Preview"}{" "}
+            <kbd aria-hidden="true">{linkKey(platform)}</kbd>
+          </button>
+          {link.kind !== "image" && (
+            <button role="menuitem" onClick={() => choose({ copy: link.text })}>
+              {link.kind === "web" ? "Copy link" : "Copy path"}
+            </button>
+          )}
+          <hr />
+        </>
+      )}
       {copy && (
         <button
           role="menuitem"
@@ -432,6 +466,14 @@ export function PaneMenu({
         onClick={() => choose("previous-prompt")}
       >
         Previous prompt <kbd>{hint("terminal.prompt-previous")}</kbd>
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Next prompt"
+        aria-keyshortcuts={aria("terminal.prompt-next")}
+        onClick={() => choose("next-prompt")}
+      >
+        Next prompt <kbd>{hint("terminal.prompt-next")}</kbd>
       </button>
       <button
         role="menuitem"

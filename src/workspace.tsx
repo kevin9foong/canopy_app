@@ -836,7 +836,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       void apply({ kind: "move", id: target, ...action });
     else if (action === "find") view(target).menu.current?.find();
     else if (action === "previous-prompt")
-      view(target).menu.current?.previousPrompt();
+      view(target).menu.current?.prompt(-1);
+    else if (action === "next-prompt") view(target).menu.current?.prompt(1);
     else if (action === "paste") view(target).menu.current?.paste();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);
@@ -1883,7 +1884,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 onContextMenu={(event) => {
                   if (event.shiftKey) return;
                   event.preventDefault();
-                  setMenu({ id, x: event.clientX, y: event.clientY });
+                  setMenu({
+                    id,
+                    x: event.clientX,
+                    y: event.clientY,
+                    link: view(id).menu.current?.link(),
+                  });
                 }}
               >
                 <App

@@ -136,7 +136,7 @@ export async function files(page, origin, capture) {
     await click("docs/plan.md");
     assert.match(
       await page.locator("main").getAttribute("title"),
-      /-click to open link$/,
+      /-click to open in Preview$/,
     );
     assert.deepEqual(await read(), []);
 

@@ -44,7 +44,13 @@ import { sendInput, watchInput } from "./input";
 import { pasteable, pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
 import { cursorKey, macTextKey, resizeFont } from "./keys";
-import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
+import {
+  currentPlatform,
+  linkKey,
+  matchCommand,
+  shortcutLabel,
+} from "./commands";
+import type { LinkHere } from "./pane-menu";
 import { defaults, type Keymap } from "./keymap";
 import { searchHighlights } from "./search-highlights";
 import { inlineDiagrams } from "./inline-diagrams";
@@ -66,7 +72,10 @@ export type MenuActions = {
   copy(text: string): void;
   paste(): void;
   find(): void;
-  previousPrompt(): void;
+  /** Goes to the prompt before (-1) or after (1) the ones in view. */
+  prompt(step: -1 | 1): void;
+  /** The link under the pointer. */
+  link(): LinkHere | undefined;
   /** The program gets the mouse, and a drag selects text only with a key. */
   hasMouse(): boolean;
 };
@@ -218,7 +227,8 @@ export function App({
     // A plain click selects text or goes to the program. The platform's
     // command key follows a web link, as in other terminals.
     const mac = currentPlatform() === "mac";
-    const linkHint = (mac ? "⌘" : "Ctrl") + "-click to open link";
+    // The link under the pointer.
+    let under: LinkHere | undefined;
     const openWebLink = (event: MouseEvent, uri: string) => {
       if (!(mac ? event.metaKey : event.ctrlKey)) return;
       if (/^https?:\/\//.test(uri)) follow.current?.(uri);
@@ -227,23 +237,35 @@ export function App({
         if (path) show.current?.(path);
       }
     };
-    const hint = (shown: boolean) => {
-      if (shown) node.title = linkHint;
+    const enter = (link?: LinkHere) => {
+      under = link;
+      if (link)
+        node.title =
+          `${linkKey(currentPlatform())} to open ` +
+          (link.kind === "web" ? "link" : "in Preview");
       else node.removeAttribute("title");
     };
+    const leave = () => enter();
+    const enterWeb = (_: unknown, uri: string) =>
+      enter({ kind: "web", text: uri, open: () => follow.current?.(uri) });
     term.options.linkHandler = {
       activate: openWebLink,
       // A program can link its text to a file, such as an image that you
       // pasted. openWebLink opens only web addresses and those files.
       allowNonHttpProtocols: true,
-      hover: (_, uri) => hint(/^https?:/.test(uri) || !!linkedFile(uri)),
-      leave: () => hint(false),
+      hover: (event, uri) => {
+        const path = linkedFile(uri);
+        if (/^https?:/.test(uri)) enterWeb(event, uri);
+        else if (path)
+          enter({ kind: "file", text: path, open: () => show.current?.(path) });
+      },
+      leave,
     };
     term.loadAddon(
       new WebLinksAddon(openWebLink, {
         urlRegex: webAddress,
-        hover: () => hint(true),
-        leave: () => hint(false),
+        hover: enterWeb,
+        leave,
       }),
     );
     // The line of output that holds a row, whole: a long line folds over
@@ -282,25 +304,28 @@ export function App({
         const link = (
           { start, end }: Pick<ILink["range"], "start" | "end">,
           first: number,
-          text: string,
-          open: () => void,
+          here: LinkHere,
         ): ILink => ({
-          text,
+          text: here.text,
           range: {
             start: { x: start.x, y: start.y + first - 1 },
             end: { x: end.x, y: end.y + first - 1 },
           },
           activate(event) {
-            if (mac ? event.metaKey : event.ctrlKey) open();
+            if (mac ? event.metaKey : event.ctrlKey) here.open();
           },
-          hover: () => hint(true),
-          leave: () => hint(false),
+          hover: () => enter(here),
+          leave,
         });
         const links: ILink[] = [];
         if (show.current)
           for (const { path, ...range } of pathRanges(line.rows))
             links.push(
-              link(range, line.first, path, () => show.current?.(path)),
+              link(range, line.first, {
+                kind: "file",
+                text: path,
+                open: () => show.current?.(path),
+              }),
             );
         if (showPasted.current) {
           const above = line.first > 1 ? lineAt(line.first - 1) : undefined;
@@ -311,9 +336,11 @@ export function App({
             below.rows,
           ]))
             links.push(
-              link(range, (above ?? line).first, `[Image #${number}]`, () =>
-                showPasted.current?.(number),
-              ),
+              link(range, (above ?? line).first, {
+                kind: "image",
+                text: `[Image #${number}]`,
+                open: () => showPasted.current?.(number),
+              }),
             );
         }
         const here = links.filter(
@@ -696,14 +723,15 @@ export function App({
         },
         find: () => openFind(),
         hasMouse,
+        link: () => under,
         // It does what the key does, also where there is no prompt.
-        previousPrompt: () => {
+        prompt: (step) => {
           term.focus();
           const mac = currentPlatform() === "mac";
           term.textarea?.dispatchEvent(
             new KeyboardEvent("keydown", {
-              key: "ArrowUp",
-              code: "ArrowUp",
+              key: step < 0 ? "ArrowUp" : "ArrowDown",
+              code: step < 0 ? "ArrowUp" : "ArrowDown",
               metaKey: mac,
               ctrlKey: !mac,
               shiftKey: !mac,

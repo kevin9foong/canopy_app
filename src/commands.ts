@@ -10,6 +10,10 @@ export function currentPlatform(): Platform {
   return document.documentElement.dataset.platform === "mac" ? "mac" : "other";
 }
 
+/** The press that opens a link of the output. */
+export const linkKey = (platform: Platform) =>
+  (platform === "mac" ? "⌘" : "Ctrl") + "-click";
+
 type Spec = {
   label: string;
   group: "Workspace" | "Panes" | "Terminal";

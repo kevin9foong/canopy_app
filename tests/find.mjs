@@ -555,6 +555,80 @@ export async function find(page, origin, capture = async () => {}) {
       await item.click();
       await rows.filter({ hasText: "$ first build" }).waitFor();
       await focused(1);
+      // The way back is beside it.
+      await page.locator("footer").getByLabel("Pane actions").click();
+      const next = page.getByRole("menuitem", { name: "Next prompt" });
+      assert.match(await next.innerText(), /⌘↓/);
+      await next.click();
+      await rows.filter({ hasText: "$ first build" }).waitFor({
+        state: "hidden",
+      });
+      await focused(1);
+    },
+    async "the pane menu opens and copies the link under the pointer"() {
+      const url = "https://example.com/docs?page=2";
+      for (const mac of [true, false]) {
+        await open(mac);
+        await catchCopies();
+        await page.evaluate(() =>
+          window.canopyDesk.file("docs/plan.md", "# Release plan\n"),
+        );
+        await print(`\r\n${url}\r\ndocs/plan.md:12\r\nPlain words\r\nCANOPY> `);
+        const menu = page.getByRole("menu", { name: "Pane actions" });
+        const names = () => menu.getByRole("menuitem").allInnerTexts();
+        const pick = (name) => menu.getByRole("menuitem", { name }).click();
+        const ask = async (text) => {
+          const row = rows.locator(":scope > div", { hasText: text });
+          const { x, y, height } = await row.boundingBox();
+          await page.mouse.move(x + 60, y + height * 4);
+          await page.mouse.move(x + 20, y + height / 2, { steps: 2 });
+          if (text !== "Plain words")
+            await page.locator(".xterm-cursor-pointer").waitFor();
+          await page.mouse.click(x + 20, y + height / 2, { button: "right" });
+          await menu.waitFor();
+        };
+        const key = mac ? "⌘-click" : "Ctrl-click";
+        const own = (all) =>
+          all.slice(0, 2).map((name) => name.replace(/\s+/g, " "));
+
+        await ask(url);
+        assert.deepEqual(own(await names()), [`Open link ${key}`, "Copy link"]);
+        // One item copies the link.
+        assert.ok(
+          !(await names()).some((name) => /^Copy\s+(⌘|Ctrl)/.test(name)),
+        );
+        await pick("Copy link");
+        await has(url);
+        await focused(1);
+        await ask(url);
+        await pick("Open link");
+        await page.waitForFunction(
+          (url) => window.canopyDesk.opened().at(-1) === url,
+          url,
+        );
+        await focused(1);
+
+        await ask("docs/plan.md");
+        assert.deepEqual(own(await names()), [
+          `Open in Preview ${key}`,
+          "Copy path",
+        ]);
+        await pick("Copy path");
+        await has("docs/plan.md");
+        await ask("docs/plan.md");
+        await pick("Open in Preview");
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("heading", { name: "Release plan" }).waitFor();
+        await press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await focused(1);
+
+        // Other text has no link, and the menu starts as before.
+        await ask("Plain words");
+        assert.ok(!(await names()).some((name) => /link|path|Open/.test(name)));
+        await press("Escape");
+        await focused(1);
+      }
     },
     async "each name and key fits in the pane menu, also on Windows"() {
       for (const mac of [true, false]) {

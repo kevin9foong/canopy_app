@@ -1,6 +1,7 @@
 import type { CommandId } from "./commands";
 
-export type Row = CommandId | { label: string; mac: string; other: string };
+export type Row =
+  CommandId | { label: string; mac: string; other: string; words?: string };
 /** The rows of Keyboard shortcuts, by group. The guide lists the same rows. */
 export const rows: Record<string, Row[]> = {
   Workspace: [
@@ -15,7 +16,7 @@ export const rows: Record<string, Row[]> = {
     "group.next",
     "group.move-up",
     "group.move-down",
-    { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "" },
+    { label: "Go to tab 1 to 8", mac: "⌘1 – ⌘8", other: "", words: "switch" },
     "group.select-last",
     "sidebar.toggle",
     "tabs.focus",
@@ -27,7 +28,12 @@ export const rows: Record<string, Row[]> = {
     "pane.menu",
     "pane.split-right",
     "pane.split-down",
-    { label: "Focus adjacent pane", mac: "⌥⌘Arrow", other: "Alt+Arrow" },
+    {
+      label: "Focus adjacent pane",
+      mac: "⌥⌘Arrow",
+      other: "Alt+Arrow",
+      words: "switch go",
+    },
     "pane.previous",
     "pane.next",
     "pane.zoom",
@@ -56,4 +62,32 @@ export const rows: Record<string, Row[]> = {
     { label: "Delete to start of line", mac: "⌘⌫", other: "" },
     { label: "Open a link or a file", mac: "⌘-click", other: "Ctrl+click" },
   ],
+};
+
+/** Other words that people look for a command with. The list finds the row by
+ * them and does not show them. */
+export const otherWords: Partial<Record<CommandId, string>> = {
+  "board.open": "board queue",
+  "terminal.new": "open terminal",
+  "group.reopen": "undo restore",
+  "group.previous": "switch",
+  "group.next": "switch",
+  "group.select-last": "switch",
+  "tabs.focus": "switch search",
+  "sidebar.toggle": "sidebar",
+  "app.quit": "exit",
+  "settings.open": "preferences options theme dark light font",
+  "help.shortcuts": "keybindings hotkeys help",
+  "pane.split-right": "vertical horizontal",
+  "pane.split-down": "vertical horizontal",
+  "pane.previous": "switch",
+  "pane.next": "switch",
+  "pane.zoom": "maximize maximise fullscreen full screen",
+  "pane.equalize": "balance even",
+  "terminal.find": "search",
+  "terminal.preview": "markdown",
+  "terminal.clear": "screen history",
+  "terminal.font-bigger": "text zoom in larger",
+  "terminal.font-smaller": "text zoom out",
+  "terminal.font-reset": "text zoom normal",
 };

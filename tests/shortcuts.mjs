@@ -83,6 +83,23 @@ export async function shortcuts(page, origin) {
       "Split down",
     ]);
     assert.equal(await tall(), full);
+    // Words that people use for a command find it too, and do not show.
+    const find = help.getByRole("textbox", { name: "Find a shortcut" });
+    for (const [typed, row] of [
+      ["switch tab", /^Next tab$/],
+      ["maximize", /^Zoom or restore$/],
+      ["theme", /^Settings$/],
+      ["search", /^Find$/],
+      ...(platform === "mac" ? [["sidebar", /^Show or hide /]] : []),
+    ]) {
+      await find.fill(typed);
+      const names = await help.locator("dt").allInnerTexts();
+      assert.ok(
+        names.some((name) => row.test(name)),
+        `${typed}: ${names}`,
+      );
+    }
+    await find.fill("Split pane");
     await page.keyboard.type("x");
     // With none, the list names the other places to look.
     const opens = platform === "mac" ? "⌘," : "Ctrl+,";

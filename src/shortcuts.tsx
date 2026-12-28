@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { defaults, letters, saveKeymap, type Keymap } from "./keymap";
 import { commands, currentPlatform, shortcutLabel } from "./commands";
-import { rows } from "./shortcut-rows";
+import { otherWords, rows } from "./shortcut-rows";
 import "./shortcuts.css";
 import "./palette.css";
 
@@ -24,7 +24,8 @@ export function ShortcutHelp({
     if (saved) onChange(next);
   }
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  // The rows that have each typed word in their name or in that of their group.
+  // The rows that have each typed word in their name, in that of their group or
+  // in the other words for them.
   const found = Object.entries(rows).flatMap(([group, items]) => {
     const shown = items.flatMap((row) => {
       const id = typeof row === "string" ? row : undefined;
@@ -33,8 +34,9 @@ export function ShortcutHelp({
         typeof row === "string"
           ? shortcutLabel(row, platform, keys)
           : row[platform];
-      const name = `${group} ${label}`.toLowerCase();
-      return text && words.every((word) => name.includes(word))
+      const other = typeof row === "string" ? otherWords[row] : row.words;
+      const names = `${group} ${label} ${other ?? ""}`.toLowerCase();
+      return text && words.every((word) => names.includes(word))
         ? [{ label, text, action: id && commands[id].custom }]
         : [];
     });

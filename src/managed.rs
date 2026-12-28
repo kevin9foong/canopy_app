@@ -163,7 +163,8 @@ mod windows {
         let task = db.task(attempt.key)?;
         validate_prompt(&task)?;
         let (exe, port) = settings().context("Missing local endpoint")?;
-        let transfer = preview(db, id)?;
+        // Refuse what cannot be sent before the server starts.
+        preview(db, id)?;
         let goal = is_goal(&task.instruction);
         let timeout = Duration::from_millis(task.timeout_ms);
         let deadline = Instant::now()
@@ -201,6 +202,8 @@ mod windows {
                 &task.cwd,
             )?;
             let mut turn = String::new();
+            // The board can change while the server starts.
+            let transfer = preview(db, id)?;
             ensure!(
                 router.send_preview(db, id, now(), &transfer, |command| {
                     let Command::Codex { method, params } = command else {

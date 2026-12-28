@@ -49,7 +49,9 @@ impl Turn {
         if let Some((parent, output)) = prior {
             assert_eq!(attempt.resolved_inputs.get("prior"), Some(&parent));
             assert_eq!(transfer.sources.get("prior"), Some(&parent));
-            let data: Value = serde_json::from_str(transfer.instruction.lines().last().unwrap())?;
+            let mut lines = transfer.instruction.lines();
+            let data = lines.find(|line| line.starts_with('{')).unwrap();
+            let data: Value = serde_json::from_str(data)?;
             assert_eq!(data, json!({"prior": output}));
         }
         assert!(router.send_preview(store, id, now, &transfer, |cmd| {

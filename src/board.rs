@@ -35,6 +35,12 @@ pub struct DraftV1 {
     pub session: String,
     pub dependencies: Vec<u32>,
     pub inputs: Vec<InputV1>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub pass_on: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<_>", optional)]
+    pub ignores_results: bool,
     pub workspace: Option<u32>,
     pub checks: Vec<String>,
     pub retries: u8,
@@ -137,7 +143,9 @@ impl TryFrom<DraftV1> for Task {
         ensure!(
             d.instruction.len() <= 1024 * 1024
                 && d.title.len() <= 1024
-                && !d.instruction.contains('\0'),
+                && d.pass_on.len() <= 16 * 1024
+                && !d.instruction.contains('\0')
+                && !d.pass_on.contains('\0'),
             "The text is too long, or has a character that cannot be saved"
         );
         ensure!(d.images.len() <= 20, "A task takes up to 20 images");
@@ -176,6 +184,8 @@ impl TryFrom<DraftV1> for Task {
             target,
             dependencies: d.dependencies.into_iter().map(i64::from).collect(),
             inputs,
+            pass_on: d.pass_on,
+            ignores_results: d.ignores_results,
             workspace: d.workspace.map(i64::from),
             checks: d.checks,
             retries: d.retries,
@@ -221,6 +231,8 @@ impl TryFrom<Task> for DraftV1 {
                 .map(u32::try_from)
                 .collect::<Result<_, _>>()?,
             inputs,
+            pass_on: t.pass_on,
+            ignores_results: t.ignores_results,
             workspace: t.workspace.map(u32::try_from).transpose()?,
             checks: t.checks,
             retries: t.retries,

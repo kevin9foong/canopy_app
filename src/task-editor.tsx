@@ -106,11 +106,16 @@ export function draftFrom(
     provider: string;
     cwd: string;
     after: number[];
+    /** It gets what the tasks before it answered. */
+    usesResults: boolean;
+    /** What the next tasks need from it. */
+    passOn: string;
   },
   project: string,
   old?: DraftV1,
 ): DraftV1 {
   const agent = form.provider !== "shell";
+  const usesResults = form.usesResults || !form.after.length;
   return {
     title: form.title.trim() || nameFrom(form),
     instruction: form.instruction,
@@ -121,9 +126,12 @@ export function draftFrom(
     mode: "new",
     session: "",
     dependencies: form.after,
-    inputs: agent
-      ? (old?.inputs ?? []).filter((i) => form.after.includes(i.source))
-      : [],
+    inputs:
+      agent && usesResults
+        ? (old?.inputs ?? []).filter((i) => form.after.includes(i.source))
+        : [],
+    passOn: (agent && form.passOn.trim()) || undefined,
+    ignoresResults: (agent && !usesResults) || undefined,
     workspace: null,
     checks: agent ? [] : (old?.checks ?? []),
     // An agent that fails again is for the person to look at.
@@ -360,6 +368,8 @@ export function TaskEditor({
         provider: next.provider,
         cwd: get("cwd"),
         after: next.picked,
+        usesResults: data.has("usesResults"),
+        passOn: get("passOn"),
       },
       project,
       old,
@@ -739,6 +749,32 @@ export function TaskEditor({
             of them, edit that task first.
           </p>
         )}
+        {/* Out of view they keep what the person chose, for another agent. */}
+        <div className="uses-results" hidden={!agent || !picked.length}>
+          <label>
+            <input
+              type="checkbox"
+              name="usesResults"
+              defaultChecked={!old?.ignoresResults}
+              onChange={() => touch()}
+            />
+            {picked.length > 1
+              ? "Use the results of the tasks before it"
+              : "Use the result of the task before it"}
+          </label>
+        </div>
+        <div hidden={!agent}>
+          <label>
+            Pass on to the next task
+            <textarea
+              name="passOn"
+              rows={2}
+              placeholder="Outcome, files changed, decisions, open problems"
+              defaultValue={old?.passOn}
+              onChange={() => touch()}
+            />
+          </label>
+        </div>
         <label>
           Name
           <input
@@ -750,12 +786,6 @@ export function TaskEditor({
             onChange={() => touch()}
           />
         </label>
-        {agent && picked.length > 0 && (
-          <p className="panel-quiet">
-            It starts with a fresh context and gets the results of the tasks
-            before it.
-          </p>
-        )}
         <div className="editor-bar">
           {(error || stays) && <p role="alert">{error || stays}</p>}
           <button

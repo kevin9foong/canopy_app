@@ -44,7 +44,7 @@ export async function taskPlaces(page, origin, capture) {
   // A second chain, below the first one. Both run.
   const form = panel("New task");
   await button("Add a task after Run the linter").click();
-  await form.locator("textarea").fill("Fix what it found");
+  await form.locator('textarea[name="instruction"]').fill("Fix what it found");
   await button("Save task", form).click();
   await panel("Fix what it found").waitFor();
   await button("Run 6 tasks").click();

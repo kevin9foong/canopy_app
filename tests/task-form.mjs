@@ -42,7 +42,23 @@ export async function taskForm(page, origin, capture) {
   const inChain = () => group.getByRole("checkbox").count();
   assert.equal(await inChain(), 4);
   await capture("task-start-after");
+  // The next task can wait without the result. Another choice for what runs
+  // it keeps that, and only an agent has something to choose here.
+  const uses = form.getByLabel("Use the result of the task before it");
+  const passes = form.getByLabel("Pass on to the next task");
+  assert(await uses.isChecked());
+  await uses.uncheck();
+  await passes.fill("The rules that still fail");
+  await uses.scrollIntoViewIfNeeded();
+  await capture("task-pass-on");
+  await form.getByText("Command", { exact: true }).click();
+  await uses.waitFor({ state: "hidden" });
+  await passes.waitFor({ state: "hidden" });
+  await form.getByText("Claude Code", { exact: true }).click();
+  assert(!(await uses.isChecked()));
+  assert.equal(await passes.inputValue(), "The rules that still fail");
   await button("Cancel", form).click();
+  await button("Discard", form).click();
   await tasks.locator('[data-task="1"]').hover();
   await button("Add a task after Research the schema").click();
   assert(await before.first().isChecked());
@@ -62,7 +78,7 @@ export async function taskForm(page, origin, capture) {
   await page.setViewportSize({ width: 1120, height: 860 });
   await button("New task").click();
 
-  const prompt = form.locator("textarea");
+  const prompt = form.locator('textarea[name="instruction"]');
   const folder = form.getByLabel("Folder");
   // A paste of `draw`, a picture of this size, beside these texts. Resolves
   // to true when the page left the paste to the browser.
@@ -188,7 +204,10 @@ export async function taskForm(page, origin, capture) {
   await paste(20, 20);
   await drawn(3);
   await page.waitForFunction(
-    (path) => document.querySelector(".side textarea").value.includes(path),
+    (path) =>
+      document
+        .querySelector(".side textarea[name=instruction]")
+        .value.includes(path),
     file(4),
   );
   await button("Remove image 4", form).click();
@@ -269,7 +288,9 @@ export async function taskForm(page, origin, capture) {
   await prompt.pressSequentially("s");
   await page.keyboard.press("Tab");
   await page.waitForFunction(() =>
-    document.querySelector(".side textarea").value.endsWith(" src/"),
+    document
+      .querySelector(".side textarea[name=instruction]")
+      .value.endsWith(" src/"),
   );
   // With nothing to complete, the next Tab leaves the field.
   const focused = () =>
@@ -391,7 +412,7 @@ export async function taskForm(page, origin, capture) {
   await whole.waitFor();
   // In a small window, Tab shows the note with the field.
   await page.setViewportSize({ width: 640, height: 480 });
-  await form.locator("textarea").first().focus();
+  await form.locator('textarea[name="instruction"]').first().focus();
   while (!(await folder.evaluate((node) => node.matches(":focus"))))
     await page.keyboard.press("Tab");
   const [note, bar] = await Promise.all(

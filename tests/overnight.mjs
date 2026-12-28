@@ -124,7 +124,9 @@ export async function overnight(page, capture) {
   await capture("tasks-edit-running");
   // The panel says the same beside the new prompt, also to a person who comes
   // back later. The agent beside it has its prompt as it is.
-  await form.locator("textarea").fill("Build the client in TypeScript.");
+  await form
+    .locator('textarea[name="instruction"]')
+    .fill("Build the client in TypeScript.");
   await button("Save for next run", form).click();
   const before = "This run started before the last change.";
   await panel("Build the client").getByText(before).waitFor();
@@ -346,7 +348,7 @@ export async function overnight(page, capture) {
   const change = async (from, prompt, name, title) => {
     await button("Edit", panel(from)).click();
     if (name !== undefined) await edited.getByLabel("Name").fill(name);
-    await edited.locator("textarea").fill(prompt);
+    await edited.locator('textarea[name="instruction"]').fill(prompt);
     await button("Save task", edited).click();
     await panel(title).waitFor();
   };

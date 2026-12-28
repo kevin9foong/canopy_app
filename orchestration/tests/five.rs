@@ -130,7 +130,9 @@ fn overnight(root: &Path) -> Result<()> {
         };
         assert_eq!(method, "turn/start");
         assert_eq!(params["threadId"], THREAD);
-        assert_eq!(params["input"][0]["text"], research);
+        let text = params["input"][0]["text"].as_str().unwrap();
+        let request = text.strip_prefix(research).unwrap();
+        assert!(request.contains("passed on to: “02”"));
         Ok("research".into())
     })?);
     let answer = Stream {
@@ -161,8 +163,10 @@ fn overnight(root: &Path) -> Result<()> {
     assert!(transfer
         .instruction
         .starts_with(&store.task(two)?.instruction));
+    let mut lines = transfer.instruction.lines();
+    let data = lines.find(|line| line.starts_with('{')).unwrap();
     assert_eq!(
-        serde_json::from_str::<Value>(transfer.instruction.lines().last().unwrap())?,
+        serde_json::from_str::<Value>(data)?,
         json!({"01.output": RECOMMENDATION})
     );
     assert!(router.send_preview(&mut store, b, 5, &transfer, |cmd| {

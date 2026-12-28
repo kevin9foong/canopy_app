@@ -186,7 +186,7 @@ export async function shortcuts(page, origin) {
   await page.getByRole("button", { name: /^Tasks/ }).click();
   const tasks = page.getByRole("dialog", { name: "Tasks" });
   await tasks.getByRole("button", { name: "New task", exact: true }).click();
-  const prompt = tasks.locator("textarea");
+  const prompt = tasks.locator('textarea[name="instruction"]');
   await prompt.fill("Half a thought");
   for (const shut of ["Escape", "Meta+w"]) {
     await press("Meta+Slash");

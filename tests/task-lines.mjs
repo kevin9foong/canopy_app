@@ -36,7 +36,7 @@ export async function taskLines(page, origin, capture) {
   async function add(after, name, also = []) {
     await card(after).hover();
     await button("Add a task after " + after).click();
-    await side.locator("textarea").fill(name);
+    await side.locator('textarea[name="instruction"]').fill(name);
     for (const other of also)
       await side.getByLabel(other, { exact: true }).check();
     await button("Save task", side).click();

@@ -189,7 +189,9 @@ A task is one agent, or one command, with one job. Press Ctrl+Shift+B, or ⇧⌘
 
 **To run chains one after the other**, choose **One chain at a time** beside the button. It shows when you have two chains or more, and one of them still has to start or go on. The chains of the project then take turns, so agents of two chains do not change one folder at the same time. A chain that runs already, or waits to run, goes first. Each chain shows its number. Choose another number to give a chain that turn, until it starts. A task that waits for its turn says the number of the chain before it. A chain that stops at a task that needs you gives its turn to the next chain, so one failure does not end the night. After you settle that task, its chain goes on when the chain that runs now ends. You can make or change the choice while chains run. The tasks that run go on to their end, and only what still waits gets another turn. The choice holds for a start time too, and Canopy remembers it. A new chain has no number until you give it the same time, and then joins the others. A task that you start from its own panel does not wait for a turn, unless it needed you before. The next chain waits for that task.
 
-A task starts when every task before it is done, and an agent gets their results with its prompt. A task that you add after one that runs joins the run.
+A task starts when every task before it is done, and an agent gets their results with its prompt. When a task must only wait its turn, clear **Use the result of the task before it** under **Start after**. A command never gets a result. A task that you add after one that runs joins the run.
+
+The result of an agent is its last message. When an agent after it uses that result, Canopy asks for a short message with the outcome, the files changed, decisions and open problems. To ask for something else, such as a list of the failing tests, write it in **Pass on to the next task**. This holds for what is in the chain when the task starts, so add the next task before that.
 
 **An agent is done when it ends its turn, and a command is done when it ends.** This is the same for a task and for a terminal that you opened yourself.
 
@@ -231,7 +233,7 @@ A task for **Claude Code** or **Codex** runs the command line tool that you inst
 - When an agent asks a question, the task needs you. Choose **Show terminal** and answer there. In a folder that is new to the tool, the first question is whether you trust it.
 - An agent task has no time limit, and its tab stays open when it is done. It closes when you remove the task. Canopy has room for 32 terminals. **Run again** opens a new tab, and closes the old one when its agent is at rest.
 - Two agents can work in one folder at the same time. They see each other's changes, so give them separate files, or run one after the other. A command has the folder to itself.
-- Canopy leaves out an earlier result that looks like it holds a credential, and cuts a long one. The next agent can read the files.
+- Canopy leaves out an earlier result that looks like it holds a credential, and cuts the middle out of a long one: over 12 KB from an agent, or 4 KB from a command. The next agent can read the files.
 
 ## Optional local Codex prompts and goals
 

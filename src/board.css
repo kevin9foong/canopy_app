@@ -1224,7 +1224,8 @@
   max-height: 180px;
   overflow: auto;
 }
-.after label {
+.after label,
+.side form .uses-results label {
   display: flex;
   align-items: start;
   gap: 8px;
@@ -1249,7 +1250,10 @@
   overflow-wrap: anywhere;
   line-height: 1.35;
 }
-.task-board .after input {
+.side form .uses-results label {
+  color: inherit;
+}
+.task-board :is(.after, .uses-results) input {
   flex: none;
   width: 15px;
   height: 15px;

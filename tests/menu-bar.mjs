@@ -89,6 +89,16 @@ export async function menuBar(page, origin) {
   await choose("terminal.prompt-next");
   await shows("last build");
 
+  // Preview has an item, so a person can find out that output opens as a
+  // document.
+  await choose("terminal.preview");
+  // The name of the dialog has the source of the text too.
+  const preview = page.getByRole("dialog", { name: "Preview" });
+  await preview.getByText("step").first().waitFor();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await focused(2);
+
   // An item that is chosen with no window open brings the window back, and
   // runs once when its tab is there.
   await page.goto(origin + "/index.html?platform=mac&menu=settings.open#tabs");

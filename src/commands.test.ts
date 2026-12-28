@@ -400,6 +400,7 @@ test("each item of the macOS menu bar has the key of its command", () => {
     "settings.open",
     "tabs.focus",
     "terminal.new",
+    "terminal.preview",
     "window.new",
   ]);
   for (const [id, key] of items)

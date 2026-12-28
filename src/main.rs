@@ -712,6 +712,11 @@ fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
                     &item("board.open", "Tasks", Some("Cmd+Shift+B"))?,
                     &item("tabs.focus", "Find a Tab by Name", Some("Cmd+Shift+S"))?,
                     &line()?,
+                    &item(
+                        "terminal.preview",
+                        "Preview Output or Reply",
+                        Some("Cmd+Shift+R"),
+                    )?,
                     &item("terminal.prompt-previous", "Previous Prompt", None)?,
                     &item("terminal.prompt-next", "Next Prompt", None)?,
                     &line()?,

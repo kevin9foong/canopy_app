@@ -305,6 +305,25 @@
   justify-items: start;
   gap: 12px;
 }
+.board-missed {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px var(--gutter);
+  border-bottom: 1px solid var(--edge);
+  background: var(--needs-fill);
+  line-height: 1.45;
+}
+.board-missed p {
+  flex: 1 1 280px;
+  overflow-wrap: anywhere;
+}
+.board-missed strong {
+  color: var(--ink);
+  font-weight: 600;
+}
 .board-unsaved {
   display: flex;
   align-items: center;

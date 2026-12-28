@@ -25,6 +25,7 @@ mod queue;
 mod quit;
 mod recovery;
 mod run_control;
+mod saved_queue;
 mod storage;
 #[cfg(target_os = "macos")]
 mod suggest;

@@ -282,11 +282,16 @@ pub fn quarantine(profile: &Path) -> Result<()> {
     Ok(())
 }
 
-fn replace(profile: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+/// Write a file of the profile whole, or leave the old one as it is.
+pub fn replace(
+    profile: &Path,
+    name: &str,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
     let (temp, mut file) = reserve(profile, "tmp")?;
     let result = write(&mut file).and_then(|_| file.sync_all());
     drop(file);
-    let result = result.and_then(|_| fs::rename(&temp, profile.join(FILE)));
+    let result = result.and_then(|_| fs::rename(&temp, profile.join(name)));
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
@@ -297,7 +302,7 @@ pub fn save(profile: &Path, saved: &Saved) -> Result<()> {
     validate(saved).map_err(|_| anyhow::anyhow!("Invalid workspace metadata"))?;
     let bytes = serde_json::to_vec(saved)?;
     ensure!(bytes.len() <= MAX_BYTES, "Workspace exceeds 4 MiB");
-    Ok(replace(profile, |file| file.write_all(&bytes))?)
+    Ok(replace(profile, FILE, |file| file.write_all(&bytes))?)
 }
 
 #[cfg(test)]
@@ -347,7 +352,7 @@ mod tests {
         assert!(load(&root)?.is_none());
         let mut saved = fixture(&root);
         save(&root, &saved)?;
-        assert!(replace(&root, |file| {
+        assert!(replace(&root, FILE, |file| {
             file.write_all(b"{")?;
             Err(io::ErrorKind::WriteZero.into())
         })

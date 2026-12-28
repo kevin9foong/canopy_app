@@ -7,6 +7,9 @@ import { createFolders } from "./folders";
 export type Agents = {
   /** End the run of a task as an agent would. */
   finish(id: number, status: string, text: string): void;
+  /** Canopy ends with no warning and starts again, after the start time of the
+   * tasks when `late`. */
+  restart(late?: boolean): void;
   /** The tasks that are saved. */
   tasks(): number[];
   /** Hold each save until it is let go. */
@@ -56,6 +59,8 @@ export function overnight(client: Client): SessionManager {
   const attempts: (AttemptV1 & { task: number })[] = [];
   const backups = new Map<string, { claimed: boolean; data: unknown }>();
   let waiting: { id: number; at: number }[] = [];
+  /** They waited when Canopy ended. */
+  let missed: { id: number; at: number }[] = [];
 
   const last = (id: number) => attempts.filter((a) => a.task === id).at(-1);
   const running = (id: number) => last(id)?.status === "running";
@@ -88,6 +93,15 @@ export function overnight(client: Client): SessionManager {
   }
   const images = new Map<string, Blob>();
   const agents: Agents = {
+    restart(late) {
+      missed.push(...waiting.map(({ id, at }) => ({ id, at: late ? 1 : at })));
+      waiting = [];
+      for (const attempt of attempts)
+        if (attempt.status === "running") {
+          attempt.status = "review";
+          attempt.evidence = ["Canopy closed while this ran"];
+        }
+    },
     tasks: () => cards.map((card) => card.id),
     picks: [],
     saved: (id) => cards.find((c) => c.id === id)!.draft,
@@ -213,6 +227,15 @@ export function overnight(client: Client): SessionManager {
       return { backups: [] };
     },
     async queue(action) {
+      if (action.kind === "putBack") {
+        const at = Number(action.at ?? 0);
+        waiting.push(
+          ...missed.map((m) => ({ id: m.id, at: Math.max(m.at, at) })),
+        );
+        missed = [];
+        return start();
+      }
+      missed = missed.filter((m) => !action.ids.includes(m.id));
       waiting = waiting.filter((w) => !action.ids.includes(w.id));
       if (action.kind === "run")
         waiting.push(
@@ -234,6 +257,16 @@ export function overnight(client: Client): SessionManager {
       const activity = cards.flatMap(({ id }) => {
         const queued = waiting.find((w) => w.id === id);
         const attempt = last(id);
+        const left = missed.find((m) => m.id === id);
+        if (left)
+          return {
+            id,
+            status: "missed",
+            summary: "Canopy closed before this ran",
+            attempt: attempt?.id ?? null,
+            started: String(left.at),
+            finished: "",
+          };
         if (queued)
           return {
             id,

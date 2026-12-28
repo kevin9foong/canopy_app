@@ -55,4 +55,17 @@ export const rows: Record<string, Row[]> = {
     { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
     { label: "Delete to start of line", mac: "⌘⌫", other: "" },
   ],
+  Preview: [
+    {
+      label: "Copy all of a document or a picture",
+      mac: "⌘C",
+      other: "Ctrl+C",
+    },
+    { label: "Zoom a picture in Preview", mac: "+ / −", other: "+ / −" },
+    {
+      label: "Fit a picture, or show its actual size",
+      mac: "0 / 1",
+      other: "0 / 1",
+    },
+  ],
 };

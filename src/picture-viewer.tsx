@@ -20,8 +20,11 @@ export type Picture = {
   name: string;
   /** The width at 100%, for a picture that does not state its own. */
   width?: number;
-  /** The width that it had where the person pressed it. It opens no smaller. */
+  /** The width that it had where the person pressed it. It opens larger. */
   pressed?: number;
+  /** It starts at its left side, as a flowchart that runs to the right does.
+   * Any other picture starts at its top. */
+  across?: boolean;
   /** The text of a diagram. Other pictures are images. */
   diagram?: { source: string; svg: string };
   /** The bytes of an image, if they are at hand. */
@@ -52,6 +55,18 @@ export function ownSize(
   return { width, height: width * ratio };
 }
 
+/**
+ * The width to give a vector image that states none, or a part of the room
+ * that it has. An engine shows such an image small, or not at all. Its own
+ * units are pixels, but a small icon has a few of them.
+ */
+export function drawnWidth(svg: string): number | undefined {
+  const root = /<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
+  if (/\swidth\s*=\s*["']\s*[\d.]+\s*[a-z]*\s*["']/i.test(root)) return;
+  const own = /\sviewBox\s*=\s*["']\s*\S+?[\s,]+\S+?[\s,]+([\d.]+)/.exec(root);
+  return own ? Math.max(300, Number(own[1])) : 800;
+}
+
 /** "fit" follows the window as it changes size. A number is a fixed scale. */
 export type Zoom = "fit" | number;
 
@@ -72,6 +87,24 @@ export const zoomRange = (fit: number) => ({
   min: Math.min(fit, 0.25),
   max: most,
 });
+
+/** The least scale at which the words of a diagram can be read. */
+const readable = 0.6;
+/** The least scale at which there is no need to make them larger. */
+const clear = 0.9;
+
+/** The scale that a picture opens at, from its scale where it was pressed. When
+ * the window cannot show all of it larger, it opens twice as large, up to its
+ * actual size, or else one step larger. A diagram has words. When they
+ * are clear with all of it in view, it opens so, and not with an end cut off
+ * for a small gain. When they are too small to read, it opens at its actual
+ * size. */
+export const openScale = (fit: number, pressed: number, words = false): Zoom =>
+  words && fit < readable
+    ? Math.max(pressed * zoomStep, 1)
+    : fit >= pressed * (words && fit >= clear ? 1 : zoomStep)
+      ? "fit"
+      : Math.max(pressed * zoomStep, Math.min(1, pressed * 2));
 
 export function zoomScale(zoom: Zoom, fit: number): number {
   const { min, max } = zoomRange(fit);
@@ -99,8 +132,25 @@ export const scrollFor = (
   scale: number,
 ) => place * scale + inset(stage, size * scale) - point;
 
-/** A point of the stage, from its left and top. */
+/** A point of the stage or of a picture, from its left and top. */
 type Point = { x: number; y: number };
+
+/** The middle of the box that a chart starts with: the one nearest to its top,
+ * or to its left side. A tree with branches of unequal size has it anywhere
+ * along that side. Other drawings have no boxes. */
+function firstBox(svg: string, across: boolean): Point | undefined {
+  const drawing = new DOMParser().parseFromString(svg, "image/svg+xml");
+  let first: Point | undefined;
+  for (const box of drawing.querySelectorAll(".nodes > .node")) {
+    const place = /^translate\(([-\d.]+)[,\s]+([-\d.]+)\)/.exec(
+      box.getAttribute("transform") ?? "",
+    );
+    if (!place) continue;
+    const [x, y] = [Number(place[1]), Number(place[2])];
+    if (!first || (across ? x < first.x : y < first.y)) first = { x, y };
+  }
+  return first;
+}
 
 export type PictureView = {
   picture: Picture | undefined;
@@ -137,9 +187,7 @@ export function usePictureView(picture: Picture | undefined): PictureView {
   const zoom =
     chosen && chosen.url === url
       ? chosen.zoom
-      : pressed > fit
-        ? pressed
-        : "fit";
+      : openScale(fit, pressed, !!picture?.diagram);
   const scale = zoomScale(zoom, fit);
 
   /** Changes the zoom about a point of the stage, or about its middle. */
@@ -271,11 +319,25 @@ export function PictureStage({
   }, []);
 
   useLayoutEffect(() => {
-    if (!held.current || !size) return;
-    const { place, point } = held.current;
-    held.current = undefined;
+    if (!size) return;
     const element = stage.current!;
     const { clientWidth, clientHeight } = element;
+    // A picture opens where it starts: at its first box, or else in the middle
+    // of that side.
+    const across = !!picture?.across;
+    const first =
+      !held.current && picture?.diagram
+        ? firstBox(picture.diagram.svg, across)
+        : undefined;
+    const { place, point } = held.current ?? {
+      place: across
+        ? { x: 0, y: first?.y ?? size.height / 2 }
+        : { x: first?.x ?? size.width / 2, y: 0 },
+      point: across
+        ? { x: 0, y: clientHeight / 2 }
+        : { x: clientWidth / 2, y: 0 },
+    };
+    held.current = undefined;
     element.scrollLeft = scrollFor(
       place.x,
       point.x,

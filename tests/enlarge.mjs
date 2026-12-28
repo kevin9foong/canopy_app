@@ -139,13 +139,17 @@ export async function enlarge(page, origin, capture) {
   await terminal.waitFor({ state: "attached" });
 
   // A diagram in a document opens from its button and from the drawing.
-  await show(["# Plan", "", "```mermaid", ...wide, "```", "", "The end"]);
+  const steps = [
+    "flowchart TD",
+    "  A[Collect] --> B[Check] --> C[Store] --> D[Report] --> E[Close]",
+  ];
+  await show(["# Plan", "", "```mermaid", ...steps, "```", "", "The end"]);
   const drawing = preview.locator(".md-diagram img");
   await drawing.waitFor();
   await preview.getByRole("button", { name: "Enlarge" }).click();
   await viewer.waitFor();
   await ready();
-  assert.equal(await viewer.locator("h2").innerText(), "flowchart diagram");
+  assert.equal(await viewer.locator("h2").innerText(), "Flowchart");
   assert.ok(await stage.evaluate((node) => node === document.activeElement));
   await fills();
   assert.ok((await box()).width > (await drawing.boundingBox()).width * 1.2);
@@ -172,31 +176,194 @@ export async function enlarge(page, origin, capture) {
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });
 
-  // A drawing that is higher than the window opens no smaller than it is in
-  // the document, at its top. The percentage then goes to the whole of it.
+  // A drawing that is higher than the window opens larger than it is in the
+  // document, at its top. The percentage then goes to the whole of it.
   await page.setViewportSize({ width: 640, height: 480 });
-  await show([
-    "# Steps",
-    "",
-    "```mermaid",
-    "flowchart TD",
-    "  A[Collect] --> B[Check] --> C[Store] --> D[Report] --> E[Close]",
-    "```",
-    "",
-    "The end",
-  ]);
+  await show(["# Steps", "", "```mermaid", ...steps, "```", "", "The end"]);
   await drawing.waitFor();
   const inDocument = (await drawing.boundingBox()).width;
   await drawing.click();
   await viewer.waitFor();
   await ready();
-  near((await box()).width, inDocument, 1, "width of the pressed drawing");
-  near((await box()).y, (await room()).y, 1, "top of the drawing");
+  const larger = await box();
+  assert.ok(
+    larger.width > inDocument * 1.2,
+    `${larger.width} from ${inDocument}`,
+  );
+  const around = await room();
+  near(larger.y, around.y, 1, "top of the drawing");
   await zoom.click();
   await fills();
   assert.ok((await box()).width < inDocument);
   await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+  // A wide one opens where it starts: a chart that runs down at the middle,
+  // and one that runs to the right at its left side.
+  const tree = ["flowchart TD", "  A[Start] --> B & C & D & E & F & G & H & I"];
+  for (const [chart, start] of [
+    [tree, 0.5],
+    [wide, 0],
+  ]) {
+    await show(["# Chart", "", "```mermaid", ...chart, "```", "", "The end"]);
+    await drawing.waitFor();
+    await drawing.click();
+    await viewer.waitFor();
+    await ready();
+    const hidden = (await box()).width - (await room()).width;
+    assert.ok(hidden > 100, `${hidden} px out of view`);
+    near((await scroll())[0], hidden * start, 8, `start of ${chart[0]}`);
+    await shut();
+    await page.keyboard.press("Escape");
+    await preview.waitFor({ state: "detached" });
+    await terminal.waitFor({ state: "attached" });
+  }
   await page.setViewportSize(size);
+
+  // Parts of unequal size put the first box away from the middle.
+  await show([
+    "# Chart",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "  A[Start here] --> B[Read the plan]",
+    ...Array.from(
+      { length: 28 },
+      (_, at) => `  C[Then] --> D${at}[Part ${at}]`,
+    ),
+    "```",
+    "",
+    "The end",
+  ]);
+  await drawing.waitFor();
+  await preview.getByRole("button", { name: "Enlarge" }).click();
+  await viewer.waitFor();
+  await ready();
+  const from = await page.evaluate(async () => {
+    const stage = document.querySelector(".picture-viewer .picture-stage");
+    const image = stage.querySelector("img");
+    // The box is where the first row of the drawing is not see-through first.
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = 40;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, image.width, image.height);
+    const { data } = context.getImageData(0, 30, image.width, 1);
+    const drawn = (x) => data[4 * x + 3] > 0;
+    let start = 0;
+    while (!drawn(start)) start++;
+    let end = start;
+    while (drawn(end)) end++;
+    const { scrollLeft, clientWidth, scrollWidth } = stage;
+    return {
+      box: [start, end],
+      seen: [scrollLeft, scrollLeft + clientWidth],
+      middle: scrollWidth / 2,
+      room: clientWidth,
+    };
+  });
+  assert.ok(
+    from.box[0] >= from.seen[0] && from.box[1] <= from.seen[1],
+    `the first box is at ${from.box}, and ${from.seen} is in view`,
+  );
+  assert.ok(
+    Math.abs(from.box[0] - from.middle) > from.room / 2,
+    "the first box is in the middle, which proves nothing",
+  );
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // All of a long chart in the window has words too small to read. It opens at
+  // its actual size, where it starts, on its own and from a document. The
+  // percentage goes to the whole of it.
+  const long = [
+    "flowchart LR",
+    ...Array.from(
+      { length: 18 },
+      (_, at) =>
+        `  N${at}[Step ${at} of the work] --> N${at + 1}[Step ${at + 1}]`,
+    ),
+  ];
+  const starts = async () => {
+    await ready();
+    assert.equal(await percent(), 100);
+    assert.equal(
+      await page
+        .locator(".picture-stage")
+        .last()
+        .evaluate((node) => node.scrollLeft),
+      0,
+    );
+    await zoom.click();
+    assert.ok((await percent()) < 60);
+  };
+  await show(long);
+  await alone.locator("img").waitFor();
+  await starts();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+  await show(["# Chart", "", "```mermaid", ...long, "```", "", "The end"]);
+  await drawing.click();
+  await viewer.waitFor();
+  await starts();
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // A chart that is whole in the document, at almost its actual size, is whole
+  // in the window too.
+  await show([
+    "# Chart",
+    "",
+    "```mermaid",
+    "flowchart TD",
+    "  A[Collect the input] --> B[Check each record of it]",
+    "  B --> C[Store the result] --> D[Write the report]",
+    "  D --> E[Send it to the owner] --> F[Close the job]",
+    "```",
+    "",
+    "The end",
+  ]);
+  await drawing.click();
+  await viewer.waitFor();
+  await ready();
+  await fills();
+  const whole = await percent();
+  assert.ok(whole >= 100 && whole < 125, `${whole}% shows all of it`);
+  await shut();
+  await page.keyboard.press("Escape");
+  await preview.waitFor({ state: "detached" });
+  await terminal.waitFor({ state: "attached" });
+
+  // A vector image that states no width, or a part of its room, has a size in
+  // the document and in the window.
+  await page.evaluate(() => {
+    for (const [name, width] of [
+      ["none", ""],
+      ["part", 'width="100%"'],
+    ])
+      window.canopyDesk.file(
+        `art/${name}.svg`,
+        `<svg xmlns="http://www.w3.org/2000/svg" ${width} viewBox="0 0 500 300"><rect width="500" height="300" fill="#d5573b"/></svg>`,
+      );
+  });
+  await show(["![No width](art/none.svg)", "", "![All of it](art/part.svg)"]);
+  for (const name of ["No width", "All of it"]) {
+    const image = preview.getByRole("img", { name });
+    await image.waitFor();
+    const { width, height } = await image.boundingBox();
+    assert.deepEqual([width, height], [500, 300], name);
+  }
+  await preview.getByRole("button", { name: "Enlarge No width" }).click();
+  await viewer.waitFor();
+  await ready();
+  await fills();
+  await shut();
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });

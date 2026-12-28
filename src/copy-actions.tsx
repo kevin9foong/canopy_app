@@ -78,7 +78,12 @@ export function PictureCopy({
     ]);
   if (!diagram)
     return (
-      <CopyButton label="Copy image" text={size ? url : ""} copy={copyImage} />
+      <CopyButton
+        label="Copy image"
+        whole
+        text={size ? url : ""}
+        copy={copyImage}
+      />
     );
   return (
     <CopyMenu

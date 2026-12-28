@@ -221,6 +221,21 @@ export async function preview(page, origin) {
     assert.doesNotMatch(html, /<(script|img|table|h\d)/);
     assert.equal(await copyFor("Notion"), copied);
 
+    // The copy key takes the whole text, and leaves the key to text that a
+    // person selected.
+    const copyKey = query.includes("mac") ? "Meta+c" : "Control+c";
+    const main = dialog.locator('.dialog-header [aria-keyshortcuts$="+C"]');
+    await page.evaluate(() => {
+      window.copied = undefined;
+      getSelection().selectAllChildren(document.querySelector(".md-code code"));
+    });
+    await page.keyboard.press(copyKey);
+    assert.equal(await clipboard(), undefined);
+    await page.evaluate(() => getSelection().empty());
+    await page.keyboard.press(copyKey);
+    await main.getByText("Copied").waitFor();
+    assert.equal(await clipboard(), copied);
+
     // A web link opens in the browser. A link to a file that Preview does
     // not show is plain text.
     assert.equal(await body.locator("a").count(), 1);

@@ -190,7 +190,7 @@ export async function files(page, origin, capture) {
       () => document.querySelector(".picture-stage img")?.naturalWidth === 320,
     );
     await page.evaluate(() => (window.copied = undefined));
-    await dialog.getByRole("button", { name: "Copy image" }).click();
+    await page.keyboard.press(modifier + "+c");
     await dialog.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(await page.evaluate(() => window.copied), "image/png 320x160");
     if (capture) await capture("files");

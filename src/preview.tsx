@@ -12,6 +12,7 @@ import {
   type ImageLoader,
 } from "./markdown";
 import {
+  diagramName,
   fenceDiagrams,
   isDiagram,
   outputLimit,
@@ -20,6 +21,7 @@ import {
 } from "./preview-text";
 import { imageLoader } from "./image-loader";
 import {
+  drawnWidth,
   Pictures,
   PictureStage,
   usePictureView,
@@ -50,13 +52,6 @@ export function fileText(data: ArrayBuffer): string {
         : "utf-8";
   return new TextDecoder(encoding).decode(data);
 }
-
-/** The width of a vector image that states none, which would show small. */
-const statedWidth = (path: string, data: ArrayBuffer) =>
-  imageType(path) === "image/svg+xml" &&
-  !/<svg\b[^>]*\swidth\s*=/.test(fileText(data))
-    ? 800
-    : undefined;
 
 // Terminal text shown as a document: headings, lists, tables and code blocks
 // with a Copy button each. An image or a diagram on its own needs no document
@@ -123,7 +118,10 @@ export function Preview({
         ? {
             url: image,
             name: fileName(file!.path),
-            width: statedWidth(file!.path, file!.data),
+            width:
+              imageType(file!.path) === "image/svg+xml"
+                ? drawnWidth(fileText(file!.data))
+                : undefined,
             data: file!.data,
           }
         : drawn.state === "drawn"
@@ -202,7 +200,9 @@ export function Preview({
             <small title={file?.path}>
               {file
                 ? fileName(file.path)
-                : (source as { origin: string }).origin}
+                : diagram
+                  ? diagramName(text)
+                  : (source as { origin: string }).origin}
             </small>
           </h2>
           <div>

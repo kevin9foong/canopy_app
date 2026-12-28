@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { isLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
+import { diagramName } from "./preview-text";
 import { Enlarge, type Picture } from "./picture-viewer";
 
 export type Drawn =
@@ -11,7 +12,6 @@ export type Drawn =
       url: string;
       svg: string;
       width: number;
-      kind: string;
       /** The part that was drawn, and the lines after it that were not. */
       source: string;
       rest: string;
@@ -23,12 +23,12 @@ let count = 0;
  * first use. */
 export async function drawMermaid(source: string) {
   const { default: mermaid } = await import("mermaid");
-  const { svg, width, diagramType } = await mermaid.render(
+  const { svg, width } = await mermaid.render(
     "canopy-diagram-" + ++count,
     source,
     { config: { theme: isLightPalette() ? "default" : "dark" } },
   );
-  return { svg, width, kind: diagramType.replace(/-v\d+$/, "") };
+  return { svg, width };
 }
 
 /** The address of a drawing as an image, in which nothing can run. */
@@ -98,12 +98,12 @@ export const diagramPicture = ({
   url,
   svg,
   width,
-  kind,
   source,
 }: Drawn & { state: "drawn" }): Picture => ({
   url,
-  name: `${kind} diagram`,
+  name: diagramName(source),
   width,
+  across: /^\s*(?:flowchart|graph)\s+LR\b/m.test(source),
   diagram: { source, svg },
 });
 

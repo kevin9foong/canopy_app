@@ -32,6 +32,7 @@ export interface MenuPosition {
 export type TabAction =
   | "new"
   | "reopen"
+  | "find"
   | "rename"
   | "close"
   | "others"
@@ -173,6 +174,21 @@ export function TabMenu({
         {shortcutLabel("group.reopen", platform, keys) && (
           <kbd>{shortcutLabel("group.reopen", platform, keys)}</kbd>
         )}
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Find a tab by name"
+        aria-keyshortcuts={ariaShortcut("tabs.focus", platform, keys)}
+        disabled={!others}
+        onClick={() => choose("find")}
+      >
+        Find a tab by name{" "}
+        <kbd>
+          {shortcutLabel("tabs.focus", platform, keys).replace(
+            "Ctrl+Shift+",
+            "Ctrl ⇧ ",
+          )}
+        </kbd>
       </button>
       <hr />
       {rename && (

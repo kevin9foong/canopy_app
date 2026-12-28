@@ -51,7 +51,7 @@
    cover no name. The list gives the keyboard to the tab, and a screen reader
    says that one. */
 .workspace::after {
-  content: "Find: " var(--typed) / "";
+  content: var(--typed) / "";
   grid-area: panes;
   place-self: start;
   z-index: 12;
@@ -68,6 +68,10 @@
   color: var(--muted);
   font-size: 12px;
   pointer-events: none;
+}
+/* No tab has the letters, so the list has the keyboard and marks none. */
+:is(.workspace nav, .tab-strip [role="tablist"]):focus {
+  outline: none;
 }
 .workspace nav {
   grid-area: nav;

@@ -119,13 +119,8 @@ export async function tabNames(page, origin) {
   assert.equal(await at(), "claude· atlas");
   await press("c");
   assert.equal(await at(), "claude· beacon");
-  // Letters that fit nothing stay where they are.
-  await pause();
-  await type("xyz");
-  assert.equal(await at(), "claude· beacon");
-  // After letters only Enter opens. A space is one of the letters after a
-  // pause too, when it fits no name, and after an arrow key, so no text goes
-  // to the program in a tab. The letters show beside the list.
+  // With letters that no tab has, the list says so and lights no tab, and Enter
+  // opens none. Backspace takes one letter, so a slip can be put right.
   const typed = () =>
     page.evaluate(() =>
       [1, 2, 3, 4, 5, 6].map((id) => window.canopyDesk.typed(id)).join("|"),
@@ -136,18 +131,76 @@ export async function tabNames(page, origin) {
         getComputedStyle(
           document.querySelector(".workspace"),
           "::after",
-        ).content.match(/^"Find: (.*?)"/)?.[1],
+        ).content.match(/^"(.*?)" \//)?.[1],
     );
   const quiet = await typed();
+  const lit = page.locator(
+    ":is(nav, [role=tablist]) :is([data-tab], [role=tab], button):focus",
+  );
+  const noTab = async (text) => {
+    assert.equal(await shown(), `No tab has “${text}”`);
+    assert.equal(await lit.count(), 0);
+    // A screen reader hears it with the list, which has the keyboard.
+    assert.equal(
+      await page.evaluate(() =>
+        document.activeElement.getAttribute("aria-description"),
+      ),
+      `No tab has “${text}”`,
+    );
+    assert.equal(
+      await page.evaluate(
+        () => getComputedStyle(document.activeElement).outlineStyle,
+      ),
+      "none",
+    );
+    await press("Enter");
+    assert.equal(await shown(), `No tab has “${text}”`);
+    assert.equal(await lit.count(), 0);
+  };
+  const opened = () =>
+    page.evaluate(() => window.canopyDesk.state().groups.length);
+  const count = await opened();
+  await pause();
+  await type("trk");
+  await noTab("trk");
+  await type("s run");
+  await noTab("trks run");
+  for (let i = 0; i < 6; i++) await press("Backspace");
+  assert.equal(await shown(), "Find: tr");
+  assert.equal(await at(), "triage flaky test");
+  await type("i");
+  assert.equal(await at(), "triage flaky test");
+  // The last letter goes too, and the tab stays lit.
+  for (let i = 0; i < 3; i++) await press("Backspace");
+  assert.equal(await shown(), undefined);
+  assert.equal(await at(), "triage flaky test");
+  // An arrow goes on from the tab that was lit last, and a new name starts
+  // after a pause.
+  await type("zz");
+  await noTab("zz");
+  await press("ArrowLeft");
+  assert.equal(await at(), "npm run dev· beacon");
+  assert.equal(await shown(), undefined);
+  await type("zz");
+  await pause();
+  await type("claude b");
+  assert.equal(await at(), "claude· beacon");
+  await press("Backspace");
+  assert.equal(await at(), "claude· beacon");
+  assert.equal(await typed(), quiet);
+  assert.equal(await opened(), count);
+  // After letters only Enter opens. A space is one of the letters after a
+  // pause too, when it fits no name, and after an arrow key, so no text goes
+  // to the program in a tab. The letters show beside the list.
   await pause();
   await type("npm");
   await pause();
   await type(" run dev");
   assert.match(await at(), /^npm run dev/);
-  assert.equal(await shown(), "npm run dev");
+  assert.equal(await shown(), "Find: npm run dev");
   await pause();
   await type("npm-run dev");
-  assert.match(await at(), /^npm run dev/);
+  await noTab("npm-run dev");
   await press("ArrowRight");
   assert.equal(await shown(), undefined);
   await type(" run");
@@ -166,8 +219,7 @@ export async function tabNames(page, origin) {
   await press("Space");
   await focused(3);
 
-  // The same letters go through the sidebar, with its folders and its last
-  // button. Its headings tell the projects apart, so a tab in a project shows
+  // The same letters go through the sidebar. Its headings tell the projects apart, so a tab in a project shows
   // its name alone, and two in Scratch show what differs.
   await press("Meta+b");
   await nav.waitFor();
@@ -190,14 +242,35 @@ export async function tabNames(page, origin) {
     await nav.locator('[data-tab="3"]').innerText(),
     "claude\n· beacon",
   );
+  // A folder opens a new tab, so letters go past it to a tab: to one that has
+  // them in its name, or else to the first one under that folder or project.
+  // The arrow keys and End go to a folder and to the last button.
+  const all = await opened();
   await press("Meta+Shift+s");
-  await type("new p");
-  assert.equal(await at(), "New project…");
-  await pause();
   await type("atlas");
-  assert.equal(await at(), "atlas");
+  assert.equal(await at(), "claude· atlas");
+  await pause();
+  await desk("title", 7, "psql", "/code/beacon");
+  await desk("title", 3, "claude", "/code/preview");
+  await desk("title", 4, "npm run dev");
+  await nav.locator('[data-tab="7"]', { hasText: "psql" }).waitFor();
+  await type("new p");
+  await noTab("new p");
+  await pause();
+  await type("beacon");
+  assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
+  await press("End");
+  assert.equal(await at(), "New project…");
+  await press("ArrowUp");
+  assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
+  await press("ArrowUp");
+  assert.equal(await at(), "beacon");
   await press("Escape");
   await focused(7);
+  assert.equal(await opened(), all);
+  await desk("title", 7, "claude", "/code/beacon");
+  await desk("title", 3, "claude", "/code/beacon");
+  await nav.locator('[data-tab="3"]', { hasText: "beacon" }).waitFor();
 
   // Two folders of one name in a project show the folder around each of them,
   // and a long name gives way before it.
@@ -215,6 +288,34 @@ export async function tabNames(page, origin) {
   assert.equal(await cut(nav.locator(".open-folder .tab-label")), 2);
   assert.ok(await nav.evaluate((n) => n.scrollWidth <= n.clientWidth));
 
+  // In a small window two tabs of one name keep it, and the end of each folder,
+  // which is the part that differs. The tab in view has less room.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await desk("title", 1, "claude", "/trees/export-streaming-service-csv");
+  await desk("title", 3, "claude", "/trees/export-streaming-service-json");
+  await nav.locator('[data-tab="3"]').click();
+  await focused(3);
+  const twins = nav.locator('[data-tab="1"], [data-tab="3"]');
+  await twins.filter({ hasText: "service-csv" }).waitFor();
+  assert.equal(await cut(twins.locator(".tab-label")), 0);
+  assert.equal(await cut(twins.locator(".tab-place")), 2);
+  assert.deepEqual(
+    await twins.locator(".tab-place").evaluateAll((all) =>
+      all.map((place) => {
+        const [box, text] = [place, place.firstChild].map((node) =>
+          node.getBoundingClientRect(),
+        );
+        return box.width > 30 && text.right <= box.right + 1;
+      }),
+    ),
+    [true, true],
+  );
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await desk("title", 1, "claude", "/code/atlas");
+  await desk("title", 3, "claude", "/code/beacon");
+  await nav.locator('[data-tab="7"]').click();
+  await focused(7);
+
   // A menu takes the letters too, and Home and End.
   const menu = page.getByRole("menu");
   const item = () => page.evaluate(() => document.activeElement.innerText);
@@ -227,6 +328,18 @@ export async function tabNames(page, origin) {
   await type("prev");
   assert.match(await item(), /^Preview output/);
   await press("Escape");
+  await focused(7);
+  await nav.locator('[data-tab="7"]').click({ button: "right" });
+  // It names the way to find a tab, which gives the list the keyboard.
+  await type("find");
+  assert.match(await item(), /^Find a tab by name\s+⇧⌘S$/);
+  await press("Enter");
+  await menu.waitFor({ state: "detached" });
+  assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
+  await type("psql");
+  await press("Enter");
+  await focused(6);
+  await nav.locator('[data-tab="7"]').click();
   await focused(7);
   await nav.locator('[data-tab="7"]').click({ button: "right" });
   await type("atlas");

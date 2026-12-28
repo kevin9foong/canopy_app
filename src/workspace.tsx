@@ -1086,6 +1086,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (index < 0 || switching) return focus();
     if (action === "new") return void change();
     if (action === "reopen") return void apply({ kind: "reopen" });
+    if (action === "find") return command("tabs.focus")?.();
     if (action === "rename") return renameGroup(groups[index]);
     if (typeof action === "object")
       return void apply({

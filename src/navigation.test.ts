@@ -16,6 +16,8 @@ test("one letter goes on to the next name, and more letters stay", () => {
   expect(findName(names, "c", 0)).toBe(3);
   expect(findName(names, "cc", 3)).toBe(0);
   expect(findName(names, "cl", 0)).toBe(0);
+  // A letter that is left when the others are taken back stays too.
+  expect(findName(names, "c", 0, true)).toBe(0);
   // Nothing has the keyboard yet.
   expect(findName(names, "c", -1)).toBe(0);
 });

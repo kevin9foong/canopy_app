@@ -137,9 +137,10 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* What differs keeps its room, and a long name gives way before it. */
+/* What differs keeps its room, and a long name gives way before it until only
+   its first letters are left. */
 .tab-place {
-  flex: none;
+  flex: 0 1 auto;
   max-width: 60%;
   /* It is part of the name, so it is closer to it than a sign is. */
   margin: 0 auto 0 -3px;
@@ -150,7 +151,7 @@
   font-size: 12px;
 }
 :is(.tab-strip, .workspace nav) .tab-label:has(+ .tab-place) {
-  flex: 0 1 auto;
+  flex: 0 1000 auto;
 }
 [data-ended] .tab-label {
   text-decoration: line-through;

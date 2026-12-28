@@ -39,12 +39,23 @@ export function TabBell() {
 }
 
 /** A name in the strip or in the sidebar, and in quiet text the place that
- * tells it from another of the same name. */
+ * tells it from another of the same name. In a narrow row the name keeps its
+ * first letters and the place its last ones: folders of one kind, such as the
+ * worktrees of a repository, differ at the end. */
 export function TabName({ name, place }: { name: string; place?: string }) {
   return (
     <>
-      <span className="tab-label">{name}</span>
-      {place && <small className="tab-place">· {place}</small>}
+      <span
+        className="tab-label"
+        style={place ? { minWidth: Math.min(name.length, 6) + "ch" } : {}}
+      >
+        {name}
+      </span>
+      {place && (
+        <small className="tab-place" dir="rtl">
+          <bdi dir="ltr">· {place}</bdi>
+        </small>
+      )}
     </>
   );
 }

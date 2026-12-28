@@ -48,6 +48,23 @@ pub struct CardV1 {
     pub draft: DraftV1,
 }
 
+/// A task as the page shows it. Another window can have changed it since.
+#[derive(Deserialize, TS, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct KeyV1 {
+    pub id: u32,
+    pub revision: u32,
+}
+
+impl From<KeyV1> for Key {
+    fn from(KeyV1 { id, revision }: KeyV1) -> Self {
+        Self {
+            task: id.into(),
+            revision: revision.into(),
+        }
+    }
+}
+
 #[derive(Deserialize, TS, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum BoardActionV1 {
@@ -59,6 +76,13 @@ pub enum BoardActionV1 {
     },
     Remove {
         id: u32,
+    },
+    /// Let two tasks change places in their chain. A task that starts after
+    /// one of them then starts after the other one. The same again takes it
+    /// back.
+    Swap {
+        task: KeyV1,
+        with: KeyV1,
     },
 }
 
@@ -217,6 +241,10 @@ fn loops(store: &Store, task: Id, sources: BTreeSet<Id>) -> Result<bool> {
 }
 
 pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
+    // Without a queue, nothing has started.
+    if let BoardActionV1::Swap { task, with } = action {
+        return swap(store, task, with, |_| false);
+    }
     if let BoardActionV1::Remove { id } = action {
         store.remove(id.into())?;
         return cards(store);
@@ -268,6 +296,17 @@ pub fn apply(store: &mut Store, action: BoardActionV1) -> Result<Vec<CardV1>> {
     cards(store)
 }
 
+/// Let two tasks change places, unless one that this changes has `started`.
+pub fn swap(
+    store: &mut Store,
+    task: KeyV1,
+    with: KeyV1,
+    started: impl Fn(Id) -> bool,
+) -> Result<Vec<CardV1>> {
+    store.swap(task.into(), with.into(), started)?;
+    cards(store)
+}
+
 fn cards(store: &Store) -> Result<Vec<CardV1>> {
     let tasks = store.board_tasks()?;
     let here: BTreeSet<_> = tasks.iter().map(|(key, _)| key.task).collect();
@@ -292,6 +331,7 @@ fn board_bindings_match() {
         ImageV1::decl(),
         DraftV1::decl(),
         CardV1::decl(),
+        KeyV1::decl(),
         BoardActionV1::decl(),
         SuggestionV1::decl(),
         SuggestionsV1::decl(),
@@ -371,5 +411,90 @@ fn tasks_cannot_wait_for_each_other_and_a_removed_one_leaves() -> Result<()> {
     let left = apply(&mut db, BoardActionV1::Remove { id: 1 })?;
     assert_eq!(left.len(), 1);
     assert!(left[0].draft.dependencies.is_empty());
+    Ok(())
+}
+
+/// What each task waits for, by name.
+#[cfg(test)]
+fn order(cards: &[CardV1]) -> Vec<String> {
+    let title = |id: &u32| &cards.iter().find(|c| c.id == *id).unwrap().draft.title[..];
+    let line = |card: &CardV1| {
+        let mut names: Vec<_> = card.draft.dependencies.iter().map(title).collect();
+        names.sort();
+        names.insert(0, &card.draft.title);
+        names.join(" < ")
+    };
+    cards.iter().map(line).collect()
+}
+
+#[test]
+fn two_tasks_change_places_and_the_same_again_takes_it_back() -> Result<()> {
+    // A spreads out to B and C, which join at D. E is last, and waits for A by
+    // itself too.
+    let mut db = Store::open(":memory:")?;
+    for (name, before) in [
+        ("A", vec![]),
+        ("B", vec![1]),
+        ("C", vec![1]),
+        ("D", vec![2, 3]),
+        ("E", vec![4, 1]),
+    ] {
+        let mut task = Task::new(name, name);
+        task.dependencies = before;
+        db.create(task)?;
+    }
+    let was = order(&cards(&db)?);
+    let swap = |db: &mut Store, one: u32, other: u32| {
+        let now = cards(db).unwrap();
+        let key = |id: u32| KeyV1 {
+            id,
+            revision: now.iter().find(|c| c.id == id).unwrap().revision,
+        };
+        let (task, with) = (key(one), key(other));
+        apply(db, BoardActionV1::Swap { task, with })
+    };
+    let cases: [(u32, u32, &[&str]); 4] = [
+        // At the place where the chain spreads out.
+        (2, 1, &["A < B", "B", "C < B", "D < A < C", "E < B < D"]),
+        // At the place where it joins.
+        (2, 4, &["A", "B < C < D", "C < A", "D < A", "E < A < B"]),
+        // At the last place.
+        (5, 4, &["A", "B < A", "C < A", "D < A < E", "E < B < C"]),
+        // One that both of them follow stays as it is.
+        (4, 1, &["A < B < C", "B < D", "C < D", "D", "E < A < D"]),
+    ];
+    for (one, other, expected) in cases {
+        assert_eq!(order(&swap(&mut db, one, other)?), expected);
+        assert_eq!(order(&swap(&mut db, one, other)?), was);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_swap_changes_every_task_or_none() -> Result<()> {
+    let mut db = Store::open(":memory:")?;
+    for (name, before) in [("A", vec![]), ("B", vec![1]), ("C", vec![2])] {
+        let mut task = Task::new(name, name);
+        task.dependencies = before;
+        db.create(task)?;
+    }
+    let was = order(&cards(&db)?);
+    let key = |id, revision| KeyV1 { id, revision };
+    // C is the last of the three that change.
+    let refused = swap(&mut db, key(1, 1), key(2, 1), |id| id == 3).unwrap_err();
+    assert_eq!(refused.to_string(), "“C” has started");
+    // Another window saved B.
+    let refused = swap(&mut db, key(1, 1), key(2, 9), |_| false).unwrap_err();
+    assert_eq!(refused.to_string(), "These tasks changed in another window. Look at them and try again");
+    // A task of an earlier version names the result that it uses.
+    let mut task = Task::new("D", "Read {{x}}");
+    task.dependencies = vec![3];
+    let (source, output) = (3, "output".into());
+    task.inputs.insert("x".into(), Input { source, output });
+    db.create(task)?;
+    assert!(swap(&mut db, key(2, 1), key(3, 1), |_| false).is_err());
+    let now = cards(&db)?;
+    assert_eq!(order(&now)[..3], was);
+    assert!(now.iter().all(|card| card.revision == 1));
     Ok(())
 }

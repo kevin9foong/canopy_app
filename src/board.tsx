@@ -12,6 +12,7 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  neighbour,
   phaseWord,
   steps,
   toRun,
@@ -25,7 +26,7 @@ import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
 import { SideEdge, taskSide, useSide } from "./side-edge";
 import { TaskPanel } from "./task-panel";
-import { currentPlatform } from "./commands";
+import { currentPlatform, pressed } from "./commands";
 import "./board.css";
 
 type BoardProps = Pick<
@@ -227,6 +228,21 @@ function RemoveButton({
   );
 }
 
+/** The key that takes back what a person changed. The platform is not set yet
+ * when this file loads. */
+const undoKey = () =>
+  currentPlatform() === "mac"
+    ? { chord: "Cmd+Z", aria: "Meta+Z", label: "⌘Z" }
+    : { chord: "Ctrl+Z", aria: "Control+Z", label: "Ctrl+Z" };
+
+/** A task that changed places with the one before or after it. */
+type Moved = {
+  id: number;
+  way: "earlier" | "later";
+  other: number;
+  project: string;
+};
+
 export function Board({
   managed,
   control,
@@ -264,6 +280,9 @@ export function Board({
   const side = useSide(taskSide);
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
+  /** The last one is the first to go back. They stay until a run starts. */
+  const [moved, setMoved] = useState<Moved[]>([]);
+  const moving = useRef(false);
   const position = useRef(0);
 
   // The names of the projects, and of the tasks whose project has gone.
@@ -491,17 +510,22 @@ export function Board({
     [edit],
   );
 
-  async function act(work: () => Promise<unknown> | undefined) {
+  async function act(
+    work: () => Promise<unknown> | undefined,
+    failure?: string,
+  ) {
     setWarning("");
     try {
       await work();
       await refresh();
     } catch (reason) {
-      setWarning(String(reason));
+      setWarning([failure, reason].filter(Boolean).join(". "));
     }
   }
-  const run = (ids: number[], at?: number) =>
-    act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  function run(ids: number[], at?: number) {
+    setMoved([]);
+    return act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  }
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
   const joins = (after: number[]) =>
     after.some((id) =>
@@ -586,6 +610,68 @@ export function Board({
       setSelected(undefined);
     });
   }
+  /** The two change places. The same again takes it back. */
+  async function swap(id: number, other: number) {
+    if (moving.current) return false;
+    moving.current = true;
+    const key = (id: number) => ({
+      id,
+      revision: all.get(id)!.card.revision,
+    });
+    const button = document.activeElement;
+    let done = false;
+    await act(async () => {
+      try {
+        const next = await request({
+          kind: "swap",
+          task: key(id),
+          with: key(other),
+        });
+        flushSync(() => setCards(next));
+        done = true;
+      } catch (reason) {
+        // What the person sees next is what the other window saved.
+        await request({ kind: "list" }).then(setCards, () => {});
+        throw reason;
+      }
+    }, "Could not move the task");
+    moving.current = false;
+    const node = dialog.current!;
+    const card = node.querySelector<HTMLElement>(
+      `[data-task="${id}"] .step-card`,
+    );
+    card?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // At the end of its chain, the button goes. The next press of the key must
+    // not move the task back.
+    if (!button?.isConnected)
+      (selected === id
+        ? node.querySelector<HTMLElement>(".side h2")
+        : card
+      )?.focus();
+    return done;
+  }
+  async function moveTask(id: number, way: Moved["way"], other: number) {
+    if (await swap(id, other))
+      setMoved((list) => [...list, { id, way, other, project }]);
+  }
+  async function undo(entry: Moved) {
+    if (held()) return;
+    if (await swap(entry.id, entry.other))
+      setMoved((list) => list.filter((one) => one !== entry));
+  }
+  const moveButton = (id: number, way: Moved["way"]) => {
+    const other = neighbour(id, way, all)?.card;
+    return (
+      other && (
+        <button
+          title={`Change places with “${other.draft.title}”`}
+          onClick={() => void moveTask(id, way, other.id)}
+        >
+          Move {way}
+        </button>
+      )
+    );
+  };
   function removeAll(ids: number[]) {
     if (held()) return;
     const gone = new Set(ids);
@@ -621,6 +707,15 @@ export function Board({
     />
   );
   const backup = backups[0];
+  // The other one can go back past the task, unless something changed since.
+  const last = moved.filter((entry) => entry.project === project).at(-1);
+  const offered =
+    last &&
+    all.has(last.id) &&
+    all.has(last.other) &&
+    neighbour(last.other, last.way, all)?.card.id === last.id
+      ? last
+      : undefined;
   return (
     <dialog
       ref={dialog}
@@ -639,6 +734,11 @@ export function Board({
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||
           event.target instanceof HTMLSelectElement;
+        if (offered && !typing && pressed(undoKey().chord, event.nativeEvent)) {
+          event.preventDefault();
+          void undo(offered);
+          return;
+        }
         if (
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
@@ -893,6 +993,8 @@ export function Board({
                       Run again
                     </button>
                   )}
+                  {moveButton(step.card.id, "earlier")}
+                  {moveButton(step.card.id, "later")}
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}
@@ -901,6 +1003,22 @@ export function Board({
             />
           )
         )}
+        <div className="board-undo" role="status">
+          {offered && (
+            <p>
+              <span dir="auto">
+                Moved “{all.get(offered.id)!.card.draft.title}” {offered.way}
+              </span>
+              <button
+                title={`Undo (${undoKey().label})`}
+                aria-keyshortcuts={undoKey().aria}
+                onClick={() => void undo(offered)}
+              >
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
       </div>
     </dialog>
   );

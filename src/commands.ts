@@ -341,7 +341,7 @@ const keypad: Record<string, readonly string[]> = {
   NumpadSubtract: ["-"],
 };
 
-function pressed(chord: string, event: KeyEvent) {
+export function pressed(chord: string, event: KeyEvent) {
   const parts = chord.split("+");
   const key = parts.pop()!;
   if (

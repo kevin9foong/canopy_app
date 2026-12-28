@@ -61,6 +61,7 @@ export type CardV1 = {
   revision: number;
   draft: DraftV1;
 };
+export type KeyV1 = { id: number; revision: number };
 export type BoardActionV1 =
   | { kind: "list" }
   | {
@@ -69,7 +70,8 @@ export type BoardActionV1 =
       revision: number | null;
       draft: DraftV1;
     }
-  | { kind: "remove"; id: number };
+  | { kind: "remove"; id: number }
+  | { kind: "swap"; task: KeyV1; with: KeyV1 };
 export type QueueActionV1 =
   | { kind: "run"; ids: Array<number>; at: string | null }
   | { kind: "stop"; ids: Array<number> };

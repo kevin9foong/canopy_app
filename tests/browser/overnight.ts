@@ -9,6 +9,8 @@ export type Agents = {
   finish(id: number, status: string, text: string): void;
   /** The tasks that are saved. */
   tasks(): number[];
+  /** Another window saves this task as it is. */
+  touch(id: number): void;
   /** Hold each save until it is let go. */
   save?: Promise<void>;
   /** What the folder picker answers next. */
@@ -90,6 +92,11 @@ export function overnight(client: Client): SessionManager {
   const agents: Agents = {
     tasks: () => cards.map((card) => card.id),
     picks: [],
+    touch(id) {
+      cards = cards.map((c) =>
+        c.id === id ? { ...c, revision: c.revision + 1 } : c,
+      );
+    },
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
       const blob = images.get(path)!;
@@ -129,6 +136,30 @@ export function overnight(client: Client): SessionManager {
             );
             return { ...card, draft: { ...card.draft, dependencies } };
           });
+      if (action.kind === "swap") {
+        const { task, with: other } = action;
+        await agents.save;
+        for (const { id, revision } of [task, other])
+          if (cards.find((c) => c.id === id)?.revision !== revision)
+            throw Error(
+              "These tasks changed in another window. Look at them and try again",
+            );
+        const swapped = (id: number) =>
+          id === task.id ? other.id : id === other.id ? task.id : id;
+        const old = new Map(cards.map((c) => [c.id, c.draft.dependencies]));
+        cards = cards.map((card) => {
+          const dependencies = old.get(swapped(card.id))!.map(swapped);
+          const was = new Set(old.get(card.id));
+          return dependencies.length === was.size &&
+            dependencies.every((id) => was.has(id))
+            ? card
+            : {
+                ...card,
+                revision: card.revision + 1,
+                draft: { ...card.draft, dependencies },
+              };
+        });
+      }
       if (action.kind === "save") {
         await agents.save;
         const { id, draft } = action;

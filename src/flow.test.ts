@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  flows,
+  followers,
+  neighbour,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -119,4 +127,52 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+});
+
+test("a task changes places only with the one task before or after it", () => {
+  const near = (cards: CardV1[], activity: ActivityV1[] = []) => {
+    const all = steps(cards, activity, new Set(), 0);
+    return cards.map(({ id }) => [
+      neighbour(id, "earlier", all)?.card.id,
+      neighbour(id, "later", all)?.card.id,
+    ]);
+  };
+  const none = [undefined, undefined];
+  const line = [card(1), card(2, [1]), card(3, [2])];
+  expect(near(line)).toEqual([
+    [undefined, 2],
+    [1, 3],
+    [2, undefined],
+  ]);
+  // It spreads out after the first one and joins at the last one.
+  const wide = [card(1), card(2, [1]), card(3, [1]), card(4, [2, 3])];
+  expect(near(wide)).toEqual([none, [1, 4], [1, 4], none]);
+  // The last one waits for the first one too, and that adds nothing.
+  const twice = [card(1), card(2, [1]), card(3, [1, 2])];
+  expect(near(twice)).toEqual(near(line));
+
+  // A result counts only for the task as it was.
+  expect(near(line, [did(1, "done")])).toEqual([
+    none,
+    [undefined, 3],
+    [2, undefined],
+  ]);
+  expect(near(line, [did(1, "running"), did(2, "queued")])[1][0]).toBe(
+    undefined,
+  );
+  expect(near(line, [did(2, "failed")])).toEqual([none, none, none]);
+  // One that nobody runs would hold up the other one.
+  const at = (...times: string[]) =>
+    near(
+      line,
+      times.map((time, n) => did(n + 1, "queued", time)),
+    );
+  expect(at("9", "9", "9")).toEqual(near(line));
+  expect(at("9", "9")).toEqual([[undefined, 2], [1, undefined], none]);
+  expect(at("9", "8")[0][1]).toBe(undefined);
+
+  const [one, two] = line;
+  const inputs = [{ name: "x", source: 1, output: "output" }];
+  const uses = { ...two, draft: { ...two.draft, inputs } };
+  expect(near([one, uses])).toEqual([none, none]);
 });

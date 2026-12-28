@@ -490,7 +490,13 @@ impl Runner {
         if let crate::board::BoardActionV1::Remove { id } = action {
             self.idle(id.into())?;
         }
-        let cards = crate::board::apply(&mut store, action)?;
+        let cards = if let crate::board::BoardActionV1::Swap { task, with } = action {
+            // No task may start while its place changes.
+            let work = self.work.0.lock().unwrap();
+            crate::board::swap(&mut store, task, with, |id| work.live.contains_key(&id))?
+        } else {
+            crate::board::apply(&mut store, action)?
+        };
         self.wake(path);
         Ok(cards)
     }
@@ -998,6 +1004,42 @@ fn a_start_time_holds_a_task_until_it_is_stopped_or_due() -> Result<()> {
     assert_eq!(page.settle()?, states(&[(2, "done")]));
     page.run(&[later], Some(now() + 1))?;
     assert_eq!(page.settle()?, states(&[(1, "done"), (2, "done")]));
+    Ok(())
+}
+
+#[test]
+fn tasks_in_the_queue_run_in_their_new_order() -> Result<()> {
+    let page = Page::new("swap")?;
+    let swap = |one: Id, other: Id| {
+        page.board(serde_json::from_value(serde_json::json!({
+            "kind": "swap",
+            "task": { "id": one, "revision": 1 },
+            "with": { "id": other, "revision": 1 },
+        }))?)
+    };
+    let slow = if cfg!(windows) {
+        "echo a>>trace & ping -n 4 127.0.0.1 >nul"
+    } else {
+        "echo a>>trace; sleep 3"
+    };
+    let a = page.add(slow, &[])?;
+    let b = page.add("echo b>>trace", &[a])?;
+    let c = page.add("echo c>>trace", &[b])?;
+    page.run(&[a, b, c], None)?;
+    // The first one is in use from here on, also before its command starts.
+    for _ in 0..100 {
+        if page.runner.work.0.lock().unwrap().live.contains_key(&a) {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(swap(b, a).unwrap_err().to_string().ends_with("has started"));
+    swap(c, b)?;
+    let done = states(&[(1, "done"), (2, "done"), (3, "done")]);
+    assert_eq!(page.settle()?, done);
+    let trace = std::fs::read_to_string(page.dir.join("trace"))?;
+    let trace: Vec<_> = trace.lines().map(str::trim).collect();
+    assert_eq!(trace, ["a", "c", "b"]);
     Ok(())
 }
 

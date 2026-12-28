@@ -297,6 +297,10 @@
   padding: 24px;
   overscroll-behavior: contain;
 }
+/* The last chain can scroll clear of the offer to undo. */
+.board-main:has(.board-undo p) .board-body {
+  padding-bottom: 76px;
+}
 .board-main .board-warning {
   margin-bottom: 16px;
 }
@@ -524,6 +528,34 @@
   .step-add {
     opacity: 1;
   }
+}
+
+/* What a person can undo is over the tasks, so that nothing moves. */
+.board-undo {
+  position: absolute;
+  z-index: 1;
+  bottom: 16px;
+  left: 24px;
+  max-width: min(480px, calc(100% - 48px));
+}
+.board-undo p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 7px 7px 13px;
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  background: var(--box);
+  box-shadow: 0 8px 24px #0006;
+}
+.board-undo span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-undo button {
+  flex: none;
 }
 
 /* One panel, to read a task or to write one */

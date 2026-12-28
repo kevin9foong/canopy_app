@@ -226,6 +226,47 @@ export function toRun(id: number, all: Map<number, Step>): number[] {
   return [...found].reverse();
 }
 
+/** The task that this one can change places with: the only one right before it,
+ * or right after it. Nothing that this changes may have started, and both are in
+ * the queue for the same time or not in it. */
+export function neighbour(
+  id: number,
+  way: "earlier" | "later",
+  all: Map<number, Step>,
+): Step | undefined {
+  const cards = [...all.values()].map((step) => step.card);
+  /** The tasks right before one, without those that are further back too. */
+  function near({ draft }: CardV1) {
+    const list = before(draft).filter((id) => all.has(id));
+    if (list.length < 2) return list;
+    return list.filter((one) => {
+      const later = followers(one, cards);
+      return !list.some((other) => later.has(other));
+    });
+  }
+  const step = all.get(id)!;
+  const found =
+    way === "earlier"
+      ? near(step.card)
+      : cards.filter((card) => near(card).includes(id)).map((card) => card.id);
+  const other = found.length === 1 ? all.get(found[0])! : undefined;
+  const time = (step?: Step) =>
+    step?.phase === "next" ? step.activity?.started : undefined;
+  if (!other || time(step) !== time(other)) return;
+  const pair = [id, other.card.id];
+  const waits = ({ card }: Step) =>
+    before(card.draft).some((source) => pair.includes(source));
+  return [step, other, ...[...all.values()].filter(waits)].every(
+    ({ phase, card: { draft } }) =>
+      (phase === "idle" || phase === "next") &&
+      // A task of an earlier version can use the result of one by its name.
+      !draft.inputs.length &&
+      before(draft).length === draft.dependencies.length,
+  )
+    ? other
+    : undefined;
+}
+
 /** All tasks that wait for this one, near or far. */
 export function followers(id: number, cards: CardV1[]): Set<number> {
   const found = new Set<number>([id]);

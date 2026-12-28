@@ -124,6 +124,7 @@ export function searchHighlights(
   return {
     navigate,
     clear,
+    uncover,
     /** Call before a new size, and the result after it. */
     hold() {
       const selectMatch = holdMatch(term, field.value);

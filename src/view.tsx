@@ -149,7 +149,7 @@ export function App({
   // Moves to the next match, which is newer (1), or to the previous one
   // (-1), or closes the bar.
   const findControl = useRef<
-    ((step: 1 | -1 | "open" | "close" | "stop") => void) | null
+    ((step: 1 | -1 | "open" | "uncover" | "close" | "stop") => void) | null
   >(null);
   const [result, setResult] = useState("");
   const inView = useRef(shown);
@@ -171,6 +171,8 @@ export function App({
       findControl.current?.("open");
     }
   }, [finding, focused, switching]);
+  // The count makes the bar wider, and it can then cover the match.
+  useLayoutEffect(() => findControl.current?.("uncover"), [result]);
   // Find marks its matches in the text, which a drawing covers.
   useLayoutEffect(() => hideDrawings.current?.(finding), [finding]);
   const [status, setStatus] = useState("Connecting…");
@@ -629,6 +631,7 @@ export function App({
     const search = () => navigate(0);
     findControl.current = (step) => {
       if (step === "stop") return highlights.clear();
+      if (step === "uncover") return highlights.uncover();
       // The last word is searched again: from its match, if that is still
       // selected, or else from the newest one.
       if (step === "open") {

@@ -767,8 +767,33 @@ export async function find(page, origin, capture = async () => {}) {
           assert.equal(await place(), side, `${word} at ${width}`);
         }
         await press("Escape");
+        // The count makes the bar wider. Look at once when it shows, because
+        // the next drawing of the terminal can come later.
+        await page.evaluate(() => {
+          const bar = document.querySelector('[data-pane="1"] .terminal-find');
+          window.placed = new Promise((done) => {
+            const watch = new MutationObserver(() => {
+              const mark = document.querySelector(
+                '[data-pane="1"] .terminal-match.current',
+              );
+              if (!mark || !bar.textContent.includes("1 of 1")) return;
+              watch.disconnect();
+              const [a, b] = [bar, mark].map((one) =>
+                one.getBoundingClientRect(),
+              );
+              done([a.top > b.bottom, Math.round(a.left), Math.round(b.right)]);
+            });
+            watch.observe(bar, {
+              attributes: true,
+              childList: true,
+              characterData: true,
+              subtree: true,
+            });
+          });
+        });
         await press("Meta+f");
-        await bar.getByText("1 of 1").waitFor();
+        const [clear, from, to] = await page.evaluate(() => window.placed);
+        assert.ok(clear, `opened again: bar from ${from}, match to ${to}`);
         assert.equal(await place(), "last rows", "opened again");
       }
       await page.setViewportSize(wide);

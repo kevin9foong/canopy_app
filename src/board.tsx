@@ -19,7 +19,7 @@ import {
   type Phase,
   type Step,
 } from "./flow";
-import { FlowChart, PhaseIcon } from "./flow-chart";
+import { FlowChart, PhaseIcon, cardBeside } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { TaskEditor, nameOf } from "./task-editor";
@@ -387,6 +387,22 @@ export function Board({
     };
   }, [visibleBoard, refresh]);
 
+  // Tab stops once in the chart, at this task, and at the buttons beside it and
+  // beside its chain. The arrow keys go to the other tasks.
+  const tabStop = useRef<number>(undefined);
+  function stopAt(id?: number) {
+    const body = dialog.current!.querySelector(".board-body")!;
+    const here =
+      body.querySelector(`[data-task="${id}"]`) ??
+      body.querySelector("[data-task]");
+    tabStop.current = here ? Number(here.getAttribute("data-task")) : undefined;
+    const buttons = ":is(.step, .chain-turn) button";
+    for (const button of body.querySelectorAll<HTMLElement>(buttons)) {
+      const about = button.closest(".step") ?? button.closest(".chain");
+      button.tabIndex = about?.contains(here) ? 0 : -1;
+    }
+  }
+
   // A button or a panel that goes away takes the keyboard with it. The panel
   // gets it then. Without one, it goes back to what opened the panel, or to the
   // card of the task, or to the card that took its place.
@@ -399,7 +415,11 @@ export function Board({
       node.querySelector<HTMLElement>(`[data-task="${id}"] .step-card`);
     const cards = [...node.querySelectorAll<HTMLElement>(".step-card")];
     const open = selected === undefined ? null : find(selected);
-    if (open) opened.current = { id: selected!, at: cards.indexOf(open) };
+    if (open) {
+      if (opened.current.id !== selected) tabStop.current = selected;
+      opened.current = { id: selected!, at: cards.indexOf(open) };
+    }
+    stopAt(tabStop.current);
     // A window that gets narrow puts a card under the panel.
     const active = document.activeElement;
     if (active !== document.body && !active?.closest("[inert]")) return;
@@ -692,6 +712,23 @@ export function Board({
           if (!event.repeat) next?.click();
           return;
         }
+        // From the page itself, an arrow key goes to the task that Tab goes to.
+        const target = event.target as HTMLElement;
+        const task = target.closest(".step");
+        if (
+          /^Arrow(Up|Down|Left|Right)$/.test(event.key) &&
+          !(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) &&
+          (task || target.matches(".task-board, .board-body"))
+        ) {
+          const body = event.currentTarget.querySelector(".board-body")!;
+          const cards = [...body.querySelectorAll<HTMLElement>(".step-card")];
+          const next = task
+            ? cardBeside(task.querySelector(".step-card")!, event.key, cards)
+            : cards.find((card) => card.tabIndex === 0);
+          if (cards.length) event.preventDefault();
+          next?.focus();
+          return;
+        }
         const typing =
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||
@@ -800,6 +837,8 @@ export function Board({
           // A browser leaves a card that is cut off as it is. With the pointer,
           // a person can have scrolled to something else.
           onFocus={({ target }) => {
+            const task = target.closest("[data-task]");
+            if (task) stopAt(Number(task.getAttribute("data-task")));
             if (target.matches(":focus-visible"))
               target.scrollIntoView({ block: "nearest", inline: "nearest" });
           }}

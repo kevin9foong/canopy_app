@@ -23,6 +23,9 @@ export const rows: Record<string, Row[]> = {
     "settings.open",
     "help.shortcuts",
   ],
+  Tasks: [
+    { label: "Go from task to task", mac: "Arrow keys", other: "Arrow keys" },
+  ],
   Panes: [
     "pane.menu",
     "pane.split-right",

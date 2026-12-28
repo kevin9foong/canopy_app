@@ -210,3 +210,31 @@ export const FlowChart = memo(function FlowChart({
     </div>
   );
 });
+
+/** The card that an arrow key goes to from this one: in its chain, or up and
+ * down also in the next chain. It reads the page, because a small window has
+ * one card under the other. */
+export function cardBeside(card: Element, key: string, cards: HTMLElement[]) {
+  const box = (node: Element) => node.getBoundingClientRect();
+  const across = key === "ArrowLeft" || key === "ArrowRight";
+  const sign = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+  const chainOf = (node: Element) => node.closest(".flow")!;
+  const from = box(card);
+  const x = (node: Element) => box(node).left - from.left;
+  const y = (node: Element) => box(node).top - from.top;
+  let found = cards.filter(
+    (other) =>
+      chainOf(other) === chainOf(card) &&
+      (across ? sign * x(other) > 1 : !x(other) && sign * y(other) > 1),
+  );
+  if (!across && !found.length) {
+    const chains = [...new Set(cards.map(chainOf))];
+    const next = chains[chains.indexOf(chainOf(card)) + sign];
+    found = cards.filter((other) => chainOf(other) === next);
+  }
+  const far = (node: Element) => [Math.abs(x(node)), Math.abs(y(node))];
+  return found.sort((a, b) => {
+    const [one, two] = [far(a), far(b)];
+    return one[0] - two[0] || one[1] - two[1];
+  })[0];
+}

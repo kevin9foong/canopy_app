@@ -109,8 +109,41 @@ export async function taskKeys(page, origin, capture) {
     await at(card(id), "card " + id);
   }
 
-  // The form gives the keyboard back to what opened it.
+  // The arrow keys go from task to task: along the chain, and up and down also
+  // to the next chain. Tab stops once in the chart, at the task in use and at
+  // the button beside it.
   await button("Close task").click();
+  await card(1).focus();
+  for (const [key, id] of [
+    ["Right", 2],
+    ["Down", 3],
+    ["Right", 4],
+    ["Right", 4],
+    ["Down", 5],
+    ["Down", 5],
+    ["Up", 1],
+    ["Right", 2],
+  ]) {
+    await press("Arrow" + key);
+    await at(card(id), `Arrow${key} to card ${id}`);
+  }
+  await press("Tab");
+  await at(button("Add a task after Build the client"), "the + of the card");
+  await press("Tab");
+  assert.equal(await tasks.locator(".step :focus").count(), 0);
+  await press("Shift+Tab", "Shift+Tab");
+  await at(card(2), "back in the chart at the same card");
+  // From the page itself, an arrow key goes to the same card.
+  await tasks.locator(".board-body").focus();
+  await press("ArrowDown");
+  await at(card(2), "in the chart from the page");
+  // In a small window, one card is under the other.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await press("ArrowDown", "ArrowDown", "ArrowDown");
+  await at(card(5), "the card under the last one of the chain");
+  await page.setViewportSize({ width: 1120, height: 720 });
+
+  // The form gives the keyboard back to what opened it.
   await button("Add a task after Review both").focus();
   await press("Enter");
   await panel("New task").waitFor();

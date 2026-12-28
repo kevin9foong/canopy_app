@@ -723,6 +723,13 @@ export async function files(page, origin, capture) {
         .getByRole("alert")
         .filter({ hasText: "Could not find image 9" })
         .waitFor();
+      await page.evaluate(() => window.canopyDesk.oldApp(true));
+      await click("#7]", modifier);
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "Restart Canopy to open pasted images" })
+        .waitFor();
+      await page.evaluate(() => window.canopyDesk.oldApp(false));
       assert.equal(await dialog.count(), 0);
       await say("\x1bc");
     }

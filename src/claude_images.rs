@@ -1,12 +1,13 @@
 //! The images that a person pastes into Claude Code in a pane. Claude Code
 //! shows each as a marker, such as `[Image #2]`, and writes it to
 //! `<folder>/<project>/<session>/images/2.png` at the paste, before the
-//! person sends the message.
+//! person sends the message. The marker can show before the file is there.
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 /// Where Claude Code keeps the temporary files of its sessions.
@@ -37,7 +38,19 @@ fn session(claude: &Path, group: i32) -> Option<String> {
         })
 }
 
+/// The image of a marker. Waits up to a second for Claude Code to write it.
 pub fn find(claude: &Path, folder: &Path, group: i32, number: u32) -> Result<PathBuf> {
+    let end = Instant::now() + Duration::from_secs(1);
+    loop {
+        let found = look(claude, folder, group, number);
+        if found.is_ok() || Instant::now() >= end {
+            return found;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn look(claude: &Path, folder: &Path, group: i32, number: u32) -> Result<PathBuf> {
     let session = session(claude, group).context("Claude Code does not run in this pane")?;
     ensure!(
         session
@@ -72,7 +85,7 @@ fn a_marker_finds_the_image_of_the_session_in_its_own_pane() {
     };
     // SAFETY: getpgrp takes nothing and cannot fail.
     let group = unsafe { libc::getpgrp() };
-    let at = |number| find(&claude, &folder, group, number).ok();
+    let at = |number| look(&claude, &folder, group, number).ok();
 
     // Another pane has an image of the same number.
     image("other", "2.png");
@@ -82,6 +95,16 @@ fn a_marker_finds_the_image_of_the_session_in_its_own_pane() {
     let (second, twelfth) = (image("mine", "2.png"), image("mine", "12.jpg"));
     record(std::process::id(), "mine");
     assert_eq!((at(2), at(12), at(1)), (Some(second), Some(twelfth), None));
+
+    // The marker of image 3 shows before its file is there.
+    let third = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            image("mine", "3.png")
+        });
+        find(&claude, &folder, group, 3).unwrap()
+    });
+    assert_eq!(at(3), Some(third));
 
     record(std::process::id(), "../-work-app/other");
     assert_eq!(at(2), None);

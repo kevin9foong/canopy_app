@@ -12,16 +12,20 @@ export function left(limit: LimitV1, now: number): number {
   return Math.max(0, Math.min(100, Math.round(100 - limit.used)));
 }
 
-/** The window of an agent that will run out first. */
+/** The window of an agent that will run out first. The limit of one model
+ * does not count: the agent still works with another model. */
 export function tightest(agent: AgentUsageV1, now: number): LimitV1 {
-  return agent.limits.reduce((a, b) => (left(b, now) < left(a, now) ? b : a));
+  return agent.limits
+    .filter((limit) => !limit.model)
+    .reduce((a, b) => (left(b, now) < left(a, now) ? b : a));
 }
 
 export type Level = "ok" | "warn" | "low";
 export const level = (percent: number): Level =>
   percent <= 10 ? "low" : percent <= 25 ? "warn" : "ok";
 
-export function windowName(minutes: number): string {
+export function windowName(minutes?: number): string {
+  if (!minutes) return "Limit";
   if (minutes === 10080) return "Weekly";
   if (minutes === 1440) return "Daily";
   if (minutes % 1440 === 0) return `${minutes / 1440}-day`;
@@ -56,9 +60,17 @@ export function age(updated: number, now: number): string {
 export function summary(agents: AgentUsageV1[], now: number): string {
   if (!agents.length) return "Agent usage";
   return agents
-    .map((agent) => {
-      const limit = tightest(agent, now);
-      return `${agentNames[agent.agent] ?? agent.agent} ${left(limit, now)}% left (${windowName(limit.minutes).toLowerCase()})`;
-    })
+    .flatMap((agent) =>
+      [
+        tightest(agent, now),
+        ...agent.limits.filter((limit) => limit.model),
+      ].map(
+        (limit) =>
+          `${limit.model ?? agentNames[agent.agent] ?? agent.agent} ${left(limit, now)}% left` +
+          (limit.minutes
+            ? ` (${windowName(limit.minutes).toLowerCase()})`
+            : ""),
+      ),
+    )
     .join(", ");
 }

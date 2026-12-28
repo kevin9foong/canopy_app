@@ -1937,8 +1937,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       ? (number) =>
                           void manager.pastedImage!(id, number)
                             .then((path) => showFile(id, path))
-                            .catch(() =>
-                              setError(`Could not find image ${number}`),
+                            .catch((error) =>
+                              setError(
+                                // After a pull, the page of `dev.mjs dev` can
+                                // be newer than the app that it runs in.
+                                error === "Command pasted_image not found"
+                                  ? "Restart Canopy to open pasted images"
+                                  : `Could not find image ${number}`,
+                              ),
                             )
                       : undefined
                   }

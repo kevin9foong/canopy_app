@@ -177,7 +177,7 @@ You can also edit a task that runs. That run does not get the change. **Save for
 
 A change to a done task makes its result out of date, and also those of the done tasks after it. They must all run again. The form says how many. **Save and run** runs the task at once.
 
-**Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.
+**Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. A task that you stopped needs you while other tasks wait for it: choose **Run again**, or **Mark as done** when its work is good. **Quit** also stops the tasks, and Canopy does not start them again by itself.
 
 On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it finds the tools that your terminal finds. It does not know the aliases and functions of your shell. On Windows it is one line of `cmd.exe` with a limited environment, so use full paths for tools such as Node.js.
 

@@ -166,11 +166,13 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
     // What the tasks in the queue wait for.
     let mut held = std::collections::BTreeSet::new();
     if !now.waiting.is_empty() {
-        for key in db.board()? {
+        let board = db.board()?;
+        for key in &board {
             if now.waiting.contains_key(&key.task) {
-                held.extend(db.task(key)?.prerequisites());
+                held.extend(db.task(*key)?.prerequisites());
             }
         }
+        held.retain(|id| board.iter().any(|key| key.task == *id));
     }
     for item in db.activity()? {
         let task = item.task;
@@ -181,11 +183,16 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         }
         let mut state = status(db, item.attempt, item.status.as_ref(), live)?;
         // Nothing runs it again by itself, so the chain waits for the person.
-        if state == "stale" && held.contains(&task) {
-            state = "changed";
+        if held.remove(&task) {
+            state = match state {
+                "stale" => "changed",
+                "cancelled" => "stopped",
+                other => other,
+            };
         }
         let mut summary = match state {
             "changed" => "Changed since it ran".into(),
+            "stopped" => "Stopped".into(),
             "running" => doing(item.attempt).unwrap_or_default(),
             "waiting" => "Wants to run a command".into(),
             "review" => "Canopy closed while this ran".into(),
@@ -212,7 +219,14 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             finished: item.finished_ms.map_or(String::new(), |ms| ms.to_string()),
         });
     }
-    // Tasks that never ran.
+    // Tasks that never ran. One that others wait for, and that is not in the
+    // queue itself, waits for the person too.
+    held.retain(|id| {
+        !now.waiting.contains_key(id) && !now.live.contains(id) && !now.problems.contains_key(id)
+    });
+    let held = held
+        .into_iter()
+        .map(|id| (id, "unstarted", "Not started".into(), 0));
     let waiting = now
         .waiting
         .into_iter()
@@ -225,7 +239,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         .problems
         .into_iter()
         .map(|(id, why)| (id, "failed", why, 0));
-    for (id, state, summary, at) in waiting.chain(starting).chain(failed) {
+    for (id, state, summary, at) in waiting.chain(starting).chain(failed).chain(held) {
         activity.push(ActivityV1 {
             id: id.try_into()?,
             status: state.into(),

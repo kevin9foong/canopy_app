@@ -1,6 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
-import { before, clock, phaseWord, span, stateWord, type Step } from "./flow";
+import {
+  before,
+  clock,
+  holds,
+  phaseWord,
+  span,
+  stateWord,
+  type Step,
+} from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
 import { Thumbnails, type TaskImages } from "./task-images";
@@ -140,6 +148,12 @@ export function TaskPanel({
               ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
               : null}
             {latest && phase !== "next" && <small>{when(latest, now)}</small>}
+            {holds(step) && (
+              <small>
+                Later tasks wait until you run it
+                {activity!.attempt ? " again or mark it as done" : ""}.
+              </small>
+            )}
           </span>
         </p>
         <div className="panel-actions">

@@ -150,6 +150,35 @@ export async function taskChange(page, origin, capture) {
   await button("Run again", schema).click();
   await phase(1, "running");
 
+  // A task that nobody runs needs the person too, but only while others in the
+  // queue wait for it.
+  await open(4);
+  await button("Don’t run", panel("Review both")).click();
+  await phase(4, "idle");
+  await button("Run", panel("Review both")).click();
+  await phase(4, "next");
+  await open(2);
+  const client = panel("Build the client");
+  await button("Don’t run", client).click();
+  await phase(2, "needs");
+  await client.getByText("Later tasks wait until you run it.").waitFor();
+  await capture("task-unstarted-needs-you");
+  await button("Run", client).click();
+  await phase(2, "next");
+  await open(1);
+  await button("Stop", schema).click();
+  const sureStop = tasks.locator(".panel-actions .danger");
+  if (await sureStop.count()) await sureStop.click();
+  await phase(1, "needs");
+  await tasks.locator('[data-task="1"]').getByText("Stopped").waitFor();
+  await schema.getByText("wait until you run it again or mark it").waitFor();
+  await capture("task-stopped-needs-you");
+  await page.keyboard.press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await footer.getByText("1 needs you").click();
+  await button("Run again", schema).click();
+  await phase(1, "running");
+
   // The run ends well while the person types. The form then runs the task.
   await change("Research every schema.");
   await finish(1, "done", "An answer to the old prompt");

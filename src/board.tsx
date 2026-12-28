@@ -611,7 +611,7 @@ export function Board({
       <>
         {phase === "needs" && (
           <>
-            {again("Run again")}
+            {again(item?.status === "unstarted" ? "Run" : "Run again")}
             {attemptId && item?.status !== "review" && (
               <button
                 title="Go on with the next tasks"
@@ -1019,6 +1019,8 @@ export function TasksButton({
     "interrupted",
     "review",
     "changed",
+    "stopped",
+    "unstarted",
   ]);
   const running = count(["running"]);
   const note = needs

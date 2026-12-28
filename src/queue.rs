@@ -1097,6 +1097,46 @@ fn a_changed_task_needs_the_person_while_another_one_waits_for_it() -> Result<()
     Ok(())
 }
 
+#[test]
+fn a_task_that_nobody_runs_needs_the_person_while_another_one_waits_for_it() -> Result<()> {
+    let page = Page::new("holds")?;
+    let slow = if cfg!(windows) {
+        "echo now>started & ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "touch started; sleep 30"
+    };
+    let slow = page.add(slow, &[])?;
+    let middle = page.add("echo middle", &[slow])?;
+    let last = page.add("echo last", &[middle])?;
+    page.run(&[slow, middle, last], None)?;
+    for _ in 0..200 {
+        let runs = page.states()?.get(&1).is_some_and(|s| s == "running");
+        if runs && page.dir.join("started").exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let stop = |id: Id| {
+        let ids = vec![id as u32];
+        page.runner
+            .request(page.path.clone(), QueueActionV1::Stop { ids })
+    };
+    // It never ran, and the last one still waits for it.
+    stop(middle)?;
+    let left = [(1, "running"), (2, "unstarted"), (3, "queued")];
+    assert_eq!(page.states()?, states(&left));
+    // This one waits in the queue again, so the one before it is the reason.
+    page.run(&[middle], None)?;
+    stop(slow)?;
+    let held = [(1, "stopped"), (2, "queued"), (3, "queued")];
+    assert_eq!(page.settle()?, states(&held));
+    // With nothing after it in the queue, it is only stopped.
+    stop(middle)?;
+    stop(last)?;
+    assert_eq!(page.settle()?, states(&[(1, "cancelled")]));
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn a_task_cut_off_by_a_crash_waits_for_the_person_and_can_be_removed() -> Result<()> {

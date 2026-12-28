@@ -24,6 +24,12 @@ export async function taskRestart(page, origin, capture) {
     await button("Schedule", inside).click();
   };
 
+  const panel = tasks.locator(".side");
+  const open = (id) => tasks.locator(`[data-task="${id}"] .step-card`).click();
+  // One button is filled, so the person sees where to start.
+  const filled = async (name) =>
+    assert.deepEqual(await tasks.locator(".primary").allInnerTexts(), [name]);
+
   // The night did not begin yet. The footer calls the person.
   await footer.click();
   await midnight(tasks);
@@ -59,24 +65,52 @@ export async function taskRestart(page, origin, capture) {
   await phase(5, "running");
   await phase(2, "next");
 
-  // Tasks that wait for one that was cut off need that one first.
+  // Tasks that wait for one that was cut off need that one first. Its chain
+  // goes on with it.
   await restart();
   await says(
-    "3 tasks did not run, because Canopy closed. They wait for “Research the schema”, so check that one too.",
+    "3 tasks did not run, because Canopy closed. They wait for “Research the schema”, so start with that one.",
   );
   await phase(1, "needs");
+  await open(1);
+  await filled("Run again");
   await capture("tasks-missed-chain");
-  // One of them can go by itself, and Dismiss takes the rest.
-  await tasks.locator('[data-task="4"] .step-card').click();
-  await button("Don’t run").click();
-  await says(/^2 tasks did not run/);
-  await phase(4, "idle");
-  await button("Dismiss").click();
+  await button("Run again").click();
   await notice.waitFor({ state: "detached" });
-  await phase(2, "idle");
-  await phase(3, "idle");
+  for (const id of [2, 3, 4]) await phase(id, "next");
+  await page.evaluate(() => window.agents.finish(1, "done", "Read it"));
+  await phase(2, "running");
+  await phase(3, "running");
+
+  // Another chain that waited still asks.
+  await tasks.getByLabel("Project").selectOption("FormSG");
+  await midnight(tasks);
+  await line(6, /^Starts at /);
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await restart(true);
+  await says(/^2 tasks in 2 projects did not run/);
+  await open(2);
+  await button("Run again").click();
+  await says(/^“Draft the form” in FormSG did not run/);
+  await phase(4, "next");
+
+  // One of them can go by itself. The rest goes with its start times, so that
+  // takes a second press.
+  await restart();
+  await says(/^2 tasks in 2 projects did not run/);
+  await open(4);
+  await filled("Run now");
+  await capture("tasks-missed-one");
+  await button("Don’t run them", notice).click();
+  await button("Don’t run 2 tasks", notice).waitFor();
+  await page.keyboard.press("Escape");
+  await phase(4, "needs");
+  await button("Don’t run", panel).click();
+  await phase(4, "idle");
+  await button("Don’t run", notice).click();
+  await notice.waitFor({ state: "detached" });
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
-  await footer.getByText("2 need you").waitFor();
+  await footer.getByText("3 need you").waitFor();
   console.log("Browser passed the tasks that a restart kept from running");
 }

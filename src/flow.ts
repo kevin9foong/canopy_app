@@ -272,6 +272,13 @@ export function missedWords(
       ),
   );
   const [other] = first;
+  const free = missed.some((step) =>
+    sources(step).every((s) => s.phase === "done"),
+  );
+  // The others can start before those are done.
+  const those = free ? "Some wait" : `${they} ${wait}`;
+  const so = (what: string) =>
+    free ? `so check ${what} too` : `so start with ${what}`;
   const time = !ahead.length
     ? !first.size &&
       due.some(at) &&
@@ -284,15 +291,13 @@ export function missedWords(
   const check =
     first.size > 0 &&
     (first.size > 1
-      ? `${they} ${wait} for ${first.size} other tasks, so check those too.`
-      : `${they} ${wait} for ${quote(other.card.draft.title)}, so check that one too.`);
+      ? `${those} for ${first.size} other tasks, ${so("those")}.`
+      : `${those} for ${quote(other.card.draft.title)}, ${so("that one")}.`);
   return {
     what: `${name}${where} did not run, because Canopy closed.`,
     then: [time, check].filter(Boolean).join(" "),
     /** Some start as soon as the person puts them back, and none starts later. */
-    starts:
-      !ahead.length &&
-      due.some((step) => sources(step).every((s) => s.phase === "done")),
+    starts: !ahead.length && free,
     /** Another start time makes a difference. */
     due: due.length > 0,
   };

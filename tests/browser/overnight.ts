@@ -1,6 +1,7 @@
 import type { CardV1, DraftV1 } from "../../src/board-api";
 import type { Client, SessionManager } from "../../src/client";
 import type { AttemptV1 } from "../../src/progress-api";
+import { flows } from "../../src/flow";
 import { createFolders } from "./folders";
 
 /** What a check can do to the simulated agents. */
@@ -90,6 +91,20 @@ export function overnight(client: Client): SessionManager {
         inputs: [],
       });
     }
+  }
+  /** What waited in the chains of these tasks when Canopy ended goes on. */
+  function goOn(ids: number[], from: number) {
+    const chains = flows(cards)
+      .map(({ places }) => places.map((place) => place.id))
+      .filter((chain) => chain.some((id) => ids.includes(id)))
+      .flat();
+    const back = missed.filter((m) => chains.includes(m.id));
+    missed = missed.filter((m) => !back.includes(m));
+    waiting.push(
+      ...back
+        .filter((m) => !ids.includes(m.id))
+        .map(({ id, at }) => ({ id, at: Math.max(at, from) })),
+    );
   }
   const images = new Map<string, Blob>();
   const agents: Agents = {
@@ -218,6 +233,7 @@ export function overnight(client: Client): SessionManager {
           status: "done",
           evidence: ["Marked as done by you"],
         });
+        goOn([action.task], 0);
         start();
       }
       if (action.kind === "backup")
@@ -227,6 +243,7 @@ export function overnight(client: Client): SessionManager {
       return { backups: [] };
     },
     async queue(action) {
+      if (action.kind === "run") goOn(action.ids, Number(action.at ?? 0));
       if (action.kind === "putBack") {
         const at = Number(action.at ?? 0);
         waiting.push(

@@ -186,6 +186,38 @@ fn ready(
         .folder_free(&folder, agent)?
         .then_some((selection, folder.into())))
 }
+/// Put back what waited in the chains of these tasks when Canopy closed, and
+/// starts no sooner than `at`. The person goes on with those chains. The others
+/// keep their offer.
+fn go_on(db: &Store, work: &mut Work, tasks: &[Id], at: i64) -> Result<()> {
+    if work.missed.is_empty() {
+        return Ok(());
+    }
+    let board = db.board_tasks()?;
+    let here: BTreeSet<_> = board.iter().map(|(key, _)| key.task).collect();
+    let mut chains: BTreeSet<_> = tasks.iter().copied().collect();
+    loop {
+        let known = chains.len();
+        for (key, task) in &board {
+            let mut near = task.prerequisites();
+            near.retain(|id| here.contains(id));
+            near.insert(key.task);
+            if !near.is_disjoint(&chains) {
+                chains.extend(near);
+            }
+        }
+        if chains.len() == known {
+            break;
+        }
+    }
+    let (back, left): (Vec<_>, Vec<_>) = std::mem::take(&mut work.missed)
+        .into_iter()
+        .partition(|(id, _)| chains.contains(id));
+    work.missed = left;
+    let back = back.into_iter().map(|(id, own)| (id, own.max(at)));
+    work.waiting.extend(back);
+    Ok(())
+}
 fn head(db: &Store, task: Id) -> Result<Key> {
     let board = db.board()?;
     let key = board.into_iter().find(|key| key.task == task);
@@ -561,17 +593,19 @@ impl Runner {
                         db.task(head(&db, id)?)?.title
                     );
                 }
-                for id in ids.into_iter().map(Id::from) {
+                let ids: Vec<_> = ids.into_iter().map(Id::from).collect();
+                work.missed.retain(|(task, _)| !ids.contains(task));
+                for &id in &ids {
                     if work.live.contains_key(&id) {
                         continue;
                     }
                     work.problems.remove(&id);
-                    work.missed.retain(|(task, _)| *task != id);
                     match work.waiting.iter_mut().find(|(task, _)| *task == id) {
                         Some(waiting) => waiting.1 = at,
                         None => work.waiting.push((id, at)),
                     }
                 }
+                go_on(&db, &mut work, &ids, at)?;
                 work.save(&db, &path);
                 drop(work);
                 self.wake(&path);
@@ -606,10 +640,10 @@ impl Runner {
     }
 
     /// The person finished the work, or accepts it as it is. The tasks after
-    /// this one can start.
+    /// this one can start, also those that Canopy closed before.
     pub(crate) fn accept(&self, path: &Path, task: Id) -> Result<()> {
         let mut db = self.open(path)?;
-        let work = self.work.0.lock().unwrap();
+        let mut work = self.work.0.lock().unwrap();
         ensure!(!work.live.contains_key(&task), "The task still runs");
         let key = head(&db, task)?;
         let body = db.task(key)?;
@@ -633,8 +667,10 @@ impl Runner {
         outcome.evidence = vec!["Marked as done by you".into()];
         outcome.checks = body.checks.into_iter().map(|c| (c, true)).collect();
         db.finish(id, outcome)?;
+        work.problems.remove(&task);
+        go_on(&db, &mut work, &[task], 0)?;
+        work.save(&db, path);
         drop(work);
-        self.work.0.lock().unwrap().problems.remove(&task);
         self.wake(path);
         Ok(())
     }
@@ -1229,13 +1265,16 @@ fn tasks_that_waited_when_canopy_was_killed_wait_for_the_person() -> Result<()> 
     canopy.wait()?;
     assert!(page.dir.join("queued").exists());
 
-    // Nothing starts by itself, also when it could.
-    let missed = |first| states(&[(1, first), (2, "missed"), (3, "missed"), (4, "missed")]);
-    assert_eq!(page.settle()?, missed("failed"));
+    // Nothing starts by itself. A chain goes on when the person runs the task
+    // that it stopped at, and the others still wait for the person.
+    let missed = ["missed"; 3];
+    let all =
+        |first, rest: [&str; 3]| states(&[(1, first), (2, rest[0]), (3, rest[1]), (4, rest[2])]);
+    assert_eq!(page.settle()?, all("failed", missed));
+    assert!(!page.dir.join("trace").exists());
     std::fs::create_dir(page.dir.join("ready"))?;
     page.run(&[1], None)?;
-    assert_eq!(page.settle()?, missed("done"));
-    assert!(!page.dir.join("trace").exists());
+    assert_eq!(page.settle()?, all("done", ["done", "done", "missed"]));
 
     page.put_back(None)?;
     for _ in 0..200 {
@@ -1264,6 +1303,44 @@ fn tasks_that_waited_when_canopy_was_killed_wait_for_the_person() -> Result<()> 
         .request(page.path.clone(), QueueActionV1::Stop { ids: vec![4] })?;
     page.restart();
     assert!(!page.states()?.contains_key(&4));
+    Ok(())
+}
+
+// One chain has two starts, and another has a start time of its own.
+#[cfg(unix)]
+#[test]
+fn a_task_that_was_cut_off_takes_its_chain_along() -> Result<()> {
+    let mut page = Page::new("along")?;
+    let cut = page.add("echo cut", &[])?;
+    let beside = page.add("echo beside", &[])?;
+    let next = page.add("echo next", &[cut, beside])?;
+    let other = page.add("echo other", &[])?;
+    let after = page.add("echo after", &[other])?;
+    let waited: Vec<_> = [beside, next, other, after]
+        .into_iter()
+        .map(|id| (id, 1))
+        .collect();
+    page.crash(cut)?;
+    let mut db = page.runner.open(&page.path)?;
+    crate::saved_queue::save(&page.path, &db, &waited)?;
+    page.restart();
+    assert_eq!(page.settle()?[&1], "review");
+    let last = db.attempt_ids(cut)?[0];
+    db.confirm_interrupted(last, now())?;
+
+    page.runner.accept(&page.path, cut)?;
+    let ended = states(&[
+        (1, "done"),
+        (2, "done"),
+        (3, "done"),
+        (4, "missed"),
+        (5, "missed"),
+    ]);
+    assert_eq!(page.settle()?, ended);
+    // The file does not offer them again.
+    page.runner.shutdown();
+    page.restart();
+    assert_eq!(page.settle()?, ended);
     Ok(())
 }
 

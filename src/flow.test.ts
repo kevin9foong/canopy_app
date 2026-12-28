@@ -166,8 +166,14 @@ test("tasks that waited when Canopy closed say when they would start", () => {
   });
   // A task before them that nothing runs either.
   expect(words(chain, [did(1, "review"), missed(2, "50")])).toMatchObject({
-    then: "It waits for “T1”, so check that one too.",
+    then: "It waits for “T1”, so start with that one.",
     starts: false,
+  });
+  expect(
+    words([...chain, card(3)], [did(1, "review"), missed(2), missed(3)]),
+  ).toMatchObject({
+    then: "Some wait for “T1”, so check that one too.",
+    starts: true,
   });
   expect(words(chain, [did(1, "done"), missed(2)])).toMatchObject({
     then: "",

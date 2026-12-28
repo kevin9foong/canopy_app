@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { defaults, letters, saveKeymap, type Keymap } from "./keymap";
 import { commands, currentPlatform, shortcutLabel } from "./commands";
-import { rows, type Row } from "./shortcut-rows";
+import { rows } from "./shortcut-rows";
 import "./shortcuts.css";
 import "./palette.css";
 
@@ -16,12 +16,30 @@ export function ShortcutHelp({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
+  const [query, setQuery] = useState("");
   const platform = currentPlatform();
   function apply(next: Keymap) {
     const saved = saveKeymap(next);
     setFailed(!saved);
     if (saved) onChange(next);
   }
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  // The rows that have each typed word in their name or in that of their group.
+  const found = Object.entries(rows).flatMap(([group, items]) => {
+    const shown = items.flatMap((row) => {
+      const id = typeof row === "string" ? row : undefined;
+      const { label } = typeof row === "string" ? commands[row] : row;
+      const text =
+        typeof row === "string"
+          ? shortcutLabel(row, platform, keys)
+          : row[platform];
+      const name = `${group} ${label}`.toLowerCase();
+      return text && words.every((word) => name.includes(word))
+        ? [{ label, text, action: id && commands[id].custom }]
+        : [];
+    });
+    return shown.length ? [{ group, shown }] : [];
+  });
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -42,6 +60,20 @@ export function ShortcutHelp({
         <h2 id="shortcut-title" className="dialog-title">
           Keyboard shortcuts
         </h2>
+        <input
+          className="shortcut-find"
+          aria-label="Find a shortcut"
+          placeholder="Find a shortcut"
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(event) => {
+            // The dialog keeps its height, so the field stays where it is.
+            const box = dialog.current!;
+            box.style.minHeight ||= `min(${box.offsetHeight}px, 94vh)`;
+            setQuery(event.currentTarget.value);
+          }}
+        />
         <button
           type="button"
           className="dialog-close"
@@ -57,59 +89,51 @@ export function ShortcutHelp({
             Could not save shortcuts. Your previous keys are still active.
           </p>
         )}
+        <p role="status" className="shortcut-none">
+          {!found.length && `No shortcut has “${query.trim()}”.`}
+        </p>
         <div className="shortcut-groups">
-          {Object.entries(rows).map(([group, items]) => (
+          {found.map(({ group, shown }) => (
             <section key={group}>
               <h3>{group}</h3>
               <dl>
-                {items.map((row) => {
-                  const id = typeof row === "string" ? row : undefined;
-                  const label = id
-                    ? commands[id].label
-                    : (row as Exclude<Row, string>).label;
-                  const text = id
-                    ? shortcutLabel(id, platform, keys)
-                    : (row as Exclude<Row, string>)[platform];
-                  const action = id && commands[id].custom;
-                  if (!text) return null;
-                  return (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>
-                        {action && platform === "other" ? (
-                          <label className="shortcut-binding">
-                            Ctrl+Shift+
-                            <select
-                              aria-label={label + " shortcut"}
-                              value={keys[action]}
-                              onChange={(event) =>
-                                apply({
-                                  ...keys,
-                                  [action]: event.currentTarget.value,
-                                })
-                              }
-                            >
-                              {letters.map((letter) => (
-                                <option
-                                  key={letter}
-                                  disabled={
-                                    keys[action] !== letter &&
-                                    Object.values(keys).includes(letter)
-                                  }
-                                  value={letter}
-                                >
-                                  {letter}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        ) : (
-                          <kbd>{text}</kbd>
-                        )}
-                      </dd>
-                    </div>
-                  );
-                })}
+                {shown.map(({ label, text, action }) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>
+                      {action && platform === "other" ? (
+                        <label className="shortcut-binding">
+                          Ctrl+Shift+
+                          <select
+                            aria-label={label + " shortcut"}
+                            value={keys[action]}
+                            onChange={(event) =>
+                              apply({
+                                ...keys,
+                                [action]: event.currentTarget.value,
+                              })
+                            }
+                          >
+                            {letters.map((letter) => (
+                              <option
+                                key={letter}
+                                disabled={
+                                  keys[action] !== letter &&
+                                  Object.values(keys).includes(letter)
+                                }
+                                value={letter}
+                              >
+                                {letter}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <kbd>{text}</kbd>
+                      )}
+                    </dd>
+                  </div>
+                ))}
               </dl>
             </section>
           ))}

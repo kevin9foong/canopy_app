@@ -72,6 +72,20 @@ export async function shortcuts(page, origin) {
       await help.locator("dl > div").last().scrollIntoViewIfNeeded();
       assert.ok(await help.locator("dl > div").last().isVisible());
     }
+    // The keyboard starts in the field, which leaves only the rows that have
+    // the typed words. The dialog does not change its size.
+    await page.setViewportSize({ width: 640, height: 480 });
+    const tall = async () => Math.round((await help.boundingBox()).height);
+    const full = await tall();
+    await page.keyboard.type("Split pane");
+    assert.deepEqual(await help.locator("dt").allInnerTexts(), [
+      "Split right",
+      "Split down",
+    ]);
+    assert.equal(await tall(), full);
+    await page.keyboard.type("x");
+    await help.getByText("No shortcut has “Split panex”.").waitFor();
+    assert.equal(await help.locator("dt").count(), 0);
     await press("Escape");
     await focused(1);
   }

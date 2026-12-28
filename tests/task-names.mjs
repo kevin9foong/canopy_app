@@ -57,6 +57,23 @@ export async function taskNames(page, origin, capture) {
     );
   }
   await capture("tasks-names-alike");
+  // Chains of the same steps for several forms differ in the middle too.
+  const steps = [1, 2].flatMap((form) =>
+    [1, 2].map(
+      (part) =>
+        `Migrate the response export of form ${form} to the new store, part ${part}`,
+    ),
+  );
+  for (const name of steps) await add(name);
+  const cards = [];
+  for (const name of steps) cards.push(await onCard(name));
+  assert.deepEqual(cards, [
+    "Migrate the … form 1 … part 1",
+    "Migrate the … form 1 … part 2",
+    "Migrate the … form 2 … part 1",
+    "Migrate the … form 2 … part 2",
+  ]);
+  await capture("tasks-names-chains");
   await button("Terminal").click();
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed names that tell the tasks apart");

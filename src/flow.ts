@@ -50,8 +50,11 @@ export function cardNames(titles: string[]): Map<string, string> {
     while (at < a.length && a[at] === b[at]) at++;
     return at;
   };
-  return new Map(
-    sorted.map((title, at) => {
+  /** The last word before this place, because a number says little alone. */
+  const wordAt = (title: string, at: number) =>
+    /\S*\s*\S*$/u.exec(title.slice(0, at))![0].slice(-16);
+  const short = new Map(
+    sorted.map((title, at): [string, string] => {
       const same = Math.max(
         alike(title, sorted[at - 1]),
         alike(title, sorted[at + 1]),
@@ -59,11 +62,26 @@ export function cardNames(titles: string[]): Map<string, string> {
       // Two lines of a card have room for about this many letters.
       if (same < 30 || title.length <= 36) return [title, title];
       const start = /^.{0,22}(?=\s)/u.exec(title)?.[0] ?? title.slice(0, 12);
-      // From the word before, because a number says little by itself.
-      const end = /\S*\s*\S*$/u.exec(title.slice(0, same))![0].slice(-16);
-      return [title, `${start} … ${end}${title.slice(same)}`];
+      const end = wordAt(title, same) + title.slice(same);
+      return [title, `${start} … ${end}`];
     }),
   );
+  // Chains of the same steps differ in the middle and end alike, so these need
+  // the first part that differs too.
+  for (const title of sorted) {
+    const twins = sorted.filter((one) => short.get(one) === short.get(title));
+    if (twins.length < 2) continue;
+    const tail = short.get(title)!.replace(/^.*? … /u, "");
+    for (const one of twins) {
+      const first = Math.min(
+        ...twins.filter((two) => two !== one).map((two) => alike(one, two)),
+      );
+      const start = /^.{0,12}(?=\s)/u.exec(one)?.[0] ?? one.slice(0, 8);
+      const part = wordAt(one, first) + /^\S*/u.exec(one.slice(first))![0];
+      short.set(one, `${start} … ${part} … ${tail}`);
+    }
+  }
+  return short;
 }
 
 export const stateWord = ({ phase, fresh, stopped }: Step) =>

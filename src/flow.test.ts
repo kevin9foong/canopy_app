@@ -142,6 +142,20 @@ test("a card shows the part of a name that no other task has", () => {
     "reconcile_th … g_export_worker_first.sql",
     "reconcile_th … g_export_worker_second.sql",
   ]);
+  // Chains of the same steps differ in the middle.
+  const steps = ["1", "2", "12"].flatMap((form) =>
+    ["1", "2"].map(
+      (part) => `Migrate the response export of form ${form}, part ${part}`,
+    ),
+  );
+  expect([...cardNames(steps).values()].sort()).toEqual([
+    "Migrate the … form 1, … part 1",
+    "Migrate the … form 1, … part 2",
+    "Migrate the … form 12, … part 1",
+    "Migrate the … form 12, … part 2",
+    "Migrate the … form 2, … part 1",
+    "Migrate the … form 2, … part 2",
+  ]);
   // One that has room, or that nobody can mistake, stays whole.
   const other =
     "Write the release notes for the web app and for the desktop app";

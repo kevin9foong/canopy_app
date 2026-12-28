@@ -144,7 +144,9 @@ The terminal footer shows what is left of each agent's usage limit, for example 
 
 Canopy does not offer **Show Claude usage** when Claude Code already has a status line, and it never replaces one. Claude Code reports limits only for a subscription plan.
 
-Canopy sends no request and reads no credentials for these numbers. They are as old as the last reply of the agent, and the panel shows that age. A window whose reset time has passed shows as 100% left.
+A model with a limit of its own, such as Claude Fable, has its own bar, and its own name and rows in the panel. The agent names these models, so the rows change when the limits of your plan do. The number in the footer does not count them, because the agent still works with another model.
+
+Canopy reads no credentials and sends no request for these numbers. To get the limits of single models, on macOS, it starts your own Claude Code or Codex in the background, at most once in five minutes each and only after that agent did new work. The agent then asks its server. No model runs, and this uses none of your limit. For Claude Code, this needs **Show Claude usage** to be on. The other numbers are as old as the last reply of the agent, and the panel shows that age. A window whose reset time has passed shows as 100% left.
 
 ## Run tasks
 

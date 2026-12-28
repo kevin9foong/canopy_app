@@ -1,9 +1,15 @@
 // Generated from src/usage.rs
 export type LimitV1 = { 
 /**
- * Length of the window in minutes.
+ * The model that the limit is for, by the name that the agent gives it.
+ * A limit without one is for all models.
  */
-minutes: number, 
+model?: string, 
+/**
+ * Length of the window in minutes, when the agent gives one that Canopy
+ * knows.
+ */
+minutes?: number, 
 /**
  * Percentage of the window already used, from 0 to 100.
  */

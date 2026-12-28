@@ -379,15 +379,19 @@
   color: var(--tab-text-current);
 }
 .workspace nav .tab-label {
-  flex: 1;
+  flex: 1 1 auto;
   text-align: left;
 }
 /* The row of a folder looks like one that opens or folds the folder. Before a
-   press it says what it does, beside its plus. */
+   press it says what it does, beside its plus. The name keeps its room: words
+   that do not fit go to a second line, which does not show. */
 .workspace nav .open-folder:is(:hover, :focus-visible):has(svg ~ svg)::after {
-  content: "New tab" / "";
-  flex: none;
+  content: "\200b New\a0tab" / "";
+  flex: 0 1000000 auto;
+  height: 16px;
+  overflow: hidden;
   font-size: 12px;
+  line-height: 16px;
 }
 .workspace nav .open-folder svg ~ svg {
   order: 1;

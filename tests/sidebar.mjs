@@ -267,8 +267,22 @@ export async function sidebar(page, origin) {
       .evaluate((node) => getComputedStyle(node, "::after").content);
   assert.equal(await says("api"), "none");
   await nav.getByRole("button", { name: "New tab in api" }).hover();
-  assert.match(await says("api"), /^"New tab"/);
+  assert.match(await says("api"), /New\stab"/);
   assert.equal(await says("docs"), "none");
+  // In a narrow sidebar the name stays whole, and the words give way.
+  const width = await nav.evaluate((node) => {
+    const { width } = node.style;
+    node.style.width = "130px";
+    return width;
+  });
+  await nav.getByRole("button", { name: "New tab in docs" }).hover();
+  assert.match(await says("docs"), /New\stab"/);
+  assert.ok(
+    await folder("docs")
+      .locator(".open-folder .tab-label")
+      .evaluate((node) => node.scrollWidth <= node.clientWidth),
+  );
+  await nav.evaluate((node, width) => (node.style.width = width), width);
 
   // The tab is under its folder, and that folder comes after the one before it
   // in the strip and for the keys.

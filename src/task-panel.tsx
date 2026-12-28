@@ -308,7 +308,7 @@ export function TaskPanel({
             <p className="panel-quiet">
               {restarts
                 ? "This run stops now. Then the task runs again with the last change."
-                : "This run started before the last change. To use the change, stop the task and run it again, or run it again when it ends."}
+                : "This run started before the last change. The change takes effect on the next run. Stop the task and run it again, or run it again when it ends."}
             </p>
           )}
           <pre className="panel-prompt" dir="auto">

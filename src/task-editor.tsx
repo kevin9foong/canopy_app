@@ -557,7 +557,7 @@ export function TaskEditor({
         {missed && (
           <p className="editor-note">
             {live
-              ? "This run does not get your change. When it ends, run the task again" +
+              ? "Your change takes effect on the next run, not this one. When it ends, run the task again" +
                 (stops ? ", or stop it now and start over" : "") +
                 (stops && agent ? " with a fresh context." : ".")
               : "This run ended without your change. Save and run to use it."}

@@ -192,6 +192,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     documents.unshift(source);
   // Counts the files that Preview was asked to show.
   const asked = useRef(0);
+  // The file that Preview reads, once it takes long enough to wonder about,
+  // and the document that has the link to it.
+  const [opening, setOpening] = useState<{
+    name: string;
+    from?: PreviewSource;
+  }>();
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(loadKeymap);
   useEffect(() => {
@@ -1128,6 +1134,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       path,
       data: await manager.readFile!(pane, path),
     });
+    setOpening(undefined);
+    const slow = setTimeout(
+      () =>
+        asked.current === turn && setOpening({ name: fileName(path), from }),
+      400,
+    );
     // "@docs/plan.md" is the file of that name, or a mention of
     // "docs/plan.md".
     return read(path)
@@ -1138,6 +1150,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         if (asked.current !== turn || previewed.current !== from) return;
         const file = { path, kind: fileKind(path)!, data };
         setPreview({ pane, file, from, heading });
+      })
+      .finally(() => {
+        clearTimeout(slow);
+        if (asked.current === turn) setOpening(undefined);
       });
   };
   // A command that does not apply here returns nothing, and its keys go on
@@ -1789,6 +1805,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             manager.readFile &&
             ((path, heading) => showFile(source.pane, path, heading))
           }
+          opening={opening?.from === source ? opening.name : undefined}
           onLink={
             manager.open &&
             ((url) =>
@@ -2081,6 +2098,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       )}
                       {error && !projectDialog && (
                         <span role="alert">{error}</span>
+                      )}
+                      {opening && !opening.from && !preview && (
+                        <span aria-live="polite">Opening {opening.name}…</span>
                       )}
                       {recovery}
                     </>

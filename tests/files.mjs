@@ -480,6 +480,9 @@ export async function files(page, origin, capture) {
       await click("slow.md", modifier);
       await page.mouse.move(40, 300);
       await click("fast.md", modifier);
+      // The footer says so while the file takes long to read.
+      const footer = page.locator("footer");
+      await footer.getByText("Opening fast.md…").waitFor();
       await page.evaluate(
         async (paths) => {
           for (const path of paths) {
@@ -496,6 +499,7 @@ export async function files(page, origin, capture) {
         "Fast",
       ]);
       await close();
+      assert.equal(await footer.getByText("Opening").count(), 0);
       await page.evaluate(() => {
         window.canopyDesk.hold("slow.md");
         window.canopyDesk.hold("fast.md");

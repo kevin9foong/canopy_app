@@ -8,7 +8,7 @@ import {
 import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
-import { fileBeside, fileName } from "./file-links";
+import { fileBeside, fileName, textPaths } from "./file-links";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
 // here turns source text into HTML: tags in the source show as text.
@@ -181,25 +181,41 @@ function Link({
   );
 }
 
-// Code in a line. An agent names a file that it wrote in this way.
-function Code({ text }: { text: string }) {
-  const open = useContext(Files)?.(text, true);
+// A path of a file, which opens it. Text that names no file stays text.
+function Path({ path, children }: { path: string; children: ReactNode }) {
+  const open = useContext(Files)?.(path, true);
   const linked = useContext(Linked);
-  const code = <code>{text}</code>;
   return open && !linked ? (
     <a
-      href={text}
-      title={text}
+      href={path}
+      title={path}
       onClick={(event) => {
         event.preventDefault();
         open();
       }}
     >
-      {code}
+      {children}
     </a>
   ) : (
-    code
+    children
   );
+}
+
+// Words of a line. A path in them opens, as it does in the terminal.
+function Words({ text }: { text: string }) {
+  if (!useContext(Files)) return text;
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const { path, start } of textPaths(text)) {
+    parts.push(
+      text.slice(end, start),
+      <Path key={start} path={path}>
+        {path}
+      </Path>,
+    );
+    end = start + path.length;
+  }
+  return [...parts, text.slice(end)];
 }
 
 type Follow = ((url: string) => void) | undefined;
@@ -255,7 +271,11 @@ function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {
     case "text":
       return (
         <span key={key}>
-          {token.tokens ? inline(token.tokens, follow) : decode(token.text)}
+          {token.tokens ? (
+            inline(token.tokens, follow)
+          ) : (
+            <Words text={decode(token.text)} />
+          )}
         </span>
       );
     case "code":
@@ -341,7 +361,11 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
       case "del":
         return <del key={key}>{inline(token.tokens, follow)}</del>;
       case "codespan":
-        return <Code key={key} text={token.text} />;
+        return (
+          <Path key={key} path={token.text}>
+            <code>{token.text}</code>
+          </Path>
+        );
       case "br":
         return <br key={key} />;
       case "link":
@@ -367,7 +391,7 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
         return token.tokens ? (
           <span key={key}>{inline(token.tokens, follow)}</span>
         ) : (
-          decode(token.text)
+          <Words key={key} text={decode(token.text)} />
         );
       case "escape":
         return token.text;

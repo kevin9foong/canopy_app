@@ -50,6 +50,7 @@ export async function documentLinks(page, origin, capture) {
             `# Plan\n\n[Risks](#risks--costs) [Nowhere](#nowhere)\n\n${drawing}\n\n${text("the plan")}\n\n` +
               "Read [the design](design.md), [its limits](design.md#limits-1), " +
               "`docs/notes.md:3`, `beside.md`, `src/main.rs` and [the source](../src/main.rs).\n\n" +
+              "The notes are in **docs/notes.md**, not in docs/*.md or …/old.md.\n\n" +
               `${text("the work")}\n\n## Risks & costs\n\n${text("the risks")}\n`,
           ],
           [
@@ -140,6 +141,7 @@ export async function documentLinks(page, origin, capture) {
     // the text around them.
     for (const [path, title] of [
       ["docs/notes.md:3", "Notes"],
+      ["docs/notes.md", "Notes"],
       ["beside.md", "Beside"],
     ]) {
       await link(path).click();
@@ -148,6 +150,31 @@ export async function documentLinks(page, origin, capture) {
       await heading("Plan").waitFor();
     }
     assert.equal(await link("src/main.rs").count(), 0);
+    // A path in the words is a link too, and one that names no file is not.
+    assert.equal(await dialog.getByRole("link", { name: "*.md" }).count(), 0);
+    assert.equal(await dialog.getByRole("link", { name: "old.md" }).count(), 0);
+
+    // A file that takes long to read says so. A quick one shows no sign.
+    const opening = dialog.getByText("Opening notes.md…");
+    await page.evaluate(() => {
+      window.signs = 0;
+      new MutationObserver(() => {
+        if (document.querySelector("[data-opening]")) window.signs++;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await link("docs/notes.md").click();
+    await heading("Notes").waitFor();
+    await page.keyboard.press(key);
+    await heading("Plan").waitFor();
+    assert.equal(await page.evaluate(() => window.signs), 0);
+    await page.evaluate(() => window.canopyDesk.hold("docs/notes.md"));
+    await link("docs/notes.md").click();
+    await opening.waitFor();
+    await page.evaluate(() => window.canopyDesk.unhold("docs/notes.md"));
+    await heading("Notes").waitFor();
+    assert.equal(await opening.count(), 0);
+    await page.keyboard.press(key);
+    await heading("Plan").waitFor();
     assert.equal(
       await dialog
         .getByText("the source", { exact: true })

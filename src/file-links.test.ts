@@ -4,6 +4,7 @@ import {
   fileKind,
   fileName,
   findPaths,
+  textPaths,
   fileBeside,
   imageType,
   linkedFile,
@@ -294,4 +295,22 @@ test("code is a path only when it is one path and nothing more", () => {
     "npm test",
   ])
     expect(codePath(code), code).toBeUndefined();
+});
+
+test("a path in the text of a document is one that names a file", () => {
+  const found = (text: string) => textPaths(text).map(({ path }) => path);
+  expect(found("Read docs/plan.md:12, then (shot.png).")).toEqual([
+    "docs/plan.md",
+    "shot.png",
+  ]);
+  for (const text of [
+    "each .md file",
+    "docs/*.md",
+    "report-?.png",
+    "…/docs/plan.md",
+    ".../docs/plan.md",
+    "src/main.rs and e.g. Node.js",
+    "x".repeat(200_000) + ".md",
+  ])
+    expect(found(text), text.slice(0, 40)).toEqual([]);
 });

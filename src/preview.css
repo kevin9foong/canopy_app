@@ -346,6 +346,9 @@ dialog.preview:not(.task-board) ~ .preview[open]::backdrop {
   border-bottom: 1px solid var(--line);
   color: var(--danger);
 }
+.preview .preview-lost[data-opening] {
+  color: var(--muted);
+}
 
 .preview-body .md-image {
   max-width: 100%;

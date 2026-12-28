@@ -80,6 +80,14 @@ export function codePath(code: string): string | undefined {
     : undefined;
 }
 
+/** The paths in the text of a document. An agent also writes a path with a part
+ * left out, or one that stands for many: those name no file. */
+export const textPaths = (text: string) =>
+  // A long run of characters with no space is data, and slow to look through.
+  /\S{1000}/.test(text)
+    ? []
+    : findPaths(text).filter(({ path }) => !/[*?…]|\.{3}/.test(path));
+
 const part = `[^\\s"'*(){}|\\\\^<>\`${enclosing}]`;
 const group = `\\((?:${part}|\\(${part}*\\))*\\)`;
 

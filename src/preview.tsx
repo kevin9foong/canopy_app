@@ -133,6 +133,7 @@ export function Preview({
   source,
   readFile,
   openFile,
+  opening,
   onLink,
   onBack,
   onClose,
@@ -142,6 +143,8 @@ export function Preview({
   readFile?: (path: string) => Promise<ArrayBuffer>;
   /** Shows another file over this one, at a heading if it has that one. */
   openFile?: (path: string, heading?: string) => Promise<void>;
+  /** The name of the file that a link asked for, when it takes long to read. */
+  opening?: string;
   onLink?: (url: string) => void;
   /** Returns to the document that has the link to this one. */
   onBack?: () => void;
@@ -356,6 +359,11 @@ export function Preview({
       {lost && (
         <p role="alert" className="preview-lost">
           {lost}
+        </p>
+      )}
+      {opening && (
+        <p role="status" className="preview-lost" data-opening="">
+          Opening {opening}…
         </p>
       )}
       <div

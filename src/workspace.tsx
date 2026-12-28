@@ -150,6 +150,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [error, setError] = useState("");
   // What a person just did, where the window does not show it.
   const [said, setSaid] = useState("");
+  // Two messages that do not fit would stand at one place.
+  useLayoutEffect(() => {
+    if (error) setSaid("");
+  }, [error]);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!manager.notice) return;

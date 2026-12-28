@@ -54,13 +54,19 @@ export async function messages(page, origin, capture = async () => {}) {
           }
       };
     });
-  // The message stands above the footer, or else on its line.
+  // The message stands over the first rows of the panes, or else on the line
+  // of the footer. The last rows, where an agent asks its question, stay clear.
   const stands = async () => {
-    const [message, row] = [
+    const [message, row, panes] = [
       await alert.boundingBox(),
       await footer.boundingBox(),
+      await page.locator(".pane-area").boundingBox(),
     ];
-    return message.y + message.height <= row.y;
+    if (message.y >= row.y) return false;
+    assert.ok(message.y > panes.y, "the message covers the tabs");
+    const end = message.y + message.height - panes.y;
+    assert.ok(end < panes.height / 4, `the message ends ${end} px down`);
+    return true;
   };
   const later = (seconds) =>
     page.evaluate((ms) => window.endWaits(ms), seconds * 1000);
@@ -164,11 +170,23 @@ export async function messages(page, origin, capture = async () => {}) {
   await says("Moved to Atlas");
   assert.equal(await alert.count(), 0);
   await later(3);
-  await footer.getByText("Moved to Atlas").waitFor({ state: "detached" });
+  const moved = footer.getByText("Moved to Atlas");
+  await moved.waitFor({ state: "detached" });
+  // A failure that comes next takes the place of such a message.
+  await desk("addProject", "Birch", ["/code/birch"]);
+  await page.getByRole("tab", { selected: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to “Birch”" }).click();
+  await says("Moved to Birch");
+  await desk("output", 3, "\r\ndocs/none.md\r\n");
+  await open("docs/none.md");
+  await says("Could not open none.md. It is not in /code/app/docs.");
+  assert.equal(await footer.getByText("Moved to Birch").count(), 0);
+  await later(8);
+  await alert.waitFor({ state: "detached" });
 
   // In a small window with a bell, a done tab and the usage meter, a message
-  // that does not fit stands above the footer with all of its words. The
-  // terminal keeps its size.
+  // that does not fit stands over the panes with all of its words. The terminal
+  // keeps its size.
   await desk("title", 1, "Fix the refund webhook that fails twice");
   await desk("bell", 1);
   await desk("done", 2);
@@ -201,6 +219,17 @@ export async function messages(page, origin, capture = async () => {}) {
     if (width === 640) assert.equal(above, true);
     await capture(`message-${width}`);
     if (above) {
+      // Find opens at the same place, and the message makes room for it.
+      await press("Meta+f");
+      const bar = page.locator('[data-pane="3"] .terminal-find');
+      await bar.waitFor();
+      const [find, message] = [
+        await bar.boundingBox(),
+        await footer.locator(".message").boundingBox(),
+      ];
+      assert.ok(message.y > find.y + find.height, "Find covers the message");
+      await press("Escape");
+      await focused(3);
       // It stays twice as long, and longer while the keyboard is on it. The
       // button takes it away, and the keyboard goes back.
       await later(8);

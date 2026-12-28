@@ -148,12 +148,11 @@
   display: flex;
   min-width: 0;
 }
-/* A message that does not fit in the row, over the end of the terminal. */
+/* A message that does not fit in the row, over the first rows of the panes. */
 .workspace footer .message[data-whole] {
-  position: absolute;
-  z-index: 6;
+  position: fixed;
+  z-index: 4;
   right: 8px;
-  bottom: calc(100% + 8px);
   align-items: center;
   gap: 8px;
   max-width: calc(100% - 16px);
@@ -165,6 +164,13 @@
   border: 1px solid var(--box-line);
   border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
+}
+:root[data-palette="light"] .workspace footer .message[data-whole] {
+  box-shadow: 0 6px 18px #0003;
+}
+/* Find opens at the same place, so the message makes room for its bar. */
+.workspace:has(.terminal-find:not([hidden])) footer .message[data-whole] {
+  margin-top: 48px;
 }
 .workspace footer .message > button {
   flex: none;

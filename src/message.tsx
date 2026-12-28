@@ -5,8 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 const life = (role: "alert" | "status", text: string) =>
   role === "alert" ? 8000 : Math.max(3000, text.length * 100);
 
-/** A message in the footer. One that does not fit on its line stands above the
- * footer with all of its words, and stays twice as long. It goes away by
+/** A message in the footer. One that does not fit on its line stands over the
+ * first rows of the panes with all of its words, and stays twice as long. It goes away by
  * itself, but not while the pointer or the keyboard is on it. */
 export function Message({
   text,
@@ -27,11 +27,18 @@ export function Message({
   // The message that did not fit. Another one starts in the footer again.
   const [cut, setCut] = useState<string>();
   const whole = cut === text;
+  // Where the panes start. An agent asks its question in the last rows, so
+  // the message does not go there.
+  const [top, setTop] = useState(0);
   useLayoutEffect(() => {
     if (whole) return;
     const node = words.current!;
     const measure = () => {
-      if (node.scrollWidth > node.clientWidth) setCut(text);
+      if (node.scrollWidth <= node.clientWidth) return;
+      setTop(
+        document.querySelector(".pane-area")?.getBoundingClientRect().top ?? 0,
+      );
+      setCut(text);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -53,6 +60,7 @@ export function Message({
     <span
       className="message"
       data-whole={whole || undefined}
+      style={whole ? { top: top + 8 } : undefined}
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}

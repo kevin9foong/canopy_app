@@ -26,6 +26,85 @@ export type Step = {
   terminal?: number;
 };
 
+/** An open terminal, as the page needs it. */
+export type OpenTerminal = {
+  id: number;
+  title: string;
+  /** The project is "" for Scratch. */
+  project: string;
+  cwd: string;
+  /** The agent that runs in it. */
+  agent?: string;
+  /** What the agent says that it does. */
+  doing?: string;
+  working: boolean;
+  done: boolean;
+  /** Why it needs a person, in the words of its tab. */
+  bell: string | false;
+};
+
+/** What a terminal does, in the phases of a task. */
+export const terminalPhase = ({
+  bell,
+  working,
+  done,
+}: Pick<OpenTerminal, "bell" | "working" | "done">): Phase =>
+  bell ? "needs" : working ? "running" : done ? "done" : "idle";
+
+/** An open terminal is a step like any other. A task owns its terminal, so
+ * these are the terminals that no task has. Their IDs are below zero, and a
+ * task that follows one makes a task of it when it is saved. */
+export function terminalSteps(
+  terminals: OpenTerminal[],
+  activity: ActivityV1[],
+): Step[] {
+  const owned = new Set(activity.map((item) => item.terminal));
+  return terminals
+    .filter(({ id }) => !owned.has(id))
+    .map((terminal) => {
+      const { id, title, project, cwd, agent } = terminal;
+      const phase = terminalPhase(terminal);
+      const line = {
+        needs: terminal.bell || "",
+        running: terminal.doing || "Working",
+        next: "",
+        done: phaseWord.done,
+        idle: "Ready",
+      }[phase];
+      const draft: DraftV1 = {
+        title,
+        instruction: title,
+        project,
+        cwd,
+        provider: agent ?? "terminal",
+        mode: "existing",
+        session: "",
+        dependencies: [],
+        inputs: [],
+        workspace: null,
+        checks: [],
+        retries: 0,
+        timeoutSeconds: 0,
+      };
+      return {
+        card: { id: -id, revision: 0, draft },
+        phase,
+        line,
+        fresh: phase === "done",
+        stopped: false,
+        terminal: id,
+      };
+    });
+}
+
+/** The work in a terminal that the person started, not Canopy. */
+export const isTerminal = (draft: DraftV1) => draft.mode === "existing";
+
+/** It works now, or waits for the work in its terminal. */
+export const isLive = ({ card, activity }: Step) =>
+  card.id < 0 ||
+  ["running", "queued", "waiting", "open"].includes(activity?.status ?? "");
+
 export const phases: Record<string, Phase> = {
   waiting: "needs",
   failed: "needs",
@@ -270,7 +349,9 @@ export function steps(
                 ? "Stopped"
                 : item?.status === "stale"
                   ? item.summary
-                  : phaseWord.idle
+                  : item?.status === "open"
+                    ? "Ready"
+                    : phaseWord.idle
               : [
                   item!.status === "failed" &&
                     (item!.attempt ? "Failed" : "Could not start"),
@@ -407,7 +488,9 @@ const ranks: Record<Phase, number> = {
   idle: 4,
   done: 5,
 };
-const over = (steps: Step[]) => steps.every((s) => s.phase === "done");
+// A terminal that no task has goes on, so it is never done for good.
+const over = (steps: Step[]) =>
+  steps.every((s) => s.phase === "done" && s.card.id > 0);
 
 /** Puts each flow in its part of the page. What needs a person comes first,
  * then what goes on by itself. A flow that has a spot keeps it, so that no
@@ -450,9 +533,11 @@ export function arrange(
     settled: part("settled"),
   };
 }
-/** A run of it can be asked for. A person has to check a task that Canopy lost. */
+/** A run of it can be asked for. A person has to check a task that Canopy lost,
+ * and starts the work in a terminal of their own. */
 const canRun = (step?: Step) =>
   !!step &&
+  !isTerminal(step.card.draft) &&
   ["idle", "needs"].includes(step.phase) &&
   !["review", "waiting"].includes(step.activity?.status ?? "");
 
@@ -508,6 +593,7 @@ export function neighbour(
   return [step, other, ...[...all.values()].filter(waits)].every(
     ({ phase, card: { draft } }) =>
       (phase === "idle" || phase === "next") &&
+      !isTerminal(draft) &&
       // A task of an earlier version can use the result of one by its name.
       !draft.inputs.length &&
       before(draft).length === draft.dependencies.length,
@@ -549,7 +635,8 @@ export const holds = ({ activity }: Step) =>
 
 /** Run at the top of the page starts this one. A task that failed needs a look
  * first, but one that only holds up its chain does not. */
-export const startable = (step: Step) => step.phase === "idle" || holds(step);
+export const startable = (step: Step) =>
+  !isTerminal(step.card.draft) && (step.phase === "idle" || holds(step));
 
 const after = (id: number, all: Map<number, Step>) =>
   [
@@ -568,7 +655,10 @@ export const doneAfter = (id: number, all: Map<number, Step>) =>
 export const fromHere = (id: number, all: Map<number, Step>) => [
   id,
   ...after(id, all)
-    .filter((step) => step.phase === "done" || canRun(step))
+    .filter(
+      (step) =>
+        canRun(step) || (step.phase === "done" && !isTerminal(step.card.draft)),
+    )
     .map((step) => step.card.id),
 ];
 

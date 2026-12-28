@@ -6,10 +6,12 @@ import {
   type ReactNode,
 } from "react";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
+import { hasLogo } from "./agent-logos";
 import {
   before,
   clock,
   holds,
+  isTerminal,
   plain,
   reason,
   span,
@@ -29,7 +31,8 @@ export const startsOver = (provider: string) =>
     : "Start over with a fresh context";
 
 export const agentName = (provider: string) =>
-  ({ claude: "Claude Code", codex: "Codex" })[provider] ?? "Command";
+  ({ claude: "Claude Code", codex: "Codex", shell: "Command" })[provider] ??
+  "Terminal";
 
 function when(attempt: AttemptV1, now: number) {
   const started = Number(attempt.started);
@@ -130,7 +133,7 @@ export function TaskPanel({
   request,
   readImage,
   actions,
-  resume,
+  openTerminal,
   openLink,
   close,
 }: {
@@ -143,20 +146,21 @@ export function TaskPanel({
   restarts: boolean;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
   readImage?: TaskImages["read"];
-  /** The buttons, with the one that goes on in a terminal in its place. */
-  actions: (resume: ReactNode) => ReactNode;
-  /** Continue the session of this agent in a terminal. */
-  resume?: (attempt: AttemptV1) => void;
+  /** The buttons, with the one for a terminal in its place. */
+  actions: (terminal: ReactNode) => ReactNode;
+  /** Show the terminal of this step, or go on with its session in a new one. */
+  openTerminal?: () => void;
   openLink: (url: string) => void;
   close: () => void;
 }) {
   const { card, phase, activity } = step;
+  const open = step.terminal !== undefined;
   const { draft, id } = card;
   const [loaded, setLoaded] = useState<{ id: number; history: AttemptV1[] }>();
   const [lost, setLost] = useState<string>();
   const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (!request) return;
+    if (!request || id < 0) return;
     let live = true;
     request({ kind: "details", id }).then(
       ({ history }) => {
@@ -214,7 +218,10 @@ export function TaskPanel({
       ? "Canopy cannot know how it ended. Check the folder. Then mark the task as done, or run it again."
       : because.startsWith("Not allowed")
         ? "To allow it, type /permissions in Claude Code. Then run it again."
-        : phase === "running" && resume && draft.provider !== "shell"
+        : phase === "running" &&
+            openTerminal &&
+            !open &&
+            draft.provider !== "shell"
           ? "After a stop, you can continue in a terminal."
           : "";
   const after = before(draft)
@@ -226,12 +233,28 @@ export function TaskPanel({
     latest &&
     latest.id === activity?.attempt &&
     latest.revision < card.revision;
-  const session =
+  // An agent that ended can go on from where it was.
+  const resumes =
     last &&
-    last.provider !== "shell" &&
+    ["claude", "codex"].includes(last.provider) &&
     last.finished &&
-    !last.session.startsWith("new/") &&
-    last.session;
+    !/^$|^(new|terminal)\//.test(last.session);
+  const asks = phase === "needs" && (id < 0 || activity?.status === "waiting");
+  // The next step for work that goes on is in its terminal.
+  const first = open && (id < 0 || asks || phase === "running");
+  const terminal = openTerminal && (open || resumes) && (
+    <button
+      className={first ? "primary" : undefined}
+      title={
+        open
+          ? undefined
+          : "Go on with the conversation of this run, in a new tab"
+      }
+      onClick={openTerminal}
+    >
+      {open ? "Show terminal" : "Continue in terminal"}
+    </button>
+  );
   return (
     <aside className="side" aria-label={draft.title}>
       <header className="side-head">
@@ -260,8 +283,13 @@ export function TaskPanel({
               )}
               {holds(step) && (
                 <small>
-                  Later tasks wait until you run it
-                  {activity!.attempt ? " again or mark it as done" : ""}.
+                  Later tasks wait until you{" "}
+                  {isTerminal(draft)
+                    ? "mark it as done"
+                    : activity!.attempt
+                      ? "run it again or mark it as done"
+                      : "run it"}
+                  .
                 </small>
               )}
             </span>
@@ -269,16 +297,8 @@ export function TaskPanel({
           {move}
         </div>
         <div className="panel-actions">
-          {actions(
-            session && resume && (
-              <button
-                title="Go on with the conversation of this run, in a new tab"
-                onClick={() => resume(last)}
-              >
-                Continue in terminal
-              </button>
-            ),
-          )}
+          {first && terminal}
+          {actions(!first && terminal)}
         </div>
         {/* It changes all the time, so it is not above the buttons. */}
         {phase === "running" && (
@@ -302,22 +322,24 @@ export function TaskPanel({
             open={openLink}
           />
         )}
-        <section>
-          <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
-          {missed && (
-            <p className="panel-quiet">
-              {restarts
-                ? "This run stops now. Then the task runs again with the last change."
-                : "This run started before the last change. To use the change, stop the task and run it again, or run it again when it ends."}
-            </p>
-          )}
-          <pre className="panel-prompt" dir="auto">
-            {draft.instruction}
-          </pre>
-          {readImage && (
-            <Thumbnails images={draft.images ?? []} read={readImage} />
-          )}
-        </section>
+        {!isTerminal(draft) && (
+          <section>
+            <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
+            {missed && (
+              <p className="panel-quiet">
+                {restarts
+                  ? "This run stops now. Then the task runs again with the last change."
+                  : "This run started before the last change. To use the change, stop the task and run it again, or run it again when it ends."}
+              </p>
+            )}
+            <pre className="panel-prompt" dir="auto">
+              {draft.instruction}
+            </pre>
+            {readImage && (
+              <Thumbnails images={draft.images ?? []} read={readImage} />
+            )}
+          </section>
+        )}
         <dl>
           <dt>Runs with</dt>
           <dd>
@@ -325,6 +347,12 @@ export function TaskPanel({
           </dd>
           <dt>Folder</dt>
           <dd>{draft.cwd || "Not set"}</dd>
+          <dt>Done when</dt>
+          <dd>
+            {hasLogo(draft.provider)
+              ? "The agent ends its turn"
+              : "The command ends"}
+          </dd>
           {after.length > 0 && (
             <>
               <dt>After</dt>

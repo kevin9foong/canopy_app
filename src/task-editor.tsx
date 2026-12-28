@@ -174,6 +174,8 @@ export type EditorProps = {
   ran: boolean;
   /** The tasks before it already run, so this one joins them when saved. */
   joins: (after: number[]) => boolean;
+  /** A terminal can become a task while the form is open. */
+  idOf: (id: number) => number;
   cards: CardV1[];
   project: string;
   folders: string[];
@@ -209,6 +211,7 @@ export function TaskEditor({
   why,
   ran,
   joins,
+  idOf,
   cards,
   project,
   folders,
@@ -233,13 +236,14 @@ export function TaskEditor({
   const [provider, setProvider] = useState(
     old?.provider ?? agentAfter(after, cards, agents),
   );
-  const [picked, setPicked] = useState<number[]>(() =>
+  const [picks, setPicked] = useState<number[]>(() =>
     old
       ? before(old).filter((id) => cards.some((c) => c.id === id))
       : after === undefined
         ? []
         : [after],
   );
+  const picked = picks.map(idOf);
   // The run can end while a person types, and it still had the old task.
   const [missed, setMissed] = useState(live);
   if (live && !missed) setMissed(true);
@@ -479,6 +483,8 @@ export function TaskEditor({
       checkpoint?.(null);
     } catch (reason) {
       setError(taskFailed("Could not save the task", reason));
+      // A terminal that was closed is not in the list to clear.
+      setPicked((old) => old.filter((id) => cards.some((c) => c.id === id)));
       setBusy(false);
     }
   }

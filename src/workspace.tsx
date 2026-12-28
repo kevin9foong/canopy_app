@@ -39,7 +39,7 @@ import { useTabDrag } from "./tab-drag";
 import { App, type MenuActions } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import { isNew, phaseOf } from "./flow";
+import { isNew, phaseOf, type OpenTerminal } from "./flow";
 import {
   agentDrew,
   replyAbove,
@@ -90,7 +90,7 @@ import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
 import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
-import { busyTasks, taskBell, TaskRow, useTasks } from "./task-rows";
+import { busyTasks, same, taskBell, TaskRow, useTasks } from "./task-rows";
 import { closeTopDialog, escapeDialog } from "./dialog-keys";
 import "./workspace.css";
 import "./dialog.css";
@@ -254,6 +254,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     /** The task that the sidebar asked for. */
     at?: { project: string; task: number };
   }>();
+  const openTerminals = useRef<OpenTerminal[]>([]);
   const tasks = useTasks(manager, !board || !!board.hidden);
   const busyRows = useMemo(
     () => busyTasks(tasks.cards, tasks.activity),
@@ -957,15 +958,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } finally {
       setSwitching(false);
     }
-  };
-  // A new tab whose shell runs this line first.
-  const inTerminal = async (line: string) => {
-    const before = catalog?.sessions.map((session) => session.id);
-    await change();
-    const tab = receiver.current;
-    // The line is only for the shell that just started.
-    if (typeof tab !== "number" || !before || before.includes(tab)) return;
-    await manager.client(tab)({ kind: "input", data: line + "\r" });
   };
   // A new window starts with a shell of its own, in the folder of the pane
   // that has the keyboard. The shell opens here as a tab and moves out
@@ -1791,7 +1783,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         projectDialog ||
         help ||
         settings ||
-        (!empty && (menu || closing || pasting || renaming || covered))
+        covered ||
+        (!empty && (menu || closing || pasting || renaming))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.
@@ -2196,6 +2189,72 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         />
       )
     );
+  // The terminals of this window, in the order of the sidebar. Each pane of a
+  // split is one, because each has work of its own.
+  openTerminals.current = same(
+    openTerminals.current,
+    groups.flatMap((g) =>
+      g.ids.flatMap((id): OpenTerminal[] => {
+        const session = sessionOf(id);
+        if (!session || session.ended) return [];
+        const report = titles.find((title) => title.id === id);
+        const { label } =
+          g.ids.length > 1 ? tabLabel(report, "Terminal " + id) : labelOf(g);
+        const { agent, doing, working } = session;
+        return [
+          {
+            id,
+            title: label,
+            project:
+              projects.projects.find(
+                (p) => p.id === bindings.get(g.id)?.project,
+              )?.name ?? "",
+            cwd: report?.cwd ?? tabOf(g).path ?? "",
+            agent,
+            doing,
+            working: !!working,
+            done: finished.includes(id),
+            bell: bells.includes(id) && bellWords[bellOf(id) ?? "rang"],
+          },
+        ];
+      }),
+    ),
+  );
+  const tasksPage =
+    board &&
+    manager.board &&
+    createPortal(
+      <Board
+        request={manager.board}
+        control={manager.control}
+        progress={manager.progress}
+        managed={manager.managed}
+        visibleBoard={!board.hidden}
+        queue={manager.queue}
+        taskImages={manager.taskImages}
+        chooseFolders={manager.chooseFolders}
+        checkFolder={manager.checkFolder}
+        suggest={manager.suggest}
+        listFolders={manager.listFolders}
+        projects={projects.projects}
+        current={here?.name ?? ""}
+        folder={at && here?.folders[at.folder]}
+        at={board.at}
+        terminals={openTerminals.current}
+        showTerminal={(id) => {
+          // The page goes first, so that the terminal can take the keyboard.
+          flushSync(() => setBoard({ hidden: true }));
+          if (id === active) focus();
+          else void change(id);
+        }}
+        openLink={(url) => void manager.open?.(url)}
+        initialText={board.initialText}
+        close={() => setBoard({ hidden: true })}
+      />,
+      document.body,
+      // One page, also when the last tab goes or the first one comes.
+      "tasks",
+    );
   const appDialogs = (
     <>
       {help &&
@@ -2309,6 +2368,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return (
       <div className="workspace" data-empty>
         {emptySidebar && sidebar}
+        {tasksPage}
         {projectQuestion}
         {appDialogs}
         <div className="pane-area">{message}</div>
@@ -2351,32 +2411,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           .filter(Boolean)
           .join(". ")}
       </div>
-      {board &&
-        manager.board &&
-        createPortal(
-          <Board
-            request={manager.board}
-            control={manager.control}
-            progress={manager.progress}
-            managed={manager.managed}
-            visibleBoard={!board.hidden}
-            queue={manager.queue}
-            taskImages={manager.taskImages}
-            chooseFolders={manager.chooseFolders}
-            checkFolder={manager.checkFolder}
-            suggest={manager.suggest}
-            listFolders={manager.listFolders}
-            projects={projects.projects}
-            current={here?.name ?? ""}
-            folder={at && here?.folders[at.folder]}
-            inTerminal={native ? inTerminal : undefined}
-            openLink={(url) => void manager.open?.(url)}
-            at={board.at}
-            initialText={board.initialText}
-            close={() => setBoard({ hidden: true })}
-          />,
-          document.body,
-        )}{" "}
+      {tasksPage}{" "}
       {documents.map((source, depth) => (
         <Preview
           key={depth}

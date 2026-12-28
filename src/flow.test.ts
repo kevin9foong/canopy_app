@@ -19,6 +19,8 @@ import {
   type Spot,
   type Step,
   neighbour,
+  terminalSteps,
+  type OpenTerminal,
 } from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
@@ -518,4 +520,62 @@ test("a task changes places only with the one task before or after it", () => {
   const inputs = [{ name: "x", source: 1, output: "output" }];
   const uses = { ...two, draft: { ...two.draft, inputs } };
   expect(near([one, uses])).toEqual([none, none]);
+});
+
+const terminal = (id: number, now: Partial<OpenTerminal>): OpenTerminal => ({
+  id,
+  title: "shell " + id,
+  project: "",
+  cwd: "/w",
+  working: false,
+  done: false,
+  bell: false,
+  ...now,
+});
+
+test("an open terminal is a step with the words of a task", () => {
+  const found = terminalSteps(
+    [
+      terminal(1, {}),
+      terminal(2, { working: true, agent: "claude", doing: "Reading a.ts" }),
+      terminal(3, { bell: "Waits for your answer", agent: "codex" }),
+      terminal(4, { done: true }),
+      terminal(5, { working: true }),
+    ],
+    [{ ...did(9, "running"), terminal: 5 }],
+  );
+  expect(found.map((s) => [s.card.id, stateWord(s), s.line])).toEqual([
+    [-1, "Ready", "Ready"],
+    [-2, "Running", "Reading a.ts"],
+    [-3, "Needs you", "Waits for your answer"],
+    [-4, "Done, new", "Done"],
+  ]);
+});
+
+test("Canopy does not run the work that a person does in a terminal", () => {
+  const joined = card(1);
+  joined.draft.mode = "existing";
+  const all = steps([joined, card(2, [1])], [did(1, "open")], new Set(), 0);
+  expect(stateWord(all.get(1)!)).toBe("Ready");
+  expect(toRun(2, all)).toEqual([2]);
+  expect([...all.values()].map(startable)).toEqual([false, true]);
+  expect(neighbour(2, "earlier", all)).toBe(undefined);
+  // Its work is done, and only the task after it can run again.
+  const after = steps(
+    [card(3), joined, card(2, [1, 3])],
+    [did(3, "done"), did(1, "done"), did(2, "done")],
+    new Set(),
+    0,
+  );
+  expect(fromHere(3, after)).toEqual([3, 2]);
+});
+
+test("a terminal that no task has never goes to the tasks that are done", () => {
+  const all = steps([card(1)], [did(1, "done")], new Set(), 0);
+  for (const step of terminalSteps([terminal(7, { done: true })], []))
+    all.set(step.card.id, step);
+  const found = flows([...all.values()].map((step) => step.card));
+  const { open, settled } = arrange(found, all, new Map());
+  const ids = (list: typeof found) => list.map((flow) => flow.places[0].id);
+  expect([ids(open), ids(settled)]).toEqual([[-7], [1]]);
 });

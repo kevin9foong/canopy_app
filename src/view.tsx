@@ -248,6 +248,9 @@ export function App({
   // The view is above the newest output, and "new" when more came since.
   const [above, setAbove] = useState<"" | "old" | "new">("");
   const toNewest = useRef<(() => void) | null>(null);
+  // The prompt above the view that the person sent to the agent.
+  const [earlier, setEarlier] = useState<string>();
+  const toEarlier = useRef<(() => void) | null>(null);
   const [notice, setNotice] = useState("");
   // A key that had nothing to do says so for a moment.
   const [hint, setHint] = useState("");
@@ -545,7 +548,18 @@ export function App({
       setAbove(baseY + cursorY > left.line ? "new" : "old");
     };
     // xterm draws nothing when all that changed is below the view.
-    const placed = [term.onRender(place), term.onWriteParsed(place)];
+    // The search for the prompt reads many rows, so not for each draw.
+    let looking: number | undefined;
+    const look = () => {
+      looking ??= window.setTimeout(() => {
+        looking = undefined;
+        setEarlier(prompts.earlier());
+      }, 100);
+    };
+    const placed = [place, look].flatMap((then) => [
+      term.onRender(then),
+      term.onWriteParsed(then),
+    ]);
     toNewest.current = () => {
       term.scrollToBottom();
       term.focus();
@@ -918,6 +932,29 @@ export function App({
           );
         },
       };
+    // False: another program has the whole screen, and gets the key.
+    const goToPrompt = (direction: -1 | 1, passes = false) => {
+      const found = prompts.jump(direction);
+      const none = direction === -1 ? "No earlier prompt." : "No later prompt.";
+      if (found !== undefined) {
+        setHint(found ? "" : none);
+        return true;
+      }
+      const reached =
+        direction === -1 && prompts.reach((data) => enqueue(() => data));
+      if (reached) {
+        void reached.then((found) => active && setHint(found ? "" : none));
+        return true;
+      }
+      const way = prompts.ownWay(direction, mac);
+      if (!way && passes) return false;
+      setHint(way || fillsScreen);
+      return true;
+    };
+    toEarlier.current = () => {
+      goToPrompt(-1);
+      term.focus();
+    };
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
       // No program takes Tab now. It goes to the button of the pane.
@@ -963,24 +1000,9 @@ export function App({
         case "terminal.prompt-next": {
           if (event.target !== term.textarea) return;
           const direction = command === "terminal.prompt-previous" ? -1 : 1;
-          const found = prompts.jump(direction);
-          const way =
-            found === undefined &&
-            prompts.ownWay(direction, platform === "mac");
           // Another program that has the whole screen gets the key. A key with
           // ⌘ never reaches a program.
-          if (found === undefined && !way && !event.metaKey) return;
-          taken();
-          setHint(
-            found
-              ? ""
-              : way ||
-                  (found === undefined
-                    ? fillsScreen
-                    : direction === -1
-                      ? "No earlier prompt."
-                      : "No later prompt."),
-          );
+          if (goToPrompt(direction, !event.metaKey)) taken();
           return;
         }
         case "terminal.font-bigger":
@@ -1054,8 +1076,7 @@ export function App({
           if (ready) drawing = redraw();
           ready = false;
           syncReader();
-          prompts.clear();
-          resetTerminal(term);
+          prompts.redraw(() => resetTerminal(term));
           grid(frame.cols, frame.rows);
         }
         for (const bytes of utf8.parts(
@@ -1148,7 +1169,8 @@ export function App({
       window.removeEventListener("canopy-palette", applyPalette);
       window.removeEventListener(settingsEvent, applySettings);
       for (const one of placed) one.dispose();
-      toNewest.current = null;
+      window.clearTimeout(looking);
+      toNewest.current = toEarlier.current = null;
       prompts.dispose();
       hideDrawings.current = null;
       diagrams.dispose();
@@ -1252,6 +1274,28 @@ export function App({
               </button>
             )}
           </div>
+        )}
+        {/* Each arrow is on the side that it goes to. The words are for the
+            newest output: a person who reads back needs the rows. */}
+        {earlier !== undefined && !finding && status === "Live" && (
+          <button
+            type="button"
+            className="to-prompt"
+            tabIndex={-1}
+            aria-label={
+              "Previous prompt" + (earlier && !above ? `: ${earlier}` : "")
+            }
+            title={
+              `Previous prompt (${shortcutLabel("terminal.prompt-previous", platform, keys)})` +
+              (earlier && `\n${earlier}`)
+            }
+            onClick={() => toEarlier.current?.()}
+          >
+            {earlier && !above && <span>{earlier}</span>}
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+              <path d="M8 13V3M4 7l4-4 4 4" />
+            </svg>
+          </button>
         )}
         {/* Find moves the view itself. */}
         {above && !finding && status === "Live" && (

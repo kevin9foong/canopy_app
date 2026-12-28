@@ -427,6 +427,8 @@ async function scenario(browser: Browser, files: Map<string, string>) {
   await paste(page, origin, capture);
   const { newest } = await import("./newest.ts");
   await newest(page, origin, capture);
+  const { earlier } = await import("./earlier.ts");
+  await earlier(page, origin, capture);
   const { rename } = await import("./rename.ts");
   await rename(page, origin);
   const { projectsDialog } = await import("./projects-dialog.ts");

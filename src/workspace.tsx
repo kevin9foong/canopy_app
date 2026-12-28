@@ -388,10 +388,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           setMetadataMissing(true);
           setError(refreshError);
         }
+        // One tab with no project has nothing to list.
         setExpanded(
           navigation === "sidebar" &&
-            ("groups" in initial ? initial.groups : initial.sessions).length >
-              1,
+            (!!metadata?.projects.length ||
+              ("groups" in initial ? initial.groups : initial.sessions).length >
+                1),
         );
         setCatalog(initial);
         void refreshTitles();

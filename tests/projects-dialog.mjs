@@ -238,6 +238,25 @@ export async function projectsDialog(page, origin) {
     await edit(long).boundingBox(),
   ];
   assert(name.x + name.width <= pencil.x, JSON.stringify([name, pencil]));
+
+  // A window that opens with one tab shows the sidebar that the person chose,
+  // because the projects are there. With no project it has nothing to list.
+  const opens = async (choice, projects) => {
+    await page.evaluate(
+      ([key, choice]) => localStorage.setItem(key, choice),
+      [key, choice],
+    );
+    await page.goto("about:blank");
+    await page.goto(
+      origin + `/index.html?platform=mac&projects=${projects}#tabs`,
+    );
+    await focused(1);
+    return sidebar.count();
+  };
+  assert.equal(await opens("sidebar", "Atlas"), 1);
+  await heading("Atlas").waitFor();
+  assert.equal(await opens("sidebar", ""), 0);
+  assert.equal(await opens("tabs", "Atlas"), 0);
   await page.evaluate((key) => localStorage.removeItem(key), key);
   console.log("Browser passed project edit, delete and the folder picker");
 }

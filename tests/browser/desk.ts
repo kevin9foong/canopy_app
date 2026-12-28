@@ -429,7 +429,11 @@ export function createDesk(shell: () => Fixture) {
       return state();
     },
   };
-  if (new URLSearchParams(location.search).has("projects")) {
+  // ?projects=Atlas,Borealis opens the page with these projects.
+  const known = new URLSearchParams(location.search).get("projects");
+  for (const name of known?.split(",").filter(Boolean) ?? [])
+    addProject(name, ["/code/" + name.toLowerCase()]);
+  if (known !== null) {
     Object.assign(manager, {
       async projects() {
         return structuredClone({

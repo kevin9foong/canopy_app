@@ -295,7 +295,7 @@ const manager: SessionManager = {
   }),
   agentReplies: async () => [{ agent: "claude", text: reply }],
   board: async () => cards,
-  queue: async () => {},
+  queue: async () => null,
   progress: async () => ({ activity, history: [] }),
 };
 

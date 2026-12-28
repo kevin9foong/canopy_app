@@ -34,6 +34,11 @@ impl Job {
         (len > 0).then(|| std::ffi::OsStr::from_bytes(&path[..len as usize]).into())
     }
 
+    /// The shell that the process becomes when its first program ends.
+    pub(super) fn expect(&self, shell: &std::path::Path) {
+        let _ = self.1.set(shell.canonicalize().ok());
+    }
+
     /// Call when output arrives. The first output comes from the shell
     /// itself: a launcher such as `/bin/sh` prints nothing before it gives
     /// its process to the real shell.
@@ -153,9 +158,63 @@ impl Job {
     }
 }
 
+/// The time that a process started, which tells it from a later one with the
+/// same ID.
+fn started(pid: libc::pid_t) -> Option<(u64, u64)> {
+    // SAFETY: proc_bsdinfo is plain data, so zeroes are valid.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: info is writable for the size passed.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            std::ptr::from_mut(&mut info).cast(),
+            size,
+        )
+    };
+    (written == size).then_some((info.pbi_start_tvsec, info.pbi_start_tvusec))
+}
+
+/// All that a process started, and what they started.
+fn family(pid: libc::pid_t) -> Vec<(libc::pid_t, (u64, u64))> {
+    let mut found = vec![];
+    let mut next = vec![pid];
+    while let Some(parent) = next.pop() {
+        let mut children = [0 as libc::pid_t; 512];
+        // SAFETY: children is writable for the size passed.
+        let count = unsafe {
+            libc::proc_listchildpids(
+                parent,
+                children.as_mut_ptr().cast(),
+                size_of_val(&children) as libc::c_int,
+            )
+        };
+        for child in children.into_iter().take(count.max(0) as usize) {
+            if let Some(at) = started(child) {
+                found.push((child, at));
+                next.push(child);
+            }
+        }
+    }
+    found
+}
+
 impl Session {
     pub fn shutdown(&self) {
+        // Codex runs each command in a session of its own, where it goes on
+        // without its terminal. The work of a task ends with it.
+        let agent = self.of_task && self.work().agent.is_some();
+        let pid = self.job.pid().filter(|_| agent);
+        let family = pid.map(family).unwrap_or_default();
         self.job.stop(&**self.master.lock().unwrap());
+        for (pid, at) in family {
+            if started(pid) == Some(at) {
+                // SAFETY: the start time says that this is the same process.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
     }
 }
 

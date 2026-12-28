@@ -1,6 +1,7 @@
 import type { CardV1, DraftV1 } from "../../src/board-api";
 import type { Client, SessionManager } from "../../src/client";
 import type { AttemptV1 } from "../../src/progress-api";
+import type { createDesk } from "./desk";
 import { flows, type Flow } from "../../src/flow";
 import { createFolders } from "./folders";
 
@@ -11,6 +12,10 @@ export type Agents = {
   finish(id: number, status: string, text: string, record?: string): void;
   /** Why a task cannot start, until it is asked to run again. */
   problems: Map<number, string>;
+  /** A command works in a tab too, as when a terminal is free. */
+  commandTabs?: boolean;
+  /** The task that a person saved last. */
+  newest(): number;
   /** Refuse to read the results of a task. */
   unreadable?: boolean;
   /** How each run of a task went. */
@@ -46,6 +51,9 @@ export type Agents = {
   menu?(item: string): void;
 };
 
+/** Where the agents of the tasks work, when the page has more terminals. */
+type Desk = ReturnType<typeof createDesk>["controls"];
+
 const draft = (
   title: string,
   provider: string,
@@ -69,7 +77,12 @@ const draft = (
 
 /** A chain that spreads out and joins, one task alone, and one task of
  * another project. The rules are those of src/queue.rs. */
-export function overnight(client: Client): SessionManager {
+export function overnight(
+  client: Client,
+  desk?: Desk,
+  /** The tab of each agent is closed, so its session opens in a new one. */
+  apart = false,
+): SessionManager {
   if (import.meta.env.MODE !== "canopy-fixture")
     throw Error("Overnight simulation disabled");
   let cards: CardV1[] = [
@@ -93,6 +106,14 @@ export function overnight(client: Client): SessionManager {
   /** They waited when Canopy ended. */
   let missed: { id: number; at: number }[] = [];
 
+  // The terminal of each task. A task that joined one has its card from there.
+  const terminals = new Map<number, number>();
+  /** The ones that Canopy opened for a task. */
+  const own = new Set<number>();
+  const terminalOf = (id: number) => {
+    const pane = terminals.get(id);
+    return desk?.state().sessions.find((s) => s.id === pane && !s.ended);
+  };
   const draftOf = (id: number) => agents.saved(id);
   const last = (id: number) => attempts.filter((a) => a.task === id).at(-1);
   const running = (id: number) => last(id)?.status === "running";
@@ -209,6 +230,27 @@ export function overnight(client: Client): SessionManager {
       if (cards.filter((c) => running(c.id)).length >= 4) break;
       if (at > Date.now() || !ready(id) || behind(id, at)) continue;
       waiting = waiting.filter((w) => w.id !== id);
+      const { title, mode } = draftOf(id);
+      const agent = mode === "new" && provider !== "shell";
+      const command = provider === "shell" && agents.commandTabs;
+      const old = terminalOf(id);
+      if (old && own.has(old.id) && !old.working) desk!.remove(old.id);
+      if (agent || command) terminals.delete(id);
+      if (desk && (agent || command) && !apart) {
+        const pane = desk.openBehind(title, project);
+        terminals.set(id, pane);
+        own.add(pane);
+        desk.work(
+          pane,
+          command
+            ? { working: true }
+            : {
+                working: true,
+                agent: provider,
+                doing: "Editing client.ts",
+              },
+        );
+      }
       if (line.some((chain) => chain.includes(id))) turns.set(project, id);
       attempts.push({
         task: id,
@@ -267,6 +309,7 @@ export function overnight(client: Client): SessionManager {
         c.id === id ? { ...c, revision: c.revision + 1 } : c,
       );
     },
+    newest: () => newest,
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
       const blob = images.get(path)!;
@@ -276,6 +319,11 @@ export function overnight(client: Client): SessionManager {
     finish(id, status, text, record) {
       const attempt = last(id)!;
       attempt.status = status;
+      const pane = terminalOf(id)?.id;
+      if (pane) desk!.work(pane, { working: false, doing: undefined });
+      const unseen = pane && desk!.state().active !== pane;
+      if (unseen && attempt.provider === "shell" && status === "done")
+        desk!.remove(pane);
       // Nobody saw the end of a run that Canopy lost.
       if (status !== "review") attempt.finished = String(Date.now());
       if (record) {
@@ -312,6 +360,9 @@ export function overnight(client: Client): SessionManager {
           .map((chain) => chain.filter((id) => id !== action.id))
           .filter((chain) => chain.length > 0);
         const { id } = action;
+        const session = terminalOf(id);
+        if (session && own.has(session.id) && !session.working)
+          desk!.remove(session.id);
         const card = cards.find((c) => c.id === id)!;
         const known = cards;
         nextOf.set(id, cards[cards.indexOf(card) + 1]?.id);
@@ -476,6 +527,28 @@ export function overnight(client: Client): SessionManager {
       return { backups: [] };
     },
     async queue(action) {
+      if (action.kind === "join") {
+        const { terminal, title, project } = action;
+        const known = cards.find((c) => terminals.get(c.id) === terminal);
+        if (known) return known.id;
+        const session = desk?.state().sessions.find((s) => s.id === terminal);
+        if (!session) throw "This terminal was closed";
+        const id = ++newest;
+        const card = draft(title, session.agent ?? "terminal", [], project);
+        cards = [...cards, { id, revision: 1, draft: card }];
+        Object.assign(card, { mode: "existing", instruction: title });
+        terminals.set(id, terminal);
+        waiting.push({ id, at: 0 });
+        start();
+        return id;
+      }
+      if (action.kind === "open") {
+        const { title, project } = cards.find((c) => c.id === action.id)!.draft;
+        const pane = desk!.openBehind(title, project);
+        terminals.set(action.id, pane);
+        own.add(pane);
+        return pane;
+      }
       if (action.kind === "run") goOn(action.ids, Number(action.at ?? 0));
       if (action.kind === "putBack") {
         const at = Number(action.at ?? 0);
@@ -483,7 +556,8 @@ export function overnight(client: Client): SessionManager {
           ...missed.map((m) => ({ id: m.id, at: Math.max(m.at, at) })),
         );
         missed = [];
-        return start();
+        start();
+        return null;
       }
       if (action.kind !== "turns")
         missed = missed.filter((m) => !action.ids.includes(m.id));
@@ -494,7 +568,7 @@ export function overnight(client: Client): SessionManager {
           changeTurns(ids);
         } else leave(ids);
         start();
-        return;
+        return null;
       }
       // The same words as in src/queue.rs.
       for (const { id, draft } of cards)
@@ -527,6 +601,7 @@ export function overnight(client: Client): SessionManager {
           else end();
         }
       start();
+      return null;
     },
     async progress(action) {
       if (action.kind === "details" && agents.unreadable)
@@ -592,9 +667,23 @@ export function overnight(client: Client): SessionManager {
               }
             : [];
         const { started, finished } = attempt;
+        const session = terminalOf(id);
+        // A task in a terminal does what the agent there says.
+        const state =
+          attempt.status !== "running" || !session
+            ? status(id)!
+            : session.bell
+              ? "waiting"
+              : session.working
+                ? "running"
+                : "open";
         const summary =
           attempt.status === "running"
-            ? (doing.get(id) ?? "Editing client.ts")
+            ? state === "waiting"
+              ? "Waits for your answer"
+              : session
+                ? (session.doing ?? "")
+                : (doing.get(id) ?? "Editing client.ts")
             : attempt.status === "review"
               ? "Canopy closed while this ran"
               : held
@@ -604,12 +693,13 @@ export function overnight(client: Client): SessionManager {
                   : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
         return {
           id,
-          status: held ? held[0] : status(id)!,
+          status: held ? held[0] : state,
           summary,
           attempt: attempt.id,
           turn: attempt.status === "running" ? turnOf(id) : undefined,
           started,
           finished,
+          ...(session && { terminal: session.id }),
         };
       });
       return { activity, history: [] };

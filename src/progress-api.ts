@@ -23,5 +23,9 @@ turn?: number,
 /**
  * When it started, or when it may start. Milliseconds since 1970.
  */
-started: string, finished: string, };
+started: string, finished: string, 
+/**
+ * The open terminal that it runs in.
+ */
+terminal?: number, };
 export type ProgressV1 = { activity: Array<ActivityV1>, history: Array<AttemptV1>, };

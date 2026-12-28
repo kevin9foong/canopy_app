@@ -1,5 +1,5 @@
 import type { Client, SessionManager } from "../../src/client";
-import type { BellV1 } from "../../src/catalog";
+import type { BellV1, SessionInfoV1 } from "../../src/catalog";
 import type { ActionV1, WindowStateV1 } from "../../src/layout";
 import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
@@ -21,7 +21,7 @@ type Shell = Fixture & {
   working: boolean;
   done: boolean;
   bell: BellV1 | false;
-};
+} & Pick<SessionInfoV1, "agent" | "doing">;
 
 function without(tree: Tree, id: number): Tree | undefined {
   if (typeof tree === "number") return tree === id ? undefined : tree;
@@ -224,6 +224,11 @@ export function createDesk(shell: () => Fixture) {
     if (pane) focus(pane);
     else active = 0;
   };
+  const remove = (id: number) => {
+    leave(id);
+    shells.delete(id);
+    titles.delete(id);
+  };
   const state = (): WindowStateV1 => ({
     window: 1,
     active,
@@ -232,10 +237,12 @@ export function createDesk(shell: () => Fixture) {
     groups: structuredClone(groups),
     sessions: [...shells]
       .filter(([id]) => !away.includes(id))
-      .map(([id, { ended, working, done, bell }]) => ({
+      .map(([id, { ended, working, done, bell, agent, doing }]) => ({
         id,
         ended,
         ...(working && { working }),
+        ...(agent && { agent }),
+        ...(doing && { doing }),
         ...(done && { done }),
         ...(asking.has(id) ? { bell: "asks" } : bell && { bell }),
       })),
@@ -429,9 +436,7 @@ export function createDesk(shell: () => Fixture) {
           shells.get(active)!.bell = false;
           break;
         case "close":
-          leave(action.id);
-          shells.delete(action.id);
-          titles.delete(action.id);
+          remove(action.id);
           break;
         case "move": {
           // A move to a new window, or to a tab of this one. As on the
@@ -638,6 +643,24 @@ export function createDesk(shell: () => Fixture) {
     done(id: number) {
       shells.get(id)!.working = false;
       shells.get(id)!.done = true;
+    },
+    /** What works in a pane now, as its agent or its shell reports it. */
+    work(
+      id: number,
+      work: Partial<Pick<Shell, "working" | "agent" | "doing">>,
+    ) {
+      Object.assign(shells.get(id)!, work);
+    },
+    /** Canopy closes the terminal of a task. */
+    remove,
+    /** A tab that Canopy opens behind the tab in use, for a task. */
+    openBehind(name: string, project: string) {
+      const id = open();
+      const found = projects.find((p) => p.name === project);
+      if (found) bindings.set(id, { project: found.id, folder: 0 });
+      titles.set(id, { id, name });
+      groups.push(id);
+      return id;
     },
     /** A program in a pane that is not in view needs attention. */
     bell(id: number, why: BellV1 = "rang") {

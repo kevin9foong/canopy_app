@@ -19,6 +19,51 @@ pub(super) struct Status {
     // ended that no view has shown.
     running: Option<Instant>,
     ended: bool,
+    // The program that reports, until the shell shows its prompt again.
+    agent: Option<String>,
+    doing: Option<String>,
+    // A look does not change these two.
+    turns: u32,
+    last: Option<End>,
+    // The agent that is there now ended a turn.
+    tried: bool,
+}
+
+/// How a piece of work ended.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum End {
+    Done,
+    /// The program reported an error.
+    Error,
+    /// The program left before its work was done.
+    Left,
+    /// A command of the shell ended, with its exit code when the shell told.
+    Command(Option<i32>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Now {
+    Rest,
+    Working,
+    Blocked,
+}
+
+/// What a terminal does. A turn is a piece of work that ended: a turn of an
+/// agent, or a command of the shell.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Work {
+    pub now: Now,
+    /// "claude", "codex", or the name that another program gave.
+    pub agent: Option<String>,
+    /// The words of the program about what it does now.
+    pub doing: Option<String>,
+    pub turns: u32,
+    pub last: Option<End>,
+    /// The last turn is of the agent that is there now, or of a command that
+    /// ended and that no view has shown since.
+    pub fresh: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -67,6 +112,34 @@ impl Status {
         self.any(State::Failed) && !self.any(State::Working)
     }
 
+    pub(super) fn work(&self) -> Work {
+        let shell = self.running.is_some() && self.agent.is_none();
+        let now = if self.blocked() {
+            Now::Blocked
+        } else if shell || self.any(State::Working) {
+            Now::Working
+        } else {
+            Now::Rest
+        };
+        Work {
+            now,
+            agent: self.agent.clone(),
+            doing: self.doing.clone().filter(|_| now != Now::Rest),
+            turns: self.turns,
+            last: self.last,
+            fresh: match self.agent {
+                Some(_) => self.tried,
+                None => self.turns > 0 && (self.done() || self.failed()),
+            },
+        }
+    }
+
+    fn end(&mut self, end: End) {
+        self.turns = self.turns.wrapping_add(1);
+        self.last = Some(end);
+        self.tried = true;
+    }
+
     fn any(&self, state: State) -> bool {
         self.records.iter().any(|(_, one)| *one == state)
     }
@@ -85,14 +158,27 @@ impl Status {
 
     /// The text of OSC 133 after its number.
     pub(super) fn mark(&mut self, text: &[u8]) {
-        match text.split(|b| *b == b';').next() {
+        let mut parts = text.split(|b| *b == b';');
+        match parts.next() {
             Some(b"C") => {
                 self.running = Some(Instant::now());
                 self.ended = false;
             }
-            // A prompt: the program that made these records is gone.
-            Some(b"A") => {
-                self.ended |= self.running.take().is_some();
+            // A prompt, or the end of a command: the program that made these
+            // records is gone.
+            Some(b"A" | b"D") => {
+                let busy = self.work().now != Now::Rest;
+                if self.running.take().is_some() {
+                    self.ended = true;
+                    if self.agent.is_none() {
+                        let code = parts.next().and_then(|code| std::str::from_utf8(code).ok());
+                        self.end(End::Command(code.and_then(|code| code.parse().ok())));
+                    } else if busy {
+                        self.end(End::Left);
+                    }
+                }
+                self.agent = None;
+                self.doing = None;
                 self.records.retain(|(_, state)| state.is_over());
             }
             _ => {}
@@ -104,17 +190,20 @@ impl Status {
         let Ok(text) = std::str::from_utf8(text) else {
             return;
         };
-        let (mut state, mut id) = (None, None);
+        let (mut state, mut id, mut app, mut msg) = (None, None, None, None);
         for (key, value) in text.split(':').filter_map(|pair| pair.split_once('=')) {
             match key.trim() {
                 "state" => state = Some(value.trim()),
                 "id" => id = Some(value.trim()),
+                "app" => app = Some(value.trim()),
+                "msg" => msg = words(value.trim()),
                 _ => {}
             }
         }
         if !id.is_none_or(is_id) {
             return;
         }
+        let busy = self.work().now != Now::Rest;
         let state = match state {
             Some("working") => Some(State::Working),
             Some("blocked") => Some(State::Blocked),
@@ -136,7 +225,34 @@ impl Status {
             }
             self.records.push((id.to_owned(), state));
         }
+        let app = match app {
+            Some("claude-code") => Some("claude"),
+            Some(other) if is_id(other) => Some(other),
+            _ => None,
+        };
+        if self.agent.is_none() {
+            self.tried = false;
+        }
+        // A report without a name is of the program that gave one before.
+        if app.is_some() || self.agent.is_none() {
+            self.agent = Some(app.unwrap_or("shell").to_owned());
+        }
+        if id.is_empty() {
+            self.doing = msg;
+        }
+        if state.is_some_and(State::is_over) && busy && self.work().now == Now::Rest {
+            self.end(match state {
+                Some(State::Failed) => End::Error,
+                _ => End::Done,
+            });
+        }
     }
+}
+
+/// The text of `msg`, which is Base64.
+fn words(value: &str) -> Option<String> {
+    use base64::prelude::{Engine, BASE64_STANDARD};
+    super::control::label(&BASE64_STANDARD.decode(value).ok()?)
 }
 
 fn is_id(id: &str) -> bool {
@@ -195,6 +311,67 @@ mod tests {
         }
         status.seen();
         assert!(!status.done());
+    }
+
+    #[test]
+    fn each_piece_of_work_ends_once_and_says_how() {
+        let mut status = Status::default();
+        let mut check = |report: &str, now: Now, turns: u32, last: Option<End>| {
+            match report.split_once(' ') {
+                Some((_, mark)) => status.mark(mark.as_bytes()),
+                None => status.report(report.as_bytes()),
+            }
+            status.seen();
+            let work = status.work();
+            assert_eq!(
+                (work.now, work.turns, work.last),
+                (now, turns, last),
+                "{report}"
+            );
+            work
+        };
+        let (rest, working, blocked) = (Now::Rest, Now::Working, Now::Blocked);
+        check("mark A", rest, 0, None);
+        // A command of the shell, and Enter on an empty line.
+        check("mark C", working, 0, None);
+        let failed = Some(End::Command(Some(2)));
+        check("mark D;2", rest, 1, failed);
+        check("mark A", rest, 1, failed);
+        check("mark D;0", rest, 1, failed);
+        // An agent at its prompt does no work, although it runs.
+        check("mark C", working, 1, failed);
+        check("state=idle:app=claude-code", rest, 1, failed);
+        let work = check(
+            "state=working:app=claude-code:msg=V2FpdGluZw==",
+            working,
+            1,
+            failed,
+        );
+        assert_eq!(
+            (work.agent.as_deref(), work.doing.as_deref()),
+            (Some("claude"), Some("Waiting"))
+        );
+        check(
+            "state=blocked:app=claude-code:kind=permission",
+            blocked,
+            1,
+            failed,
+        );
+        check("state=working:id=child", blocked, 1, failed);
+        // The work of a child goes on after the turn.
+        check("state=done", working, 1, failed);
+        check("state=done:id=child", rest, 2, Some(End::Done));
+        check("state=done", rest, 2, Some(End::Done));
+        check("state=working", working, 2, Some(End::Done));
+        check("state=error", rest, 3, Some(End::Error));
+        // A person stopped it, and then closed it at rest and at work.
+        check("state=working", working, 3, Some(End::Error));
+        check("state=idle", rest, 3, Some(End::Error));
+        check("mark D;0", rest, 3, Some(End::Error));
+        check("mark C", working, 3, Some(End::Error));
+        check("state=working:app=codex", working, 3, Some(End::Error));
+        let work = check("mark A", rest, 4, Some(End::Left));
+        assert_eq!(work.agent, None);
     }
 
     #[test]

@@ -146,15 +146,7 @@ impl Sources {
         // the one that has waited longest.
         let folder = real(folder);
         let reply = |agent: &str, pick: Pick, (at, path): (u32, PathBuf)| {
-            let log = tail(&path, TAIL);
-            let lines = || log.lines().rev().filter(|line| line.starts_with('{'));
-            let (place, text) = lines()
-                .filter(|line| line.contains("\"assistant\""))
-                .find_map(|line| pick(&serde_json::from_str(line).ok()?))?;
-            // Codex names the folder once for each turn, and at the start.
-            let place = place
-                .or_else(|| lines().find_map(codex_folder))
-                .or_else(|| codex_folder(&first_line(&path)))?;
+            let (place, text) = last_reply(&path, pick)?;
             let agent = agent.into();
             (real(&place).starts_with(&folder)).then_some((at, AgentReplyV1 { agent, text }))
         };
@@ -167,6 +159,48 @@ impl Sources {
         found.extend(newest("codex", codex_reply, self.codex_logs()));
         found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         found.into_iter().map(|(_, reply)| reply).collect()
+    }
+
+    /// What the agent of a terminal wrote last, with the ID of its session,
+    /// and whether the screen of the terminal ends with it. Another terminal
+    /// can run the same agent in the same folder. `since` is in seconds.
+    #[cfg(target_os = "macos")]
+    pub fn answer(
+        &self,
+        agent: &str,
+        session: &str,
+        folder: &Path,
+        since: u32,
+        screen: &str,
+    ) -> Option<(String, String, bool)> {
+        let (pick, logs): (Pick, _) = match agent {
+            "claude" => (claude_reply, self.claude_logs()),
+            _ => (codex_reply, self.codex_logs()),
+        };
+        let folder = real(folder);
+        let mut found: Vec<_> = logs
+            .into_iter()
+            .rev()
+            .take(LOGS)
+            .filter(|(at, _)| *at >= since)
+            .filter_map(|(_, path)| {
+                // The ID ends the name of each log.
+                let name = path.file_stem()?.to_str()?;
+                let id = name.get(name.len().checked_sub(36)?..)?.to_owned();
+                let (place, text) = last_reply(&path, pick)?;
+                let shown = shown_at(screen, &text);
+                (id == session || real(&place).starts_with(&folder)).then_some((id, text, shown))
+            })
+            .collect();
+        // The words of another session can be anywhere on the screen, so the
+        // reply that is the lowest there is the one of this terminal.
+        let own = found.iter().position(|(id, ..)| id == session);
+        let lowest = (0..found.len())
+            .filter(|i| found[*i].2.is_some())
+            .max_by_key(|i| found[*i].2);
+        let best = own.or(lowest).or((found.len() == 1).then_some(0))?;
+        let (id, text, shown) = found.swap_remove(best);
+        Some((id, text, shown.is_some()))
     }
 
     /// The replies with a Mermaid diagram that the agents wrote in a folder,
@@ -538,6 +572,37 @@ fn codex_folder(line: &str) -> Option<PathBuf> {
     let entry: Value = serde_json::from_str(line).ok()?;
     matches!(entry["type"].as_str()?, "turn_context" | "session_meta")
         .then(|| entry["payload"]["cwd"].as_str().map(PathBuf::from))?
+}
+
+/// The last reply in a session log, and the folder of the session.
+fn last_reply(path: &Path, pick: Pick) -> Option<(PathBuf, String)> {
+    let log = tail(path, TAIL);
+    let lines = || log.lines().rev().filter(|line| line.starts_with('{'));
+    let (place, text) = lines()
+        .filter(|line| line.contains("\"assistant\""))
+        .find_map(|line| pick(&serde_json::from_str(line).ok()?))?;
+    // Codex names the folder once for each turn, and at the start.
+    let place = place
+        .or_else(|| lines().find_map(codex_folder))
+        .or_else(|| codex_folder(&first_line(path)))?;
+    Some((place, text))
+}
+
+/// Where the end of a reply is on the screen, and how much of it was compared.
+/// Compares only letters and digits: an agent draws a reply with its own
+/// marks, and breaks its lines.
+#[cfg(target_os = "macos")]
+fn shown_at(screen: &str, reply: &str) -> Option<(usize, usize)> {
+    const END: usize = 40;
+    let letters =
+        |text: &str| -> Vec<char> { text.chars().filter(|c| c.is_alphanumeric()).collect() };
+    let (screen, reply) = (letters(screen), letters(reply));
+    let end = &reply[reply.len().saturating_sub(END)..];
+    if end.is_empty() {
+        return None;
+    }
+    let start = screen.windows(end.len()).rposition(|part| part == end)?;
+    Some((start + end.len(), end.len()))
 }
 
 /// A folder by its one true path, so that two names of it are equal.

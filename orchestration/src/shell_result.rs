@@ -23,7 +23,7 @@ pub(crate) fn evaluate(report: &ShellReport, finished_ms: i64) -> Outcome {
     // An uncertain result must not trigger a failed-task retry.
     let status = if report.cancelled {
         Status::Cancelled
-    } else if report.timed_out {
+    } else if report.timed_out || report.closed {
         Status::Failed
     } else if report.truncated || invalid || finished_ms < 0 {
         Status::Interrupted
@@ -37,10 +37,14 @@ pub(crate) fn evaluate(report: &ShellReport, finished_ms: i64) -> Outcome {
     let exit = report
         .code
         .map_or_else(|| "unknown".into(), |n| n.to_string());
-    let evidence = vec![format!(
-        "shell exit={exit} status={status:?} cancelled={} timed_out={} truncated={} invalid_stream={invalid}",
-        report.cancelled, report.timed_out, report.truncated
-    )];
+    let evidence = vec![if report.closed {
+        "Its terminal was closed".into()
+    } else {
+        format!(
+            "shell exit={exit} status={status:?} cancelled={} timed_out={} truncated={} invalid_stream={invalid}",
+            report.cancelled, report.timed_out, report.truncated
+        )
+    }];
     Outcome {
         finished_ms,
         status,

@@ -23,6 +23,9 @@ mod mac;
 #[cfg(test)]
 mod resize_tests;
 mod status;
+#[cfg(target_os = "macos")]
+pub use status::End;
+pub use status::{Now, Work};
 #[cfg(test)]
 mod wrap_tests;
 
@@ -433,7 +436,54 @@ impl Pictures {
     }
 }
 
+/// What the program of a task printed, as the terminal shows it: without
+/// colors, and without the lines that it drew over.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Printed {
+    /// Nothing while it still runs.
+    pub code: Option<i32>,
+    pub text: String,
+    /// The start is missing.
+    pub cut: bool,
+}
+
+impl Printed {
+    fn read(screen: &mut vt100::Screen, code: Option<i32>) -> Self {
+        let mut copy;
+        let screen = if screen.alternate_screen() {
+            copy = underlying_screen(screen);
+            copy.screen_mut()
+        } else {
+            screen
+        };
+        let (_, cols) = screen.size();
+        screen.set_scrollback(HISTORY_ROWS);
+        let count = screen.scrollback();
+        let mut text = String::new();
+        for offset in (1..=count).rev() {
+            screen.set_scrollback(offset);
+            text.extend(screen.rows(0, cols).next());
+            if !screen.row_wrapped(0) {
+                text.push('\n');
+            }
+        }
+        screen.set_scrollback(0);
+        text.push_str(&screen.contents());
+        let mut cut = count == HISTORY_ROWS;
+        if text.len() > LIMIT {
+            let from = text.ceil_char_boundary(text.len() - LIMIT);
+            let line = text[from..].find('\n').map_or(from, |at| from + at + 1);
+            text.drain(..line);
+            cut = true;
+        }
+        Self { code, text, cut }
+    }
+}
+
 struct Grid {
+    // What the program of a task had printed when it ended.
+    printed: Option<Printed>,
     parser: vt100::Parser<History>,
     control: control::Control,
     breaks: WrapBreaks,
@@ -455,6 +505,7 @@ struct Grid {
 impl Grid {
     fn new(rows: u16, cols: u16) -> Self {
         Self {
+            printed: None,
             parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
             control: control::Control::default(),
             breaks: WrapBreaks::default(),
@@ -496,6 +547,7 @@ impl Grid {
         // vte's partial UTF-8 decoder can consume a following ASCII byte
         // when its four-byte lookahead ends inside another character.
         let parser = &mut self.parser;
+        let printed = &mut self.printed;
         self.control.feed(data, |data, command| {
             self.breaks.process(parser, data);
             if let Some((b'b', count)) = command {
@@ -504,6 +556,10 @@ impl Grid {
                     let text = text.repeat(count.max(1).into());
                     self.breaks.process(parser, text.as_bytes());
                 }
+            } else if let Some((control::ENDED, code)) = command {
+                // The shell that comes next prints on the same screen.
+                printed
+                    .get_or_insert_with(|| Printed::read(parser.screen_mut(), Some(code.into())));
             } else if let Some((command, mode)) = command {
                 self.breaks.erase(parser.screen_mut(), command, mode);
                 // RIS creates a fresh vt100 screen with empty scrollback.
@@ -551,6 +607,11 @@ impl Grid {
         } else {
             BellV1::Rang
         }
+    }
+    /// Takes the question of a program that asks for its reports. A view
+    /// answers it, so this is only for a session that no view has shown.
+    fn asked(&mut self) -> bool {
+        std::mem::take(&mut self.control.asked) && !self.seen
     }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
@@ -776,6 +837,10 @@ fn resize_grid(
     result
 }
 
+/// As src/program-status.ts answers it.
+const STATUS_REPLY: &[u8] =
+    b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
+
 /// The rows and columns of a shell that has no pane beside it to start from.
 pub const START: (u16, u16) = (30, 100);
 
@@ -786,9 +851,12 @@ pub struct Session {
     #[cfg(target_os = "macos")]
     job: Arc<mac::Job>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     grid: Arc<Mutex<Grid>>,
     started: std::path::PathBuf,
+    /// Canopy opened it for the agent of a task.
+    #[cfg(target_os = "macos")]
+    of_task: bool,
 }
 
 impl Session {
@@ -802,7 +870,27 @@ impl Session {
 
     /// Starts a shell that takes `(rows, columns)` as its first size. A view
     /// reports the real size of the pane after the shell starts.
-    pub fn start_sized(launch: &crate::launch::Launch, (rows, cols): (u16, u16)) -> Result<Self> {
+    pub fn start_sized(launch: &crate::launch::Launch, size: (u16, u16)) -> Result<Self> {
+        Self::spawn(launch, size, launch.command())
+    }
+
+    /// Starts a program that gives its place to the shell when it ends.
+    #[cfg(target_os = "macos")]
+    pub fn start_program(
+        launch: &crate::launch::Launch,
+        program: &crate::launch::Program,
+    ) -> Result<Self> {
+        let mut session = Self::spawn(launch, START, launch.command_with(program))?;
+        session.of_task = true;
+        session.job.expect(&launch.shell);
+        Ok(session)
+    }
+
+    fn spawn(
+        launch: &crate::launch::Launch,
+        (rows, cols): (u16, u16),
+        command: portable_pty::CommandBuilder,
+    ) -> Result<Self> {
         let size = PtySize {
             rows,
             cols,
@@ -813,7 +901,7 @@ impl Session {
         let writer = pair.master.take_writer()?;
         let child = pair
             .slave
-            .spawn_command(launch.command())
+            .spawn_command(command)
             .with_context(|| {
                 format!(
                     "Could not start {} in {}",
@@ -851,6 +939,8 @@ impl Session {
             writer.write_all(b"\x1b[1;1R")?;
             writer
         };
+        let writer = Arc::new(Mutex::new(writer));
+        let answers = Arc::downgrade(&writer);
         let grid = Arc::new(Mutex::new(Grid::new(size.rows, size.cols)));
         let output_watch = Arc::new(OutputWatch::default());
         let pushed = output_watch.clone();
@@ -867,7 +957,11 @@ impl Session {
                 shell.shown();
                 let mut g = output.lock().unwrap();
                 g.receive(&buf[..n]);
+                let asked = g.asked();
                 publish_output(g, &pushed);
+                if let Some(writer) = answers.upgrade().filter(|_| asked) {
+                    let _ = writer.lock().unwrap().write_all(STATUS_REPLY);
+                }
             }
         });
         let monitor = grid.clone();
@@ -895,8 +989,10 @@ impl Session {
             #[cfg(target_os = "macos")]
             job,
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            writer,
             grid,
+            #[cfg(target_os = "macos")]
+            of_task: false,
         })
     }
 
@@ -915,6 +1011,31 @@ impl Session {
 
     pub fn ended(&self) -> bool {
         self.grid.lock().unwrap().ended
+    }
+
+    /// What the programs in it do now, and how their last work ended.
+    pub fn work(&self) -> Work {
+        self.grid.lock().unwrap().control.status.work()
+    }
+
+    /// What the program of a task printed, up to its end.
+    #[cfg(target_os = "macos")]
+    pub fn printed(&self) -> Printed {
+        let grid = &mut *self.grid.lock().unwrap();
+        let ended = grid.printed.clone();
+        ended.unwrap_or_else(|| Printed::read(grid.parser.screen_mut(), None))
+    }
+
+    /// How the program of a task ended.
+    #[cfg(target_os = "macos")]
+    pub fn code(&self) -> Option<i32> {
+        self.grid.lock().unwrap().printed.as_ref()?.code
+    }
+
+    /// The text on the screen.
+    #[cfg(target_os = "macos")]
+    pub fn screen(&self) -> String {
+        self.grid.lock().unwrap().parser.screen().contents()
     }
 
     /// The rows and columns of the screen.
@@ -1236,15 +1357,18 @@ fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
     wait("the shell at its prompt stayed busy", &|| !session.busy());
     send("sleep 30\n")?;
     wait("a program in front did not count", &|| session.busy());
-    send("\x03")?;
+    // The first key can come before the program is in front.
     wait("the shell stayed busy after the program ended", &|| {
+        send("\x03").unwrap();
         !session.busy()
     });
     send("sleep 30 &\n")?;
     wait("a program behind the prompt did not count", &|| {
         session.busy()
     });
-    send("kill %1; wait\n")?;
+    // The shell ignores a softer signal, and so does its copy that becomes
+    // the program.
+    send("kill -9 %1; wait\n")?;
     wait("the shell stayed busy after the job ended", &|| {
         !session.busy()
     });

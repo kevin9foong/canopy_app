@@ -39,7 +39,7 @@ import { useTabDrag } from "./tab-drag";
 import { App, type MenuActions } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import { isNew, phaseOf } from "./flow";
+import { isNew, phaseOf, type OpenTerminal } from "./flow";
 import {
   agentDrew,
   replyAbove,
@@ -90,6 +90,7 @@ import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
 import type { DropV1 } from "./drops";
 import { SettingsDialog } from "./settings-dialog";
+import { busyTasks, same, taskBell, TaskRow, useTasks } from "./task-rows";
 import { closeTopDialog, escapeDialog } from "./dialog-keys";
 import "./workspace.css";
 import "./dialog.css";
@@ -250,7 +251,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
+    /** The task that the sidebar asked for. */
+    at?: { project: string; task: number };
   }>();
+  const openTerminals = useRef<OpenTerminal[]>([]);
+  const tasks = useTasks(manager, !board || !!board.hidden);
+  const busyRows = useMemo(
+    () => busyTasks(tasks.cards, tasks.activity),
+    [tasks.cards, tasks.activity],
+  );
   const [screenReader, setScreenReader] = useState(
     () => loadSettings().screenReader,
   );
@@ -554,11 +563,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   }, [manager]);
 
   // Hidden terminals have no renderer. Refresh only their list metadata.
+  const lookNow = useRef(async () => {});
   useEffect(() => {
     if (switching || !catalog) return;
     let disposed = false;
     let timer: number;
-    const refresh = async () => {
+    const look = async () => {
       try {
         await writes.current;
         if (disposed || busy.current) return;
@@ -583,8 +593,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           start === version.current &&
           JSON.stringify(update) !== JSON.stringify(catalog)
         ) {
-          // The previous view may have closed while the runtime was spawning.
-          if (update.sessions.length > catalog.sessions.length) {
+          // The previous view may have closed while the runtime was spawning. A
+          // tab that a task opens behind this one changes nothing here.
+          if (
+            update.sessions.length > catalog.sessions.length &&
+            update.active !== catalog.active
+          ) {
             reveal();
             setMenu(undefined);
           }
@@ -593,8 +607,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       } catch {
         // A transient failure shouldn't interrupt the foreground shell.
       }
+    };
+    const refresh = async () => {
+      await look();
       if (!disposed) timer = window.setTimeout(refresh, 1000);
     };
+    lookNow.current = look;
     timer = window.setTimeout(refresh, 1000);
     return () => {
       disposed = true;
@@ -949,15 +967,6 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } finally {
       setSwitching(false);
     }
-  };
-  // A new tab whose shell runs this line first.
-  const inTerminal = async (line: string) => {
-    const before = catalog?.sessions.map((session) => session.id);
-    await change();
-    const tab = receiver.current;
-    // The line is only for the shell that just started.
-    if (typeof tab !== "number" || !before || before.includes(tab)) return;
-    await manager.client(tab)({ kind: "input", data: line + "\r" });
   };
   // A new window starts with a shell of its own, in the folder of the pane
   // that has the keyboard. The shell opens here as a tab and moves out
@@ -1485,6 +1494,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? (id, steps) => void moveGroup(id, steps)
       : undefined,
   );
+  const sessionOf = (pane: number) =>
+    catalog?.sessions.find((session) => session.id === pane);
+  const taskOf = (pane: number) =>
+    tasks.activity.find((task) => task.terminal === pane);
   // The sidebar and the strip show the same tabs in the same words.
   const tabOf = (g: (typeof groups)[number]): Tab => {
     return {
@@ -1492,11 +1505,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ...labelOf(g),
       path: pathOf(g),
       current: g === group,
-      working: g.ids.some((pane) => atWork.has(pane)),
+      working: g.ids.some(
+        (pane) => atWork.has(pane) || phaseOf(taskOf(pane)) === "running",
+      ),
       done: g.ids.some((pane) => finished.includes(pane)),
       bell:
         reasons.find(({ panes }) => g.ids.some((id) => panes.includes(id)))
-          ?.why ?? false,
+          ?.why ??
+        g.ids.map((pane) => taskBell(taskOf(pane))).find((why) => why) ??
+        false,
       ended: !!g.ended,
       panes: g.ids.length,
       section: placeOf(g.id),
@@ -1775,7 +1792,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         projectDialog ||
         help ||
         settings ||
-        (!empty && (menu || closing || pasting || renaming || covered))
+        covered ||
+        (!empty && (menu || closing || pasting || renaming))
       ) {
         // On macOS Command+W that the page does not take goes to the menu
         // bar, which closes the window. It closes what is on top here.
@@ -1993,7 +2011,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         onKeyDown={(event) =>
           listKeys(
             event,
-            "[data-tab], .open-folder, .add-folder, .new-project",
+            "[data-tab], .open-folder, .add-folder, .task-row, .new-project",
             ["ArrowUp", "ArrowDown"],
             leaveSidebar,
           )
@@ -2094,6 +2112,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 {tabsOf(tabs).map(terminalRow)}
               </div>
             ))}
+            {busyRows
+              .filter(
+                ({ card, terminal }) =>
+                  card.draft.project === project.name &&
+                  !(terminal && sessionOf(terminal)),
+              )
+              .map((step) => (
+                <TaskRow
+                  key={step.card.id}
+                  step={step}
+                  open={() =>
+                    setBoard({
+                      at: { project: project.name, task: step.card.id },
+                    })
+                  }
+                />
+              ))}
           </div>
         ))}
         {manager.project && (
@@ -2162,6 +2197,73 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           }}
         />
       )
+    );
+  // The terminals of this window, in the order of the sidebar. Each pane of a
+  // split is one, because each has work of its own.
+  openTerminals.current = same(
+    openTerminals.current,
+    groups.flatMap((g) =>
+      g.ids.flatMap((id): OpenTerminal[] => {
+        const session = sessionOf(id);
+        if (!session || session.ended) return [];
+        const report = titles.find((title) => title.id === id);
+        const { label } =
+          g.ids.length > 1 ? tabLabel(report, "Terminal " + id) : labelOf(g);
+        const { agent, doing, working } = session;
+        return [
+          {
+            id,
+            title: label,
+            project:
+              projects.projects.find(
+                (p) => p.id === bindings.get(g.id)?.project,
+              )?.name ?? "",
+            cwd: report?.cwd ?? tabOf(g).path ?? "",
+            agent,
+            doing,
+            working: !!working,
+            done: finished.includes(id),
+            bell: bells.includes(id) && bellWords[bellOf(id) ?? "rang"],
+          },
+        ];
+      }),
+    ),
+  );
+  const tasksPage =
+    board &&
+    manager.board &&
+    createPortal(
+      <Board
+        request={manager.board}
+        control={manager.control}
+        progress={manager.progress}
+        managed={manager.managed}
+        visibleBoard={!board.hidden}
+        queue={manager.queue}
+        taskImages={manager.taskImages}
+        chooseFolders={manager.chooseFolders}
+        checkFolder={manager.checkFolder}
+        suggest={manager.suggest}
+        listFolders={manager.listFolders}
+        projects={projects.projects}
+        current={here?.name ?? ""}
+        folder={at && here?.folders[at.folder]}
+        at={board.at}
+        terminals={openTerminals.current}
+        showTerminal={(id) => {
+          // The page goes first, so that the terminal can take the keyboard.
+          flushSync(() => setBoard({ hidden: true }));
+          if (id === active) focus();
+          else void change(id);
+        }}
+        lookAtTerminals={() => lookNow.current()}
+        openLink={(url) => void manager.open?.(url)}
+        initialText={board.initialText}
+        close={() => setBoard({ hidden: true })}
+      />,
+      document.body,
+      // One page, also when the last tab goes or the first one comes.
+      "tasks",
     );
   const appDialogs = (
     <>
@@ -2276,6 +2378,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     return (
       <div className="workspace" data-empty>
         {emptySidebar && sidebar}
+        {tasksPage}
         {projectQuestion}
         {appDialogs}
         <div className="pane-area">{message}</div>
@@ -2318,31 +2421,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           .filter(Boolean)
           .join(". ")}
       </div>
-      {board &&
-        manager.board &&
-        createPortal(
-          <Board
-            request={manager.board}
-            control={manager.control}
-            progress={manager.progress}
-            managed={manager.managed}
-            visibleBoard={!board.hidden}
-            queue={manager.queue}
-            taskImages={manager.taskImages}
-            chooseFolders={manager.chooseFolders}
-            checkFolder={manager.checkFolder}
-            suggest={manager.suggest}
-            listFolders={manager.listFolders}
-            projects={projects.projects}
-            current={here?.name ?? ""}
-            folder={at && here?.folders[at.folder]}
-            inTerminal={native ? inTerminal : undefined}
-            openLink={(url) => void manager.open?.(url)}
-            initialText={board.initialText}
-            close={() => setBoard({ hidden: true })}
-          />,
-          document.body,
-        )}{" "}
+      {tasksPage}{" "}
       {documents.map((source, depth) => (
         <Preview
           key={depth}
@@ -2593,8 +2672,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       {appButtons}
                       {manager.board && (
                         <TasksButton
-                          progress={manager.progress}
-                          watching={!board || !!board.hidden}
+                          activity={tasks.activity}
+                          seen={tasks.seen}
+                          lost={tasks.lost}
                           aria-keyshortcuts={aria("board.open")}
                           title={`Tasks (${hint("board.open")})`}
                           aria-haspopup="dialog"

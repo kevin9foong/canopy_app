@@ -456,8 +456,14 @@ impl State {
             .sessions
             .into_iter()
             .filter(|(id, _)| local.owns(*id))
-            .map(|(id, entry)| SessionInfoV1 {
+            .map(|(id, entry)| {
+                let live = entry.session.as_ref().filter(|session| !session.ended());
+                (id, live.map(Session::work), entry)
+            })
+            .map(|(id, work, entry)| SessionInfoV1 {
                 id,
+                doing: work.as_ref().and_then(|work| work.doing.clone()),
+                agent: work.and_then(|work| work.agent),
                 ended: entry.session.as_ref().is_none_or(Session::ended),
                 working: entry
                     .session
@@ -799,7 +805,7 @@ impl Registry {
         Self::open(Launch::from_env()?)
     }
 
-    fn open(launch: Launch) -> Result<Self> {
+    pub(crate) fn open(launch: Launch) -> Result<Self> {
         let mut state = State {
             projects: vec![],
             last_project: 0,
@@ -938,6 +944,151 @@ impl Registry {
 
     pub fn apply(&self, window: u32, action: ActionV1) -> Result<WindowStateV1> {
         self.apply_scoped(window, action, None)
+    }
+
+    /// Opens a tab that runs a program, behind the tab in use. It goes to a
+    /// window that has a tab of the same project, or else to the first one.
+    #[cfg(target_os = "macos")]
+    pub fn open_program(
+        &self,
+        window: Option<u32>,
+        project: &str,
+        cwd: &Path,
+        name: &str,
+        program: &crate::launch::Program,
+    ) -> Result<u32> {
+        let turn = self.turn(START_WAIT)?;
+        let settings = turn.as_ref().context("Canopy is closing")?;
+        let ensure_room = |state: &State| {
+            ensure!(
+                state.sessions.len() < MAX_SESSIONS,
+                "{MAX_SESSIONS} terminals are open. Close one, and run the task again"
+            );
+            Ok(())
+        };
+        ensure_room(&self.state.lock().unwrap())?;
+        let session = Session::start_program(
+            &Launch {
+                shell: settings.shell.clone(),
+                cwd: cwd.to_owned(),
+            },
+            program,
+        )?;
+        let mut state = self.state.lock().unwrap();
+        let repository = state
+            .projects
+            .iter()
+            .find(|p| p.name == project && p.folders.iter().any(|f| cwd.starts_with(f)))
+            .and_then(|p| Some((p.id, p.clone().place(None, Some(cwd)).ok()?)));
+        let near = |window: &Window| {
+            repository.is_some_and(|(project, _)| {
+                state
+                    .repositories
+                    .iter()
+                    .any(|(pane, (of, _))| *of == project && window.owns(*pane))
+            })
+        };
+        let all = &state.windows;
+        let window = window
+            .filter(|window| all.contains_key(window))
+            .or_else(|| all.iter().find(|(_, w)| near(w)).map(|(id, _)| *id))
+            .or_else(|| all.keys().next().copied())
+            .context("No window is open")?;
+        let (active, used) = {
+            let window = &state.windows[&window];
+            (window.active, window.used.clone())
+        };
+        state.insert(window, None, "x", session, repository)?;
+        let id = state.last_id;
+        let local = state.windows.get_mut(&window).unwrap();
+        if active != 0 {
+            // The person keeps the tab that they use.
+            local.active = active;
+            local.used = [vec![id], used].concat();
+        }
+        drop(state);
+        // A name that a tab cannot have leaves the title of the program.
+        let _ = self.rename(window, id, name);
+        Ok(id)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn session<T>(&self, id: u32, look: impl FnOnce(&Session) -> T) -> Option<T> {
+        let entry = self.state.lock().unwrap().sessions.get(&id)?.clone();
+        entry.session.as_ref().filter(|s| !s.ended()).map(look)
+    }
+
+    /// What a live terminal of any window does.
+    #[cfg(target_os = "macos")]
+    pub fn work(&self, id: u32) -> Option<crate::session::Work> {
+        self.session(id, Session::work)
+    }
+
+    /// The terminal of a task, also when its shell ended.
+    #[cfg(target_os = "macos")]
+    pub fn of_task<T>(&self, id: u32, look: impl FnOnce(&Session) -> T) -> Option<T> {
+        let entry = self.state.lock().unwrap().sessions.get(&id)?.clone();
+        entry.session.as_ref().map(look)
+    }
+
+    /// The tab of this pane is the one in use in its window.
+    #[cfg(target_os = "macos")]
+    pub fn in_use(&self, id: u32) -> bool {
+        let state = self.state.lock().unwrap();
+        let mut windows = state.windows.values();
+        windows.any(|w| w.tab(id).is_ok_and(|tab| tab.contains(w.active)))
+    }
+
+    /// The program of a task reads each key itself, as for a question.
+    #[cfg(target_os = "macos")]
+    pub fn takes_keys(&self, id: u32) -> bool {
+        self.session(id, |session| !session.has_working()) == Some(true)
+    }
+
+    /// Shows this pane in its window.
+    #[cfg(target_os = "macos")]
+    pub fn show(&self, id: u32) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(window) = state.windows.values_mut().find(|w| w.owns(id)) {
+            window.focus(id);
+        }
+    }
+
+    /// Whether a program runs in the shell of a live terminal.
+    #[cfg(target_os = "macos")]
+    pub fn runs(&self, id: u32) -> bool {
+        self.session(id, Session::busy) == Some(true)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn screen(&self, id: u32) -> Option<(String, Option<PathBuf>)> {
+        self.session(id, |session| (session.screen(), session.cwd()))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn press(&self, id: u32, keys: &str) {
+        let data = keys.to_owned();
+        self.session(id, |session| session.handle(RequestV1::Input { data }));
+    }
+
+    /// Ends what runs in a terminal. Its tab stays.
+    #[cfg(target_os = "macos")]
+    pub fn end(&self, id: u32) {
+        self.session(id, Session::shutdown);
+    }
+
+    /// Closes the tab of a program that rests.
+    #[cfg(target_os = "macos")]
+    pub fn close(&self, id: u32) -> Result<()> {
+        let window = {
+            let state = self.state.lock().unwrap();
+            let owner = state.windows.iter().find(|(_, w)| w.owns(id));
+            owner.map(|(window, _)| *window)
+        };
+        if let Some(window) = window {
+            self.apply(window, ActionV1::Close { id })?;
+        }
+        Ok(())
     }
 
     /// Gives the tab of this pane a name, which it shows in place of the

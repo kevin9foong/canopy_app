@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
+import { currentPlatform } from "./commands";
 import {
   named,
   phaseWord,
@@ -123,6 +124,9 @@ export function AgentMark({ provider }: { provider: string }) {
   );
 }
 
+/** A task can wait for every task, and on macOS for the work in a terminal. */
+export const canFollow = (id: number) => id > 0 || currentPlatform() === "mac";
+
 const PlusIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden="true">
     <path d="M8 4v8M4 8h8" />
@@ -200,18 +204,20 @@ function StepCard({
           )}
         </span>
       </button>
-      <button
-        className="step-add"
-        aria-label={"Add a task after " + title}
-        title={
-          next.length
-            ? `Add a task beside ${named(next)}`
-            : "Add a task after this one"
-        }
-        onClick={() => add(card.id)}
-      >
-        {next.length ? <BranchIcon /> : <PlusIcon />}
-      </button>
+      {canFollow(card.id) && (
+        <button
+          className="step-add"
+          aria-label={"Add a task after " + title}
+          title={
+            next.length
+              ? `Add a task beside ${named(next)}`
+              : "Add a task after this one"
+          }
+          onClick={() => add(card.id)}
+        >
+          {next.length ? <BranchIcon /> : <PlusIcon />}
+        </button>
+      )}
     </>
   );
 }
@@ -290,10 +296,12 @@ export const FlowChart = memo(function FlowChart({
             <li
               key={id}
               className="step"
-              data-task={id}
+              data-step={id}
+              data-task={id > 0 ? id : undefined}
+              data-terminal={step.terminal}
               data-status={step.activity?.status ?? "idle"}
               data-phase={step.phase}
-              data-last={sources.has(id) ? undefined : ""}
+              data-last={sources.has(id) || !canFollow(id) ? undefined : ""}
               style={{
                 left: left(column),
                 top: top(row),

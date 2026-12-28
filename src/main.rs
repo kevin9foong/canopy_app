@@ -32,6 +32,8 @@ mod storage;
 #[cfg(target_os = "macos")]
 mod suggest;
 mod task_images;
+#[cfg(target_os = "macos")]
+mod task_terminal;
 mod titles;
 mod update;
 mod usage;
@@ -43,7 +45,7 @@ mod session;
 use catalog::CatalogV1;
 use registry::Registry;
 use session::{ReplyV1, RequestV1};
-use std::{fs, path::PathBuf, thread, time::Duration};
+use std::{fs, path::PathBuf, sync::Arc, thread, time::Duration};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(debug_assertions)]
@@ -101,11 +103,11 @@ async fn progress_action(
 async fn queue_action(
     window: tauri::WebviewWindow,
     action: queue::QueueActionV1,
-) -> Result<(), String> {
-    authorize(&window)?;
+) -> Result<Option<u32>, String> {
+    let owner = authorize(&window)?;
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
-        window.state::<queue::Runner>().request(path, action)
+        window.state::<queue::Runner>().request(path, owner, action)
     })
     .await
     .map_err(|_| "Queue unavailable".to_owned())?
@@ -141,7 +143,7 @@ async fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), Stri
 async fn session_titles(window: tauri::WebviewWindow) -> Result<Vec<titles::TitleV1>, String> {
     let owner = authorize(&window)?;
     window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .titles(owner)
         .map_err(|e| e.to_string())
 }
@@ -150,7 +152,7 @@ async fn session_titles(window: tauri::WebviewWindow) -> Result<Vec<titles::Titl
 async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<bool, String> {
     let owner = authorize(&window)?;
     window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .busy(owner, &ids)
         .map_err(|e| e.to_string())
 }
@@ -158,7 +160,7 @@ async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<boo
 /// True when Quit would end a shell that is busy or a task, in any window. A
 /// window that cannot be read counts as busy.
 fn quit_ends_work(app: &tauri::AppHandle) -> bool {
-    let registry = app.state::<Registry>();
+    let registry = app.state::<Arc<Registry>>();
     app.state::<queue::Runner>().active()
         || registry.windows().into_iter().any(|window| {
             registry.list(window).map_or(true, |state| {
@@ -179,7 +181,7 @@ async fn quit_asks(window: tauri::WebviewWindow) -> Result<bool, String> {
 async fn project_list(window: tauri::WebviewWindow) -> Result<ProjectsV1, String> {
     let owner = authorize(&window)?;
     window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .projects(owner)
         .map_err(|e| e.to_string())
 }
@@ -191,7 +193,7 @@ async fn project_action(
 ) -> Result<WindowStateV1, String> {
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let result = window.state::<Registry>().project(owner, action);
+        let result = window.state::<Arc<Registry>>().project(owner, action);
         window.state::<Recovery>().changed();
         result
     })
@@ -210,7 +212,7 @@ async fn edit_project(
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let result = window
-            .state::<Registry>()
+            .state::<Arc<Registry>>()
             .edit_project(owner, id, name, folders);
         window.state::<Recovery>().changed();
         result
@@ -224,7 +226,7 @@ async fn edit_project(
 async fn delete_project(window: tauri::WebviewWindow, id: u32) -> Result<WindowStateV1, String> {
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let result = window.state::<Registry>().delete_project(owner, id);
+        let result = window.state::<Arc<Registry>>().delete_project(owner, id);
         window.state::<Recovery>().changed();
         result
     })
@@ -244,7 +246,7 @@ async fn assign_tab(
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let to = project.map(|project| (project, folder));
-        let result = window.state::<Registry>().assign(owner, id, to);
+        let result = window.state::<Arc<Registry>>().assign(owner, id, to);
         window.state::<Recovery>().changed();
         result
     })
@@ -355,7 +357,7 @@ async fn reorder_group(
 ) -> Result<WindowStateV1, String> {
     let owner = authorize(&window)?;
     let state = window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .reorder(owner, id, step)
         .map_err(|e| e.to_string())?;
     window.state::<Recovery>().changed();
@@ -368,7 +370,7 @@ async fn rename_tab(window: tauri::WebviewWindow, id: u32, name: String) -> Resu
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         window
-            .state::<Registry>()
+            .state::<Arc<Registry>>()
             .rename(owner, id, &name)
             .map_err(|e| e.to_string())?;
         window.state::<Recovery>().changed();
@@ -384,7 +386,7 @@ async fn remember_tab(window: tauri::WebviewWindow, id: u32) -> Result<u32, Stri
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         window
-            .state::<Registry>()
+            .state::<Arc<Registry>>()
             .remember(owner, id)
             .map_err(|e| e.to_string())
     })
@@ -399,7 +401,7 @@ async fn reopen_tab(window: tauri::WebviewWindow) -> Result<Option<(WindowStateV
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let reopened = window
-            .state::<Registry>()
+            .state::<Arc<Registry>>()
             .reopen(owner)
             .map_err(|e| e.to_string())?;
         window.state::<Recovery>().changed();
@@ -413,7 +415,7 @@ async fn reopen_tab(window: tauri::WebviewWindow) -> Result<Option<(WindowStateV
 async fn window_state(window: tauri::WebviewWindow) -> Result<WindowStateV1, String> {
     let owner = authorize(&window)?;
     window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .list(owner)
         .map_err(|e| e.to_string())
 }
@@ -425,7 +427,7 @@ async fn pane_action(
 ) -> Result<WindowStateV1, String> {
     let owner = authorize(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let registry = window.state::<Registry>();
+        let registry = window.state::<Arc<Registry>>();
         let target = match &action {
             ActionV1::Move { window, .. } if *window != owner => Some(*window),
             _ => None,
@@ -454,7 +456,7 @@ async fn pane_action(
 #[tauri::command]
 async fn pane_ready(window: tauri::WebviewWindow, id: u32) -> Result<(), String> {
     let owner = authorize(&window)?;
-    if window.state::<Registry>().accept_focus(owner, id) {
+    if window.state::<Arc<Registry>>().accept_focus(owner, id) {
         window.set_focus().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -514,7 +516,7 @@ async fn from_sessions<T: Send + 'static>(
 ) -> Result<Vec<T>, String> {
     let owner = authorize(&window)?;
     let folder = window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .folder(owner, id)
         .map_err(|e| e.to_string())?;
     let profile = window.state::<PathBuf>().inner().clone();
@@ -569,7 +571,7 @@ async fn preview_file(
 ) -> Result<tauri::ipc::Response, String> {
     let owner = authorize(&window)?;
     let folder = window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .folder(owner, id)
         .map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -595,7 +597,7 @@ async fn pasted_image(
 ) -> Result<String, String> {
     let owner = authorize(&window)?;
     let group = window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .foreground(owner, id)
         .map_err(|e| e.to_string())?
         .ok_or("no program runs in this pane")?;
@@ -807,7 +809,7 @@ fn wait_output(
 ) -> Result<(), String> {
     let owner = authorize(&window)?;
     let watch = window
-        .state::<Registry>()
+        .state::<Arc<Registry>>()
         .output_watch(owner, id)
         .map_err(|e| e.to_string())?;
     // Finish the WebView request now. A destroyed view needs no delayed reply.
@@ -826,7 +828,7 @@ async fn session_terminal(
 ) -> Result<ReplyV1, String> {
     let owner = authorize(&window)?;
     let read = matches!(request, RequestV1::Read { .. });
-    let route = move || window.state::<Registry>().route(owner, id, request);
+    let route = move || window.state::<Arc<Registry>>().route(owner, id, request);
     let reply = if read {
         route()
     } else {
@@ -841,7 +843,7 @@ async fn session_terminal(
 fn save_workspace(app: &tauri::AppHandle) -> Result<(), String> {
     if app
         .state::<Recovery>()
-        .flush(&app.state::<Registry>(), true)
+        .flush(&app.state::<Arc<Registry>>(), true)
     {
         Ok(())
     } else {
@@ -851,10 +853,10 @@ fn save_workspace(app: &tauri::AppHandle) -> Result<(), String> {
 
 /// Stop the work this process owns. Call once, just before it ends.
 fn shutdown(app: &tauri::AppHandle) {
-    app.state::<Recovery>().seal(&app.state::<Registry>());
+    app.state::<Recovery>().seal(&app.state::<Arc<Registry>>());
     app.state::<queue::Runner>().shutdown();
     #[cfg(target_os = "macos")]
-    app.state::<Registry>().shutdown();
+    app.state::<Arc<Registry>>().shutdown();
 }
 
 // The original command stays pinned to the first shell, even after a switch.
@@ -889,7 +891,7 @@ fn observe_fixture(app: tauri::AppHandle) {
 }
 
 fn show(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let mut ids = app.state::<Registry>().to_show();
+    let mut ids = app.state::<Arc<Registry>>().to_show();
     let selected = app.state::<Recovery>().focused();
     ids.sort_by_key(|id| *id == selected);
     for id in ids {
@@ -1020,8 +1022,15 @@ fn run() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     launch::install_zsh_marks(&profile);
     let (recovery, registry) = Recovery::load(&profile)?;
+    let registry = Arc::new(registry);
+    let runner = queue::Runner::default();
+    #[cfg(target_os = "macos")]
+    runner.use_terminals(task_terminal::Terminals::new(
+        registry.clone(),
+        usage::Sources::from_env(&profile),
+    ));
     tauri::Builder::default()
-        .manage(queue::Runner::default())
+        .manage(runner)
         .manage(drops::Drops::default())
         .manage(menu::Pages::<tauri::ipc::Channel<String>>::default())
         .manage(profile)
@@ -1098,13 +1107,13 @@ fn run() -> anyhow::Result<()> {
                 thread::sleep(Duration::from_millis(100));
                 handle
                     .state::<Recovery>()
-                    .flush(&handle.state::<Registry>(), false);
+                    .flush(&handle.state::<Arc<Registry>>(), false);
                 #[cfg(target_os = "macos")]
                 {
                     looks = (looks + 1) % 10;
                     // The icon belongs to the app, and any window can reach it.
                     if let (0, Some(window)) = (looks, handle.webview_windows().values().next()) {
-                        if let Some(count) = badge.look(handle.state::<Registry>().waiting()) {
+                        if let Some(count) = badge.look(handle.state::<Arc<Registry>>().waiting()) {
                             let count = (count > 0).then_some(count as i64);
                             let _ = window.set_badge_count(count);
                         }
@@ -1147,7 +1156,7 @@ fn run() -> anyhow::Result<()> {
                         .lock()
                         .unwrap()
                         .retain(|_, owner| *owner != id);
-                    _app.state::<Registry>().destroyed(id);
+                    _app.state::<Arc<Registry>>().destroyed(id);
                     _app.state::<drops::Drops>().forget(id);
                     _app.state::<menu::Pages>().forget(id);
                     _app.state::<Recovery>().changed();

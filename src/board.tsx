@@ -15,6 +15,8 @@ import {
   cardNames,
   doneAfter,
   flows,
+  isLive,
+  isTerminal,
   before,
   followers,
   freed,
@@ -27,9 +29,11 @@ import {
   phaseWord,
   startable,
   steps,
+  terminalSteps,
   toRun,
   unstarted,
   type Flow,
+  type OpenTerminal,
   type Phase,
   type Spot,
   type Step,
@@ -37,8 +41,8 @@ import {
   missedWords,
   startTime,
 } from "./flow";
-import { FlowChart, PhaseIcon, cardBeside } from "./flow-chart";
-import type { ActivityV1, AttemptV1 } from "./progress-api";
+import { FlowChart, PhaseIcon, canFollow, cardBeside } from "./flow-chart";
+import type { ActivityV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
 import { folderLabel } from "./project-ui";
 import { restart } from "./restart";
@@ -77,8 +81,12 @@ type BoardProps = Pick<
   /** The folder of that project that the terminal is in. */
   folder?: string;
   initialText?: string;
-  /** Run this line in a new terminal tab. */
-  inTerminal?: (line: string) => void;
+  /** Open the page at this task. A new object asks again. */
+  at?: { project: string; task: number };
+  terminals: OpenTerminal[];
+  showTerminal: (id: number) => void;
+  /** Read the terminals again now. */
+  lookAtTerminals: () => Promise<void>;
   openLink: (url: string) => void;
   close: () => void;
 };
@@ -123,6 +131,9 @@ const nextKey = () =>
         aria: "Control+Shift+U",
         label: "Ctrl+Shift+U",
       };
+/** A new result. Work in a terminal leaves none to open here. */
+const isResult = (step: Step) => step.fresh && step.card.id > 0;
+
 function Summary({
   all,
   selected,
@@ -134,7 +145,7 @@ function Summary({
 }) {
   const at = (phase: Phase) => all.filter((s) => s.phase === phase);
   const needs = at("needs");
-  const fresh = all.filter((s) => s.fresh);
+  const fresh = all.filter(isResult);
   // What waits for a person is a button that goes to the one after the task
   // that is open, or to the first.
   const jump = (steps: Step[], words: string, title: string, keys?: string) =>
@@ -183,7 +194,7 @@ function Summary({
 
 /** The first task that needs a person, or else the first new result. */
 const firstWaiting = (steps: Step[]) =>
-  steps.find((s) => s.phase === "needs") ?? steps.find((s) => s.fresh);
+  steps.find((s) => s.phase === "needs") ?? steps.find(isResult);
 
 /** This task, now after the new one and not after what that one follows. */
 function moveAfter({ draft }: CardV1, { id, draft: added }: CardV1): DraftV1 {
@@ -545,6 +556,9 @@ function removal(id: number, all: Map<number, Step>) {
     "Press again to remove this task" +
     (gone.activity?.attempt ? " and its results" : "") +
     " for good." +
+    (gone.terminal !== undefined && !isTerminal(gone.card.draft)
+      ? " Its terminal closes too, unless something runs in it."
+      : "") +
     (start.length ? ` ${titlesOf(start)} can then start without it.` : "") +
     (open.length && later.length
       ? ` ${titlesOf(later)} then ${later.length > 1 ? "wait" : "waits"} for ${titlesOf(open)} instead.`
@@ -602,7 +616,10 @@ export function Board({
   current,
   folder,
   initialText,
-  inTerminal,
+  at,
+  terminals,
+  showTerminal,
+  lookAtTerminals,
   openLink,
   close,
 }: BoardProps) {
@@ -664,17 +681,27 @@ export function Board({
   // The names of the projects, and of the tasks whose project has gone.
   const names = useMemo(() => {
     const known = projects.map((p) => p.name);
-    const own = (cards ?? []).map((c) => c.draft.project);
+    const own = [
+      ...(cards ?? []).map((c) => c.draft.project),
+      ...terminals.map((t) => t.project),
+    ];
     return [...new Set([...known, ...own])].filter(
       (name) => name || own.includes("") || !known.length,
     );
-  }, [projects, cards]);
+  }, [projects, cards, terminals]);
   const project =
     chosen ?? (names.includes(current) ? current : (names[0] ?? ""));
   const folders = projects.find((p) => p.name === project)?.folders ?? [];
+  const all = useMemo(() => {
+    const all = steps(cards ?? [], activity, seen ?? new Set(), now, stopping);
+    for (const step of terminalSteps(terminals, activity))
+      all.set(step.card.id, step);
+    return all;
+  }, [cards, activity, now, seen, stopping, terminals]);
+  const nodes = useMemo(() => [...all.values()].map((s) => s.card), [all]);
   const mine = useMemo(
-    () => (cards ?? []).filter((c) => c.draft.project === project),
-    [cards, project],
+    () => nodes.filter((c) => c.draft.project === project),
+    [nodes, project],
   );
   const cardName = useMemo(
     () => cardNames(mine.map((card) => card.draft.title)),
@@ -682,22 +709,19 @@ export function Board({
   );
   // Tasks that all use one folder do not need to say so.
   const places = useMemo(() => {
+    const tasks = nodes.filter((c) => c.id > 0 && c.draft.project === project);
     const path = (card: CardV1) => card.draft.cwd.replace(/(.)[\\/]+$/, "$1");
-    const paths = [...new Set(mine.map(path))].filter(Boolean);
+    const paths = [...new Set(tasks.map(path))].filter(Boolean);
     const labels = paths.map((_, index) => {
       const { name, parent } = folderLabel(paths, index);
       return parent ? name + " · " + parent : name;
     });
     return new Map(
       paths.length > 1
-        ? mine.map((card) => [card.id, labels[paths.indexOf(path(card))]])
+        ? tasks.map((card) => [card.id, labels[paths.indexOf(path(card))]])
         : [],
     );
-  }, [mine]);
-  const all = useMemo(
-    () => steps(cards ?? [], activity, seen ?? new Set(), now, stopping),
-    [cards, activity, now, seen, stopping],
-  );
+  }, [nodes, project]);
   // Each visit to a project puts what needs the person at the top.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const spots = useMemo(() => new Map<number, Spot>(), [visit, project]);
@@ -711,6 +735,7 @@ export function Board({
     .filter((ids) => ids.every((id) => all.get(id)!.phase === "done"))
     .flat();
   const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
+  const hasTasks = mine.some(({ id }) => id > 0);
   // In the order of the page, so the first that needs a person is the top one.
   // What is done has the last one at the top, and is read from the first on.
   const list = [...open, ...[...settled].reverse()]
@@ -720,17 +745,22 @@ export function Board({
   const elsewhere = firstWaiting(
     [...all.values()].filter((s) => s.card.draft.project !== project),
   );
-  const idle = list.filter(startable);
+  // Canopy starts and stops these. The person does it in a terminal.
+  const own = list.filter((s) => !isTerminal(s.card.draft));
+  const idle = own.filter(startable);
   // The tasks to run, chain by chain in the order of the page.
-  const idsOf = (flow: Flow) => flow.places.map((place) => place.id);
+  const idsOf = (flow: Flow) =>
+    flow.places
+      .map((place) => place.id)
+      .filter((id) => !isTerminal(all.get(id)!.card.draft));
   const chains = [...open, ...settled]
     .map((flow) => idsOf(flow).filter((id) => startable(all.get(id)!)))
     .filter((ids) => ids.length > 0);
   const needs = list.some((s) => s.phase === "needs");
-  const running = list.filter((s) => s.phase === "running").length;
+  const running = own.filter((s) => s.phase === "running").length;
   // One reason can end many tasks. What was not allowed needs another setting
   // first, and a person has to check a task that Canopy lost.
-  const failed = list.filter((s) => s.activity?.status === "failed");
+  const failed = own.filter((s) => s.activity?.status === "failed");
   const again = new Set(failed.flatMap((s) => toRun(s.card.id, all)));
   // At the last of their usage limits, every one of them can run.
   const limit = Math.max(0, ...failed.map((s) => limitOf(s, now) ?? 0));
@@ -825,7 +855,7 @@ export function Board({
     line.filter(
       (other) => movable.includes(other) && stageOf(other) === stageOf(flow),
     );
-  const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
+  const busy = own.filter((s) => s.phase === "running" || s.phase === "next");
   const upNext = busy.length - running;
   // Each of them was asked to stop, and an agent can take a while to end.
   const ending =
@@ -901,7 +931,7 @@ export function Board({
     if (inUse !== undefined) last.current = inUse;
     if (!visibleBoard) return;
     for (const row of dialog.current!.querySelectorAll(".flow-scroll"))
-      if (!row.querySelector(`[data-task="${last.current}"]`))
+      if (!row.querySelector(`[data-step="${last.current}"]`))
         row.scrollLeft = 0;
   }, [visibleBoard, inUse]);
 
@@ -931,9 +961,9 @@ export function Board({
   function stopAt(id?: number) {
     const body = dialog.current!.querySelector(".board-body")!;
     const here =
-      body.querySelector(`[data-task="${id}"]`) ??
-      body.querySelector("[data-task]");
-    tabStop.current = here ? Number(here.getAttribute("data-task")) : undefined;
+      body.querySelector(`[data-step="${id}"]`) ??
+      body.querySelector("[data-step]");
+    tabStop.current = here ? Number(here.getAttribute("data-step")) : undefined;
     const buttons = ".step button, .chain-turn select";
     for (const button of body.querySelectorAll<HTMLElement>(buttons)) {
       const about = button.closest(".step") ?? button.closest(".chain");
@@ -950,7 +980,7 @@ export function Board({
     if (!visibleBoard) return;
     const node = dialog.current!;
     const find = (id: number) =>
-      node.querySelector<HTMLElement>(`[data-task="${id}"] .step-card`);
+      node.querySelector<HTMLElement>(`[data-step="${id}"] .step-card`);
     const cards = [...node.querySelectorAll<HTMLElement>(".step-card")];
     const open = selected === undefined ? null : find(selected);
     if (open) {
@@ -972,6 +1002,24 @@ export function Board({
     next.focus({ preventScroll: true });
     // It gets the keyboard back once, and not when some other button goes away.
     if (!panel) opener.current = null;
+  });
+
+  // The task that the sidebar asked for, until its card is in view.
+  const sought = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    if (!at || held()) return;
+    setChosen(at.project);
+    setEdit(undefined);
+    setSelected(at.task);
+    sought.current = at.task;
+  }, [at]);
+  useLayoutEffect(() => {
+    const node = dialog.current!.querySelector(
+      `[data-step="${sought.current}"]`,
+    );
+    if (!node) return;
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+    sought.current = undefined;
   });
 
   const saves = useRef(Promise.resolve());
@@ -1036,7 +1084,11 @@ export function Board({
               token,
               id: card?.id ?? null,
               revision: card?.revision ?? null,
-              draft,
+              // A terminal is not a task yet, so it has nothing to come back.
+              draft: {
+                ...draft,
+                dependencies: draft.dependencies.filter((id) => id > 0),
+              },
             },
           });
       })
@@ -1079,7 +1131,7 @@ export function Board({
     const node = dialog.current!;
     opener.current = node.querySelector(".board-summary :focus");
     node
-      .querySelector(`[data-task="${id}"] .step-card`)
+      .querySelector(`[data-step="${id}"] .step-card`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     node.querySelector<HTMLElement>(".side h2")?.focus();
   }
@@ -1101,7 +1153,7 @@ export function Board({
   /** Makes this change, then brings the task into view. */
   function bring(id: number | undefined, change: () => void) {
     flushSync(change);
-    const task = dialog.current!.querySelector(`[data-task="${id}"]`);
+    const task = dialog.current!.querySelector(`[data-step="${id}"]`);
     task?.scrollIntoView({ block: "nearest", inline: "nearest" });
     return task;
   }
@@ -1126,7 +1178,8 @@ export function Board({
       ...list,
       ...all.values(),
     ]);
-    if (!edit && waiting && waiting !== step) show(waiting.card.id);
+    // The sidebar asked for one task, and that one stays.
+    if (!at && !edit && waiting && waiting !== step) show(waiting.card.id);
     setArrival("done");
   }
   useLayoutEffect(() => {
@@ -1164,7 +1217,9 @@ export function Board({
     for (const id of ids) restarts.current.delete(id);
     const now = ids.flatMap((id) => {
       const step = all.get(id);
-      return step?.phase === "running" ? (step.activity!.attempt ?? []) : [];
+      const runs =
+        step?.phase === "running" || step?.activity?.status === "waiting";
+      return runs ? (step.activity!.attempt ?? []) : [];
     });
     setAsked((old) => new Set([...old, ...now]));
     return act(async () => {
@@ -1178,7 +1233,7 @@ export function Board({
   }
   // The tasks that wait for a start time, and those of the next one.
   const startOf = (s: Step) => Number(s.activity?.started);
-  const later = list.filter((s) => s.phase === "next" && startOf(s) > now);
+  const later = own.filter((s) => s.phase === "next" && startOf(s) > now);
   const times = [...new Set(later.map(startOf))].sort((a, b) => a - b);
   const [startsAt] = times;
   const withTime = (at: number, of: Step[]) =>
@@ -1223,7 +1278,7 @@ export function Board({
         .map((other) => spots.get(other.places[0].id)!)
         .sort((a, b) => a.at - b.at);
       order.forEach((other, n) =>
-        idsOf(other).forEach((id) => spots.set(id, at[n])),
+        other.places.forEach(({ id }) => spots.set(id, at[n])),
       );
       flushSync(() => setCards(moved));
       // A chain that moves on the page loses the keyboard.
@@ -1238,8 +1293,8 @@ export function Board({
         .filter((s) => before(s.card.draft).join() === `${edit?.after}`)
         .map((s) => s.card.draft.title);
   const joins = (after: number[]) =>
-    (next ? [...after, next.id] : after).some((id) =>
-      ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
+    (next ? [...after, next.id] : after).some(
+      (id) => all.has(id) && isLive(all.get(id)!),
     );
 
   // The saved task that is in the form. One that waits for an answer runs.
@@ -1259,7 +1314,12 @@ export function Board({
 
   async function save(draft: DraftV1, then?: Then) {
     const card = edit?.card;
-    const known = new Set(cards?.map((c) => c.id));
+    const joinsRun = joins(draft.dependencies);
+    const dependencies: number[] = [];
+    for (const id of draft.dependencies)
+      dependencies.push(id > 0 ? id : await joinTerminal(-id));
+    draft = { ...draft, dependencies };
+    const known = new Set([...(cards ?? []).map((c) => c.id), ...dependencies]);
     // A save makes a result out of date, also when it changes nothing.
     const result =
       card && isSaved(draft, card.draft)
@@ -1269,6 +1329,11 @@ export function Board({
             id: card?.id ?? null,
             revision: card?.revision ?? null,
             draft,
+          }).catch(async (reason) => {
+            // A terminal that became a task stays one, so the form shows it.
+            await request({ kind: "list" }).then(setCards, () => {});
+            await refresh();
+            throw reason;
           });
     const id = card?.id ?? result.find((c) => !known.has(c.id))?.id;
     const task = bring(id, () => {
@@ -1298,8 +1363,32 @@ export function Board({
       return;
     }
     // A new task after one that already runs is part of that run.
-    if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
+    if (id !== undefined && !card && joinsRun) await run([id]);
+    else await refresh();
   }
+  const stepIn = (terminal: number) =>
+    [...all.values()].find((s) => s.terminal === terminal);
+  /** Makes a task of the work in a terminal, or finds the one that it has. */
+  async function joinTerminal(terminal: number) {
+    const step = stepIn(terminal);
+    if (!step) throw new Error("A terminal before this task was closed.");
+    const { title, project } = step.card.draft;
+    const id = (await queue!({ kind: "join", terminal, title, project }))!;
+    // The task keeps the place of its terminal on the page.
+    const spot = spots.get(-terminal);
+    if (spot) spots.set(id, spot);
+    return id;
+  }
+  /** Shows the terminal of a task, or goes on with its session in a new one. */
+  const openTerminal = ({ terminal, card }: Step) =>
+    act(async () => {
+      if (
+        terminal !== undefined &&
+        !terminals.some(({ id }) => id === terminal)
+      )
+        throw new Error("Its terminal is in another window.");
+      showTerminal(terminal ?? (await queue!({ kind: "open", id: card.id }))!);
+    }, "Could not open the terminal");
 
   // The buttons of the open task wait after each change of its state.
   const [settling, setSettling] = useState(false);
@@ -1385,6 +1474,7 @@ export function Board({
   function actionsFor(step: Step): ReactNode {
     const { card, phase, activity: item } = step;
     const { id } = card;
+    const joined = isTerminal(card.draft);
     // Those after it wait for it, so they cannot run without it.
     const off = [id, ...followers(id, mine)].filter(
       (id) => all.get(id)!.phase === "next",
@@ -1425,7 +1515,7 @@ export function Board({
             : `Run ${ids.length} tasks`}
       </ActionButton>
     );
-    if (item?.status === "waiting")
+    if (item?.status === "waiting" && step.terminal === undefined)
       return (
         <button
           className="primary"
@@ -1442,6 +1532,8 @@ export function Board({
     return (
       <>
         {phase === "needs" &&
+          !joined &&
+          item?.status !== "waiting" &&
           (item?.status === "failed" && attemptId ? (
             <div className="run-group">
               {again("Run again")}
@@ -1468,7 +1560,7 @@ export function Board({
             Don’t run
           </ActionButton>
         )}
-        {phase === "idle" && (
+        {phase === "idle" && !joined && (
           <>
             {again(more ? "Run this task" : "Run")}
             {more && (
@@ -1483,7 +1575,7 @@ export function Board({
           </>
         )}
         {attemptId &&
-          item?.status !== "missed" &&
+          !["missed", "waiting"].includes(item?.status ?? "") &&
           (phase === "needs" || step.stopped) && (
             <SureButton
               label="Mark as done"
@@ -1507,7 +1599,7 @@ export function Board({
               }
             />
           )}
-        {phase === "running" &&
+        {(phase === "running" || item?.status === "waiting") &&
           (stopping.has(attemptId!) ? (
             <ActionButton waits act={() => {}}>
               Stopping…
@@ -1517,9 +1609,11 @@ export function Board({
               label="Stop"
               sureLabel="Stop this run"
               note={
-                card.draft.provider === "shell"
-                  ? "Press again to end this command. A new run starts from the beginning."
-                  : "Press again to end this run. A new run starts over with a fresh context."
+                joined
+                  ? "Press again to interrupt what runs in this terminal. The terminal stays open."
+                  : card.draft.provider === "shell"
+                    ? "Press again to end this command. A new run starts from the beginning."
+                    : "Press again to end this run. A new run starts over with a fresh context."
               }
               loses={() => Date.now() - Number(item!.started) > WORTH}
               aria-disabled={settling || undefined}
@@ -1556,6 +1650,8 @@ export function Board({
     void act(async () => {
       setCards(await request({ kind: "remove", id }));
       setSelected(undefined);
+      // Its terminal went too, and must not show as one that no task has.
+      await lookAtTerminals();
     }, "Could not remove the task");
   }
   /** The tasks that wait for one of these. */
@@ -1659,7 +1755,7 @@ export function Board({
         throw reason;
       } finally {
         if (all.length) flushSync(() => setCards(all));
-        const card = `[data-task="${idNow(entry.cards[0].id)}"] .step-card`;
+        const card = `[data-step="${idNow(entry.cards[0].id)}"] .step-card`;
         dialog.current!.querySelector<HTMLElement>(card)?.focus();
       }
     };
@@ -1669,7 +1765,7 @@ export function Board({
   }
   // The other tasks that still have to run in the folder that is gone.
   const stranded = replaced
-    ? list.filter(
+    ? own.filter(
         ({ card, phase }) =>
           card.draft.cwd === replaced.old &&
           !["running", "done"].includes(phase),
@@ -1719,7 +1815,7 @@ export function Board({
     moving.current = false;
     const node = dialog.current!;
     const card = node.querySelector<HTMLElement>(
-      `[data-task="${id}"] .step-card`,
+      `[data-step="${id}"] .step-card`,
     );
     card?.scrollIntoView({ block: "nearest", inline: "nearest" });
     // At the end of its chain, the button goes. The next press of the key must
@@ -1793,15 +1889,9 @@ export function Board({
           if (gone.has(id)) await request({ kind: "remove", id });
       } finally {
         setCards(await request({ kind: "list" }));
+        await lookAtTerminals();
       }
     }, "Could not remove all of the tasks");
-  }
-
-  function resume({ cwd, provider, session }: AttemptV1) {
-    const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
-    const command = provider === "claude" ? "claude --resume" : "codex resume";
-    close();
-    inTerminal!(`cd ${quote(cwd)} && ${command} ${quote(session)}`);
   }
 
   const chart = (flow: Flow) => (
@@ -1819,7 +1909,9 @@ export function Board({
   );
   const backup = backups[0];
   // One task that cannot run stops all of them. Two can have the same name.
-  const named = mine.filter((c) => warning.startsWith(`“${c.draft.title}” `));
+  const named = mine.filter(
+    (c) => !isTerminal(c.draft) && warning.startsWith(`“${c.draft.title}” `),
+  );
   const refused = !edit && named.length === 1 ? named[0] : undefined;
   // A task that has started since does not wait for one that comes back.
   const gone = removed
@@ -2066,7 +2158,7 @@ export function Board({
         )}
         <button
           className={
-            needs || missed.length || idle.length || edit || !mine.length
+            needs || missed.length || idle.length || edit || !hasTasks
               ? undefined
               : "primary"
           }
@@ -2152,8 +2244,8 @@ export function Board({
           // A browser leaves a card that is cut off as it is. With the pointer,
           // a person can have scrolled to something else.
           onFocus={({ target }) => {
-            const task = target.closest("[data-task]");
-            if (task) stopAt(Number(task.getAttribute("data-task")));
+            const task = target.closest("[data-step]");
+            if (task) stopAt(Number(task.getAttribute("data-step")));
             if (target.matches(":focus-visible"))
               target.scrollIntoView({ block: "nearest", inline: "nearest" });
           }}
@@ -2217,7 +2309,8 @@ export function Board({
                 );
               })}
               {/* The empty page said it too. A person needs it now. */}
-              {mine.length > settled.length &&
+              {hasTasks &&
+                mine.length > settled.length &&
                 flows(mine).every((flow) => flow.places.length === 1) && (
                   <p className="board-hint">
                     Choose + beside a task to add the one that starts when it is
@@ -2260,7 +2353,7 @@ export function Board({
                   )}
                 </section>
               )}
-              {mine.length === 0 && (
+              {!hasTasks && (
                 <div className="board-empty">
                   <h2>No tasks in {project || "Canopy"} yet</h2>
                   <p>
@@ -2314,7 +2407,8 @@ export function Board({
             joins={joins}
             next={next}
             beside={beside}
-            cards={cards}
+            idOf={(id) => (id < 0 && stepIn(-id)?.card.id) || id}
+            cards={nodes.filter(({ id }) => canFollow(id))}
             project={project}
             folders={folders}
             here={project === current ? folder : undefined}
@@ -2347,61 +2441,73 @@ export function Board({
               restarts={restarting.has(step.card.id)}
               request={progress}
               readImage={taskImages?.read}
-              resume={
-                inTerminal && currentPlatform() === "mac" ? resume : undefined
+              openTerminal={
+                queue && currentPlatform() === "mac"
+                  ? () => void openTerminal(step)
+                  : step.terminal !== undefined
+                    ? () => showTerminal(step.terminal!)
+                    : undefined
               }
               openLink={openLink}
               close={() => setSelected(undefined)}
-              actions={(resume) => (
-                <>
-                  {actionsFor(step)}
-                  {step.phase === "done" && (
-                    <ActionButton
-                      waits={settling}
-                      title={startsOver(step.card.draft.provider)}
-                      act={() => void run([step.card.id], false)}
-                    >
-                      Run again
-                    </ActionButton>
-                  )}
-                  {step.phase === "done" &&
-                    doneAfter(step.card.id, all) > 0 && (
+              actions={(resume) =>
+                step.card.id > 0 && (
+                  <>
+                    {actionsFor(step)}
+                    {step.phase === "done" && !isTerminal(step.card.draft) && (
                       <ActionButton
                         waits={settling}
-                        title="Run this task again, and then every task after it"
-                        act={() => void run(fromHere(step.card.id, all), turns)}
+                        title={startsOver(step.card.draft.provider)}
+                        act={() => void run([step.card.id], false)}
                       >
-                        Run from here ({fromHere(step.card.id, all).length})
+                        Run again
                       </ActionButton>
                     )}
-                  {resume}
-                  <button onClick={() => openEditor({ card: step.card })}>
-                    Edit
-                  </button>
-                  {step.phase !== "running" && (
-                    <RemoveButton
-                      undo={canUndo([step.card.id])}
-                      note={removal(step.card.id, all)}
-                      remove={() => remove(step.card.id)}
-                    />
-                  )}
-                  {ofChain.length > 1 && canUndo(ofChain) && (
-                    <button onClick={() => takeOff(ofChain)}>
-                      Remove chain ({ofChain.length})
-                    </button>
-                  )}
-                  {step.phase !== "needs" && (
-                    <AddBeside id={step.card.id} all={all} add={add} />
-                  )}
-                  {step.phase === "done" &&
-                    doneAfter(step.card.id, all) > 0 && (
-                      <small className="panel-quiet">
-                        If it runs again,{" "}
-                        {alsoAgain(doneAfter(step.card.id, all))}.
-                      </small>
+                    {step.phase === "done" &&
+                      !isTerminal(step.card.draft) &&
+                      doneAfter(step.card.id, all) > 0 && (
+                        <ActionButton
+                          waits={settling}
+                          title="Run this task again, and then every task after it"
+                          act={() =>
+                            void run(fromHere(step.card.id, all), turns)
+                          }
+                        >
+                          Run from here ({fromHere(step.card.id, all).length})
+                        </ActionButton>
+                      )}
+                    {resume}
+                    {!isTerminal(step.card.draft) && (
+                      <button onClick={() => openEditor({ card: step.card })}>
+                        Edit
+                      </button>
                     )}
-                </>
-              )}
+                    {step.phase !== "running" && (
+                      <RemoveButton
+                        undo={canUndo([step.card.id])}
+                        note={removal(step.card.id, all)}
+                        remove={() => remove(step.card.id)}
+                      />
+                    )}
+                    {ofChain.length > 1 && canUndo(ofChain) && (
+                      <button onClick={() => takeOff(ofChain)}>
+                        Remove chain ({ofChain.length})
+                      </button>
+                    )}
+                    {step.phase !== "needs" && (
+                      <AddBeside id={step.card.id} all={all} add={add} />
+                    )}
+                    {step.phase === "done" &&
+                      !isTerminal(step.card.draft) &&
+                      doneAfter(step.card.id, all) > 0 && (
+                        <small className="panel-quiet">
+                          If it runs again,{" "}
+                          {alsoAgain(doneAfter(step.card.id, all))}.
+                        </small>
+                      )}
+                  </>
+                )
+              }
             />
           )
         )}
@@ -2426,46 +2532,23 @@ export function Board({
 
 /** The button in the footer. It says what the tasks of every project do while
  * the page is closed, so a person only opens the page when there is a reason. */
+/** The way to this page. It says what the tasks of every project do. */
 export function TasksButton({
-  progress,
-  watching,
+  activity,
+  seen,
+  lost,
   ...button
-}: Pick<SessionManager, "progress"> & {
-  watching: boolean;
+}: {
+  activity: ActivityV1[];
+  /** The results that a person has opened, once the tasks are read. */
+  seen?: ReadonlySet<number>;
+  lost: boolean;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const [counts, setCounts] = useState<{
-    needs: number;
-    fresh: number;
-    running: number;
-  }>();
-  const [lost, setLost] = useState(false);
-  useLayoutEffect(() => {
-    if (!progress || !watching) return;
-    let stop = false;
-    let timer: number;
-    async function look() {
-      const next = await progress!({ kind: "list" }).catch(() => undefined);
-      if (stop) return;
-      setLost(!next);
-      if (next) {
-        const seen = loadSeen(next.activity);
-        const count = (test: (item: ActivityV1) => boolean) =>
-          next.activity.filter(test).length;
-        setCounts({
-          needs: count((item) => phaseOf(item) === "needs"),
-          fresh: count((item) => isNew(item, seen)),
-          running: count((item) => phaseOf(item) === "running"),
-        });
-      }
-      timer = window.setTimeout(look, 3000);
-    }
-    void look();
-    return () => {
-      stop = true;
-      window.clearTimeout(timer);
-    };
-  }, [progress, watching]);
-  const { needs = 0, fresh = 0, running = 0 } = counts ?? {};
+  const count = (test: (item: ActivityV1) => boolean) =>
+    activity.filter(test).length;
+  const needs = count((item) => phaseOf(item) === "needs");
+  const fresh = seen ? count((item) => isNew(item, seen)) : 0;
+  const running = count((item) => phaseOf(item) === "running");
   const notes: [Phase, string][] = [];
   if (needs)
     notes.push(["needs", `${needs} ${needs > 1 ? "need" : "needs"} you`]);
@@ -2482,7 +2565,7 @@ export function TasksButton({
           </span>
         ))}
         {/* With no counts at all, the button would look as if all is calm. */}
-        {lost && !counts && " · could not load"}
+        {lost && !seen && " · could not load"}
       </span>
     </button>
   );

@@ -1,11 +1,8 @@
 //! Finds the person's own Claude Code and Codex, with the PATH that they
 //! have in a terminal. An app opened from Finder has almost none.
 use anyhow::{Context, Result};
-use canopy_orchestration::Agent;
-use canopy_scheduler::Id;
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
     env,
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
@@ -16,26 +13,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The program and the PATH that its tools need.
+#[derive(Clone, Debug)]
+pub struct Agent {
+    pub exe: PathBuf,
+    pub path: OsString,
+}
+
 pub fn name(provider: &str) -> &'static str {
     if provider == "codex" {
         "Codex"
     } else {
         "Claude Code"
     }
-}
-
-static DOING: Mutex<BTreeMap<Id, String>> = Mutex::new(BTreeMap::new());
-
-/// What a running agent does now. Kept in memory only.
-pub fn doing(id: Id) -> Option<String> {
-    DOING.lock().unwrap().get(&id).cloned()
-}
-pub fn set_doing(id: Id, now: Option<String>) {
-    let mut all = DOING.lock().unwrap();
-    match now {
-        Some(now) => all.insert(id, now),
-        None => all.remove(&id),
-    };
 }
 
 /// The last PATH line that `env` printed. A startup file can print too.
@@ -86,6 +76,12 @@ fn search(name: &str, path: &OsString) -> Option<PathBuf> {
 }
 
 static PATH: Mutex<Option<OsString>> = Mutex::new(None);
+
+/// Use these programs in place of the person's own.
+#[cfg(test)]
+pub fn use_path(path: OsString) {
+    *PATH.lock().unwrap() = Some(path);
+}
 
 /// The PATH of the person's terminal.
 pub fn path() -> OsString {
@@ -140,6 +136,26 @@ pub fn find(provider: &str) -> anyhow::Result<Agent> {
         )
     })?;
     Ok(Agent { exe, path })
+}
+
+/// What keeps the commands of an agent in its terminal, so that they end with
+/// it. Codex can give them to a service that all its sessions share. Only a
+/// Codex that has the service knows this argument.
+pub fn stay(provider: &str, agent: &Agent) -> Option<&'static str> {
+    const ALONE: &str = "--no-daemon";
+    if provider != "codex" {
+        return None;
+    }
+    let help = Command::new(&agent.exe)
+        .arg("--help")
+        .env("PATH", &agent.path)
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    let help = String::from_utf8_lossy(&help.stdout);
+    help.split_whitespace()
+        .any(|word| word == ALONE)
+        .then_some(ALONE)
 }
 
 /// Sends lines to an agent and waits for its answer.
@@ -231,6 +247,25 @@ mod tests {
         assert_eq!(path_line(b"nothing"), None);
         assert!(shell_path(Path::new("/bin/sh")).is_some());
         assert_eq!(shell_path(Path::new("/missing")), None);
+    }
+
+    #[test]
+    fn only_a_codex_that_has_a_shared_service_is_told_to_leave_it() {
+        let dir = env::temp_dir().join(format!("canopy-stay-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = |name: &str, help: &str| {
+            let exe = dir.join(name);
+            std::fs::write(&exe, format!("#!/bin/sh\necho '{help}'\n")).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = "/usr/bin:/bin".into();
+            Agent { exe, path }
+        };
+        let new = agent("new", "  --no-daemon  Run without the shared server");
+        let old = agent("old", "  --model <MODEL>");
+        assert_eq!(stay("codex", &new), Some("--no-daemon"));
+        assert_eq!(stay("codex", &old), None);
+        assert_eq!(stay("claude", &new), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

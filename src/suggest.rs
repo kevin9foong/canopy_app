@@ -1,12 +1,11 @@
 //! What the prompt of a task can complete. Claude Code and Codex list their
 //! own skills, and zsh completes a command as it does in a terminal.
 use crate::{
-    agents,
+    agents::{self, Agent},
     board::{SuggestionV1, SuggestionsV1},
     files::{folder_problem, typed_folder},
 };
 use anyhow::{bail, ensure, Result};
-use canopy_orchestration::Agent;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde_json::{json, Value};
 use std::{

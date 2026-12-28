@@ -33,6 +33,7 @@ function runtime() {
       asked.push(action.kind);
       if (action.kind === "stop") world.stops();
       else if (world.lost-- <= 0) world.starts();
+      return null;
     },
     wait(): void {
       status = "queued";

@@ -10,7 +10,7 @@ export async function taskKeys(page, origin, capture) {
   const panel = (name) => tasks.getByRole("complementary", { name });
   const button = (name, inside = tasks) =>
     inside.getByRole("button", { name, exact: true });
-  const card = (id) => tasks.locator(`[data-task="${id}"] .step-card`);
+  const card = (id) => tasks.locator(`[data-step="${id}"] .step-card`);
   const heading = (name) => panel(name).getByRole("heading", { name });
   const phase = (id, name) =>
     tasks.locator(`[data-task="${id}"][data-phase="${name}"]`).waitFor();
@@ -120,7 +120,10 @@ export async function taskKeys(page, origin, capture) {
     ["Right", 4],
     ["Right", 4],
     ["Down", 5],
-    ["Down", 5],
+    // The open terminal is the last card.
+    ["Down", -1],
+    ["Down", -1],
+    ["Up", 5],
     ["Up", 1],
     ["Right", 2],
   ]) {
@@ -171,7 +174,8 @@ export async function taskKeys(page, origin, capture) {
   await button("Remove", panel("Run the linter")).focus();
   await press("Enter", "Enter");
   await card(5).waitFor({ state: "detached" });
-  await at(card(4), "the card before the one that was removed");
+  await at(card(-1), "the card in the place of the one that was removed");
+  await card(4).focus();
 
   // Back from a terminal, the same panel is open and has the keyboard.
   await press("Enter");

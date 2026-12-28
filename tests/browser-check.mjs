@@ -475,6 +475,8 @@ async function scenario(browser, files) {
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);
+  const { terminalTasks } = await import("./terminal-tasks.mjs");
+  await terminalTasks(page, origin, capture);
   const { taskChange } = await import("./task-change.mjs");
   await taskChange(page, origin, capture);
   const { taskNames } = await import("./task-names.mjs");

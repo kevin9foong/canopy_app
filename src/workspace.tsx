@@ -338,7 +338,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (fit.length === others.length) return;
     return (
       (fit.length ? "Only tabs " : "No other tab ") +
-      (placeOf(active!) ? "in this folder" : "with no project")
+      (placeOf(active!) ? "in this folder" : "with no project") +
+      " can take this pane"
     );
   };
   const views = useMemo(
@@ -835,6 +836,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     } else if (typeof action === "object")
       void apply({ kind: "move", id: target, ...action });
     else if (action === "find") view(target).menu.current?.find();
+    else if (action === "previous-prompt")
+      view(target).menu.current?.previousPrompt();
     else if (action === "paste") view(target).menu.current?.paste();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);

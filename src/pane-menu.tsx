@@ -19,6 +19,7 @@ export type PaneAction =
   | "zoom"
   | "rename"
   | "find"
+  | "previous-prompt"
   | "preview"
   | "close"
   | "paste"
@@ -409,11 +410,19 @@ export function PaneMenu({
       </button>
       <button
         role="menuitem"
-        aria-label="Preview output"
+        aria-label="Previous prompt"
+        aria-keyshortcuts={aria("terminal.prompt-previous")}
+        onClick={() => choose("previous-prompt")}
+      >
+        Previous prompt <kbd>{hint("terminal.prompt-previous")}</kbd>
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Preview output or reply"
         aria-keyshortcuts={aria("terminal.preview")}
         onClick={() => choose("preview")}
       >
-        Preview output <kbd>{hint("terminal.preview")}</kbd>
+        Preview output or reply <kbd>{hint("terminal.preview")}</kbd>
       </button>
       {destinations && (
         <>

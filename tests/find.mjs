@@ -543,6 +543,38 @@ export async function find(page, origin, capture = async () => {}) {
       await item("Find…").click();
       await field.and(page.locator(":focus")).waitFor();
     },
+    async "the pane menu goes to the previous prompt"() {
+      await open();
+      const lines = Array.from({ length: 80 }, (_, n) => "line " + n);
+      await print(
+        "\x1b]133;A\x07$ first build\r\n" + lines.join("\r\n") + "\r\nCANOPY> ",
+      );
+      await page.locator("footer").getByLabel("Pane actions").click();
+      const item = page.getByRole("menuitem", { name: "Previous prompt" });
+      assert.match(await item.innerText(), /⌘↑/);
+      await item.click();
+      await rows.filter({ hasText: "$ first build" }).waitFor();
+      await focused(1);
+    },
+    async "Find says that it sees one screen of a program that fills it"() {
+      await open();
+      await press("Meta+f");
+      await field.waitFor();
+      assert.equal(await field.getAttribute("placeholder"), "Find");
+      await press("Escape");
+      await send("\x1b[?1049h\x1b[HThe build is green.");
+      await rows.filter({ hasText: "green." }).waitFor();
+      await press("Meta+f");
+      await field.waitFor();
+      assert.equal(
+        await field.getAttribute("placeholder"),
+        "Find on this screen",
+      );
+      await page.keyboard.type("before");
+      await bar
+        .getByText("No matches on this screen", { exact: true })
+        .waitFor();
+    },
     async "with many tabs, the pane menu lists them under one item"() {
       await open();
       const size = page.viewportSize();
@@ -638,12 +670,18 @@ export async function find(page, origin, capture = async () => {}) {
       await nav.getByRole("button", { name: "New tab in repo1" }).click();
       await focused(3);
       await actions.click();
-      assert.match(await text(), /No other tab in this folder/);
+      assert.match(
+        await text(),
+        /No other tab in this folder can take this pane/,
+      );
       await press("Escape");
       await nav.locator('[data-tab="2"]').click();
       await focused(2);
       await actions.click();
-      assert.match(await text(), /Move to “.+”\n+Only tabs with no project/);
+      assert.match(
+        await text(),
+        /Move to “.+”\n+Only tabs with no project can take this pane/,
+      );
       await press("Escape");
       // The menu of a tab has one item for many projects, so Close tab is in a
       // small window. The list has their whole names.

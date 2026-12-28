@@ -198,7 +198,7 @@ const specs = {
     mac: ["Cmd+Shift+G"],
   },
   "terminal.preview": {
-    label: "Preview output",
+    label: "Preview output or reply",
     group: "Terminal",
     mac: ["Cmd+Shift+R"],
     shared: ["Ctrl+Shift+R"],

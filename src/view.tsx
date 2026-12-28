@@ -66,6 +66,7 @@ export type MenuActions = {
   copy(text: string): void;
   paste(): void;
   find(): void;
+  previousPrompt(): void;
 };
 
 export function App({
@@ -659,6 +660,10 @@ export function App({
     const openFind = (step: typeof first = "stay") => {
       if (!quit.current || node.inert) return;
       first = step;
+      field.placeholder =
+        term.buffer.active.type === "alternate"
+          ? "Find on this screen"
+          : "Find";
       setResult("");
       setFinding(true);
     };
@@ -671,6 +676,22 @@ export function App({
           enqueue(() => clipboard("paste"));
         },
         find: () => openFind(),
+        // It does what the key does, also where there is no prompt.
+        previousPrompt: () => {
+          term.focus();
+          const mac = currentPlatform() === "mac";
+          term.textarea?.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "ArrowUp",
+              code: "ArrowUp",
+              metaKey: mac,
+              ctrlKey: !mac,
+              shiftKey: !mac,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        },
       };
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;

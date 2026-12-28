@@ -226,7 +226,12 @@ export function findTerminal(
       scanMatches(term, plain, 0, term.buffer.active.length, () => {
         other = true;
       });
-    return other ? "No matches. Try small letters." : "No matches";
+    if (other) return "No matches. Try small letters.";
+    // A program that fills the screen, such as an agent, keeps what went out
+    // of view to itself.
+    return term.buffer.active.type === "alternate"
+      ? "No matches on this screen"
+      : "No matches";
   }
   const row = Math.floor(hit.start / term.cols);
   term.select(hit.start % term.cols, row, hit.length);

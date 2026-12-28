@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { Keymap } from "./keymap";
 import {
   ariaShortcut,
@@ -375,6 +381,19 @@ export function ClosePane({
     // The person asked to close, so Enter confirms and Escape backs out.
     confirm.current!.focus();
   }, []);
+  // A person who pressed the key by mistake types on for the program in the
+  // pane. The Enter at the end of that must not close it.
+  const cancel = useRef<HTMLButtonElement>(null);
+  const typing = useRef(false);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Tab") typing.current = false;
+    if (event.key.length > 1 || event.metaKey || event.ctrlKey) return;
+    // A space alone presses the button that has the keyboard.
+    if (event.key === " " && !typing.current) return;
+    event.preventDefault();
+    typing.current = true;
+    cancel.current!.focus();
+  };
   return (
     <dialog
       className="pane-confirm"
@@ -388,6 +407,7 @@ export function ClosePane({
         close(false);
       }}
       onClose={() => close(false)}
+      onKeyDown={onKeyDown}
     >
       <h2 id="close-title" className="dialog-title">
         {tab !== undefined
@@ -402,7 +422,9 @@ export function ClosePane({
           : "This ends the terminal and what runs in it. Its output is lost."}
       </p>
       <div>
-        <button onClick={() => dialog.current?.close()}>Cancel</button>
+        <button ref={cancel} onClick={() => dialog.current?.close()}>
+          Cancel
+        </button>
         <button ref={confirm} onClick={() => close(true)}>
           {tabs > 1 ? "Close tabs" : tabs ? "Close tab" : "Close pane"}
         </button>

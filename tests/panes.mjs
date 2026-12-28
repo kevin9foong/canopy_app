@@ -446,6 +446,29 @@ export async function panes(page, origin) {
       assert.equal(close.fontWeight, "600");
     },
     // A shell can exit while a question or a menu about it is open.
+    async "text typed on after a wrong Command+W does not close the pane"() {
+      await open();
+      await press("Meta+d");
+      await focused(2);
+      const question = page.getByRole("dialog");
+      await press("Meta+w");
+      await question.waitFor();
+      await page.keyboard.type("Yes go on");
+      await question
+        .getByRole("button", { name: "Cancel" })
+        .and(page.locator(":focus"))
+        .waitFor();
+      await press("Enter");
+      await question.waitFor({ state: "detached" });
+      await focused(2);
+      assert.deepEqual((await desk()).sessions.length, 2);
+      assert.equal(await typed(2), "");
+      // Enter and a space still answer the question.
+      await press("Meta+w");
+      await question.waitFor();
+      await press("Space");
+      await sessions(1);
+    },
     async "a close question goes when its tab has gone"() {
       await two();
       await press("Meta+w");

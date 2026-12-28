@@ -369,10 +369,15 @@ export function TaskPanel({
           <section>
             <h3>{draft.provider === "shell" ? "Command" : "Prompt"}</h3>
             {missed && (
-              <p className="panel-quiet">
+              <p className="run-note">
+                <strong>
+                  {restarts
+                    ? "This run stops now."
+                    : "This run started before the last change."}
+                </strong>{" "}
                 {restarts
-                  ? "This run stops now. Then the task runs again with the last change."
-                  : "This run started before the last change. To use the change, stop the task and run it again, or run it again when it ends."}
+                  ? "Then the task runs again with the last change."
+                  : "To use the change, stop the task and run it again, or run it again when it ends."}
               </p>
             )}
             <pre className="panel-prompt" dir="auto">

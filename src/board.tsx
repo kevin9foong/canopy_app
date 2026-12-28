@@ -2375,6 +2375,12 @@ export function Board({
             key={edit.token}
             {...edit}
             live={live}
+            leadsOn={
+              !!edited &&
+              [...followers(edited.card.id, cards)].some(
+                (id) => all.get(id)?.phase === "next",
+              )
+            }
             stops={edited?.phase === "running" && !leads(edited)}
             done={
               edited?.phase === "done" && doneAfter(edited.card.id, all) > 0

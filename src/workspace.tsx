@@ -593,8 +593,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           start === version.current &&
           JSON.stringify(update) !== JSON.stringify(catalog)
         ) {
-          // The previous view may have closed while the runtime was spawning.
-          if (update.sessions.length > catalog.sessions.length) {
+          // The previous view may have closed while the runtime was spawning. A
+          // tab that a task opens behind this one changes nothing here.
+          if (
+            update.sessions.length > catalog.sessions.length &&
+            update.active !== catalog.active
+          ) {
             reveal();
             setMenu(undefined);
           }

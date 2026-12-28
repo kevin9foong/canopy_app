@@ -65,7 +65,7 @@ export async function diagrams(page, origin) {
   assert.deepEqual(await drawn(figures.nth(1)), [true, "blob:"]);
   assert.deepEqual(
     await figures.evaluateAll((all) => all.map((figure) => figure.ariaLabel)),
-    ["sequence diagram", "flowchart diagram"],
+    ["Sequence diagram", "Flowchart"],
   );
   assert.equal(await page.locator("script:not([src])").count(), 0);
   assert.equal(await page.evaluate(() => window.pwned), undefined);
@@ -76,13 +76,17 @@ export async function diagrams(page, origin) {
     await from.getByRole("menuitem", { name: "Copy SVG" }).click();
     await from.getByRole("button", { name: "Copied SVG" }).waitFor();
   };
-  const viewer = page.getByRole("dialog", { name: "flowchart diagram" });
+  const viewer = page.getByRole("dialog", { name: "Flowchart" });
   await figures.nth(1).getByRole("button", { name: "Enlarge" }).click();
   await copySvg(viewer);
   assert.match(
     await clipboard(),
     /^<svg [^>]*class="mermaid mermaid-flowchart"/,
   );
+  // The copy key takes the enlarged diagram, and not the document under it.
+  await page.keyboard.press("Meta+c");
+  await viewer.getByRole("button", { name: "Copied", exact: true }).waitFor();
+  assert.match(await clipboard(), /^flowchart LR\n {4}A\[PTY\]/);
   await page.keyboard.press("Escape");
   await viewer.waitFor({ state: "detached" });
   await figures.nth(0).getByRole("button", { name: "Copy source" }).click();

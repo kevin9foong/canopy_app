@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  diagramName,
   fenceDiagrams,
   replyOnScreen,
   isDiagram,
@@ -319,4 +320,23 @@ test("a reply that only ends like the one on the screen is not taken", () => {
 
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
+});
+
+test("a diagram has the name that a person calls it", () => {
+  const names = {
+    "flowchart LR\n  A --> B": "Flowchart",
+    "graph TD;\n  A --> B": "Flowchart",
+    "classDiagram-v2\n  class A": "Class diagram",
+    "stateDiagram-v2\n  [*] --> A": "State diagram",
+    "xychart-beta\n  bar [1, 2]": "Chart",
+    "C4Container\n  Person(a, A)": "C4 diagram",
+    "gitGraph:\n  commit": "Git graph",
+    "---\ntitle: Plan\n---\ngantt\n  section A": "Gantt chart",
+    '%%{init: {"theme": "dark"}}%%\n%% a note\npie\n  "A": 1': "Pie chart",
+    "flowchrt LR\n  A --> B": "Diagram",
+    "constructor\n  A": "Diagram",
+    "": "Diagram",
+  };
+  for (const [source, name] of Object.entries(names))
+    expect(diagramName(source), source).toBe(name);
 });

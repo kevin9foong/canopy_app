@@ -12,6 +12,7 @@ import {
   type ImageLoader,
 } from "./markdown";
 import {
+  diagramName,
   fenceDiagrams,
   isDiagram,
   outputLimit,
@@ -199,7 +200,9 @@ export function Preview({
             <small title={file?.path}>
               {file
                 ? fileName(file.path)
-                : (source as { origin: string }).origin}
+                : diagram
+                  ? diagramName(text)
+                  : (source as { origin: string }).origin}
             </small>
           </h2>
           <div>

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefCallback } from "react";
+import { currentPlatform, matchCommand } from "./commands";
+import { defaults } from "./keymap";
 import { Menu, type MenuPosition } from "./pane-menu";
 
 /** What a copy button says for a moment after a copy. */
@@ -20,6 +22,36 @@ function useCopy() {
     );
   return { said, run };
 }
+
+// Ctrl+C copies in every other app on Windows. In a terminal the program takes
+// that key, and here there is no program.
+const copies = (event: KeyboardEvent) =>
+  matchCommand(event, currentPlatform(), defaults) === "terminal.copy" ||
+  (currentPlatform() !== "mac" &&
+    event.ctrlKey &&
+    !(event.shiftKey || event.altKey || event.metaKey) &&
+    event.key.toLowerCase() === "c");
+
+/** Lets the copy key press the button that copies all of what a dialog shows.
+ * Text that is selected has the key first, and so has a field. */
+const onCopyKey: RefCallback<HTMLButtonElement> = (button) => {
+  const dialog = button?.closest("dialog");
+  if (!button || !dialog) return;
+  const press = (event: KeyboardEvent) => {
+    if (!copies(event) || event.target instanceof HTMLInputElement) return;
+    if (getSelection()?.toString()) return;
+    event.preventDefault();
+    if (!event.repeat) button.click();
+  };
+  dialog.addEventListener("keydown", press);
+  return () => dialog.removeEventListener("keydown", press);
+};
+
+/** What the button says about its key. */
+const keyed = (label: string) =>
+  currentPlatform() === "mac"
+    ? { title: `${label} (⌘C)`, "aria-keyshortcuts": "Meta+C" }
+    : { title: `${label} (Ctrl+C)`, "aria-keyshortcuts": "Control+C" };
 
 /** The drawing of a button that shows no words. */
 const drawings = {
@@ -62,20 +94,25 @@ export function CopyButton({
   text,
   copy = () => navigator.clipboard.writeText(text),
   drawn,
+  whole,
 }: {
   label: string;
   text: string;
   /** Shows a drawing in place of the label. */
   drawn?: boolean;
+  /** It copies all of what its dialog shows, as the copy key does. */
+  whole?: boolean;
   /** How to copy. The default copies the text. */
   copy?: () => Promise<void>;
 }) {
   const { said, run } = useCopy();
   return (
     <button
+      ref={whole ? onCopyKey : undefined}
       type="button"
       className={drawn ? "block-tool" : "copy-button"}
       title={drawn ? label : undefined}
+      {...(whole && keyed(label))}
       disabled={!text}
       aria-live="polite"
       onClick={() => run(copy)}
@@ -96,7 +133,8 @@ export type CopyWay = {
   copy: () => Promise<void>;
 };
 
-/** A copy button with a menu of the other ways to copy the same text. */
+/** A button that copies all of what its dialog shows, with a menu of the other
+ * ways to copy it. */
 export function CopyMenu({
   label,
   text,
@@ -119,8 +157,10 @@ export function CopyMenu({
   return (
     <div className="copy-menu">
       <button
+        ref={onCopyKey}
         type="button"
         className="copy-button"
+        {...keyed(label)}
         disabled={!text}
         aria-live="polite"
         onClick={() => run(() => navigator.clipboard.writeText(text))}

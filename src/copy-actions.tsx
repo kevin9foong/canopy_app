@@ -63,6 +63,7 @@ export function PictureCopy({
     return (
       <CopyButton
         label="Copy image"
+        whole
         text={size ? url : ""}
         copy={() =>
           navigator.clipboard.write([

@@ -30,7 +30,7 @@ const screen = [
 export async function inlineDiagrams(page, origin, capture) {
   const dialog = page.getByRole("dialog", { name: "Preview" });
   const drawing = page.locator(".terminal-diagram");
-  const picture = drawing.getByRole("img", { name: "flowchart diagram" });
+  const picture = drawing.getByRole("img", { name: "Flowchart" });
   const button = (name) => drawing.getByRole("button", { name, exact: true });
   const rows = page.locator('[data-pane="1"] .xterm-rows');
   const asks = () => page.evaluate(() => window.canopyDesk.diagramAsks());
@@ -93,13 +93,13 @@ export async function inlineDiagrams(page, origin, capture) {
   await picture.click({ position: { x: 60, y: 30 } });
   assert.equal(await dialog.count(), 0);
   await picture.click({ position: { x: 60, y: 30 }, modifiers: ["Meta"] });
-  await dialog.getByRole("img", { name: "flowchart diagram" }).waitFor();
-  assert.equal(await dialog.locator("h2 small").textContent(), "Diagram");
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Flowchart");
   await capture?.("inline-diagram-enlarged");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await button("Enlarge").click();
-  await dialog.getByRole("img", { name: "flowchart diagram" }).waitFor();
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
 
@@ -121,7 +121,7 @@ export async function inlineDiagrams(page, origin, capture) {
   await picture.waitFor({ state: "hidden" });
   // Preview of that selection has the diagram whole, without the cut.
   await page.keyboard.press("Meta+Shift+R");
-  await dialog.getByRole("img", { name: "flowchart diagram" }).waitFor();
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
   assert.equal(await dialog.getByText("…").count(), 0);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
@@ -213,7 +213,7 @@ export async function inlineDiagrams(page, origin, capture) {
   assert.ok(here.ratio > 2, `${here.ratio} times as wide as it is high`);
   await picture.hover();
   await button("Enlarge").click();
-  const large = dialog.getByRole("img", { name: "flowchart diagram" });
+  const large = dialog.getByRole("img", { name: "Flowchart" });
   await large.waitFor();
   const opened = await shape(large);
   assert.equal(opened.ratio, here.ratio);

@@ -119,6 +119,44 @@ export const diagramStart = new RegExp(
     ")$",
 );
 
+// What a person calls each kind of diagram. Mermaid has only its own words.
+const diagramNames: Record<string, string> = {
+  graph: "Flowchart",
+  flowchart: "Flowchart",
+  sequenceDiagram: "Sequence diagram",
+  classDiagram: "Class diagram",
+  stateDiagram: "State diagram",
+  erDiagram: "ER diagram",
+  journey: "User journey",
+  gantt: "Gantt chart",
+  pie: "Pie chart",
+  mindmap: "Mind map",
+  timeline: "Timeline",
+  gitGraph: "Git graph",
+  quadrantChart: "Quadrant chart",
+  requirementDiagram: "Requirement diagram",
+  sankey: "Sankey diagram",
+  xychart: "Chart",
+  block: "Block diagram",
+  packet: "Packet diagram",
+  architecture: "Architecture diagram",
+  radar: "Radar chart",
+  treemap: "Treemap",
+  kanban: "Kanban board",
+};
+
+/** The name of a diagram, from its first line. Settings and comments can
+ * stand before that line. */
+export function diagramName(source: string): string {
+  const text = source.replace(/^\s*---\n[^]*?\n\s*---[ \t]*\n/, "");
+  const word = /^(?:\s*%%.*\n)*\s*(\w+)/.exec(text)?.[1] ?? "";
+  return word.startsWith("C4")
+    ? "C4 diagram"
+    : Object.hasOwn(diagramNames, word)
+      ? diagramNames[word]
+      : "Diagram";
+}
+
 // These headers are also ordinary words, such as the name of a folder.
 const plainWord = /^[a-z]+$/;
 

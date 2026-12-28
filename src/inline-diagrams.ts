@@ -6,7 +6,7 @@ import {
   unknownDiagram,
   type DiagramRows,
 } from "./diagram-rows";
-import type { ScreenText } from "./preview-text";
+import { diagramName, type ScreenText } from "./preview-text";
 
 /** Rows above and below the screen to read, so that a diagram that scrolls
  * out is still a whole one. */
@@ -27,7 +27,6 @@ type Drawing = {
   url: string;
   width: number;
   height: number;
-  kind: string;
 };
 
 /** The padding and the line of the box around a picture, in pixels. */
@@ -97,12 +96,12 @@ export function inlineDiagrams(
     const into = drawings;
     into.set(source, undefined);
     const make = async (text: string): Promise<Drawing> => {
-      const { svg, width, kind } = await drawMermaid(text);
+      const { svg, width } = await drawMermaid(text);
       const [, , wide, high] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? "")
         .split(/[\s,]+/)
         .map(Number);
       const height = wide > 0 && high > 0 ? (width * high) / wide : width;
-      return { source: text, url: drawingUrl(svg), width, height, kind };
+      return { source: text, url: drawingUrl(svg), width, height };
     };
     const across = sideways(source);
     void make(source)
@@ -226,7 +225,7 @@ export function inlineDiagrams(
     const picture = figure.firstElementChild as HTMLImageElement;
     if (picture.src !== drawing.url) {
       picture.src = drawing.url;
-      picture.alt = `${drawing.kind} diagram`;
+      picture.alt = diagramName(drawing.source);
       picture.style.maxWidth = drawing.width + "px";
     }
     const toggle = actions.lastElementChild as HTMLButtonElement;

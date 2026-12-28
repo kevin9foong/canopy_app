@@ -149,7 +149,7 @@ export async function enlarge(page, origin, capture) {
   await preview.getByRole("button", { name: "Enlarge" }).click();
   await viewer.waitFor();
   await ready();
-  assert.equal(await viewer.locator("h2").innerText(), "flowchart diagram");
+  assert.equal(await viewer.locator("h2").innerText(), "Flowchart");
   assert.ok(await stage.evaluate((node) => node === document.activeElement));
   await fills();
   assert.ok((await box()).width > (await drawing.boundingBox()).width * 1.2);

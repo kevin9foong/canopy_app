@@ -221,7 +221,15 @@ A change to a done task makes its result out of date, and also those of the done
 
 **Stop** ends one task, and **Stop all** ends every task of the project. **Stop** asks for a second press when the task ran for more than two minutes, because a new run starts from the beginning. **Stop all** always asks, and says how many run and how many are up next. When nothing runs yet, the button is **Don’t run any**. Escape takes back the first press, as it does for **Remove**. A task says **Stopping…** until it has ended. Neither takes back changes already made. An agent ends with every command that it started, and so it does when you close its tab. After that, **Continue in terminal** goes on with its session. In a terminal that you opened yourself, **Stop** only presses Escape or Ctrl+C, and the terminal stays. A task that you stopped needs you while other tasks wait for it: choose **Run again**, or **Mark as done** when its work is good. **Quit** also stops the tasks, and Canopy does not start them again by itself. The tasks that waited are still there when you open Canopy again. See [Recover and troubleshoot](#recover-and-troubleshoot).
 
-On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it finds the tools that your terminal finds. It does not know the aliases and functions of your shell. On Windows it is one line of `cmd.exe` with a limited environment, so use full paths for tools such as Node.js.
+On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it finds the tools that your terminal finds. It does not know the aliases and functions of your shell. It works in a tab of its own, which opens behind the tab in use, so you can watch it and answer it. On Windows it is one line of `cmd.exe` with a limited environment, so use full paths for tools such as Node.js.
+
+On macOS, the tab of a command goes like this:
+
+- **It is done:** the tab closes, and the output stays with the task. When you look at the tab at that moment, it stays until you close it, run the task again or remove the task.
+- **It fails:** the tab stays, with your shell in the folder of the task. What you type there does not change the task. Choose **Run again** or **Mark as done** when you fixed it. **Run again** opens a new tab and closes the old one.
+- **It asks something:** the task needs you when the command reads each key itself. Choose **Show terminal** and answer there. A question that waits for Enter looks like work that goes on. A command that nobody answers ends after an hour.
+- **It prints its output as it does for a person:** some tools use columns or shorten long lines in a terminal. Canopy keeps the text without colors, and only the end of a very long one. Git and other tools do not open a pager.
+- **No terminal is free, or no window is open:** the command runs in the background, with a row in the sidebar.
 
 ## Run Claude Code and Codex tasks on macOS
 

@@ -23,6 +23,8 @@ pub struct ShellReport {
     pub truncated: bool,
     pub cancelled: bool,
     pub timed_out: bool,
+    /// The person closed the terminal where it ran.
+    pub closed: bool,
 }
 
 // Continue reading after the cap so the child never blocks on a full pipe.

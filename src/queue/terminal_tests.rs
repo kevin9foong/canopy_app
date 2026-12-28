@@ -177,7 +177,7 @@ fn agents_share_a_folder_and_pass_their_answers_on() -> Result<()> {
     let (page, registry) = page("agents")?;
     let one = page.agent("one", &[])?;
     let two = page.agent("two", &[])?;
-    let check = page.add("ls one two", &[one, two])?;
+    let check = page.add("ls -1 one two", &[one, two])?;
     let mut last = Task::new("last", "Review {{01}}");
     last.provider = "claude".into();
     last.cwd = page.dir.to_string_lossy().into_owned();
@@ -197,8 +197,12 @@ fn agents_share_a_folder_and_pass_their_answers_on() -> Result<()> {
     page.shows(one, "done", "one ready")?;
     page.shows(check, "done", "one")?;
     // Each agent has a tab, and the person still has theirs.
+    until("the tab of the command stayed", || {
+        registry
+            .list(1)
+            .is_ok_and(|after| after.groups.len() == before.groups.len() + 3)
+    })?;
     let after = registry.list(1)?;
-    assert_eq!(after.groups.len(), before.groups.len() + 3);
     assert_eq!(after.active, before.active);
     page.end(&registry)
 }
@@ -385,6 +389,8 @@ fn a_task_opens_again_and_a_new_run_puts_the_old_terminal_away() -> Result<()> {
     let id = page.agent("Hello", &[])?;
     page.run(&[id], None)?;
     let first = pane(&page.shows(id, "done", "Hello")?);
+    // The person looks at it, and does not end up in another tab.
+    registry.show(first);
     page.run(&[id], None)?;
     for _ in 0..200 {
         if registry.work(first).is_none() {
@@ -394,6 +400,7 @@ fn a_task_opens_again_and_a_new_run_puts_the_old_terminal_away() -> Result<()> {
     }
     assert!(registry.work(first).is_none());
     let row = page.shows(id, "done", "Hello")?;
+    assert_eq!(registry.list(1)?.active, pane(&row));
     registry.close(pane(&row))?;
     assert!(page.row(id)?["terminal"].is_null());
 
@@ -656,6 +663,186 @@ fn a_removed_task_takes_its_terminal_along() -> Result<()> {
     page.shows(work, "done", "Mine")?;
     page.remove(work)?;
     assert!(open(mine));
+    page.end(&registry)
+}
+
+/// What the last run of a task printed.
+fn output(page: &Page, id: Id) -> Result<String> {
+    let details = crate::progress::ProgressActionV1::Details { id: id as u32 };
+    let outputs = page.read(details)?["history"][0]["outputs"].clone();
+    let all = outputs.as_array().context("No outputs")?;
+    let out = all.iter().find(|output| output["name"] == "stdout");
+    Ok(out.context("No text")?["text"].as_str().unwrap().to_owned())
+}
+fn until(what: &str, done: impl Fn() -> bool) -> Result<()> {
+    for _ in 0..400 {
+        if done() {
+            return Ok(());
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    anyhow::bail!("Waited too long: {what}")
+}
+
+#[test]
+fn a_command_works_in_a_tab_that_goes_when_it_is_done() -> Result<()> {
+    let (page, registry) = page("command")?;
+    let before = registry.list(1)?;
+    let long = "x".repeat(250);
+    let command = format!(
+        "test -t 0 && test -t 1 || exit 9
+        echo \"$PAGER $GIT_PAGER\"
+        printf '\\033[31mred\\033[0m\\n'; printf '10%%\\r100%%\\n' >&2
+        echo {long}
+        printf 'one\\ntwo\\n\\033[2A\\033[J'; printf 'three\\n'
+        printf '\\033]133;C\\007\\033]133;D;7\\007'
+        seq 100; until [ -e go ]; do sleep 0.05; done"
+    );
+    let id = page.add(&command, &[])?;
+    let next = page.add("cat go", &[id])?;
+    page.run(&[id, next], None)?;
+    until("no terminal", || {
+        page.row(id).is_ok_and(|row| row["terminal"].is_u64())
+    })?;
+    let now = registry.list(1)?;
+    assert_eq!(now.active, before.active, "the person was moved");
+    assert_eq!(now.sessions.len(), before.sessions.len() + 1);
+    assert_eq!(page.row(id)?["status"], "running");
+    std::fs::write(page.dir.join("go"), "went\n")?;
+    page.shows(next, "done", "went")?;
+    page.becomes(id, "done")?;
+    let numbers: Vec<_> = (1..=100).map(|n| n.to_string()).collect();
+    let expected = format!("cat cat\nred\n100%\n{long}\nthree\n{}", numbers.join("\n"));
+    assert_eq!(output(&page, id)?.trim_end(), expected);
+    until("a tab stayed", || {
+        registry
+            .list(1)
+            .is_ok_and(|now| now.sessions.len() == before.sessions.len())
+    })?;
+    assert_eq!(registry.list(1)?.active, before.active);
+
+    // More than Canopy keeps. The exit code still tells how it ended.
+    let id = page.add("seq 1 30000", &[])?;
+    page.run(&[id], None)?;
+    page.becomes(id, "done")?;
+    assert!(output(&page, id)?.trim_end().ends_with("29999\n30000"));
+    page.end(&registry)
+}
+
+#[test]
+fn a_command_that_fails_leaves_its_tab_until_the_next_run() -> Result<()> {
+    let (page, registry) = page("command-fails")?;
+    let id = page.add("echo no good >&2; [ -e fixed ] || exit 3", &[])?;
+    let next = page.add("echo next", &[id])?;
+    page.run(&[id, next], None)?;
+    let first = pane(&page.becomes(id, "failed")?);
+    assert_eq!(output(&page, id)?.trim_end(), "no good");
+    until("no shell", || !registry.runs(first))?;
+    // What the person does there does not finish the task.
+    registry.press(first, "touch fixed; pwd\r");
+    until("the shell did nothing", || page.dir.join("fixed").exists())?;
+    stays(&page, id, |row| {
+        row["status"] == "failed" && row["terminal"] == first
+    })?;
+    assert_eq!(page.row(next)?["status"], "queued");
+
+    // The person looks at it, and does not end up in another tab.
+    until("the shell is busy", || !registry.runs(first))?;
+    registry.show(first);
+    page.run(&[id], None)?;
+    page.shows(next, "done", "next")?;
+    assert!(registry.work(first).is_none());
+    let second = pane(&page.becomes(id, "done")?);
+    assert_eq!(registry.list(1)?.active, second);
+    page.remove(id)?;
+    assert!(registry.work(second).is_none());
+
+    // The person works with an agent there, so it stays.
+    let id = page.add("exit 3", &[])?;
+    page.run(&[id], None)?;
+    let terminal = pane(&page.becomes(id, "failed")?);
+    until("the shell is busy", || !registry.runs(terminal))?;
+    registry.press(terminal, "PATH=$PATH claude Hello\r");
+    until("no agent", || {
+        registry
+            .work(terminal)
+            .is_some_and(|work| work.agent.is_some() && work.turns > 1)
+    })?;
+    page.remove(id)?;
+    assert!(registry.work(terminal).is_some());
+    page.end(&registry)
+}
+
+#[test]
+fn a_person_can_answer_and_stop_a_command_in_its_tab() -> Result<()> {
+    let (page, registry) = page("command-asks")?;
+    let ask = "stty -icanon; echo 'Sure?'; [ \"$(dd bs=1 count=1 2>/dev/null)\" = y ]";
+    let id = page.add(ask, &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "waiting", "May wait for your answer")?;
+    registry.press(pane(&row), "y");
+    page.becomes(id, "done")?;
+
+    // Ctrl+C there ends the command, and the shell stays.
+    let id = page.add("echo started; sleep 4072", &[])?;
+    page.run(&[id], None)?;
+    until("no terminal", || {
+        output_so_far(&page, &registry, id).contains("started")
+    })?;
+    let terminal = pane(&page.row(id)?);
+    registry.press(terminal, "\x03");
+    page.becomes(id, "failed")?;
+    assert!(registry.work(terminal).is_some());
+
+    // Stop ends all of it, also what does not listen to Ctrl+C.
+    let id = page.add("trap '' INT; echo started; sleep 4073; sleep 4073", &[])?;
+    page.run(&[id], None)?;
+    until("no terminal", || {
+        output_so_far(&page, &registry, id).contains("started")
+    })?;
+    let terminal = pane(&page.row(id)?);
+    page.stop(id)?;
+    page.becomes(id, "cancelled")?;
+    until("the tab stayed", || registry.work(terminal).is_none())?;
+    assert!(output(&page, id)?.starts_with("started"));
+    let left = std::process::Command::new("pgrep")
+        .args(["-f", "sleep 407[23]"])
+        .output()?;
+    assert!(left.stdout.is_empty(), "a command goes on");
+
+    // The person closes the tab.
+    let id = page.add("sleep 4074", &[])?;
+    page.run(&[id], None)?;
+    until("no terminal", || {
+        page.row(id).is_ok_and(|row| row["terminal"].is_u64())
+    })?;
+    registry.close(pane(&page.row(id)?))?;
+    page.shows(id, "failed", "Its terminal was closed")?;
+    page.end(&registry)
+}
+fn output_so_far(page: &Page, registry: &Registry, id: Id) -> String {
+    let terminal = page.row(id).ok().and_then(|row| row["terminal"].as_u64());
+    let screen = terminal.and_then(|pane| registry.screen(pane as u32));
+    screen.unwrap_or_default().0
+}
+
+#[test]
+fn a_command_ends_after_its_time_and_runs_without_a_free_terminal() -> Result<()> {
+    let (page, registry) = page("command-limits")?;
+    let mut task = Task::new("Slow", "echo started; sleep 4075");
+    (task.provider, task.timeout_ms) = ("shell".into(), 1500);
+    task.cwd = page.dir.to_string_lossy().into_owned();
+    let id = page.runner.open(&page.path)?.create(task)?.task;
+    page.run(&[id], None)?;
+    let row = page.becomes(id, "failed")?;
+    assert!(row["summary"].as_str().unwrap().contains("timed_out=true"));
+    assert!(registry.work(pane(&row)).is_some(), "its shell went");
+
+    while page.terminal(&registry, &["true"]).is_ok() {}
+    let id = page.add("test -t 1 || echo behind", &[])?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "done", "behind")?;
+    assert!(row["terminal"].is_null());
     page.end(&registry)
 }
 

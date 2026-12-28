@@ -985,6 +985,12 @@
   padding-left: 14px;
   text-indent: -14px;
 }
+/* No colour of a state: the task is still done, and the person decides. */
+.panel-newer {
+  display: block;
+  text-indent: 0;
+  color: var(--ink);
+}
 .side .panel-used > :not(summary) {
   max-height: 14em;
   /* Under the words of its line, so it does not read as a part of the prompt. */

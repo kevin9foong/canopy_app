@@ -171,7 +171,7 @@ export async function taskChange(page, origin, capture) {
   await phase(1, "needs");
   await tasks
     .locator('[data-task="1"]')
-    .getByText("Changed since it ran")
+    .getByText("Edited since it ran")
     .waitFor();
   await schema.getByText("An answer to the old prompt").first().waitFor();
   await capture("task-changed-needs-you");
@@ -238,7 +238,13 @@ export async function taskChange(page, origin, capture) {
   const ends = await reply.boundingBox();
   const details = await client.locator("dl").boundingBox();
   assert(ends.y + ends.height <= details.y);
+  assert.equal(await old.getByText(/^Newer/).count(), 0);
   await finish(1, "done", "One table.");
+  // The open panel says so at once, and the task stays as it is.
+  await old.getByText(/^Newer reply at \d/).waitFor();
+  await old.locator("summary").click();
+  await capture("task-newer-reply");
+  await old.locator("summary").click();
   await finish(3, "done", "The page works.");
   await phase(3, "done");
   await old.getByText("An answer to the old prompt").waitFor();
@@ -273,6 +279,7 @@ export async function taskChange(page, origin, capture) {
   await open(2);
   await old.locator("summary").click();
   await old.getByText("One table.").waitFor();
+  assert.equal(await old.getByText(/^Newer/).count(), 0);
   await open(4);
   const both = panel("Review both").locator(".panel-used");
   assert.equal(await both.count(), 2);
@@ -307,7 +314,7 @@ export async function taskChange(page, origin, capture) {
   // Only the task that the person changed says so.
   const says = (id, words) =>
     tasks.locator(`[data-task="${id}"]`).getByText(words).waitFor();
-  await says(1, "Changed since it ran");
+  await says(1, "Edited since it ran");
   assert.equal(await tasks.getByText("Out of date").count(), 0);
   await capture("task-changed-alone");
   // A new task can go between two that are done. Only the one after it must
@@ -322,7 +329,7 @@ export async function taskChange(page, origin, capture) {
   await fresh.getByRole("button", { name: /^Save task/ }).click();
   await panel("Check the client").waitFor();
   await phase(4, "idle");
-  await says(4, "Changed since it ran");
+  await says(4, "Edited since it ran");
   for (const id of [2, 3]) await phase(id, "done");
   await capture("task-between-done-saved");
   await open(1);

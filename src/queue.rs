@@ -845,7 +845,7 @@ fn next_result(path: &Path, task: Id) -> Result<Start> {
     let body = db.task(key)?;
     let last = db.attempt_ids(task)?.first().copied();
     let last = last.context("No run")?;
-    ensure!(!db.is_stale(last)?, "Changed since it ran");
+    ensure!(!db.is_stale(last)?, "Edited since it ran");
     let mut selection = Selection::new(vec![key]);
     for source in body.prerequisites() {
         // The conversation goes on from what it got at its start.
@@ -1895,7 +1895,7 @@ fn a_changed_task_needs_the_person_while_another_one_waits_for_it() -> Result<()
     save(2)?;
     // Only the one that changed says so.
     assert_eq!(page.settle()?, states(&[(1, "stale"), (2, "done")]));
-    assert_eq!(page.summary(first)?, "Changed since it ran");
+    assert_eq!(page.summary(first)?, "Edited since it ran");
     page.run(&[next], None)?;
     assert_eq!(page.settle()?, states(&[(1, "changed"), (2, "queued")]));
     page.runner.accept(&page.path, first)?;

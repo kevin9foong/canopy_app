@@ -107,6 +107,11 @@ impl Page {
             .map(|one| one["text"].as_str().unwrap().to_owned())
             .collect())
     }
+    /// Whether a task before this one gave other words since.
+    fn newer(&self, id: Id) -> Result<bool> {
+        let details = crate::progress::ProgressActionV1::Details { id: id as u32 };
+        Ok(self.read(details)?["history"][0]["used"][0]["newer"].is_string())
+    }
     /// The row of a task, once it has this status and words.
     fn shows(&self, id: Id, status: &str, summary: &str) -> Result<Value> {
         let mut row = Value::Null;
@@ -261,8 +266,17 @@ fn a_later_task_that_runs_again_gets_the_newest_reply() -> Result<()> {
     let terminal = pane(&page.row(first)?);
 
     assert_eq!(page.used(next)?, ["one ready"]);
+    // The same words again are nothing new.
+    let runs = || -> Result<usize> { Ok(Store::open(&page.path)?.attempt_ids(first)?.len()) };
+    registry.press(terminal, "one ready\r");
+    while runs()? < 2 {
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    page.shows(first, "done", "one ready")?;
+    assert!(!page.newer(next)?);
     registry.press(terminal, "BRAVO\r");
     page.shows(first, "done", "after BRAVO")?;
+    assert!(page.newer(next)?);
     stays(&page, next, |row| {
         row["status"] == "done" && row["summary"] == "got it"
     })?;
@@ -274,6 +288,7 @@ fn a_later_task_that_runs_again_gets_the_newest_reply() -> Result<()> {
     page.run(&[next], None)?;
     page.shows(next, "done", "after BRAVO")?;
     assert_eq!(page.used(next)?, ["after BRAVO"]);
+    assert!(!page.newer(next)?);
 
     // The agent still works, so the later task waits.
     registry.press(terminal, "Ask me\r");

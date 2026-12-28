@@ -121,7 +121,7 @@ export function overnight(
       ? "stale"
       : attempt?.status;
   }
-  const changed = "Changed since it ran";
+  const changed = "Edited since it ran";
   const coming = (id: number) =>
     running(id) || waiting.some((w) => w.id === id);
   const ready = (id: number) =>
@@ -262,6 +262,7 @@ export function overnight(
                 output,
                 text,
                 finished: from!.finished,
+                newer: null,
               };
             }),
       });
@@ -601,7 +602,20 @@ export function overnight(
       if (action.kind === "details")
         return {
           activity: [],
-          history: attempts.filter((a) => a.task === action.id).reverse(),
+          history: attempts
+            .filter((a) => a.task === action.id)
+            .reverse()
+            .map((attempt) => ({
+              ...attempt,
+              used: attempt.used.map((used) => {
+                const from = attempts
+                  .filter((a) => a.task === used.task && a.status === "done")
+                  .at(-1);
+                const words = from?.outputs.find((o) => o.name === used.output);
+                const other = !!words && words.text !== used.text;
+                return { ...used, newer: other ? from!.finished : null };
+              }),
+            })),
         };
       const activity = cards.flatMap(({ id }) => {
         const queued = waiting.find((w) => w.id === id);

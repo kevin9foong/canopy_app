@@ -447,6 +447,11 @@ impl State {
     fn snapshot(mut self, window: u32) -> Result<WindowStateV1> {
         let windows = self.windows.keys().copied().collect();
         let local = self.windows.remove(&window).context("unknown window")?;
+        // The pane that gets the keyboard can have read its news before.
+        let typed_in = self.sessions.get(&local.active);
+        if let Some(session) = typed_in.and_then(|entry| entry.session.as_ref()) {
+            session.look();
+        }
         let sessions = self
             .sessions
             .into_iter()
@@ -464,11 +469,7 @@ impl State {
                     .as_ref()
                     .is_some_and(Session::has_done)
                     .then_some(true),
-                bell: entry
-                    .session
-                    .as_ref()
-                    .is_some_and(Session::has_bell)
-                    .then_some(true),
+                bell: entry.session.as_ref().and_then(Session::bell),
             })
             .collect();
         Ok(WindowStateV1 {
@@ -834,6 +835,17 @@ impl Registry {
         }
     }
 
+    /// How many panes wait for a person, in all windows.
+    #[cfg(target_os = "macos")]
+    pub fn waiting(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        let sessions = state.sessions.values();
+        sessions
+            .filter_map(|entry| entry.session.as_ref())
+            .filter(|session| session.bell().is_some())
+            .count()
+    }
+
     fn entry(&self, window: u32, id: u32) -> Result<Arc<Entry>> {
         let state = self.state.lock().unwrap();
         state.window(window)?.check(id)?;
@@ -851,11 +863,21 @@ impl Registry {
         } else {
             None
         };
-        match (&entry.session, request) {
-            (Some(session), request) => session.handle(request),
-            (None, RequestV1::Read { .. }) => Ok(ReplyV1::Ended),
+        let reads = matches!(request, RequestV1::Read { .. });
+        let reply = match (&entry.session, request) {
+            (Some(session), request) => session.handle(request)?,
+            (None, RequestV1::Read { .. }) => ReplyV1::Ended,
             (None, _) => anyhow::bail!("session ended"),
+        };
+        // Work that ends is news in each pane without the keyboard, also when
+        // that pane is in view.
+        let state = self.state.lock().unwrap();
+        let typed_in = state.window(window).is_ok_and(|w| w.active == id);
+        drop(state);
+        if let Some(session) = entry.session.as_ref().filter(|_| reads && typed_in) {
+            session.look();
         }
+        Ok(reply)
     }
 
     pub(crate) fn output_watch(
@@ -871,7 +893,6 @@ impl Registry {
         })
     }
 
-    #[cfg(any(test, target_os = "macos"))]
     pub fn windows(&self) -> Vec<u32> {
         self.state.lock().unwrap().windows.keys().copied().collect()
     }
@@ -985,7 +1006,9 @@ impl Registry {
                     id,
                     name: None,
                     size: session.map_or(crate::session::START, Session::size),
-                    cwd: session.and_then(Session::cwd),
+                    // The folder of a shell that exited is not known on macOS
+                    // when the shell never reported it.
+                    cwd: session.map(|s| s.cwd().unwrap_or_else(|| s.started().to_owned())),
                     repository: None,
                 }
             })
@@ -2117,6 +2140,38 @@ fn a_closed_tab_comes_back_with_its_split_in_its_place() -> Result<()> {
     Ok(())
 }
 
+// The window keeps a tab whose shell exited after the shell has gone. The new
+// shell starts where the old one started, because it reported no folder.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_tab_whose_shell_exited_comes_back_in_the_folder_where_it_started() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("canopy-exited-{}", std::process::id()));
+    std::fs::create_dir_all(&root)?;
+    let root = root.canonicalize()?;
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: root.clone(),
+    })?;
+    // Another place to start, to tell the two apart.
+    registry.launch.lock().unwrap().as_mut().unwrap().cwd = std::env::temp_dir();
+    let data = "exit\n".to_owned();
+    registry.route(1, 1, RequestV1::Input { data })?;
+    let start = Instant::now();
+    while !registry.list(1)?.sessions[0].ended {
+        ensure!(start.elapsed().as_secs() < 10, "the shell did not exit");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    registry.remember(1, 1)?;
+    registry.apply(1, ActionV1::Close { id: 1 })?;
+    let (state, _) = registry.reopen(1)?.context("no tab came back")?;
+    let entry = registry.state.lock().unwrap().sessions[&state.active].clone();
+    let folder = entry.session.as_ref().unwrap().cwd();
+    registry.shutdown();
+    std::fs::remove_dir_all(&root)?;
+    assert_eq!(folder, Some(root));
+    Ok(())
+}
+
 // /bin/sh reports no folder, so this reads the folder of the shell process.
 #[cfg(all(test, target_os = "macos"))]
 #[test]
@@ -2415,6 +2470,97 @@ fn restored_panes_return_to_their_folders() -> Result<()> {
     restored.shutdown();
     std::fs::remove_dir(&root)?;
     Ok(())
+}
+
+// Two agents side by side: the end of the work of one is news until its pane
+// has the keyboard, also when the pane is in view and draws it.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn done_in_a_pane_beside_the_keyboard_is_news_until_a_person_goes_there() -> Result<()> {
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    registry.apply(
+        1,
+        ActionV1::Create {
+            target: Some(1),
+            axis: Some("x".into()),
+        },
+    )?;
+    // The pane reads all of its output, as a pane in view does.
+    let finish = |id: u32, turn: &str| -> Result<()> {
+        let data = format!("printf '\\033]7501;state=done\\007%s-%s\\n' over {turn}\n");
+        registry.route(1, id, RequestV1::Input { data })?;
+        let start = Instant::now();
+        loop {
+            let read = RequestV1::Read { after: None };
+            let ReplyV1::Frame { bytes, .. } = registry.route(1, id, read)? else {
+                anyhow::bail!("the shell ended");
+            };
+            if String::from_utf8_lossy(&bytes).contains(&format!("over-{turn}")) {
+                return Ok(());
+            }
+            ensure!(start.elapsed().as_secs() < 10, "the shell printed nothing");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let done = || -> Result<Vec<u32>> {
+        let sessions = registry.list(1)?.sessions.into_iter();
+        Ok(sessions
+            .filter(|s| s.done.is_some())
+            .map(|s| s.id)
+            .collect())
+    };
+    finish(1, "one")?;
+    assert_eq!(done()?, [1]);
+    registry.apply(1, ActionV1::Select { id: 1 })?;
+    assert!(done()?.is_empty());
+    // Work that ends under the keyboard is no news later.
+    finish(1, "two")?;
+    registry.apply(1, ActionV1::Select { id: 2 })?;
+    assert!(done()?.is_empty());
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_pane_that_waits_counts_in_each_window_until_it_has_its_answer() -> Result<()> {
+    let registry = Registry::open(Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let create = ActionV1::Create {
+        target: None,
+        axis: None,
+    };
+    let second = registry.apply(1, create)?.active;
+    let to_new_window = ActionV1::Move {
+        id: second,
+        window: 0,
+        target: None,
+    };
+    registry.apply(1, to_new_window)?;
+    let windows = registry.list(1)?.windows;
+    let other = *windows.iter().find(|id| **id != 1).unwrap();
+    assert_eq!(registry.waiting(), 0);
+    let report = |window: u32, id: u32, state: &str, count: usize| -> Result<()> {
+        let data = format!("printf '\\033]7501;state={state}\\007'\n");
+        registry.route(window, id, RequestV1::Input { data })?;
+        let sent = Instant::now();
+        while registry.waiting() != count {
+            ensure!(sent.elapsed().as_secs() < 10, "no report arrived");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    };
+    report(1, 1, "blocked", 1)?;
+    report(other, second, "blocked", 2)?;
+    // A look at the pane is no answer.
+    registry.route(1, 1, RequestV1::Read { after: None })?;
+    assert_eq!(registry.waiting(), 2);
+    report(1, 1, "working", 1)?;
+    report(other, second, "done", 0)
 }
 
 #[cfg(all(test, windows))]

@@ -28,6 +28,13 @@ async function scenario(browser, files) {
     viewport: { width: 1120, height: 720 },
     serviceWorkers: "block",
   });
+  // Chrome on macOS takes a click with Control as a right-click. Windows does
+  // not, so the page of Windows opens no menu for it.
+  await context.addInitScript(() => {
+    if (location.search.includes("platform=mac")) return;
+    const drop = (event) => event.ctrlKey && event.stopImmediatePropagation();
+    window.addEventListener("contextmenu", drop, true);
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -146,7 +153,8 @@ async function scenario(browser, files) {
   await capture("live");
   await page.evaluate(() => window.canopyFixture.end());
   await stopped("Session ended");
-  await rows.filter({ hasText: "CANOPY>" }).waitFor({ state: "hidden" });
+  // What the session printed stays.
+  assert.match(await rows.innerText(), /CANOPY>/);
   await capture("ended");
   await quit.click();
   assert.deepEqual(
@@ -190,24 +198,18 @@ async function scenario(browser, files) {
     [],
   );
 
-  const passUp = async (screen, count) => {
-    await screen.waitFor();
-    await page.keyboard.press("Control+Shift+ArrowUp");
-    await advance(25);
-    assert.deepEqual(
-      (await inspect()).requests.filter((r) => r.kind === "input"),
-      Array.from({ length: count }, () => ({
-        kind: "input",
-        data: "\x1b[1;6A",
-      })),
-    );
-    await screen.waitFor();
-  };
   await page.evaluate(() =>
     window.canopyFixture.output("\x1b[?1049h\x1b[HAlternate screen"),
   );
   await advance(25);
-  await passUp(lines.first().filter({ hasText: "Alternate screen" }), 1);
+  // A program that has the whole screen gets the key.
+  await lines.first().filter({ hasText: "Alternate screen" }).waitFor();
+  await page.keyboard.press("Control+Shift+ArrowUp");
+  await advance(25);
+  const inputs = async () =>
+    (await inspect()).requests.filter((r) => r.kind === "input");
+  const passed = [{ kind: "input", data: "\x1b[1;6A" }];
+  assert.deepEqual(await inputs(), passed);
   await page.evaluate(() => window.canopyFixture.output("\x1b[?1049l"));
   await advance(25);
   await bottom.waitFor();
@@ -221,7 +223,84 @@ async function scenario(browser, files) {
     "\x1bc" + noise + "\r\n" + noise + "\r\nAfter reset",
   );
   await advance(25);
-  await passUp(lines.last().filter({ hasText: "After reset" }), 2);
+  // No prompt is left, so the footer says so and the program gets no key.
+  await lines.last().filter({ hasText: "After reset" }).waitFor();
+  for (const [key, words] of [
+    ["Up", "No earlier prompt."],
+    ["Down", "No later prompt."],
+  ]) {
+    await page.keyboard.press("Control+Shift+Arrow" + key);
+    const hint = page.locator("footer").getByText(words, { exact: true });
+    await hint.waitFor();
+    await advance(25);
+    assert.deepEqual(await inputs(), passed);
+    await capture("no-prompt-" + key.toLowerCase());
+    await hint.waitFor({ state: "detached" });
+  }
+
+  // Claude Code marks no prompts. The keys go to those that it printed.
+  const talk = await readFile("tests/fixtures/claude-inline.vt", "utf8");
+  await page.evaluate((data) => window.canopyFixture.output(data), talk);
+  await advance(25);
+  await rows.filter({ hasText: "Resume this session" }).waitFor();
+  for (const [key, number] of [
+    ["Up", 4],
+    ["Up", 3],
+    ["Up", 2],
+    ["Up", 1],
+    ["Down", 2],
+  ]) {
+    await page.keyboard.press("Control+Shift+Arrow" + key);
+    await lines
+      .first()
+      .filter({ hasText: "❯ Prompt number " + number })
+      .waitFor();
+  }
+  await capture("agent-prompt");
+  // "No earlier prompt." goes when the keys find one again.
+  const none = page
+    .locator("footer")
+    .getByText("No earlier prompt.", { exact: true });
+  for (let more = 0; more < 9 && !(await none.count()); more++)
+    await page.keyboard.press("Control+Shift+ArrowUp");
+  await none.waitFor();
+  await page.keyboard.press("Control+Shift+ArrowDown");
+  await none.waitFor({ state: "detached", timeout: 500 });
+
+  // An agent that fills the screen has its prompts itself. Its key does
+  // nothing there, so the footer says what does.
+  const had = await inputs();
+  await page.evaluate(() =>
+    window.canopyFixture.output(
+      "\x1b[?1049h\x1b[H\x1b]7501;state=idle:app=claude-code\x07Full screen",
+    ),
+  );
+  await advance(25);
+  await rows.filter({ hasText: "Full screen" }).waitFor();
+  await page.keyboard.press("Control+Shift+ArrowUp");
+  await page
+    .locator("footer")
+    .getByText(
+      "In Claude Code, press Ctrl+O, then { for the previous prompt.",
+      { exact: true },
+    )
+    .waitFor();
+  await advance(25);
+  assert.deepEqual(await inputs(), had);
+  await capture("agent-full-screen");
+  // Find sees only that screen, and says how the agent finds the rest.
+  const finder = page.locator(".terminal-find");
+  await page.keyboard.press("Control+Shift+f");
+  await finder.getByLabel("Find terminal").fill("refund");
+  await finder
+    .getByText(
+      "No matches on this screen. In Claude Code, press Ctrl+O, then /.",
+      { exact: true },
+    )
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.canopyFixture.output("\x1b[?1049l"));
+  await advance(25);
 
   await live();
   await page.evaluate(() => window.canopyFixture.disconnect());
@@ -319,10 +398,24 @@ async function scenario(browser, files) {
   console.log(
     "Browser passed pane focus, key resizing, group restoration and isolation",
   );
+  const { menuBar } = await import("./menu-bar.mjs");
+  await menuBar(page, origin);
   const { macKeys } = await import("./mac-keys.mjs");
   await macKeys(page, origin);
   const { tabs } = await import("./tabs.mjs");
   await tabs(page, origin);
+  const { waiting } = await import("./waiting.mjs");
+  await waiting(page, origin);
+  const { lost } = await import("./lost.mjs");
+  await lost(page, origin);
+  console.log("Browser passed a lost connection and the way back");
+  const { tabNames } = await import("./tab-names.mjs");
+  await tabNames(page, origin);
+  const { messages } = await import("./messages.mjs");
+  await messages(page, origin);
+  console.log("Browser passed the messages and the keys of the footer");
+  const { paste } = await import("./paste.mjs");
+  await paste(page, origin, capture);
   const { newest } = await import("./newest.mjs");
   await newest(page, origin, capture);
   const { rename } = await import("./rename.mjs");
@@ -341,8 +434,14 @@ async function scenario(browser, files) {
   await links(page, origin);
   const { preview } = await import("./preview.mjs");
   await preview(page, origin);
+  const { documentFind } = await import("./document-find.mjs");
+  await documentFind(page, origin, capture);
+  const { contents } = await import("./contents.mjs");
+  await contents(page, origin, capture);
   const { diagrams } = await import("./diagrams.mjs");
   await diagrams(page, origin);
+  const { htmlTags } = await import("./html-tags.mjs");
+  await htmlTags(page, origin, capture);
   const { inlineDiagrams } = await import("./inline-diagrams.mjs");
   await inlineDiagrams(page, origin, capture);
   const { usage } = await import("./usage.mjs");
@@ -355,6 +454,10 @@ async function scenario(browser, files) {
   await settings(page, origin, capture);
   const { files: previewFiles } = await import("./files.mjs");
   await previewFiles(page, origin, capture);
+  const { documentLinks } = await import("./document-links.mjs");
+  await documentLinks(page, origin, capture);
+  const { enlarge } = await import("./enlarge.mjs");
+  await enlarge(page, origin, capture);
   const { sidebar } = await import("./sidebar.mjs");
   await sidebar(page, origin);
   const { sideEdge } = await import("./side-edge.mjs");
@@ -365,15 +468,45 @@ async function scenario(browser, files) {
   await drop(page, origin);
   const { newWindow } = await import("./window.mjs");
   await newWindow(page, origin);
+  const { shortcuts } = await import("./shortcuts.mjs");
+  await shortcuts(page, origin);
   const { dialogs } = await import("./dialogs.mjs");
   await dialogs(page, origin);
   await page.goto(origin + "/index.html#overnight");
   const { overnight } = await import("./overnight.mjs");
   await overnight(page, capture);
+  const { taskChange } = await import("./task-change.mjs");
+  await taskChange(page, origin, capture);
+  const { taskNames } = await import("./task-names.mjs");
+  await taskNames(page, origin, capture);
   const { taskRestart } = await import("./task-restart.mjs");
   await taskRestart(page, origin, capture);
+  const { taskTurns } = await import("./task-turns.mjs");
+  await taskTurns(page, origin, capture);
   const { taskForm } = await import("./task-form.mjs");
   await taskForm(page, origin, capture);
+  const { taskReasons } = await import("./task-reasons.mjs");
+  await taskReasons(page, origin, capture);
+  const { taskMessages } = await import("./task-messages.mjs");
+  await taskMessages(page, origin, capture);
+  const { taskPlaces } = await import("./task-places.mjs");
+  await taskPlaces(page, origin, capture);
+  const { taskKeys } = await import("./task-keys.mjs");
+  await taskKeys(page, origin, capture);
+  const { taskStopAll } = await import("./task-stop-all.mjs");
+  await taskStopAll(page, origin, capture);
+  const { taskStartTime } = await import("./task-start-time.mjs");
+  await taskStartTime(page, origin, capture);
+  const { taskLines } = await import("./task-lines.mjs");
+  await taskLines(page, origin, capture);
+  const { taskAttention } = await import("./task-attention.mjs");
+  await taskAttention(page, origin);
+  const { taskAgain } = await import("./task-again.mjs");
+  await taskAgain(page, origin, capture);
+  const { taskUndo } = await import("./task-undo.mjs");
+  await taskUndo(page, origin, capture);
+  const { taskMove } = await import("./task-move.mjs");
+  await taskMove(page, origin, capture);
   assert.deepEqual(errors, []);
   console.log(
     "Browser passed focus, echo, virtual delay, resize, end, prompt navigation, disconnect and Quit",

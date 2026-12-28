@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -262,16 +263,14 @@ async function exercise(root) {
     await page.keyboard.press("Control+Shift+z");
     await pane(2).waitFor({ state: "detached" });
     fs.writeFileSync(join(profile.cwd, "gozoom"), "");
-    await page
-      .getByRole("button", { name: "Done: pane 2", exact: true })
-      .click();
+    await page.getByRole("button", { name: /^Done: / }).click();
     await prompt(2);
     assert.match(
       await pane(2).locator(".xterm-rows").textContent(),
       /DETACHED-zoom-3/,
     );
     assert.deepEqual(await layout(), resized);
-    await page.getByRole("button", { name: "Quit", exact: true }).click();
+    await quitCanopy(page);
     await until(
       "Quit cleanup",
       () => app.exitCode !== null && shells.every((s) => !alive(s.pid)),

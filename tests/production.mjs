@@ -12,6 +12,7 @@ import { waitForWebView } from "./startup.mjs";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
 import { configure } from "../tools/toolchain.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 configure();
 const exe = resolve(
@@ -179,7 +180,7 @@ async function verify() {
   assert(!existsSync(join(dir, "DETACHED-1-3")));
   await verifyManagedDisabled(page);
   console.log("Unconfigured Codex rejected with queue intact and no attempts");
-  await page.getByRole("button", { name: "Quit" }).click();
+  await quitCanopy(page);
   assert.equal((await exited)[0], 0);
   console.log(
     "Production rejected fixture profile, global, debug signal and IPC",

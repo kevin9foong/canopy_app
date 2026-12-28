@@ -86,8 +86,8 @@ export async function sideEdge(page, origin, capture) {
   await tasks.locator('[data-task="1"] .step-card').click();
   await panel.waitFor();
   const line = edge("Resize task panel");
-  assert.equal(await wide(panel), 400);
-  await drag(line, -200);
+  assert.equal(await wide(panel), 480);
+  await drag(line, -120);
   assert.equal(await wide(panel), 600);
   await capture("task-panel-wide");
   await tasks.getByRole("button", { name: "New task", exact: true }).click();
@@ -107,7 +107,7 @@ export async function sideEdge(page, origin, capture) {
   assert.equal(await line.isVisible(), false);
   await page.setViewportSize({ width: 1440, height: 900 });
   await line.dblclick();
-  assert.equal(await wide(panel), 400);
+  assert.equal(await wide(panel), 480);
 
   await page.evaluate((key) => localStorage.removeItem(key), navigation);
   await page.setViewportSize(size);

@@ -138,6 +138,31 @@ export async function rename(page, origin) {
   assert.deepEqual(await names(), ["Terminal 1", "htop"]);
   await focused(added);
 
+  // A long name stays on one line of the menu, under the other items. Its
+  // tooltip has the whole name.
+  const long = "Find why the import of invoices stops after the third retry";
+  await page.evaluate((name) => window.canopyDesk.title(1, name), long);
+  await tab(long).waitFor();
+  await actions.click();
+  const move = paneMenu.getByRole("menuitem", { name: `Move to “${long}”` });
+  assert.equal(await move.getAttribute("title"), long);
+  const place = (item) =>
+    item.evaluate((node) => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      return {
+        left: text.getBoundingClientRect().left,
+        height: node.getBoundingClientRect().height,
+      };
+    });
+  assert.deepEqual(
+    await place(move),
+    await place(paneMenu.getByRole("menuitem", { name: "Rename tab…" })),
+  );
+  await press("Escape");
+  await paneMenu.waitFor({ state: "detached" });
+  await focused(added);
+
   // A second press that turns into a short drag is no double-click.
   {
     const box = await strip.getByRole("tab").nth(1).boundingBox();

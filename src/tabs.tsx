@@ -1,10 +1,19 @@
+import type { BellV1 } from "./catalog";
 import { listKeys } from "./navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import "./tabs.css";
 
+/** The middle button closes a tab. Without this, its press takes the keys from
+ * the terminal, and on Windows it can scroll the list in place of the click. */
+export const keepMiddlePress = (event: React.MouseEvent) => {
+  if (event.button === 1) event.preventDefault();
+};
+
 export type Tab = {
   id: number;
   label: string;
+  /** What tells it from another tab of the same name. */
+  place?: string;
   /** The folder of the shell, or the title behind a name. */
   detail?: string;
   /** The folder of its project. */
@@ -15,7 +24,7 @@ export type Tab = {
   /** Work in the tab is done and waits to be seen. */
   done: boolean;
   /** A program in the tab waits for a person, or rang the bell. */
-  bell: boolean;
+  bell: BellV1 | false;
   ended: boolean;
   panes: number;
   // Only tabs in the same section can swap places: one folder of a project,
@@ -23,24 +32,80 @@ export type Tab = {
   section: string | undefined;
 };
 
-/** The sign of a tab that needs attention. */
-export function TabBell() {
+/** What a bell means. */
+export const bellWords: Record<BellV1, string> = {
+  asks: "Waits for your answer",
+  failed: "Stopped with an error",
+  rang: "Needs attention",
+};
+
+/** The reasons of a bell, the most urgent first. */
+export const urgency = ["asks", "failed", "rang"] as const;
+
+/** The sign of a tab that needs attention: a full bell when a program waits
+ * for an answer, a warning when it stopped with an error, and the outline of a
+ * bell when it only rang. */
+export function TabBell({ why }: { why: BellV1 }) {
   return (
-    <svg className="tab-bell" aria-hidden="true" viewBox="0 0 16 16">
-      <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
+    <svg
+      className="tab-bell"
+      data-why={why}
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+    >
+      {why === "failed" ? (
+        <path
+          fillRule="evenodd"
+          d="M6.6 2.2a1.6 1.6 0 0 1 2.8 0l5.4 9.9a1.6 1.6 0 0 1-1.4 2.4H2.6a1.6 1.6 0 0 1-1.4-2.4ZM7.1 5.5v4.4h1.8V5.5ZM7.1 11v1.8h1.8V11Z"
+        />
+      ) : (
+        <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
+      )}
     </svg>
   );
 }
 
-/** What a tab shows to a pointer that rests on it: its whole name, what its
- * shell reports, and the folder of its project. */
-export const tabHint = ({ label, detail, path }: Tab) =>
-  [...new Set([label, detail, path])].filter(Boolean).join("\n");
+/** A name in the strip or in the sidebar, and in quiet text the place that
+ * tells it from another of the same name. In a narrow row the name keeps its
+ * first letters and the place its last ones: folders of one kind, such as the
+ * worktrees of a repository, differ at the end. */
+export function TabName({ name, place }: { name: string; place?: string }) {
+  return (
+    <>
+      <span
+        className="tab-label"
+        style={place ? { minWidth: Math.min(name.length, 6) + "ch" } : {}}
+      >
+        {name}
+      </span>
+      {place && (
+        <small className="tab-place" dir="rtl">
+          <bdi dir="ltr">· {place}</bdi>
+        </small>
+      )}
+    </>
+  );
+}
 
-/** What the signs of a tab say, for a screen reader. */
+/** The same in one text, for a menu and a screen reader. */
+export const fullName = (name: string, place?: string) =>
+  place ? name + " · " + place : name;
+
+/** What a tab shows to a pointer that rests on it: its whole name, what its
+ * shell reports, what its signs say, and the folder of its project. */
+export const tabHint = ({ path, ...tab }: Tab) =>
+  [...new Set([tab.label, tab.detail, tabDescription(tab), path])]
+    .filter(Boolean)
+    .join("\n");
+
+/** What the signs of a tab say, for a screen reader and for its tooltip. */
 export const tabDescription = (tab: Tab) =>
   [
-    tab.bell ? "Needs attention" : tab.done ? "Done" : tab.working && "Working",
+    tab.bell
+      ? bellWords[tab.bell]
+      : tab.done
+        ? "Done"
+        : tab.working && "Working",
     tab.ended && "Session ended",
     tab.panes > 1 && tab.panes + " panes",
     tab.path,
@@ -64,7 +129,7 @@ export function TabSign({
       for (const animation of circle.current!.getAnimations())
         if (animation instanceof CSSAnimation) animation.startTime = 0;
   }, [turns]);
-  if (bell) return <TabBell />;
+  if (bell) return <TabBell why={bell} />;
   return (
     (done || working) && (
       <svg
@@ -83,11 +148,15 @@ export function TabSign({
   );
 }
 
-/** How many panes a tab has, when it has more than one. */
+/** How many panes a tab has, when it has more than one. The picture of a split
+ * says what the number counts. */
 export function TabPanes({ panes }: Pick<Tab, "panes">) {
   return (
     panes > 1 && (
       <span className="tab-panes" aria-hidden="true">
+        <svg viewBox="0 0 16 16">
+          <path d="M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3ZM8 3v10" />
+        </svg>
         {panes}
       </span>
     )
@@ -168,10 +237,12 @@ export function TabStrip({
   const current = useRef<HTMLDivElement>(null);
   const place = tabs.findIndex((tab) => tab.current);
   const currentId = tabs[place]?.id;
+  // A tab that shows its place is wider, and moves the ones after it.
+  const wide = tabs.filter((tab) => tab.place).length;
   // The tab in view stays in sight, also when the keyboard moves it.
   useLayoutEffect(() => {
     current.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [currentId, place, tabs.length]);
+  }, [currentId, place, tabs.length, wide]);
 
   // The strip scrolls when it is full. Its edge fades where tabs are out
   // of view on that side.
@@ -188,13 +259,23 @@ export function TabStrip({
     };
     mark();
     strip.addEventListener("scroll", mark, { passive: true });
-    const sized = new ResizeObserver(mark);
+    let width = strip.clientWidth;
+    const sized = new ResizeObserver(() => {
+      // The tab in view stays in sight when the window gets smaller.
+      if (width !== strip.clientWidth)
+        current.current?.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+        });
+      width = strip.clientWidth;
+      mark();
+    });
     sized.observe(strip);
     return () => {
       strip.removeEventListener("scroll", mark);
       sized.disconnect();
     };
-  }, [currentId, place, tabs.length]);
+  }, [currentId, place, tabs.length, wide]);
 
   // The tab that the first click of a double-click chose. That click can
   // bring the tab into view, so the second one can land on the close button
@@ -298,6 +379,7 @@ export function TabStrip({
                   } else chosen.current = tab.id;
                   select(tab.id);
                 }}
+                onMouseDown={keepMiddlePress}
                 onAuxClick={(event) => {
                   if (event.button === 1 && close) close(tab.id);
                 }}
@@ -368,13 +450,13 @@ export function TabStrip({
                 onLostPointerCapture={drop}
               >
                 <TabSign {...tab} />
-                <span className="tab-label">{tab.label}</span>
+                <TabName name={tab.label} place={tab.place} />
                 <TabPanes {...tab} />
               </button>
               {close && (
                 <button
                   className="tab-close"
-                  aria-label={"Close " + tab.label}
+                  aria-label={"Close " + fullName(tab.label, tab.place)}
                   title="Close tab"
                   tabIndex={-1}
                   disabled={disabled}

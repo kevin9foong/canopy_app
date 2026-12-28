@@ -30,7 +30,7 @@ const screen = [
 export async function inlineDiagrams(page, origin, capture) {
   const dialog = page.getByRole("dialog", { name: "Preview" });
   const drawing = page.locator(".terminal-diagram");
-  const picture = drawing.getByRole("img", { name: "flowchart diagram" });
+  const picture = drawing.getByRole("img", { name: "Flowchart" });
   const button = (name) => drawing.getByRole("button", { name, exact: true });
   const rows = page.locator('[data-pane="1"] .xterm-rows');
   const asks = () => page.evaluate(() => window.canopyDesk.diagramAsks());
@@ -93,15 +93,34 @@ export async function inlineDiagrams(page, origin, capture) {
   await picture.click({ position: { x: 60, y: 30 } });
   assert.equal(await dialog.count(), 0);
   await picture.click({ position: { x: 60, y: 30 }, modifiers: ["Meta"] });
-  await dialog.locator(".md-diagram img").waitFor();
-  assert.equal(await dialog.locator("h2 small").textContent(), "Diagram");
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Flowchart");
   await capture?.("inline-diagram-enlarged");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await button("Enlarge").click();
-  await dialog.locator(".md-diagram img").waitFor();
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
+
+  // A right-click is for the drawing: it stays, and the menu can enlarge it.
+  const menu = page.getByRole("menu", { name: "Pane actions" });
+  await picture.click({ position: { x: 60, y: 30 }, button: "right" });
+  await menu.waitFor();
+  await page.waitForTimeout(200);
+  assert.ok(await picture.isVisible(), "the drawing turned to text");
+  await menu.getByRole("menuitem", { name: "Enlarge diagram" }).click();
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  // The menu of the text has no such entry.
+  await page
+    .locator('[data-pane="1"] .xterm-screen')
+    .click({ position: { x: 60, y: 8 }, button: "right" });
+  await menu.waitFor();
+  assert.equal(await menu.getByText("Enlarge diagram").count(), 0);
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
 
   // The text is one click away, and the terminal keeps the keys.
   await page.locator('[data-pane="1"] textarea').focus();
@@ -121,7 +140,7 @@ export async function inlineDiagrams(page, origin, capture) {
   await picture.waitFor({ state: "hidden" });
   // Preview of that selection has the diagram whole, without the cut.
   await page.keyboard.press("Meta+Shift+R");
-  await dialog.locator(".md-diagram img").waitFor();
+  await dialog.getByRole("img", { name: "Flowchart" }).waitFor();
   assert.equal(await dialog.getByText("…").count(), 0);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
@@ -178,6 +197,86 @@ export async function inlineDiagrams(page, origin, capture) {
   await show(["graph TD", "  X[Mine] --> Y[Too]", "~", "~"], "Mine");
   await page.waitForTimeout(600);
   assert.equal(await drawing.count(), 0);
+
+  // A chart that runs down is turned to the side when that makes it larger.
+  // It opens as it is in the terminal, and larger. A copy has the text that
+  // the agent wrote.
+  const down = [
+    "flowchart TD",
+    "  A[Plan the work] --> B[Write the test]",
+    "  B --> C[Write the code] --> D[Run it all]",
+  ];
+  await page.evaluate(
+    (text) => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (value) => void (window.copied = value) },
+      });
+      window.canopyDesk.diagrams([text]);
+    },
+    "```mermaid\n" + down.join("\n") + "\n```",
+  );
+  await show(
+    ["  mermaid", ...down.map((line) => "  " + line), "", "  Drawn."],
+    "Drawn.",
+  );
+  await picture.waitFor();
+  const shape = (image) =>
+    image.evaluate(async (img) => {
+      await img.decode();
+      const ratio = img.naturalWidth / img.naturalHeight;
+      const { width, height } = img.getBoundingClientRect();
+      return { ratio, width: Math.min(width, height * ratio) };
+    });
+  const here = await shape(picture);
+  assert.ok(here.ratio > 2, `${here.ratio} times as wide as it is high`);
+  await picture.hover();
+  await button("Enlarge").click();
+  const large = dialog.getByRole("img", { name: "Flowchart" });
+  await large.waitFor();
+  const opened = await shape(large);
+  assert.equal(opened.ratio, here.ratio);
+  assert.ok(
+    opened.width > here.width * 1.2,
+    `${opened.width} from ${here.width}`,
+  );
+  await dialog.getByRole("button", { name: "Copy source" }).click();
+  await page.waitForFunction((text) => window.copied === text, down.join("\n"));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  // A drawing whose words nobody could read leaves the text in its place, with
+  // the way to the picture over it. The person can still ask for the drawing.
+  const services = [
+    "architecture-beta",
+    "  group api(cloud)[Export service]",
+    "  service db(database)[Responses] in api",
+    "  service disk(disk)[Object store] in api",
+    "  service server(server)[Worker] in api",
+    "  db:L -- R:server",
+    "  disk:T -- B:server",
+  ];
+  await page.evaluate(
+    (text) => window.canopyDesk.diagrams([text]),
+    "```mermaid\n" + services.join("\n") + "\n```",
+  );
+  await show(
+    ["  mermaid", ...services.map((line) => "  " + line), "", "  Built."],
+    "Built.",
+  );
+  await button("Diagram").waitFor();
+  const small = drawing.locator("img");
+  assert.equal(await small.isVisible(), false);
+  assert.equal(await seen("Enlarge"), true);
+  await button("Diagram").click();
+  await small.waitFor();
+  await button("Source").click();
+  await small.waitFor({ state: "hidden" });
+  await button("Enlarge").click();
+  await dialog.getByRole("img", { name: "Architecture diagram" }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
   // A diagram that cannot be drawn stays as text.
   const broken = "flowchart LR\n    A -->";
   await page.evaluate(

@@ -98,6 +98,11 @@ export async function interactions({
   await page.keyboard.press("Control+Shift+v");
   await page.keyboard.press("Enter");
   await page.evaluate(() => window.finishPaste());
+  // This program does not ask for bracketed paste, so Canopy asks first.
+  await page
+    .getByRole("dialog", { name: "Paste 3 lines?" })
+    .getByRole("button", { name: "Paste", exact: true })
+    .click();
   assert((await prompt()).lines.includes("Paste verified"));
   console.log(
     "Unicode, mouse selection, in-memory copy and multiline raw paste passed",

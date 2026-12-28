@@ -1,5 +1,6 @@
 .workspace {
   --divider: #30353e;
+  --with-keys: color-mix(in srgb, var(--accent) 65%, transparent);
   display: grid;
   grid-template:
     "tabs tabs" auto
@@ -9,8 +10,9 @@
 }
 .window-title {
   grid-area: tabs;
-  display: grid;
-  place-items: center;
+  /* A block shortens a long title. A grid lets it run off the window. */
+  text-align: center;
+  line-height: var(--titlebar);
   height: var(--titlebar);
   box-sizing: border-box;
   padding: 0 84px;
@@ -46,6 +48,32 @@
 }
 .pane-area {
   grid-area: panes;
+}
+/* The letters that a person types to find a tab, beside the list, where they
+   cover no name. The list gives the keyboard to the tab, and a screen reader
+   says that one. */
+.workspace::after {
+  content: var(--typed) / "";
+  grid-area: panes;
+  place-self: start;
+  z-index: 12;
+  max-width: calc(100% - 16px);
+  margin: 8px;
+  padding: 3px 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-control);
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+/* No tab has the letters, so the list has the keyboard and marks none. */
+:is(.workspace nav, .tab-strip [role="tablist"]):focus {
+  outline: none;
 }
 .workspace nav {
   grid-area: nav;
@@ -107,6 +135,24 @@
 :root[data-palette="light"] .workspace footer > button[aria-expanded="true"] {
   box-shadow: inset 0 0 0 1px var(--tab-line);
 }
+.workspace footer .copy-elsewhere {
+  flex: none;
+}
+/* The styles of Preview load with it, so the button has its own here. */
+.workspace footer .copy-elsewhere .copy-button {
+  padding: 0 10px;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+}
+.workspace footer .copy-elsewhere .copy-button:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.workspace footer .copy-label {
+  margin: 0;
+}
 .workspace nav button:hover {
   background: var(--tab-hover);
 }
@@ -117,8 +163,12 @@
 .workspace-footer {
   grid-area: footer;
 }
+/* One row at every width, so that a message never moves the terminal. The
+   bell gets the room that the message leaves, and has all of its words in a
+   tooltip. */
 .workspace footer {
-  flex-wrap: wrap;
+  position: relative;
+  white-space: nowrap;
   justify-content: start;
   gap: 4px;
   padding-left: 8px;
@@ -127,23 +177,34 @@
   color: #83d4ac;
   font-weight: 600;
 }
-/* A tab that needs attention: its bell and its name. */
+/* A tab that needs attention: its bell and its name. The least width has room
+   for the bell and for the number of tabs. */
 .workspace footer button.tab-news.bell {
+  flex: 1 0 58px;
   min-width: 0;
+  max-width: max-content;
   gap: 6px;
   color: #efcb82;
 }
 .workspace footer .bell .tab-bell {
   width: 14px;
   height: 14px;
-  fill: currentColor;
+}
+.workspace footer .bell[data-why="failed"] span {
+  color: var(--danger);
 }
 .workspace footer .bell span {
-  max-width: 24ch;
+  max-width: 60ch;
   margin: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* In a small window the name needs the room, and the sign says why. */
+@media (max-width: 800px) {
+  .workspace footer .bell .why {
+    display: none;
+  }
 }
 @media (forced-colors: active) {
   .workspace nav button[aria-current] {
@@ -154,7 +215,66 @@
 .workspace footer span {
   margin-left: 8px;
 }
-.workspace footer [role="status"] {
+.workspace footer .message {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* A message that does not fit in the row, over the first rows of the panes. */
+.workspace footer .message[data-whole] {
+  position: fixed;
+  z-index: 4;
+  right: 8px;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 6px 6px 12px;
+  white-space: normal;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  box-shadow: 0 6px 18px #0006;
+}
+:root[data-palette="light"] .workspace footer .message[data-whole] {
+  box-shadow: 0 6px 18px #0003;
+}
+/* Find opens at the same place, so the message makes room for its bar. */
+.workspace:has(.terminal-find:not([hidden])) footer .message[data-whole] {
+  margin-top: 48px;
+}
+.workspace footer .message > button {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--r-control);
+}
+.workspace footer .message > [role] {
+  margin: 0;
+}
+.workspace footer .message > [role],
+.workspace footer .recovery > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace footer .recovery {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.workspace footer .recovery > button {
+  flex: none;
+  margin-left: 8px;
+}
+.workspace footer [data-state] {
   padding-left: 14px;
   border-left: 1px solid #414956;
 }
@@ -163,13 +283,17 @@
   color: #a5d6ff;
   background: #303744;
 }
-/* macOS: a live terminal needs no label, and a pane whose session ended
-   says so itself. The footer names the state only while it connects or
-   when it is lost. Assistive technology reads it in every state. */
+/* macOS: a live terminal needs no label, and a pane that stopped says so
+   itself. The footer names the state only while it connects. Assistive
+   technology reads it in every state. */
 :root[data-platform="mac"]
   .workspace
   footer
-  [role="status"]:is([data-state="Live"], [data-state="Session ended"]) {
+  [role="status"]:is(
+    [data-state="Live"],
+    [data-state="Connection lost"],
+    [data-state="Session ended"]
+  ) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -182,6 +306,10 @@
 }
 .workspace footer button:last-child {
   margin-left: auto;
+}
+/* With no tab, Quit is in the middle of the window and not at this end. */
+.workspace[data-empty] footer button {
+  margin-left: 0;
 }
 .workspace,
 .pane-area,
@@ -199,25 +327,85 @@
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-/* The pane with the keys is at full strength, and the others step back. */
+/* The pane with the keys is at full strength and has a quiet line around it,
+   because many agents hide the cursor. The others step back. A pane that needs
+   attention does not, and has a stronger line. */
 [data-multiple="true"] [data-pane] {
   transition: opacity 120ms ease-out;
 }
-[data-multiple="true"] [data-pane]:not([data-focused="true"]) {
-  opacity: 0.72;
+[data-multiple="true"] [data-pane]:not([data-focused="true"], [data-waiting]) {
+  opacity: var(--watched);
+}
+[data-multiple="true"] [data-focused="true"] {
+  box-shadow: inset 0 0 0 1px var(--with-keys);
+}
+/* Forced colours remove a shadow. */
+@media (forced-colors: active) {
+  [data-multiple="true"] [data-focused="true"] {
+    outline: 1px solid var(--with-keys);
+    outline-offset: -1px;
+  }
+}
+[data-pane][data-waiting] {
+  outline: 2px solid var(--warning);
+  outline-offset: -2px;
+}
+[data-pane][data-waiting="failed"] {
+  outline-color: var(--danger);
+}
+/* The name of a pane that has others beside it, and the sign of its tab. It
+   is in the margin above the text, and takes no row from the terminal. */
+[data-pane] {
+  position: relative;
+}
+.pane-name {
+  --tab-bell: var(--warning);
+  --tab-done: var(--success);
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  user-select: none;
+  cursor: default;
+}
+/* The text starts below the name. Both margins together stay as they are, so
+   the terminal keeps its rows. */
+.pane-name + main {
+  margin-top: 14px;
+  margin-bottom: 4px;
+}
+.pane-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace .pane-name svg {
+  width: 10px;
+  height: 10px;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {
     transition: none;
   }
 }
-/* A person who asks for more contrast gets an outline and no dimmed text. */
+/* A pane that stopped has a message to read. */
+[data-multiple="true"] [data-pane]:has(.terminal-stopped) {
+  opacity: 1;
+}
+/* A person who asks for more contrast gets a full line and no dimmed text. */
 @media (prefers-contrast: more), (forced-colors: active) {
   [data-multiple="true"] [data-pane]:not([data-focused="true"]) {
     opacity: 1;
   }
-  [data-multiple="true"] [data-focused="true"] {
-    box-shadow: inset 0 0 0 1px var(--accent);
+  [data-multiple="true"] {
+    --with-keys: var(--accent);
   }
 }
 .pane-menu,
@@ -234,11 +422,36 @@
 .pane-menu {
   position: fixed;
   z-index: 12;
-  width: min(212px, calc(100vw - 8px));
   padding: 5px;
+  /* A shade at an edge says that more items are there. The two covers move with
+     the items, so the first and the last one take it away. */
+  background:
+    linear-gradient(var(--box) 50%, transparent) top / 100% 56px no-repeat local,
+    linear-gradient(transparent, var(--box) 50%) bottom / 100% 56px no-repeat
+      local,
+    linear-gradient(var(--menu-shade), transparent) top / 100% 28px no-repeat,
+    linear-gradient(transparent, var(--menu-shade)) bottom / 100% 28px no-repeat,
+    var(--box);
+  --menu-shade: #000b;
+}
+:where(:root:not([data-platform="mac"])) .pane-menu {
+  width: min(264px, calc(100vw - 8px));
 }
 :root[data-palette="light"] .pane-menu {
+  --menu-shade: #0003;
   box-shadow: 0 6px 18px #0003;
+}
+/* The whole name is in the tooltip. */
+.pane-menu .move-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* It says what the menu does not offer, and why. It is not an item. */
+.pane-menu .menu-note {
+  margin: 2px 10px 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .pane-menu hr {
   border: 0;
@@ -251,7 +464,18 @@
 }
 .empty-window {
   place-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   text-align: center;
+}
+/* Only the buttons share a line. */
+.empty-window > :not(button) {
+  flex: 1 0 100%;
+}
+.empty-window p {
+  margin: 0 0 5px;
 }
 .empty-window button,
 .pane-confirm button:not(.plain) {
@@ -262,7 +486,6 @@
   border-radius: var(--r-control);
   padding: 6px 12px;
 }
-.empty-window button + button,
 .pane-confirm button + button {
   margin-left: 8px;
 }
@@ -318,8 +541,16 @@
   font: inherit;
   padding: 0 10px;
   border-radius: 4px;
+  white-space: nowrap;
 }
-.pane-menu button:is(:hover, :focus):enabled {
+/* An item with the name of a tab or a project has one line, as the others. */
+.pane-menu button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A pointer that moves over an item gives it the keyboard, so one item is
+   lit, also when the menu opens under a pointer at rest. */
+.pane-menu button:focus:enabled {
   background: #354052;
   outline: none;
   color: white;
@@ -401,26 +632,15 @@
   padding: 0;
   color: inherit;
 }
-.workspace nav :is(.open-folder, .new-project):hover {
+.workspace nav .add-folder {
+  color: var(--tab-text);
+}
+.workspace nav :is(.open-folder, .add-folder, .new-project):hover {
   color: var(--tab-text-current);
 }
 .workspace nav .tab-label {
   flex: 1 1 auto;
   text-align: left;
-}
-/* The row of a folder looks like one that opens or folds the folder. Before a
-   press it says what it does, beside its plus. The name keeps its room: words
-   that do not fit go to a second line, which does not show. */
-.workspace nav .open-folder:is(:hover, :focus-visible):has(svg ~ svg)::after {
-  content: "\200b New\a0tab" / "";
-  flex: 0 1000000 auto;
-  height: 16px;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 16px;
-}
-.workspace nav .open-folder svg ~ svg {
-  order: 1;
 }
 /* A tab that is dragged to a project: its row steps back, its name follows the
    pointer, and the place where it would go has a line around it. */
@@ -479,11 +699,13 @@
   height: 16px;
 }
 /* A terminal and the button that closes it, in the place where a folder has
-   its plus. The place is kept, so no name moves when the button shows. */
+   its plus. A name has that place too until the button shows, and then ends
+   before it. */
 .terminal-row {
   position: relative;
 }
-.workspace nav .terminal-row > button:first-child {
+.workspace nav .terminal-row:hover > button:first-child,
+.workspace nav .terminal-row > [aria-current] {
   padding-right: 32px;
 }
 .workspace nav .close-terminal {
@@ -516,6 +738,20 @@
 }
 .pane-confirm h2 {
   margin: 0 0 8px;
+}
+.pane-confirm pre {
+  max-height: 128px;
+  margin: 0 0 16px;
+  padding: 8px;
+  overflow: auto;
+  background: var(--graphite);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-control);
+  font:
+    12px/1.5 "JetBrains Mono",
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .pane-confirm p {
   margin: 0 0 16px;

@@ -3,6 +3,8 @@
   --graphite: #16181d;
   --accent: #a6d4ff;
   --danger: #ffa9a3;
+  --warning: #efcb82;
+  --success: #83d4ac;
   /* One radius for controls and one for boxes that float. */
   --r-control: 6px;
   --r-pop: 8px;
@@ -10,8 +12,10 @@
      for a control, and one colour for quiet text. */
   --box: #242830;
   --box-line: #48505e;
-  --control: #525a68;
+  --control: #6f7a8c;
   --muted: #aab3c2;
+  /* The strength of a pane without the keys. A person reads agents there. */
+  --watched: 0.85;
   --gutter: 16px;
   --titlebar: 0px;
 }
@@ -52,6 +56,7 @@ main {
   background: var(--graphite);
   color: #e5e9f0;
   position: relative;
+  container: terminal / inline-size;
 }
 .terminal-find:not([hidden]) {
   position: absolute;
@@ -68,9 +73,17 @@ main {
   border: 1px solid var(--box-line);
   border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
-  white-space: nowrap;
 }
-:root[data-palette="light"] .terminal-find:not([hidden]) {
+.terminal-find span {
+  /* A sentence takes a second line before it leaves the pane. */
+  text-wrap: balance;
+}
+.terminal-find[data-low] {
+  top: auto;
+  bottom: 0;
+}
+:root[data-palette="light"]
+  :is(.terminal-find:not([hidden]), .terminal-stopped) {
   box-shadow: 0 6px 18px #0003;
 }
 .terminal-find span {
@@ -82,9 +95,9 @@ main {
 .terminal-find button {
   display: grid;
   place-content: center;
-  width: 22px;
-  height: 22px;
-  margin: 0 -4px;
+  width: 24px;
+  height: 24px;
+  margin: 0 -3px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -96,6 +109,10 @@ main {
   opacity: 1;
   background: #ffffff1f;
 }
+.terminal-find button[aria-disabled] {
+  opacity: 0.35;
+  background: none;
+}
 .terminal-find svg {
   width: 14px;
   height: 14px;
@@ -105,8 +122,42 @@ main {
   stroke-linejoin: round;
   fill: none;
 }
-:root[data-palette="light"] .terminal-find button:hover {
+:root[data-palette="light"] .terminal-find button:not([aria-disabled]):hover {
   background: #0000001a;
+}
+/* In a narrow pane the field has a row of its own, so that the word shows. */
+@container terminal (max-width: 330px) {
+  .terminal-find:not([hidden]) {
+    right: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    max-width: none;
+    gap: 4px 0;
+    padding: 6px;
+  }
+  .terminal-find input {
+    grid-column: 1 / -1;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .terminal-find span {
+    padding-left: 2px;
+    white-space: normal;
+  }
+  /* A count stands beside the buttons, and a sentence over them. */
+  .terminal-find[data-long] span {
+    grid-column: 1 / -1;
+  }
+  .terminal-find button {
+    margin: 0;
+  }
+  .terminal-find button:first-of-type {
+    grid-column: 2;
+  }
+}
+.terminal-find input::placeholder {
+  color: var(--muted);
 }
 .terminal-find input {
   min-width: 0;
@@ -117,17 +168,44 @@ main {
   border: 1px solid var(--accent);
   border-radius: var(--r-control);
 }
-main.ended::after {
-  content: "Session ended";
+/* Over the last rows, so that the terminal keeps its size. */
+.terminal-stopped {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  /* The margins of main are 12px wider on the left than on the right. */
-  padding-right: 12px;
-  pointer-events: none;
-  color: var(--muted);
-  text-align: center;
+  z-index: 4;
+  right: 8px;
+  bottom: 8px;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 8px 8px 8px 12px;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-pop);
+  box-shadow: 0 6px 18px #0006;
+}
+.terminal-stopped p {
+  margin: 0;
+}
+.terminal-stopped button {
+  min-height: 24px;
+  padding: 0 12px;
+  color: var(--graphite);
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--r-control);
+}
+/* As wide as "Reconnecting…", so that the message keeps its size. */
+.terminal-stopped [role="alert"] + button {
+  min-width: 120px;
+}
+.terminal-stopped button[aria-disabled="true"] {
+  opacity: 0.6;
 }
 /* The way back to the newest output, while the view is above it. */
 .to-newest {
@@ -174,12 +252,12 @@ footer {
   background: #1c1f25;
   border-top: 1px solid #30353e;
 }
-footer [role="status"] {
+footer [data-state] {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-footer [role="status"]::before {
+footer [data-state]::before {
   content: "";
   width: 7px;
   height: 7px;
@@ -294,9 +372,6 @@ footer button:hover {
 /* Source always shows: nothing else says that the text is still there. */
 .terminal-diagram[data-tight]:not(:hover) [data-action="enlarge"] {
   opacity: 0;
-}
-.terminal-diagram[data-source] [data-action="enlarge"] {
-  display: none;
 }
 
 /* The picture layer can hold more pixels than the screen has points. It is

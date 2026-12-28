@@ -12,6 +12,15 @@ export type ActivityV1 = { id: number, status: string,
  */
 summary: string, attempt: number | null, 
 /**
+ * It waits for the turn of its chain. This task is in the chain before it.
+ */
+behind?: number, 
+/**
+ * It runs or waits, and its chain takes turns. The chain with the lowest number
+ * goes first.
+ */
+turn?: number, 
+/**
  * When it started, or when it may start. Milliseconds since 1970.
  */
 started: string, finished: string, };

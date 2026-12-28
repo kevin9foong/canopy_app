@@ -11,23 +11,50 @@ import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
+  arrange,
+  cardNames,
+  doneAfter,
   flows,
+  before,
+  followers,
+  freed,
+  isNew,
+  limitEnds,
+  phaseOf,
+  fromHere,
+  neighbour,
+  named,
   phaseWord,
+  startable,
   steps,
   toRun,
+  unstarted,
   type Flow,
   type Phase,
+  type Spot,
   type Step,
+  clock,
   missedWords,
+  startTime,
 } from "./flow";
-import { FlowChart, PhaseIcon } from "./flow-chart";
-import { SureButton } from "./sure-button";
+import { FlowChart, PhaseIcon, cardBeside } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
 import type { ProjectV1 } from "./projects";
-import { TaskEditor, nameOf } from "./task-editor";
-import { SideEdge, taskSide, useSide } from "./side-edge";
-import { TaskPanel } from "./task-panel";
-import { currentPlatform } from "./commands";
+import { folderLabel } from "./project-ui";
+import { restart } from "./restart";
+import {
+  TaskEditor,
+  alsoAgain,
+  isSaved,
+  nameOf,
+  type Then,
+} from "./task-editor";
+import { taskFailed, whyTask } from "./task-failures";
+import { SideEdge, taskSide, useCovered, useSide } from "./side-edge";
+import { SureButton } from "./sure-button";
+import { TaskPanel, startsOver } from "./task-panel";
+import { currentPlatform, matchCommand, pressed } from "./commands";
+import { defaults } from "./keymap";
 import "./board.css";
 
 type BoardProps = Pick<
@@ -62,14 +89,18 @@ type Edit = {
   restored?: DraftV1;
   initialText?: string;
   after?: number;
+  next?: number;
 };
 
+const turnsKey = "canopy.tasks.turns";
+const turnsHint =
+  "Each chain waits for the one before it, so that agents of two chains do not change the same files at once.";
 const seenKey = "canopy.tasks.seen";
 function saveSeen(attempts: Set<number>) {
   localStorage.setItem(seenKey, JSON.stringify([...attempts].slice(-2000)));
 }
 /** The results that a person has opened. None is new at the first use. */
-function loadSeen(activity: ActivityV1[]): Set<number> {
+export function loadSeen(activity: ActivityV1[]): Set<number> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "");
     if (Array.isArray(saved)) return new Set(saved.map(Number));
@@ -81,13 +112,17 @@ function loadSeen(activity: ActivityV1[]): Set<number> {
   return first;
 }
 
-const ranks: Record<Phase, number> = {
-  needs: 0,
-  running: 1,
-  next: 2,
-  idle: 4,
-  done: 5,
-};
+/** The key to the next task that needs a person, and how people read it. It is
+ * the one that goes to a terminal that needs them. The platform is not set yet
+ * when this file loads. */
+const nextKey = () =>
+  currentPlatform() === "mac"
+    ? { chord: "Cmd+Shift+U", aria: "Meta+Shift+U", label: "⇧⌘U" }
+    : {
+        chord: "Ctrl+Shift+U",
+        aria: "Control+Shift+U",
+        label: "Ctrl+Shift+U",
+      };
 function Summary({
   all,
   selected,
@@ -102,10 +137,11 @@ function Summary({
   const fresh = all.filter((s) => s.fresh);
   // What waits for a person is a button that goes to the one after the task
   // that is open, or to the first.
-  const jump = (steps: Step[], words: string, title: string) =>
+  const jump = (steps: Step[], words: string, title: string, keys?: string) =>
     steps.length > 0 && (
       <button
         data-phase={steps[0].phase}
+        aria-keyshortcuts={keys}
         title={title}
         onClick={() => {
           const open = steps.findIndex((s) => s.card.id === selected);
@@ -128,16 +164,127 @@ function Summary({
       {jump(
         needs,
         needs.length === 1 ? "needs you" : "need you",
-        "Show the next task that needs you",
+        `Show the next task that needs you (${nextKey().label})`,
+        nextKey().aria,
       )}
       {jump(
         fresh,
         fresh.length === 1 ? "new result" : "new results",
-        "Show the next new result",
+        needs.length
+          ? "Show the next new result"
+          : `Show the next new result (${nextKey().label})`,
+        needs.length ? undefined : nextKey().aria,
       )}
       {count("running")}
       {count("next")}
     </div>
+  );
+}
+
+/** The first task that needs a person, or else the first new result. */
+const firstWaiting = (steps: Step[]) =>
+  steps.find((s) => s.phase === "needs") ?? steps.find((s) => s.fresh);
+
+/** This task, now after the new one and not after what that one follows. */
+function moveAfter({ draft }: CardV1, { id, draft: added }: CardV1): DraftV1 {
+  const kept = draft.dependencies.filter(
+    (source) => !added.dependencies.includes(source),
+  );
+  return { ...draft, dependencies: [...kept, id] };
+}
+
+/** How long a button of a task waits after the state of the task changed. */
+const SETTLE = 600;
+
+/** A button of the task in the panel. When the state changes, another button
+ * takes its place, such as Run after Stop. A press that comes just then was for
+ * the old one, so this one `waits` a moment before it takes a press. It keeps
+ * the keyboard meanwhile, which a disabled button does not. */
+function ActionButton({
+  waits,
+  act,
+  ...button
+}: {
+  waits: boolean;
+  act: () => void;
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      aria-disabled={waits || undefined}
+      onClick={() => {
+        if (!waits) act();
+      }}
+      {...button}
+    />
+  );
+}
+
+/** The turn of a chain, as a list of the turns that it can have. */
+function ChainTurn({
+  name,
+  turn,
+  of,
+  free,
+  change,
+}: {
+  name: string;
+  turn: number;
+  of: number;
+  /** The turns that it can have, with its own. */
+  free: number[];
+  change: (turn: number) => void;
+}) {
+  const place = `Runs as number ${turn} of ${of}`;
+  if (free.length < 2)
+    return (
+      <div className="chain-turn">
+        <span title={place}>{turn}</span>
+      </div>
+    );
+  return (
+    <div className="chain-turn">
+      <select
+        aria-label={`Turn of “${name}”`}
+        title={place + ". Choose another turn."}
+        value={turn}
+        onChange={(event) => change(Number(event.target.value))}
+      >
+        {free.map((turn) => (
+          <option key={turn}>{turn}</option>
+        ))}
+      </select>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m5 6 3-3 3 3M5 10l3 3 3-3" />
+      </svg>
+    </div>
+  );
+}
+/** How long a task runs before its work is worth a question. Until then, a
+ * person stops it because it started wrong. */
+const WORTH = 2 * 60_000;
+
+/** The words for the branch at the corner of a card. */
+function AddBeside({
+  id,
+  all,
+  add,
+}: {
+  id: number;
+  all: Map<number, Step>;
+  add: (after: number) => void;
+}) {
+  const next = [...all.values()]
+    .filter((s) => s.phase !== "done" && before(s.card.draft).includes(id))
+    .map((s) => s.card.draft.title);
+  return (
+    next.length > 0 && (
+      <button
+        title={`Add a task beside ${named(next)}`}
+        onClick={() => add(id)}
+      >
+        Add a task beside the next {next.length > 1 ? "ones" : "one"}
+      </button>
+    )
   );
 }
 
@@ -150,35 +297,121 @@ export function nextTime(time: string, now: number) {
   return at.getTime();
 }
 
-function RunLater({ start }: { start: (at: number) => void }) {
+/** When the usage limit that ended this task is over, while that is still to
+ * come. The agent says so just before it ends. */
+function limitOf({ activity }: Step, now: number) {
+  const time = limitEnds(activity!.summary);
+  const at = time ? nextTime(time, Number(activity!.finished) - 60_000) : 0;
+  return at > now ? at : undefined;
+}
+
+/** Beside Run again, in the place of the clock. Before this time the run would
+ * only fail again. */
+function AtLimit({
+  at,
+  first,
+  waits = false,
+  start,
+}: {
+  at: number;
+  /** It is the next step for the open task. */
+  first?: boolean;
+  waits?: boolean;
+  start: (at: number) => void;
+}) {
+  return (
+    <ActionButton
+      waits={waits}
+      className={first ? "run-at primary" : "run-at"}
+      aria-label={`Run again at ${clock(at)}`}
+      title="Run again when the usage limit ends. Canopy must stay open."
+      act={() => start(at)}
+    >
+      <PhaseIcon phase="next" />
+      At {clock(at)}
+    </ActionButton>
+  );
+}
+
+/** This time as the field for a time has it. */
+const fieldTime = (ms: number) => {
+  const at = new Date(ms);
+  return [at.getHours(), at.getMinutes()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+};
+
+/** Starts tasks later. Those that already have a time, `set`, get another one,
+ * run now, or do not run. */
+function RunLater({
+  start,
+  set,
+  label,
+  callOff,
+  usual = "22:00",
+}: {
+  start: (at?: number) => void;
+  set?: number;
+  /** What the button says when there is a time. */
+  label?: string;
+  callOff?: () => void;
+  /** The time that the field has at first. */
+  usual?: string;
+}) {
   const [open, setOpen] = useState(false);
-  const [time, setTime] = useState("22:00");
+  const [typed, setTime] = useState<string>();
+  const time = typed ?? (set ? fieldTime(set) : usual);
   const at = time ? nextTime(time, Date.now()) : 0;
   const today = new Date(at).getDate() === new Date().getDate();
+  const button = useRef<HTMLButtonElement>(null);
+  // The field that goes away has the keyboard.
+  function shut() {
+    setOpen(false);
+    button.current!.focus();
+  }
   return (
     <div
       className="run-later"
+      // The box covers what Tab goes to next. Another window takes the
+      // keyboard without a target, and the box stays.
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (relatedTarget && !currentTarget.contains(relatedTarget))
+          setOpen(false);
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
+        shut();
       }}
     >
       <button
-        className="icon"
-        aria-label="Run later"
-        title="Run later"
+        ref={button}
+        className={set ? undefined : "icon"}
+        aria-label={set ? undefined : "Run later"}
+        title={
+          !set
+            ? "Run later"
+            : callOff
+              ? "Change the time, run now, or do not run"
+              : "Change the time, or run now"
+        }
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (open) return shut();
+          // The box shows the time that is set, not one that was only typed.
+          if (set) setTime(undefined);
+          setOpen(true);
+        }}
       >
-        <PhaseIcon phase="next" />
+        {set ? label : <PhaseIcon phase="next" />}
       </button>
       {open && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            setOpen(false);
+            shut();
+            setTime(undefined);
             start(at);
           }}
         >
@@ -192,9 +425,33 @@ function RunLater({ start }: { start: (at: number) => void }) {
               onChange={(event) => setTime(event.target.value)}
             />
           </label>
-          <span>{today ? "Today" : "Tomorrow"}</span>
-          <button type="submit">Schedule</button>
+          <span>{at > 0 && (today ? "Today" : "Tomorrow")}</span>
+          <button type="submit">{set ? "Change" : "Schedule"}</button>
           <small>Canopy must stay open. It keeps the computer awake.</small>
+          {set && (
+            <div className="run-instead">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  start();
+                }}
+              >
+                Run now
+              </button>
+              {callOff && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    callOff();
+                  }}
+                >
+                  Don’t run
+                </button>
+              )}
+            </div>
+          )}
         </form>
       )}
     </div>
@@ -242,33 +499,92 @@ function Missed({
   );
 }
 
-/** It cannot be undone, so it takes two presses. */
+/** It cannot be undone, so it takes two presses. With `undo` it can, and takes
+ * one. */
 function RemoveButton({
   count = 1,
+  note,
+  undo,
   remove,
 }: {
   count?: number;
+  note?: string;
+  undo?: boolean;
   remove: () => void;
 }) {
-  const [sure, setSure] = useState(false);
   const what = count > 1 ? "Remove all" : "Remove";
   return (
-    <button
-      className={sure ? "danger" : undefined}
-      onBlur={() => setSure(false)}
-      // WebKit does not focus a pressed button, and takes the focus from one
-      // that has it. So a press leaves the focus alone, and a click sets it.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={(event) => {
-        if (sure) return remove();
-        event.currentTarget.focus();
-        setSure(true);
-      }}
-    >
-      {sure ? `${what}${count > 1 ? ` ${count}` : ""} for good` : what}
-    </button>
+    <SureButton
+      label={what}
+      sureLabel={`${what}${count > 1 ? ` ${count}` : ""} for good`}
+      note={note}
+      loses={() => !undo}
+      act={remove}
+    />
   );
 }
+
+/** Tasks in a sentence. Three or more names are too long for that. */
+const titlesOf = (steps: Step[]) =>
+  steps.length > 2
+    ? `${steps.length} tasks`
+    : steps.map((s) => `“${s.card.draft.title}”`).join(" and ");
+
+/** What the second press of Remove does, also to the tasks after this one. */
+function removal(id: number, all: Map<number, Step>) {
+  const gone = all.get(id)!;
+  const start = freed(id, all);
+  // The tasks after it then wait for those that it waits for.
+  const open = before(gone.card.draft)
+    .flatMap((source) => all.get(source) ?? [])
+    .filter((s) => s.phase !== "done");
+  const later = [...all.values()].filter(
+    (s) => gone.phase !== "done" && before(s.card.draft).includes(id),
+  );
+  return (
+    "Press again to remove this task" +
+    (gone.activity?.attempt ? " and its results" : "") +
+    " for good." +
+    (start.length ? ` ${titlesOf(start)} can then start without it.` : "") +
+    (open.length && later.length
+      ? ` ${titlesOf(later)} then ${later.length > 1 ? "wait" : "waits"} for ${titlesOf(open)} instead.`
+      : "")
+  );
+}
+
+/** The key that brings back what a person removed. The platform is not set yet
+ * when this file loads. */
+const undoKey = () =>
+  currentPlatform() === "mac"
+    ? { chord: "Cmd+Z", aria: "Meta+Z", label: "⌘Z" }
+    : { chord: "Ctrl+Z", aria: "Control+Z", label: "Ctrl+Z" };
+
+/** Nobody ran it, so a person who removes it loses only what they wrote. A task
+ * of an earlier version can use another one in ways that it cannot get back. */
+const untouched = ({ card, phase, activity }: Step) =>
+  phase === "idle" &&
+  !activity?.attempt &&
+  before(card.draft).length === card.draft.dependencies.length;
+
+/** What a person removed with one press. */
+type Removed = {
+  at: number;
+  project: string;
+  /** In the order of the chain. */
+  cards: CardV1[];
+  /** The tasks that waited for one of them: what they waited for before, and
+   * what they waited for after that. */
+  later: { id: number; was: number[]; is: number[] }[];
+};
+
+/** A task that changed places with the one before or after it. */
+type Moved = {
+  at: number;
+  id: number;
+  way: "earlier" | "later";
+  other: number;
+  project: string;
+};
 
 export function Board({
   managed,
@@ -297,6 +613,9 @@ export function Board({
   const [lost, setLost] = useState(false);
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
+  const [stays, setStays] = useState("");
+  /** A folder that cannot be used any more, and the one that took its place. */
+  const [replaced, setReplaced] = useState<{ old: string; by: string }>();
   const [attempt, setAttempt] = useState(0);
   const [backups, setBackups] = useState<BackupV1[]>([]);
   const [localCodex, setLocalCodex] = useState(false);
@@ -305,9 +624,42 @@ export function Board({
   const [showSettled, setShowSettled] = useState(true);
   const [edit, setEdit] = useState<Edit>();
   const side = useSide(taskSide);
+  const covered = useCovered();
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
+  /** The chains run one after the other. */
+  const [turns, setTurns] = useState(
+    () => localStorage.getItem(turnsKey) === "true",
+  );
+  /** The last one is the first to come back. They stay until a run starts. */
+  const [removed, setRemoved] = useState<Removed[]>([]);
+  const undone = useRef(Promise.resolve());
+  /** The new ID of each task that came back. */
+  const renamed = useRef(new Map<number, number>());
+  function idNow(id: number): number {
+    const next = renamed.current.get(id);
+    return next === undefined ? id : idNow(next);
+  }
+  /** The last one is the first to go back. They stay until a run starts. */
+  const [moved, setMoved] = useState<Moved[]>([]);
+  const moving = useRef(false);
   const position = useRef(0);
+  // The page opens at what waits for a person, once it has read that.
+  const [arrival, setArrival] = useState<"reading" | "ready" | "done">(
+    "reading",
+  );
+  const looked = useRef<Promise<void>>(undefined);
+  /** Counts how often a person came to the page and saw the tasks anew. */
+  const [visit, setVisit] = useState(0);
+  const [asked, setAsked] = useState<ReadonlySet<number>>(new Set());
+  /** The tasks that stop now, to run again with a change. */
+  const [restarting, setRestarting] = useState<ReadonlySet<number>>(new Set());
+  const restarts = useRef(new Map<number, symbol>());
+  /** The attempts that a person stopped, until they end. */
+  const stopping = useMemo(() => {
+    const again = activity.filter((item) => restarting.has(item.id));
+    return new Set([...asked, ...again.flatMap((item) => item.attempt ?? [])]);
+  }, [asked, restarting, activity]);
 
   // The names of the projects, and of the tasks whose project has gone.
   const names = useMemo(() => {
@@ -324,44 +676,171 @@ export function Board({
     () => (cards ?? []).filter((c) => c.draft.project === project),
     [cards, project],
   );
-  const all = useMemo(
-    () => steps(cards ?? [], activity, seen ?? new Set(), now),
-    [cards, activity, now, seen],
+  const cardName = useMemo(
+    () => cardNames(mine.map((card) => card.draft.title)),
+    [mine],
   );
-  const { open, singles, settled } = useMemo(() => {
-    const phases = (flow: Flow) => flow.places.map((p) => all.get(p.id)!);
-    // A done task stays with its chain while the rest of the chain goes on.
-    const over = (flow: Flow) => phases(flow).every((s) => s.phase === "done");
-    const ended = (flow: Flow) =>
-      Math.max(...phases(flow).map((s) => Number(s.activity?.finished)));
-    // What needs a person comes first, then what goes on by itself.
-    const rank = (flow: Flow) =>
-      Math.min(...phases(flow).map((s) => (s.fresh ? 3 : ranks[s.phase])));
-    const found = flows(mine);
-    const left = found
-      .filter((flow) => !over(flow))
-      .sort((a, b) => rank(a) - rank(b));
-    return {
-      open: left.filter((flow) => flow.places.length > 1),
-      singles: left.filter((flow) => flow.places.length === 1),
-      settled: found.filter(over).sort((a, b) => ended(b) - ended(a)),
-    };
-  }, [mine, all]);
-  const settledIds = settled.flatMap((flow) => flow.places.map((p) => p.id));
+  // Tasks that all use one folder do not need to say so.
+  const places = useMemo(() => {
+    const path = (card: CardV1) => card.draft.cwd.replace(/(.)[\\/]+$/, "$1");
+    const paths = [...new Set(mine.map(path))].filter(Boolean);
+    const labels = paths.map((_, index) => {
+      const { name, parent } = folderLabel(paths, index);
+      return parent ? name + " · " + parent : name;
+    });
+    return new Map(
+      paths.length > 1
+        ? mine.map((card) => [card.id, labels[paths.indexOf(path(card))]])
+        : [],
+    );
+  }, [mine]);
+  const all = useMemo(
+    () => steps(cards ?? [], activity, seen ?? new Set(), now, stopping),
+    [cards, activity, now, seen, stopping],
+  );
+  // Each visit to a project puts what needs the person at the top.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const spots = useMemo(() => new Map<number, Spot>(), [visit, project]);
+  const { open, settled } = useMemo(
+    () => arrange(flows(mine), all, spots),
+    [mine, all, spots],
+  );
+  // One of these can run again in its place. It is then not done.
+  const settledIds = settled
+    .map((flow) => flow.places.map((p) => p.id))
+    .filter((ids) => ids.every((id) => all.get(id)!.phase === "done"))
+    .flat();
   const settledNew = settledIds.filter((id) => all.get(id)!.fresh).length;
-  const list = mine.map((card) => all.get(card.id)!);
+  // In the order of the page, so the first that needs a person is the top one.
+  // What is done has the last one at the top, and is read from the first on.
+  const list = [...open, ...[...settled].reverse()]
+    .flatMap((flow) => flow.places)
+    .map((place) => all.get(place.id)!);
   // The footer counts every project, so the page names the other ones.
-  const elsewhere = [...all.values()].find(
-    (s) => s.phase === "needs" && s.card.draft.project !== project,
-  )?.card.draft.project;
-  const idle = list.filter((step) => step.phase === "idle");
+  const elsewhere = firstWaiting(
+    [...all.values()].filter((s) => s.card.draft.project !== project),
+  );
+  const idle = list.filter(startable);
+  // The tasks to run, chain by chain in the order of the page.
+  const idsOf = (flow: Flow) => flow.places.map((place) => place.id);
+  const chains = [...open, ...settled]
+    .map((flow) => idsOf(flow).filter((id) => startable(all.get(id)!)))
+    .filter((ids) => ids.length > 0);
+  const needs = list.some((s) => s.phase === "needs");
+  const running = list.filter((s) => s.phase === "running").length;
+  // One reason can end many tasks. What was not allowed needs another setting
+  // first, and a person has to check a task that Canopy lost.
+  const failed = list.filter((s) => s.activity?.status === "failed");
+  const again = new Set(failed.flatMap((s) => toRun(s.card.id, all)));
+  // At the last of their usage limits, every one of them can run.
+  const limit = Math.max(0, ...failed.map((s) => limitOf(s, now) ?? 0));
+  // Those that run or wait take a turn too.
+  const going = [...open, ...settled].filter((flow) =>
+    idsOf(flow).some((id) =>
+      ["idle", "running", "next"].includes(all.get(id)!.phase),
+    ),
+  );
+  /** When a chain starts, if it waits for a time. */
+  const timeOf = (flow: Flow) => {
+    const times = idsOf(flow).flatMap((id) => {
+      const { phase, activity } = all.get(id)!;
+      const at = Number(activity?.started);
+      return phase === "next" && at > now ? at : [];
+    });
+    return times.length ? Math.min(...times) : undefined;
+  };
+  const some = (flow: Flow, test: (step: Step) => unknown) =>
+    idsOf(flow).some((id) => test(all.get(id)!));
+  const planned = open.filter(timeOf);
+  const waiting = [...open, ...settled].filter((flow) =>
+    some(flow, (s) => s.phase === "next"),
+  );
+  const placeOf = (flow: Flow) =>
+    Math.min(
+      ...idsOf(flow).map((id) => all.get(id)!.activity?.turn ?? Infinity),
+    );
+  // The chains of a run take turns or not, whatever the person chose last.
+  const inTurn =
+    waiting.length > 0 &&
+    going.filter((flow) => some(flow, (s) => s.phase !== "idle")).length > 1
+      ? waiting.some((flow) => placeOf(flow) < Infinity)
+      : turns;
+  const choice = chains.length + waiting.length > 0 && going.length > 1;
+  const firstTime = Math.min(...planned.map((flow) => timeOf(flow)!));
+  /** When a chain goes: in the run, at the next start time, or with Run. Not
+   * for one that needs the person, and not for a later time, or else two chains
+   * would have the same number. */
+  function stageOf(flow: Flow) {
+    const time = timeOf(flow);
+    if (time) return time === firstTime ? 2 : 0;
+    const goes = ({ card, phase, activity }: Step) =>
+      phase === "running" ||
+      (phase === "next" &&
+        activity!.turn !== undefined &&
+        before(card.draft).every(
+          (id) => (all.get(id)?.phase ?? "done") === "done",
+        ));
+    if (some(flow, goes)) return 1;
+    return !planned.length && some(flow, startable) ? 3 : 0;
+  }
+  const behind = (flow: Flow) => some(flow, (s) => s.activity?.behind);
+  // A task that a person started by itself has no place in line, and the line
+  // waits for it.
+  const front = Math.min(...open.filter(behind).map(placeOf)) - 0.5;
+  /** The chains in the order in which they go. */
+  const line = [...open, ...settled].filter(stageOf).sort((a, b) => {
+    const place = (flow: Flow) => {
+      const place = placeOf(flow);
+      return stageOf(flow) === 1 && place === Infinity ? front : place;
+    };
+    return stageOf(a) - stageOf(b) || place(a) - place(b) || 0;
+  });
+  /** The folders of each chain. One that is there twice has two chains. */
+  const used = going.flatMap((flow) => [
+    ...new Set(idsOf(flow).map((id) => all.get(id)!.card.draft.cwd)),
+  ]);
+  const shared = new Set(used).size < used.length;
+  const risky = choice && !inTurn && shared;
+  // The chains that nothing but their turn puts in a place of the page.
+  const movable = open.filter((flow) =>
+    stageOf(flow) === 1
+      ? behind(flow) && !some(flow, (s) => s.phase === "running")
+      : idsOf(flow)
+          .map((id) => all.get(id)!)
+          .every(
+            (s) =>
+              s.phase === "idle" ||
+              (s.phase === "next" && !!timeOf(flow)) ||
+              (s.phase === "done" && !s.fresh),
+          ),
+  );
+  /** The number that the page shows for the chain before this one. */
+  function numberAhead(flow: Flow) {
+    const ahead = idsOf(flow).flatMap((id) => all.get(id)!.ahead ?? [])[0];
+    const at = line.findIndex((other) => idsOf(other).includes(ahead));
+    return inTurn && open.includes(line[at]) ? at + 1 : 0;
+  }
+  /** The chains that can change turns with this one. */
+  const freeWith = (flow: Flow) =>
+    line.filter(
+      (other) => movable.includes(other) && stageOf(other) === stageOf(flow),
+    );
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
+  const upNext = busy.length - running;
+  // Each of them was asked to stop, and an agent can take a while to end.
+  const ending =
+    busy.length > 0 &&
+    busy.every((s) => s.phase === "running" && asked.has(s.activity!.attempt!));
   const missed = [...all.values()].filter(
     (s) => s.activity?.status === "missed",
   );
   const step = selected === undefined ? undefined : all.get(selected);
-  // One button is filled. A form has its own, and so has a task that needs the
-  // person or did not start, but not one that waited with the others.
+  // One button is filled, and it is the next step. A task that you stopped, or
+  // did not start yet, is not that while another one needs you or runs. A form,
+  // and the panel of a task that can run, have a filled button of their own.
+  const calm =
+    !needs && !missed.length && !busy.length && !edit && step?.phase !== "idle";
+  // A task that waited with the others leaves it to the button for them all.
   const offer =
     !edit &&
     (step?.activity?.status === "missed" ||
@@ -385,7 +864,9 @@ export function Board({
 
   // A result is seen when the panel shows it, also when the task ends there.
   const shown =
-    visibleBoard && !edit && step?.fresh ? step.activity?.attempt : undefined;
+    visibleBoard && arrival === "done" && !edit && step?.fresh
+      ? step.activity?.attempt
+      : undefined;
   useLayoutEffect(() => {
     if (!shown) return;
     const next = loadSeen([]).add(shown);
@@ -399,7 +880,11 @@ export function Board({
     const from = document.activeElement;
     node.showModal();
     // The dialog gives the keyboard to its first button, which then looks chosen.
-    node.focus();
+    // A person who left a form goes on typing. A panel that is still open has
+    // the next step, so it gets the keyboard.
+    const side = (part: string) =>
+      node.querySelector<HTMLElement>(`.side ${part}`);
+    (side("textarea") ?? side("h2") ?? node).focus();
     node.querySelector(".board-body")!.scrollTop = position.current;
     return () => {
       position.current = node.querySelector(".board-body")?.scrollTop ?? 0;
@@ -408,36 +893,96 @@ export function Board({
     };
   }, [visibleBoard]);
 
+  // A long chain scrolls to the task in use. The other ones show their start,
+  // which names them.
+  const inUse = edit?.after ?? selected;
+  const last = useRef(inUse);
+  useLayoutEffect(() => {
+    if (inUse !== undefined) last.current = inUse;
+    if (!visibleBoard) return;
+    for (const row of dialog.current!.querySelectorAll(".flow-scroll"))
+      if (!row.querySelector(`[data-task="${last.current}"]`))
+        row.scrollLeft = 0;
+  }, [visibleBoard, inUse]);
+
   useLayoutEffect(() => {
     if (!visibleBoard) return;
     let stop = false;
+    let first = true;
     let timer: number;
     async function look() {
       await refresh();
       if (stop) return;
+      if (first) setVisit((old) => old + 1);
+      first = false;
       setNow((old) => (Date.now() - old > 15_000 ? Date.now() : old));
       timer = window.setTimeout(look, 750);
     }
-    void look();
+    looked.current = look();
     return () => {
       stop = true;
       window.clearTimeout(timer);
     };
   }, [visibleBoard, refresh]);
 
-  // A button or a form that goes away takes the keyboard with it. The page
-  // keeps it, so its keys go on working.
+  // Tab stops once in the chart, at this task, and at the buttons beside it and
+  // beside its chain. The arrow keys go to the other tasks.
+  const tabStop = useRef<number>(undefined);
+  function stopAt(id?: number) {
+    const body = dialog.current!.querySelector(".board-body")!;
+    const here =
+      body.querySelector(`[data-task="${id}"]`) ??
+      body.querySelector("[data-task]");
+    tabStop.current = here ? Number(here.getAttribute("data-task")) : undefined;
+    const buttons = ".step button, .chain-turn select";
+    for (const button of body.querySelectorAll<HTMLElement>(buttons)) {
+      const about = button.closest(".step") ?? button.closest(".chain");
+      button.tabIndex = about?.contains(here) ? 0 : -1;
+    }
+  }
+
+  // A button or a panel that goes away takes the keyboard with it. The panel
+  // gets it then. Without one, it goes back to what opened the panel, or to the
+  // card of the task, or to the card that took its place.
+  const opener = useRef<HTMLElement>(null);
+  const opened = useRef({ id: 0, at: 0 });
   useLayoutEffect(() => {
-    if (visibleBoard && document.activeElement === document.body)
-      dialog.current!.querySelector<HTMLElement>(".board-body")!.focus();
+    if (!visibleBoard) return;
+    const node = dialog.current!;
+    const find = (id: number) =>
+      node.querySelector<HTMLElement>(`[data-task="${id}"] .step-card`);
+    const cards = [...node.querySelectorAll<HTMLElement>(".step-card")];
+    const open = selected === undefined ? null : find(selected);
+    if (open) {
+      if (opened.current.id !== selected) tabStop.current = selected;
+      opened.current = { id: selected!, at: cards.indexOf(open) };
+    }
+    stopAt(tabStop.current);
+    // A window that gets narrow puts a card under the panel.
+    const active = document.activeElement;
+    if (active !== document.body && !active?.closest("[inert]")) return;
+    const { id, at } = opened.current;
+    const panel = node.querySelector<HTMLElement>(".side h2");
+    const next =
+      panel ??
+      (opener.current?.isConnected ? opener.current : null) ??
+      find(id) ??
+      cards[Math.min(at, cards.length - 1)] ??
+      node.querySelector<HTMLElement>(".board-body")!;
+    next.focus({ preventScroll: true });
+    // It gets the keyboard back once, and not when some other button goes away.
+    if (!panel) opener.current = null;
   });
 
   const saves = useRef(Promise.resolve());
   useLayoutEffect(() => {
     if (!visibleBoard) return;
     let live = true;
+    // What went wrong at the last visit is old news.
+    setWarning("");
+    setReplaced(undefined);
     request({ kind: "list" }).then(
-      (result) => {
+      async (result) => {
         if (!live) return;
         setCards(result);
         setError("");
@@ -445,14 +990,21 @@ export function Board({
           setSelected(undefined);
           setEdit({ token: crypto.randomUUID(), initialText });
         }
+        await looked.current;
+        if (live) setArrival("ready");
       },
-      (reason) => live && setError(String(reason)),
+      (reason) =>
+        live && setError(`Could not load the tasks. ${whyTask(reason)}`),
     );
     void saves.current
       .then(() => control?.({ kind: "list" }))
       .then(
         (data) => live && data && setBackups(data.backups),
-        () => live && setWarning("Cannot read unsaved tasks"),
+        () =>
+          live &&
+          setWarning(
+            "Could not read your unsaved tasks. Open this page again.",
+          ),
       );
     void managed?.({ kind: "status" }).then(
       (port) => live && setLocalCodex(!!port),
@@ -460,6 +1012,7 @@ export function Board({
     );
     return () => {
       live = false;
+      setArrival("reading");
     };
   }, [request, control, managed, initialText, attempt, visibleBoard]);
 
@@ -468,7 +1021,9 @@ export function Board({
   function checkpoint(draft: DraftV1 | null) {
     if (!control || !edit) return;
     const { token, card } = edit;
-    const mine = ++version.current;
+    // A removal is about a form that is done. The next one can be open by then,
+    // and its backup still counts as the latest.
+    const mine = draft ? ++version.current : version.current;
     saves.current = saves.current
       .then(async () => {
         if (!draft) {
@@ -494,112 +1049,391 @@ export function Board({
   /** The form is open with changes, so nothing may take its place. */
   function held() {
     if (!edit || !dirty.current) return false;
-    setWarning("Save or cancel this task first.");
+    setStays("Save or cancel this task first.");
     return true;
   }
   function openEditor(next: Omit<Edit, "token"> & { token?: string }) {
     if (held()) return;
+    const from = document.activeElement;
+    opener.current = from instanceof HTMLButtonElement ? from : null;
     dirty.current = !!next.restored;
     setWarning("");
     setEdit({ token: crypto.randomUUID(), ...next });
   }
   function closeEditor() {
     dirty.current = false;
+    setStays("");
     setWarning("");
     setEdit(undefined);
   }
   function switchTo(name: string) {
     if (held()) return;
+    setWarning("");
     setChosen(name);
     setSelected(undefined);
     setEdit(undefined);
   }
+  /** The panel that just opened gets the keyboard. Its card is in view beside
+   * it, because the panel takes a part of the page. */
+  function reveal(id: number) {
+    const node = dialog.current!;
+    opener.current = node.querySelector(".board-summary :focus");
+    node
+      .querySelector(`[data-task="${id}"] .step-card`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    node.querySelector<HTMLElement>(".side h2")?.focus();
+  }
   const select = useCallback(
     (id: number) => {
       if (edit && dirty.current) {
-        setWarning("Save or cancel this task first.");
+        setStays("Save or cancel this task first.");
         return;
       }
-      setEdit(undefined);
-      setWarning("");
-      setSelected((old) => (old === id && !edit ? undefined : id));
+      flushSync(() => {
+        setEdit(undefined);
+        setWarning("");
+        setSelected(id);
+      });
+      reveal(id);
     },
     [edit],
   );
+  /** Makes this change, then brings the task into view. */
+  function bring(id: number | undefined, change: () => void) {
+    flushSync(change);
+    const task = dialog.current!.querySelector(`[data-task="${id}"]`);
+    task?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return task;
+  }
   function show(id: number) {
     if (held()) return;
-    flushSync(() => {
+    setWarning("");
+    const home = all.get(id)!.card.draft.project;
+    bring(id, () => {
+      if (home !== project) setChosen(home);
       setEdit(undefined);
       setSelected(id);
-      if (settledIds.includes(id)) setShowSettled(true);
+      if (home !== project || spots.get(id)?.part === "settled")
+        setShowSettled(true);
     });
-    dialog
-      .current!.querySelector(`[data-task="${id}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal(id);
   }
+  // The page opens at what waits for a person: the task that is open, one of
+  // this project, or one of another. A form that is open stays.
+  function arrive() {
+    const waiting = firstWaiting([
+      ...(step ? [step] : []),
+      ...list,
+      ...all.values(),
+    ]);
+    if (!edit && waiting && waiting !== step) show(waiting.card.id);
+    setArrival("done");
+  }
+  useLayoutEffect(() => {
+    if (arrival === "ready") queueMicrotask(arrive);
+  }, [arrival]);
   const add = useCallback(
-    (after: number) => openEditor({ after }),
+    (after: number, next?: number) => openEditor({ after, next }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [edit],
   );
 
-  async function act(work: () => Promise<unknown> | undefined) {
+  async function act(
+    work: () => Promise<unknown> | undefined,
+    failure = "Could not run the tasks",
+  ) {
     setWarning("");
     try {
       await work();
       await refresh();
     } catch (reason) {
-      setWarning(String(reason));
+      setWarning(taskFailed(failure, reason));
     }
   }
-  const run = (ids: number[], at?: number) =>
-    act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
-  const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
+  // Without `turns`, a task does what its chain does.
+  function run(ids: number[], turns?: boolean, at?: number) {
+    setRemoved([]);
+    setMoved([]);
+    return act(() =>
+      queue?.({ kind: "run", ids, at: at ? String(at) : null, turns }),
+    );
+  }
+  const runAll = (at?: number) =>
+    void run(inTurn ? chains.flat() : idle.map((s) => s.card.id), inTurn, at);
+  function stop(ids: number[]) {
+    for (const id of ids) restarts.current.delete(id);
+    const now = ids.flatMap((id) => {
+      const step = all.get(id);
+      return step?.phase === "running" ? (step.activity!.attempt ?? []) : [];
+    });
+    setAsked((old) => new Set([...old, ...now]));
+    return act(async () => {
+      try {
+        await queue?.({ kind: "stop", ids });
+      } catch (reason) {
+        setAsked((old) => new Set([...old].filter((n) => !now.includes(n))));
+        throw reason;
+      }
+    }, "Could not stop the tasks");
+  }
+  // The tasks that wait for a start time, and those of the next one.
+  const startOf = (s: Step) => Number(s.activity?.started);
+  const later = list.filter((s) => s.phase === "next" && startOf(s) > now);
+  const times = [...new Set(later.map(startOf))].sort((a, b) => a - b);
+  const [startsAt] = times;
+  const withTime = (at: number, of: Step[]) =>
+    of.filter((s) => later.includes(s) && startOf(s) === at);
+  /** Give these tasks another start time, or none. */
+  const move = (of: Step[], at?: number) =>
+    run(
+      of.map((s) => s.card.id),
+      undefined,
+      at,
+    );
+  const isOpen = (id: number) => all.has(id) && all.get(id)!.phase !== "done";
+  const chainOf = (id: number) =>
+    flows(mine)
+      .map(({ places }) => places.map((place) => all.get(place.id)!))
+      .find((chain) => chain.some((s) => s.card.id === id))!;
+  // The task that starts after the new one, until it starts by itself.
+  const nextStep = edit?.next === undefined ? undefined : all.get(edit.next);
+  const next = unstarted(nextStep) ? nextStep?.card : undefined;
+  /** Let the chains take turns, or not. What still waits in a run does so too.
+   * What runs goes on. */
+  function takeTurns(on: boolean) {
+    const ids = waiting.flatMap(idsOf);
+    return act(async () => {
+      if (ids.length) await queue?.({ kind: "turns", ids, turns: on });
+      setTurns(on);
+      localStorage.setItem(turnsKey, `${on}`);
+    }, "Could not change the turns");
+  }
+  /** Give a chain this turn. The ones between move up or down. */
+  function moveChain(flow: Flow, turn: number) {
+    const free = freeWith(flow);
+    const order = free.filter((other) => other !== flow);
+    order.splice(free.indexOf(line[turn - 1]), 0, flow);
+    const field = document.activeElement;
+    return act(async () => {
+      const ids = order.flatMap(idsOf);
+      const moved = await request({ kind: "order", ids });
+      if (stageOf(flow) < 3) await queue?.({ kind: "turns", ids, turns: true });
+      // The places on the page change hands too.
+      const at = free
+        .map((other) => spots.get(other.places[0].id)!)
+        .sort((a, b) => a.at - b.at);
+      order.forEach((other, n) =>
+        idsOf(other).forEach((id) => spots.set(id, at[n])),
+      );
+      flushSync(() => setCards(moved));
+      // A chain that moves on the page loses the keyboard.
+      if (field instanceof HTMLElement) field.focus();
+    }, "Could not move the chain");
+  }
+  // Those that wait for the same task and for no other one.
+  const beside = next
+    ? []
+    : list
+        .filter((s) => unstarted(s) || s.phase === "running")
+        .filter((s) => before(s.card.draft).join() === `${edit?.after}`)
+        .map((s) => s.card.draft.title);
   const joins = (after: number[]) =>
-    after.some((id) =>
+    (next ? [...after, next.id] : after).some((id) =>
       ["running", "next"].includes(all.get(id)?.phase ?? "idle"),
     );
 
-  async function save(draft: DraftV1) {
+  // The saved task that is in the form. One that waits for an answer runs.
+  const edited = edit?.card && all.get(edit.card.id);
+  const live =
+    edited?.phase === "running" || edited?.activity?.status === "waiting";
+
+  /** Another chain waits for the turn of this one. It would start as soon as
+   * this run stops, and the task would then wait for that whole chain. */
+  function leads({ card }: Step) {
+    const chain = flows(cards!).find((flow) =>
+      flow.places.some((place) => place.id === card.id),
+    )!;
+    const ahead = [...all.values()].map((step) => step.activity?.behind);
+    return chain.places.some((place) => ahead.includes(place.id));
+  }
+
+  async function save(draft: DraftV1, then?: Then) {
     const card = edit?.card;
     const known = new Set(cards?.map((c) => c.id));
-    const result = await request({
-      kind: "save",
-      id: card?.id ?? null,
-      revision: card?.revision ?? null,
-      draft,
-    });
+    // A save makes a result out of date, also when it changes nothing.
+    const result =
+      card && isSaved(draft, card.draft)
+        ? cards!
+        : await request({
+            kind: "save",
+            id: card?.id ?? null,
+            revision: card?.revision ?? null,
+            draft,
+          });
     const id = card?.id ?? result.find((c) => !known.has(c.id))?.id;
-    setCards(result);
-    setSelected(id);
-    closeEditor();
+    const task = bring(id, () => {
+      setCards(result);
+      setSelected(id);
+      closeEditor();
+      if (then === "next") openEditor({ after: id, next: next?.id });
+    });
+    if (then !== "next")
+      task?.querySelector<HTMLElement>(".step-card")?.focus();
+    const old = card?.draft.cwd;
+    const by = result.find((c) => c.id === id)?.draft.cwd;
+    setReplaced(undefined);
+    if (old && by && old !== by)
+      void checkFolder?.(old).then(
+        (problem) => problem && setReplaced({ old, by }),
+        () => {},
+      );
+    if (next && id !== undefined && !(await insert(result, id, next.id)))
+      return;
+    const saved = result.find((c) => c.id === id);
+    if (then === "run" && edited && saved) {
+      const step = { ...edited, card: saved };
+      // The form can close now. A stop can take a while.
+      if (live) void stopAndRun(step);
+      else await runAgain(step);
+      return;
+    }
     // A new task after one that already runs is part of that run.
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
 
-  function actionsFor({ card, phase, activity: item }: Step): ReactNode {
+  // The buttons of the open task wait after each change of its state.
+  const [settling, setSettling] = useState(false);
+  const was = useRef<{ id?: number; phase?: Phase }>({});
+  useLayoutEffect(() => {
+    const changed = was.current.id === selected && !!was.current.phase;
+    was.current = { id: selected, phase: step?.phase };
+    if (!changed) return;
+    setSettling(true);
+    const timer = window.setTimeout(() => setSettling(false), SETTLE);
+    return () => {
+      window.clearTimeout(timer);
+      setSettling(false);
+    };
+  }, [selected, step?.phase]);
+
+  /** Make `next` wait for the new task. False when it could not be saved. */
+  async function insert(saved: CardV1[], id: number, next: number) {
+    const added = saved.find((c) => c.id === id);
+    const later = saved.find((c) => c.id === next);
+    if (!added || !later) return true;
+    try {
+      setCards(
+        await request({
+          kind: "save",
+          id: next,
+          revision: later.revision,
+          draft: moveAfter(later, added),
+        }),
+      );
+      return true;
+    } catch (reason) {
+      setWarning(
+        `The new task is saved, but “${later.draft.title}” does not wait for it. Edit that task to choose the new one under Start after.`,
+      );
+      return false;
+    }
+  }
+
+  /** Run this task, and those before it that must run first. */
+  const runAgain = (step: Step) =>
+    act(async () => {
+      const { card, activity: item } = step;
+      if (item?.status === "review" && item.attempt)
+        await control?.({ kind: "confirm", attempt: item.attempt });
+      const ids = toRun(card.id, new Map(all).set(card.id, step));
+      // A task that needed the person keeps the place of its chain.
+      const back = ids.some((id) => all.get(id)!.phase === "needs");
+      await queue?.({
+        kind: "run",
+        ids,
+        at: null,
+        turns: back ? undefined : false,
+      });
+    });
+
+  /** Stop this task, and run it again with what is saved. */
+  function stopAndRun({ card, activity }: Step) {
+    if (!progress || !queue) return;
+    const { id, revision } = card;
+    // Another change, or a stop, takes the place of this one.
+    const mark = Symbol();
+    const wanted = () => restarts.current.get(id) === mark;
+    const show = () => setRestarting(new Set(restarts.current.keys()));
+    restarts.current.set(id, mark);
+    show();
+    const task = {
+      id,
+      revision,
+      attempt: activity?.attempt ?? undefined,
+      run: toRun(id, new Map(all).set(id, { ...all.get(id)!, card })),
+    };
+    return act(async () => {
+      try {
+        await restart(task, { progress, queue }, wanted);
+      } finally {
+        if (wanted()) restarts.current.delete(id);
+        show();
+      }
+    }, "The change is saved, but the task did not run with it");
+  }
+
+  function actionsFor(step: Step): ReactNode {
+    const { card, phase, activity: item } = step;
     const { id } = card;
+    // Those after it wait for it, so they cannot run without it.
+    const off = [id, ...followers(id, mine)].filter(
+      (id) => all.get(id)!.phase === "next",
+    );
+    // The first task of a chain is the one that says when it starts.
+    const time =
+      phase === "next" && !before(card.draft).some(isOpen) ? startOf(step) : 0;
     const attemptId = item?.attempt;
+    const ids = toRun(id, all);
+    // With the tasks after it, and those beside them.
+    const rest = chains.find((chain) => chain.includes(id)) ?? [];
+    const chain = [...new Set([...ids, ...rest])];
+    const more = phase === "idle" && chain.length > ids.length;
+    // They go on as soon as this one is done.
+    const later = [...all.values()].filter(
+      (s) =>
+        ["queued", "missed"].includes(s.activity?.status ?? "") &&
+        before(s.card.draft).includes(id),
+    );
+    const ends = item?.status === "failed" ? limitOf(step, now) : undefined;
     const again = (label: string) => (
-      <button
-        className={item?.status === "missed" ? undefined : "primary"}
-        onClick={() =>
-          void act(async () => {
-            if (item?.status === "review" && attemptId)
-              await control?.({ kind: "confirm", attempt: attemptId });
-            await queue?.({ kind: "run", ids: toRun(id, all), at: null });
-          })
+      <ActionButton
+        waits={settling}
+        className={ends || item?.status === "missed" ? undefined : "primary"}
+        title={
+          ids.length > 1
+            ? "The tasks before it run first"
+            : attemptId
+              ? startsOver(card.draft.provider)
+              : undefined
         }
+        act={() => void runAgain(step)}
       >
-        {label}
-      </button>
+        {ids.length === 1
+          ? label
+          : more
+            ? `Run to here (${ids.length})`
+            : `Run ${ids.length} tasks`}
+      </ActionButton>
     );
     if (item?.status === "waiting")
       return (
         <button
           className="primary"
           onClick={() =>
-            void act(() => managed?.({ kind: "decline", attempt: attemptId! }))
+            void act(
+              () => managed?.({ kind: "decline", attempt: attemptId! }),
+              "Could not decline the command",
+            )
           }
         >
           Decline command
@@ -607,40 +1441,345 @@ export function Board({
       );
     return (
       <>
-        {phase === "needs" && (
+        {phase === "needs" &&
+          (item?.status === "failed" && attemptId ? (
+            <div className="run-group">
+              {again("Run again")}
+              {ends ? (
+                <AtLimit
+                  first
+                  waits={settling}
+                  at={ends}
+                  start={(at) => void run(ids, undefined, at)}
+                />
+              ) : (
+                <RunLater start={(at) => void run(ids, undefined, at)} />
+              )}
+            </div>
+          ) : (
+            again(
+              ["unstarted", "missed"].includes(item?.status ?? "")
+                ? "Run"
+                : "Run again",
+            )
+          ))}
+        {item?.status === "missed" && (
+          <ActionButton waits={settling} act={() => void stop([id])}>
+            Don’t run
+          </ActionButton>
+        )}
+        {phase === "idle" && (
           <>
-            {again(item?.status === "missed" ? "Run" : "Run again")}
-            {item?.status === "missed" && (
-              <button onClick={() => void stop([id])}>Don’t run</button>
-            )}
-            {attemptId && !["review", "missed"].includes(item!.status) && (
-              <button
-                title="Go on with the next tasks"
-                onClick={() =>
-                  void act(() => control?.({ kind: "accept", task: id }))
-                }
+            {again(more ? "Run this task" : "Run")}
+            {more && (
+              <ActionButton
+                waits={settling}
+                title="Run every task of this chain"
+                act={() => void run(chain, inTurn)}
               >
-                Mark as done
-              </button>
+                Run chain ({chain.length})
+              </ActionButton>
             )}
           </>
         )}
-        {phase === "idle" && again("Run")}
-        {phase === "running" && (
-          <button onClick={() => void stop([id])}>Stop</button>
+        {attemptId &&
+          item?.status !== "missed" &&
+          (phase === "needs" || step.stopped) && (
+            <SureButton
+              label="Mark as done"
+              sureLabel="Mark as done, though it failed"
+              title={
+                (later.length ? "Go on with the next tasks. " : "") +
+                "This cannot be undone."
+              }
+              note={`This run failed. Press again to let ${titlesOf(later)} go on with what it left.`}
+              // What starts next can change files at once, so an undo would
+              // come too late.
+              loses={() => item!.status === "failed" && later.length > 0}
+              aria-disabled={settling || undefined}
+              act={() =>
+                void act(async () => {
+                  // The person has checked how it ended.
+                  if (item?.status === "review")
+                    await control?.({ kind: "confirm", attempt: attemptId });
+                  await control?.({ kind: "accept", task: id });
+                }, "Could not mark the task as done")
+              }
+            />
+          )}
+        {phase === "running" &&
+          (stopping.has(attemptId!) ? (
+            <ActionButton waits act={() => {}}>
+              Stopping…
+            </ActionButton>
+          ) : (
+            <SureButton
+              label="Stop"
+              sureLabel="Stop this run"
+              note={
+                card.draft.provider === "shell"
+                  ? "Press again to end this command. A new run starts from the beginning."
+                  : "Press again to end this run. A new run starts over with a fresh context."
+              }
+              loses={() => Date.now() - Number(item!.started) > WORTH}
+              aria-disabled={settling || undefined}
+              act={() => void stop([id])}
+            />
+          ))}
+        {time > now && (
+          <div className="run-group">
+            <RunLater
+              set={time}
+              label="Change time"
+              start={(at) => void move(withTime(time, chainOf(id)), at)}
+            />
+          </div>
         )}
         {phase === "next" && (
-          <button onClick={() => void stop([id])}>Don’t run</button>
+          <ActionButton
+            waits={settling}
+            title={
+              off.length > 1
+                ? "The tasks after it wait for it, so they do not run either"
+                : undefined
+            }
+            act={() => void stop(off)}
+          >
+            {off.length > 1 ? `Don’t run ${off.length} tasks` : "Don’t run"}
+          </ActionButton>
         )}
       </>
     );
   }
   function remove(id: number) {
+    if (canUndo([id])) return takeOff([id]);
     void act(async () => {
       setCards(await request({ kind: "remove", id }));
       setSelected(undefined);
-    });
+    }, "Could not remove the task");
   }
+  /** The tasks that wait for one of these. */
+  const waitFor = (ids: number[]) =>
+    mine.filter(
+      (c) =>
+        !ids.includes(c.id) && before(c.draft).some((id) => ids.includes(id)),
+    );
+  /** Nothing is lost and nothing starts when these go, so that can be undone. */
+  const canUndo = (ids: number[]) =>
+    [...ids, ...waitFor(ids).map((c) => c.id)].every((id) =>
+      untouched(all.get(id)!),
+    );
+  function takeOff(ids: number[]) {
+    const later = waitFor(ids);
+    void act(
+      async () => {
+        let left = cards!;
+        const gone: CardV1[] = [];
+        try {
+          // From the end, so that nothing can start before it goes.
+          for (const id of [...ids].reverse()) {
+            left = await request({ kind: "remove", id });
+            gone.unshift(all.get(id)!.card);
+          }
+          setSelected(undefined);
+        } catch (reason) {
+          left = await request({ kind: "list" }).catch(() => left);
+          throw reason;
+        } finally {
+          setCards(left);
+          // Those that went before a failure can come back too.
+          if (gone.length)
+            setRemoved((old) => [
+              ...old,
+              {
+                at: Date.now(),
+                project,
+                cards: gone,
+                later: later.map(({ id, draft }) => ({
+                  id,
+                  was: draft.dependencies,
+                  is:
+                    left.find((c) => c.id === id)?.draft.dependencies ??
+                    draft.dependencies,
+                })),
+              },
+            ]);
+        }
+      },
+      ids.length > 1
+        ? "Could not remove all of the tasks"
+        : "Could not remove the task",
+    );
+  }
+  /** Each task comes back as a new one, so what waits for it gets its new ID.
+   * After a failure, a second try goes on where the first one stopped. */
+  function bringBack(entry: Removed) {
+    if (held()) return;
+    closeEditor();
+    // A second press is for the removal before this one, and waits its turn.
+    setRemoved((list) => list.filter((other) => other !== entry));
+    const work = async () => {
+      let all: CardV1[] = [];
+      const here = (id: number) => all.some((c) => c.id === id);
+      try {
+        all = await request({ kind: "list" });
+        for (const { id, draft } of entry.cards) {
+          if (renamed.current.has(id)) continue;
+          const known = new Set(all.map((c) => c.id));
+          const dependencies = draft.dependencies.map(idNow).filter(here);
+          all = await request({
+            kind: "restore",
+            id,
+            draft: { ...draft, dependencies },
+          });
+          renamed.current.set(id, all.find((c) => !known.has(c.id))!.id);
+        }
+        for (const { id, was, is } of entry.later) {
+          const card = all.find((c) => c.id === idNow(id));
+          if (!card) continue;
+          // A person can have changed it since, so only this change goes back.
+          const has = card.draft.dependencies;
+          const own = was.filter(
+            (id) => !is.includes(id) || has.includes(idNow(id)),
+          );
+          const old = [...was, ...is].map(idNow);
+          const dependencies = [
+            ...own.map(idNow).filter(here),
+            ...has.filter((id) => !old.includes(id)),
+          ];
+          all = await request({
+            kind: "save",
+            id: card.id,
+            revision: card.revision,
+            draft: { ...card.draft, dependencies },
+          });
+        }
+      } catch (reason) {
+        setRemoved((list) => [...list, entry].sort((a, b) => a.at - b.at));
+        throw reason;
+      } finally {
+        if (all.length) flushSync(() => setCards(all));
+        const card = `[data-task="${idNow(entry.cards[0].id)}"] .step-card`;
+        dialog.current!.querySelector<HTMLElement>(card)?.focus();
+      }
+    };
+    undone.current = undone.current.then(() =>
+      act(work, "Could not bring the tasks back"),
+    );
+  }
+  // The other tasks that still have to run in the folder that is gone.
+  const stranded = replaced
+    ? list.filter(
+        ({ card, phase }) =>
+          card.draft.cwd === replaced.old &&
+          !["running", "done"].includes(phase),
+      )
+    : [];
+  const changeFolders = (by: string) =>
+    act(async () => {
+      let saved: CardV1[] | undefined;
+      try {
+        for (const { card } of stranded)
+          saved = await request({
+            kind: "save",
+            id: card.id,
+            revision: card.revision,
+            draft: { ...card.draft, cwd: by },
+          });
+        setReplaced(undefined);
+      } finally {
+        if (saved) setCards(saved);
+      }
+    }, "Could not change the folder of every task");
+  /** The two change places. The same again takes it back. */
+  async function swap(id: number, other: number) {
+    if (moving.current) return false;
+    moving.current = true;
+    const key = (id: number) => ({
+      id,
+      revision: all.get(id)!.card.revision,
+    });
+    const button = document.activeElement;
+    let done = false;
+    await act(async () => {
+      try {
+        const next = await request({
+          kind: "swap",
+          task: key(id),
+          with: key(other),
+        });
+        flushSync(() => setCards(next));
+        done = true;
+      } catch (reason) {
+        // What the person sees next is what the other window saved.
+        await request({ kind: "list" }).then(setCards, () => {});
+        throw reason;
+      }
+    }, "Could not move the task");
+    moving.current = false;
+    const node = dialog.current!;
+    const card = node.querySelector<HTMLElement>(
+      `[data-task="${id}"] .step-card`,
+    );
+    card?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // At the end of its chain, the button goes. The next press of the key must
+    // not move the task back.
+    if (!button?.isConnected)
+      (selected === id
+        ? node.querySelector<HTMLElement>(".side h2")
+        : card
+      )?.focus();
+    return done;
+  }
+  async function moveTask(id: number, way: Moved["way"], other: number) {
+    if (await swap(id, other))
+      setMoved((list) => [
+        ...list,
+        { at: Date.now(), id, way, other, project },
+      ]);
+  }
+  async function moveBack(entry: Moved) {
+    if (held()) return;
+    if (await swap(idNow(entry.id), idNow(entry.other)))
+      setMoved((list) => list.filter((one) => one !== entry));
+  }
+  /** The two places that a task can take. The other arrow keeps its place when
+   * one is gone, so a second press never lands on something else. */
+  const moves = (id: number) => {
+    const ways = (["earlier", "later"] as const).map((way) => ({
+      way,
+      other: neighbour(id, way, all)?.card,
+    }));
+    if (!ways.some(({ other }) => other)) return;
+    return (
+      <div className="panel-move" role="group" aria-label="Move this task">
+        <span aria-hidden="true">Move</span>
+        {ways.map(({ way, other }) =>
+          other ? (
+            <button
+              key={way}
+              className="icon"
+              aria-label={`Move ${way}`}
+              title={`Move ${way}: change places with “${other.draft.title}”`}
+              onClick={() => void moveTask(id, way, other.id)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d={
+                    way === "earlier"
+                      ? "M13 8H3m4-4L3 8l4 4"
+                      : "M3 8h10M9 4l4 4-4 4"
+                  }
+                />
+              </svg>
+            </button>
+          ) : (
+            <i key={way} />
+          ),
+        )}
+      </div>
+    );
+  };
   function removeAll(ids: number[]) {
     if (held()) return;
     const gone = new Set(ids);
@@ -655,7 +1794,7 @@ export function Board({
       } finally {
         setCards(await request({ kind: "list" }));
       }
-    });
+    }, "Could not remove all of the tasks");
   }
 
   function resume({ cwd, provider, session }: AttemptV1) {
@@ -670,12 +1809,65 @@ export function Board({
       key={flow.places[0].id}
       flow={flow}
       all={all}
+      names={cardName}
+      folders={places}
+      ahead={numberAhead(flow)}
       selected={edit ? undefined : selected}
       select={select}
       add={add}
     />
   );
   const backup = backups[0];
+  // One task that cannot run stops all of them. Two can have the same name.
+  const named = mine.filter((c) => warning.startsWith(`“${c.draft.title}” `));
+  const refused = !edit && named.length === 1 ? named[0] : undefined;
+  // A task that has started since does not wait for one that comes back.
+  const gone = removed
+    .filter(
+      (entry) =>
+        entry.project === project &&
+        entry.later.every(({ id }) => {
+          const step = all.get(idNow(id));
+          return !step || untouched(step);
+        }),
+    )
+    .at(-1);
+  // The other one can go back past the task, unless something changed since.
+  const lastMove = moved
+    .filter(
+      ({ id, other, way, project: its }) =>
+        its === project &&
+        [id, other].every((id) => all.has(idNow(id))) &&
+        neighbour(idNow(other), way, all)?.card.id === idNow(id),
+    )
+    .at(-1);
+  // The last change goes back first.
+  const offered = [
+    gone && {
+      at: gone.at,
+      words:
+        "Removed " +
+        (gone.cards.length > 1
+          ? `${gone.cards.length} tasks`
+          : `“${gone.cards[0].draft.title}”`),
+      undo: () => bringBack(gone),
+    },
+    lastMove && {
+      at: lastMove.at,
+      words: `Moved “${all.get(idNow(lastMove.id))!.card.draft.title}” ${lastMove.way}`,
+      undo: () => void moveBack(lastMove),
+    },
+  ]
+    .filter((offer) => !!offer)
+    .sort((a, b) => a.at - b.at)
+    .at(-1);
+  // A chain that nobody wants any more goes with one press.
+  const ofChain =
+    (step &&
+      flows(mine)
+        .map(({ places }) => places.map((place) => place.id))
+        .find((ids) => ids.includes(step.card.id))) ??
+    [];
   return (
     <dialog
       ref={dialog}
@@ -690,28 +1882,63 @@ export function Board({
         else close();
       }}
       onKeyDown={(event) => {
+        if (pressed(nextKey().chord, event.nativeEvent)) {
+          event.preventDefault();
+          event.stopPropagation();
+          // It presses the button in the header, for this project or else for
+          // another one, so that the key and the button do the same. A new
+          // result comes after every task that needs the person.
+          const page = event.currentTarget;
+          const find = (what: string) => page.querySelector<HTMLElement>(what);
+          const next =
+            find(
+              '.board-summary [data-phase="needs"], .elsewhere:not([data-phase="done"])',
+            ) ?? find('.board-summary [data-phase="done"], .elsewhere');
+          if (!event.repeat) next?.click();
+          return;
+        }
+        // From the page itself, an arrow key goes to the task that Tab goes to.
+        const target = event.target as HTMLElement;
+        const task = target.closest(".step");
+        if (
+          /^Arrow(Up|Down|Left|Right)$/.test(event.key) &&
+          !(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) &&
+          (task || target.matches(".task-board, .board-body, .flow-scroll"))
+        ) {
+          const body = event.currentTarget.querySelector(".board-body")!;
+          const cards = [...body.querySelectorAll<HTMLElement>(".step-card")];
+          const next = task
+            ? cardBeside(task.querySelector(".step-card")!, event.key, cards)
+            : cards.find((card) => card.tabIndex === 0);
+          if (cards.length) event.preventDefault();
+          next?.focus();
+          return;
+        }
         const typing =
           event.target instanceof HTMLInputElement ||
           event.target instanceof HTMLTextAreaElement ||
           event.target instanceof HTMLSelectElement;
-        if (
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          event.altKey ||
-          event.metaKey
-        )
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (offered && !typing && pressed(undoKey().chord, event.nativeEvent)) {
+          event.preventDefault();
+          offered.undo();
           return;
-        if (
-          event.ctrlKey &&
-          event.shiftKey &&
-          event.key.toLowerCase() === "b"
-        ) {
+        }
+        // The key that opens the page closes it. It is always the same key.
+        const command = matchCommand(
+          event.nativeEvent,
+          currentPlatform(),
+          defaults,
+        );
+        if (command === "board.open") {
           event.preventDefault();
           event.stopPropagation();
           if (!event.repeat) close();
         } else if (
           cards &&
           !typing &&
+          !event.altKey &&
+          !event.metaKey &&
           !event.ctrlKey &&
           !event.shiftKey &&
           event.key.toLowerCase() === "n"
@@ -747,37 +1974,102 @@ export function Board({
         )}
         <Summary all={list} selected={selected} show={show} />
         {elsewhere !== undefined && (
-          <button className="elsewhere" onClick={() => switchTo(elsewhere)}>
-            {elsewhere || "No project"} needs you
+          <button
+            className="elsewhere"
+            data-phase={elsewhere.phase}
+            onClick={() => show(elsewhere.card.id)}
+          >
+            {elsewhere.card.draft.project || "No project"}{" "}
+            {elsewhere.phase === "needs" ? "needs you" : "has a new result"}
           </button>
         )}
-        {lost && <span role="alert">Live updates stopped</span>}
+        {lost && <span role="alert">Live updates stopped, trying again…</span>}
         <span className="board-space" />
-        {busy.length > 0 && (
-          <button onClick={() => void stop(busy.map((s) => s.card.id))}>
-            Stop all
-          </button>
-        )}
-        {idle.length > 0 && queue && (
+        {failed.length > 1 && queue && (
           <div className="run-group">
             <button
-              className={missed.length ? undefined : "primary"}
-              onClick={() => void run(idle.map((s) => s.card.id))}
+              title="Run every task that failed again"
+              onClick={() => void run([...again])}
             >
-              {idle.length === 1 ? "Run 1 task" : `Run ${idle.length} tasks`}
+              Run {again.size} again
             </button>
+            {limit ? (
+              <AtLimit
+                at={limit}
+                start={(at) => void run([...again], undefined, at)}
+              />
+            ) : (
+              <RunLater start={(at) => void run([...again], undefined, at)} />
+            )}
+          </div>
+        )}
+        {busy.length > 0 && (
+          <SureButton
+            // Only what runs can stop. What waits does not run.
+            label={
+              ending ? "Stopping…" : running ? "Stop all" : "Don’t run any"
+            }
+            sureLabel={
+              !running
+                ? `Don’t run ${upNext} ${upNext > 1 ? "tasks" : "task"}`
+                : upNext
+                  ? `Stop ${running}, don’t run ${upNext}`
+                  : `Stop ${running} running`
+            }
+            aria-disabled={ending || undefined}
+            act={() => void stop(busy.map((s) => s.card.id))}
+          />
+        )}
+        {(idle.length > 0 || choice) && queue && (
+          <div className="run-group">
+            {choice && (
+              <label className="run-turns" title={turnsHint}>
+                <input
+                  type="checkbox"
+                  aria-description={turnsHint}
+                  checked={inTurn}
+                  onChange={(event) => void takeTurns(event.target.checked)}
+                />
+                One chain at a time
+              </label>
+            )}
+            {idle.length > 0 && (
+              <>
+                <button
+                  className={calm ? "primary" : undefined}
+                  onClick={() => runAll()}
+                >
+                  {idle.length === 1
+                    ? "Run 1 task"
+                    : `Run ${idle.length} tasks`}
+                </button>
+                <RunLater
+                  // A new chain mostly joins the run that is planned.
+                  usual={startsAt ? fieldTime(startsAt) : undefined}
+                  start={runAll}
+                />
+              </>
+            )}
+          </div>
+        )}
+        {later.length > 0 && (
+          <div className="run-group">
             <RunLater
-              start={(at) =>
-                void run(
-                  idle.map((s) => s.card.id),
-                  at,
-                )
+              set={startsAt}
+              label={`${times.length > 1 ? "Next starts" : "Starts"} ${startTime(startsAt, now)}`}
+              start={(at) => void move(withTime(startsAt, later), at)}
+              callOff={() =>
+                void stop(withTime(startsAt, later).map((s) => s.card.id))
               }
             />
           </div>
         )}
         <button
-          className={idle.length || missed.length ? undefined : "primary"}
+          className={
+            needs || missed.length || idle.length || edit || !mine.length
+              ? undefined
+              : "primary"
+          }
           aria-keyshortcuts="N"
           title="New task (N)"
           disabled={!cards}
@@ -786,6 +2078,39 @@ export function Board({
           New task
         </button>
       </header>
+      {error && (
+        <div className="board-notice" role="alert">
+          <p>{error}</p>
+          <button
+            onClick={() => {
+              setError("");
+              setAttempt(attempt + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {warning && (
+        <div className="board-notice" role="alert">
+          <p>{warning}</p>
+          {refused && (
+            <button onClick={() => openEditor({ card: refused })}>
+              Edit task
+            </button>
+          )}
+          <button
+            className="side-close"
+            aria-label="Dismiss message"
+            title="Dismiss message"
+            onClick={() => setWarning("")}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 4 8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+      )}
       {missed.length > 0 && queue && (
         <Missed
           words={missedWords(missed, all, project, now)}
@@ -799,32 +2124,42 @@ export function Board({
           drop={() => void stop(missed.map((s) => s.card.id))}
         />
       )}
+      {replaced && stranded.length > 0 && !edit && (
+        <div className="board-notice" role="status">
+          <p>
+            {stranded.length === 1
+              ? "1 other task still uses"
+              : `${stranded.length} other tasks still use`}{" "}
+            {replaced.old}, and cannot run there.
+          </p>
+          <button
+            title={`Use ${replaced.by}`}
+            onClick={() => void changeFolders(replaced.by)}
+          >
+            Change {stranded.length === 1 ? "its" : "their"} folder too
+          </button>
+        </div>
+      )}
       <div
         className="board-main"
         style={{ "--side-width": side.width + "px" } as React.CSSProperties}
       >
-        <div className="board-body" tabIndex={-1}>
-          {warning && (
-            <p className="board-warning" role="alert">
-              {warning}
-            </p>
-          )}
-          {error ? (
-            <div className="board-message" role="alert">
-              <p>Could not load the tasks. {error}</p>
-              <button
-                onClick={() => {
-                  setError("");
-                  setAttempt(attempt + 1);
-                }}
-              >
-                Try again
-              </button>
-            </div>
-          ) : !cards ? (
-            <p className="board-message" role="status">
-              Loading tasks…
-            </p>
+        <div
+          className="board-body"
+          tabIndex={-1}
+          // Nobody can see what has the keyboard under the panel.
+          inert={covered && (!!step || !!edit)}
+          // A browser leaves a card that is cut off as it is. With the pointer,
+          // a person can have scrolled to something else.
+          onFocus={({ target }) => {
+            const task = target.closest("[data-task]");
+            if (task) stopAt(Number(task.getAttribute("data-task")));
+            if (target.matches(":focus-visible"))
+              target.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }}
+        >
+          {!cards ? (
+            !error && <p role="status">Loading tasks…</p>
           ) : (
             <>
               {backup && !edit && (
@@ -850,17 +2185,45 @@ export function Board({
                               ? card
                               : undefined,
                         });
-                      });
+                      }, "Could not open the unsaved task");
                     }}
                   >
                     Continue
                   </button>
                 </p>
               )}
-              {open.map(chart)}
-              {singles.length > 0 && (
-                <div className="singles">{singles.map(chart)}</div>
+              {/* A screen reader says it with the choice in the header. */}
+              {risky && (
+                <p className="board-shared" aria-hidden="true">
+                  Chains that run together can change the same files.
+                </p>
               )}
+              {open.map((flow) => {
+                const free = freeWith(flow).map((f) => line.indexOf(f) + 1);
+                const turn = line.indexOf(flow) + 1;
+                return (
+                  <div className="chain" key={flow.places[0].id}>
+                    {inTurn && line.length > 1 && turn > 0 && (
+                      <ChainTurn
+                        name={all.get(flow.places[0].id)!.card.draft.title}
+                        turn={turn}
+                        of={line.length}
+                        free={free.includes(turn) ? free : []}
+                        change={(turn) => void moveChain(flow, turn)}
+                      />
+                    )}
+                    {chart(flow)}
+                  </div>
+                );
+              })}
+              {/* The empty page said it too. A person needs it now. */}
+              {mine.length > settled.length &&
+                flows(mine).every((flow) => flow.places.length === 1) && (
+                  <p className="board-hint">
+                    Choose + beside a task to add the one that starts when it is
+                    done. Tasks that are not joined can run at the same time.
+                  </p>
+                )}
               {settled.length > 0 && (
                 <section className="settled" aria-label="Done">
                   <div className="settled-head">
@@ -873,14 +2236,17 @@ export function Board({
                       }
                     >
                       <summary>
-                        Done ({settledIds.length})
+                        Done
+                        {settledIds.length > 0 && ` (${settledIds.length})`}
                         {settledNew > 0 && <b> · {settledNew} new</b>}
                       </summary>
                     </details>
-                    <RemoveButton
-                      count={settledIds.length}
-                      remove={() => removeAll(settledIds)}
-                    />
+                    {settledIds.length > 0 && (
+                      <RemoveButton
+                        count={settledIds.length}
+                        remove={() => removeAll(settledIds)}
+                      />
+                    )}
                   </div>
                   {showSettled && (
                     <>
@@ -902,7 +2268,10 @@ export function Board({
                       ? "A task is one agent with a fresh context and one job. Add the next task after it to make a chain, or two after the same one to run them side by side."
                       : "A task is one command with one job. Add the next task after it to make a chain, or two after the same one."}
                   </p>
-                  <button onClick={() => openEditor({})}>
+                  <button
+                    className={edit ? undefined : "primary"}
+                    onClick={() => openEditor({})}
+                  >
                     Create the first task
                   </button>
                 </div>
@@ -917,7 +2286,28 @@ export function Board({
           <TaskEditor
             key={edit.token}
             {...edit}
+            live={live}
+            stops={edited?.phase === "running" && !leads(edited)}
+            doneAfter={
+              edited?.phase === "done" ? doneAfter(edited.card.id, all) : 0
+            }
+            again={
+              !live && (edited?.phase === "needs" || edited?.stopped === true)
+            }
+            why={
+              /^(failed|interrupted|review)$/.test(
+                edited?.activity?.status ?? "",
+              )
+                ? edited!.line
+                : undefined
+            }
+            ran={
+              !!edited?.activity?.attempt &&
+              ["done", "idle"].includes(edited.phase)
+            }
             joins={joins}
+            next={next}
+            beside={beside}
             cards={cards}
             project={project}
             folders={folders}
@@ -934,15 +2324,21 @@ export function Board({
               checkpoint(null);
               closeEditor();
             }}
-            changed={(value) => (dirty.current = value)}
+            changed={(value) => {
+              dirty.current = value;
+              setStays("");
+            }}
+            stays={stays}
           />
         ) : (
           step && (
             <TaskPanel
               key={step.card.id}
               step={step}
+              move={moves(step.card.id)}
               all={all}
               now={now}
+              restarts={restarting.has(step.card.id)}
               request={progress}
               readImage={taskImages?.read}
               resume={
@@ -950,32 +2346,80 @@ export function Board({
               }
               openLink={openLink}
               close={() => setSelected(undefined)}
-              actions={
+              actions={(resume) => (
                 <>
                   {actionsFor(step)}
+                  {step.phase === "done" && (
+                    <ActionButton
+                      waits={settling}
+                      title={startsOver(step.card.draft.provider)}
+                      act={() => void run([step.card.id], false)}
+                    >
+                      Run again
+                    </ActionButton>
+                  )}
+                  {step.phase === "done" &&
+                    doneAfter(step.card.id, all) > 0 && (
+                      <ActionButton
+                        waits={settling}
+                        title="Run this task again, and then every task after it"
+                        act={() => void run(fromHere(step.card.id, all), turns)}
+                      >
+                        Run from here ({fromHere(step.card.id, all).length})
+                      </ActionButton>
+                    )}
+                  {resume}
                   <button onClick={() => openEditor({ card: step.card })}>
                     Edit
                   </button>
-                  {step.phase === "done" && (
-                    <button onClick={() => void run([step.card.id])}>
-                      Run again
+                  {step.phase !== "running" && (
+                    <RemoveButton
+                      undo={canUndo([step.card.id])}
+                      note={removal(step.card.id, all)}
+                      remove={() => remove(step.card.id)}
+                    />
+                  )}
+                  {ofChain.length > 1 && canUndo(ofChain) && (
+                    <button onClick={() => takeOff(ofChain)}>
+                      Remove chain ({ofChain.length})
                     </button>
                   )}
-                  {step.phase !== "running" && (
-                    <RemoveButton remove={() => remove(step.card.id)} />
+                  {step.phase !== "needs" && (
+                    <AddBeside id={step.card.id} all={all} add={add} />
                   )}
+                  {step.phase === "done" &&
+                    doneAfter(step.card.id, all) > 0 && (
+                      <small className="panel-quiet">
+                        If it runs again,{" "}
+                        {alsoAgain(doneAfter(step.card.id, all))}.
+                      </small>
+                    )}
                 </>
-              }
+              )}
             />
           )
         )}
+        <div className="board-undo" role="status">
+          {offered && (
+            <p>
+              <span dir="auto">{offered.words}</span>
+              <button
+                title={`Undo (${undoKey().label})`}
+                aria-keyshortcuts={undoKey().aria}
+                onClick={() => offered.undo()}
+              >
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
       </div>
     </dialog>
   );
 }
 
-/** The button in the footer. It says what the tasks do while the page is
- * closed, so a person only opens the page when there is a reason. */
+/** The button in the footer. It says what the tasks of every project do while
+ * the page is closed, so a person only opens the page when there is a reason. */
 export function TasksButton({
   progress,
   watching,
@@ -983,7 +2427,12 @@ export function TasksButton({
 }: Pick<SessionManager, "progress"> & {
   watching: boolean;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const [activity, setActivity] = useState<ActivityV1[]>([]);
+  const [counts, setCounts] = useState<{
+    needs: number;
+    fresh: number;
+    running: number;
+  }>();
+  const [lost, setLost] = useState(false);
   useLayoutEffect(() => {
     if (!progress || !watching) return;
     let stop = false;
@@ -991,12 +2440,17 @@ export function TasksButton({
     async function look() {
       const next = await progress!({ kind: "list" }).catch(() => undefined);
       if (stop) return;
-      if (next)
-        setActivity((old) =>
-          JSON.stringify(old) === JSON.stringify(next.activity)
-            ? old
-            : next.activity,
-        );
+      setLost(!next);
+      if (next) {
+        const seen = loadSeen(next.activity);
+        const count = (test: (item: ActivityV1) => boolean) =>
+          next.activity.filter(test).length;
+        setCounts({
+          needs: count((item) => phaseOf(item) === "needs"),
+          fresh: count((item) => isNew(item, seen)),
+          running: count((item) => phaseOf(item) === "running"),
+        });
+      }
       timer = window.setTimeout(look, 3000);
     }
     void look();
@@ -1005,18 +2459,25 @@ export function TasksButton({
       window.clearTimeout(timer);
     };
   }, [progress, watching]);
-  const count = (list: string[]) =>
-    activity.filter((item) => list.includes(item.status)).length;
-  const needs = count(["waiting", "failed", "interrupted", "review", "missed"]);
-  const running = count(["running"]);
-  const note = needs
-    ? `${needs} ${needs === 1 ? "needs" : "need"} you`
-    : running
-      ? `${running} running`
-      : "";
+  const { needs = 0, fresh = 0, running = 0 } = counts ?? {};
+  const notes: [Phase, string][] = [];
+  if (needs)
+    notes.push(["needs", `${needs} ${needs > 1 ? "need" : "needs"} you`]);
+  if (fresh) notes.push(["done", `${fresh} new`]);
+  if (running) notes.push(["running", `${running} running`]);
   return (
-    <button {...button} data-tasks={needs ? "needs" : undefined}>
-      Tasks{note && <span> · {note}</span>}
+    <button {...button} className="tasks">
+      <span>
+        Tasks
+        {notes.map(([phase, words]) => (
+          <span key={phase} data-phase={phase}>
+            {" · "}
+            {words}
+          </span>
+        ))}
+        {/* With no counts at all, the button would look as if all is calm. */}
+        {lost && !counts && " · could not load"}
+      </span>
     </button>
   );
 }

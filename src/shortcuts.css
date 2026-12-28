@@ -1,6 +1,6 @@
 .shortcut-help {
   box-sizing: border-box;
-  width: min(35em, 95vw);
+  width: min(66em, 95vw);
   max-height: 94vh;
   padding: 0;
   background: var(--box);
@@ -27,6 +27,30 @@
   color: inherit;
   font-size: 1.2em;
 }
+.shortcut-find {
+  flex: 1 1 140px;
+  max-width: 240px;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-left: auto;
+  padding: 5px 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--graphite);
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+}
+.shortcut-find::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.shortcut-none {
+  margin: 0;
+  color: var(--muted);
+}
+.shortcut-none:not(:empty) {
+  margin-top: 16px;
+}
 .shortcut-help button {
   background: var(--graphite);
   color: inherit;
@@ -50,6 +74,16 @@
   /* Room for the ring of a control that scrolls to an edge. */
   scroll-padding-block: 6px;
 }
+/* One column for each group where the window has the room, so that every key
+   is in view. A group stays whole. */
+.shortcut-groups {
+  columns: 240px 3;
+  column-gap: 20px;
+}
+.shortcut-groups section {
+  break-inside: avoid;
+  padding-top: 16px;
+}
 .shortcut-help h3 {
   color: var(--muted);
   margin: 16px 0 6px;
@@ -62,6 +96,17 @@
 }
 .shortcut-help dl div {
   padding: 3px 0;
+}
+/* The room above a heading belongs to its group: a column cuts off a margin. */
+.shortcut-groups h3 {
+  margin-top: 0;
+}
+.shortcut-groups dl div {
+  column-gap: 8px;
+}
+/* A key that needs a line of its own stays under the other keys. */
+.shortcut-groups dd {
+  margin-left: auto;
 }
 .shortcut-help kbd {
   font: inherit;

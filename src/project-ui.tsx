@@ -9,7 +9,12 @@ import { flushSync } from "react-dom";
 import { FolderField, type ListFolders } from "./folder-field";
 import type { ProjectV1 } from "./projects";
 
-export function folderLabel(paths: string[], index: number) {
+/** The name of a folder in a list, and the folders around it that tell it from
+ * another of the same name. */
+export function folderLabel(
+  paths: string[],
+  index: number,
+): { name: string; parent?: string } {
   const parts = paths.map((path) => path.split(/[\\/]+/).filter(Boolean));
   const selected = parts[index];
   const name = selected.at(-1) ?? paths[index];
@@ -22,10 +27,10 @@ export function folderLabel(paths: string[], index: number) {
       )
     )
       return depth === 1
-        ? name
-        : name + " · " + selected.slice(-depth, -1).join("/");
+        ? { name }
+        : { name, parent: selected.slice(-depth, -1).join("/") };
   }
-  return paths[index];
+  return { name: paths[index] };
 }
 
 const lines = (text: string) =>

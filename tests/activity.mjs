@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitCanopy } from "./quit.mjs";
 
 const exe = resolve(
   process.env.CARGO_TARGET_DIR || "target",
@@ -198,9 +199,9 @@ async function exercise(root, scale) {
     await badge.waitFor();
     const detectedMs = Date.now() - start;
     assert(alive(helper));
-    assert.equal(
+    assert.match(
       await page.locator(".activity-announcement").textContent(),
-      "Done: pane 1",
+      /^Done: \S/,
     );
     if (scale === 1.5) {
       assert((await badge.boundingBox()).y < 0);
@@ -224,7 +225,7 @@ async function exercise(root, scale) {
     await capture("done");
     if (scale === 1.5) {
       await nav.evaluate((el) => (el.scrollTop = el.scrollHeight));
-      await button("Done: pane 1").click();
+      await page.getByRole("button", { name: /^Done: / }).click();
     } else await terminal(1).click();
     await page
       .locator('[data-pane="1"] .xterm-helper-textarea:focus')
@@ -292,14 +293,16 @@ async function exercise(root, scale) {
       for (const [name, key] of [
         ["Split right", split],
         ["Split down", "E"],
-        ["Zoom pane", "Z"],
       ]) {
         const item = menu.getByRole("menuitem", { name, exact: true });
         assert.equal(
           await item.getAttribute("aria-keyshortcuts"),
           "Control+Shift+" + key,
         );
-        assert.equal(await item.locator("kbd").textContent(), "Ctrl ⇧ " + key);
+        assert.equal(
+          await item.locator("kbd").textContent(),
+          "Ctrl+Shift+" + key,
+        );
       }
       await page.keyboard.press("Escape");
       await menu.waitFor({ state: "hidden" });
@@ -362,7 +365,7 @@ async function exercise(root, scale) {
     assert.equal(await stored(), null);
     await checkMenuShortcut("P", "D");
     assert(pids.every(alive));
-    await button("Quit").click();
+    await quitCanopy(page);
     await until(
       "Quit cleanup",
       () => app.exitCode !== null && pids.every((pid) => !alive(pid)),

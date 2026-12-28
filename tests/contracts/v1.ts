@@ -61,6 +61,7 @@ export type CardV1 = {
   revision: number;
   draft: DraftV1;
 };
+export type KeyV1 = { id: number; revision: number };
 export type BoardActionV1 =
   | { kind: "list" }
   | {
@@ -69,10 +70,19 @@ export type BoardActionV1 =
       revision: number | null;
       draft: DraftV1;
     }
-  | { kind: "remove"; id: number };
+  | { kind: "remove"; id: number }
+  | { kind: "order"; ids: Array<number> }
+  | { kind: "restore"; id: number; draft: DraftV1 }
+  | { kind: "swap"; task: KeyV1; with: KeyV1 };
 export type QueueActionV1 =
-  | { kind: "run"; ids: Array<number>; at: string | null }
+  | {
+      kind: "run";
+      ids: Array<number>;
+      at: string | null;
+      turns?: boolean;
+    }
   | { kind: "stop"; ids: Array<number> }
+  | { kind: "turns"; ids: Array<number>; turns: boolean }
   | { kind: "putBack"; at: string | null };
 export type ProgressActionV1 =
   { kind: "list" } | { kind: "details"; id: number };
@@ -99,6 +109,8 @@ export type ActivityV1 = {
   status: string;
   summary: string;
   attempt: number | null;
+  behind?: number;
+  turn?: number;
   started: string;
   finished: string;
 };

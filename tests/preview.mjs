@@ -54,7 +54,12 @@ export async function preview(page, origin) {
   const copyFor = async (app) => {
     await page.evaluate(() => (window.copied = undefined));
     const top = (await body.boundingBox()).y;
-    await dialog.getByRole("button", { name: "Copy for another app" }).click();
+    // A diagram on its own has more than the apps in this menu.
+    await dialog
+      .getByRole("button", {
+        name: /^(Copy for another app|More ways to copy)$/,
+      })
+      .click();
     await dialog.getByRole("menuitem", { name: "Copy for " + app }).click();
     await dialog.getByRole("button", { name: "Copied for " + app }).waitFor();
     // The answer moves nothing under the header.
@@ -86,6 +91,16 @@ export async function preview(page, origin) {
     await page.keyboard.press(chord);
     await body.getByText("Report done.", { exact: true }).waitFor();
     assert.equal(await body.getByText("user@host").count(), 0);
+    // The document has the keyboard, and draws a ring only after Tab.
+    const ring = () =>
+      body.evaluate((body) => [
+        body === document.activeElement,
+        getComputedStyle(body).outlineStyle,
+      ]);
+    assert.deepEqual(await ring(), [true, "none"]);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.deepEqual(await ring(), [true, "solid"]);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await terminal();
@@ -93,7 +108,7 @@ export async function preview(page, origin) {
     // know the key. The menu shows the key.
     await page.getByRole("button", { name: "Pane actions" }).click();
     const item = page.getByRole("menuitem", { name: "Preview output" });
-    assert.match(await item.innerText(), query ? /⇧⌘R$/ : /Ctrl ⇧ R$/);
+    assert.match(await item.innerText(), query ? /⇧⌘R$/ : /Ctrl\+Shift\+R$/);
     await item.click();
     await body.getByText("Report done.", { exact: true }).waitFor();
     assert.equal(await body.getByText("user@host").count(), 0);
@@ -185,7 +200,6 @@ export async function preview(page, origin) {
 
     // A code block copies its own text, with its inner indent.
     const code = body.locator(".md-code");
-    assert.equal(await code.locator("figcaption > span").textContent(), "sh");
     await code.getByRole("button", { name: "Copy" }).click();
     await code.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(
@@ -217,6 +231,21 @@ export async function preview(page, origin) {
     assert.doesNotMatch(html, /<(script|img|table|h\d)/);
     assert.equal(await copyFor("Notion"), copied);
 
+    // The copy key takes the whole text, and leaves the key to text that a
+    // person selected.
+    const copyKey = query.includes("mac") ? "Meta+c" : "Control+c";
+    const main = dialog.locator('.dialog-header [aria-keyshortcuts$="+C"]');
+    await page.evaluate(() => {
+      window.copied = undefined;
+      getSelection().selectAllChildren(document.querySelector(".md-code code"));
+    });
+    await page.keyboard.press(copyKey);
+    assert.equal(await clipboard(), undefined);
+    await page.evaluate(() => getSelection().empty());
+    await page.keyboard.press(copyKey);
+    await main.getByText("Copied").waitFor();
+    assert.equal(await clipboard(), copied);
+
     // A web link opens in the browser. A link to a file that Preview does
     // not show is plain text.
     assert.equal(await body.locator("a").count(), 1);
@@ -227,7 +256,7 @@ export async function preview(page, origin) {
     ]);
     assert.equal(
       await body.locator(".md-link").getAttribute("title"),
-      "src/main.rs",
+      "src/main.rs\nPreview does not open .rs files. It opens Markdown, Mermaid and image files.",
     );
 
     // One click opens one page: an image in a link is part of the link. A
@@ -312,6 +341,32 @@ export async function preview(page, origin) {
     await page.waitForFunction(
       (text) => window.copied === text,
       printed.join("\n"),
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await terminal();
+
+    // What a program prints line by line stays on lines of its own. Prose
+    // that is folded has no break in its middle.
+    const results = [
+      "PASS tests/export.test.ts",
+      "reads in pages (12 ms)",
+      "PASS tests/mail.test.ts",
+    ];
+    await page.evaluate((text) => {
+      window.canopyFixture.output(
+        "npm test\r\n\x1b]133;C\x07" + text + "\r\n\x1b]133;A\x07P> ",
+      );
+      window.canopyFixture.advance(25);
+    }, results.join("\r\n"));
+    await page.locator(".xterm-rows").filter({ hasText: "mail" }).waitFor();
+    await page.keyboard.press(chord);
+    await dialog.waitFor();
+    assert.equal(await body.innerText(), results.join("\n"));
+    await dialog.getByRole("button", { name: "Copy Markdown" }).click();
+    await page.waitForFunction(
+      (text) => window.copied === text,
+      results.join("\n"),
     );
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
@@ -466,6 +521,377 @@ export async function preview(page, origin) {
   assert.equal(await clipboard(), code.join("\n"));
   await close();
 
+  // A table with many columns gets a wider dialog, and the text around it
+  // keeps the length of its lines. All of its columns are in view, and none
+  // has one word on each line.
+  const wide = [
+    "| Component | Module | Owner | Current p50 (ms) | Current p99 (ms) | Target p99 (ms) | Risk | Notes |",
+    "| --- | --- | --- | ---: | ---: | ---: | --- | --- |",
+    "| Snapshot copy | `src/session/ring.rs` | runtime | 0.4 | 3.1 | 1.0 | low | Copies 256 KiB under the lock, so the reader waits |",
+    "| Sequence read | `src/session/seq.rs` | runtime | 0.1 | 0.2 | 0.2 | high | Must move inside the same lock as the copy |",
+  ];
+  const prose =
+    "This paragraph is long enough to fold, and its lines are as long as the lines of a document that has no table, because a longer line is hard to read.";
+  const narrow = page.viewportSize();
+  const fitted = await page.locator(".xterm-rows > div").count();
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await print(ran([prose, "", ...wide]), "seq.rs");
+  await page.keyboard.press("Control+Shift+R");
+  const table = body.locator(".md-table");
+  await table.waitFor();
+  const cells = await table.evaluate((table) => {
+    const edge = table.getBoundingClientRect().right;
+    return {
+      hidden: [...table.querySelectorAll("th")]
+        .filter((cell) => cell.getBoundingClientRect().right > edge + 1)
+        .map((cell) => cell.textContent),
+      lines: Math.max(
+        ...[...table.querySelectorAll("td")].map((cell) => {
+          const text = document.createRange();
+          text.selectNodeContents(cell);
+          const tops = [...text.getClientRects()].map((line) => line.bottom);
+          return new Set(tops.map((bottom) => Math.round(bottom / 9))).size;
+        }),
+      ),
+    };
+  });
+  assert.deepEqual(cells.hidden, []);
+  assert.ok(cells.lines <= 3, `${cells.lines} lines in a cell`);
+  const line = await body.getByText(prose).boundingBox();
+  assert.ok(line.width <= 668, `a line ${line.width} wide`);
+  // The table copies as a table, and as its Markdown for a plain text field.
+  await body.getByRole("button", { name: "Copy", exact: true }).click();
+  await body.getByRole("button", { name: "Copied" }).waitFor();
+  const sheet = await clipboard();
+  assert.equal(sheet["text/plain"], wide.join("\n"));
+  assert.deepEqual(
+    await page.evaluate((html) => {
+      const [table] = new DOMParser().parseFromString(html, "text/html").body
+        .children;
+      return [...table.rows].map((row) => row.cells[7].textContent);
+    }, sheet["text/html"]),
+    [
+      "Notes",
+      "Copies 256 KiB under the lock, so the reader waits",
+      "Must move inside the same lock as the copy",
+    ],
+  );
+  await close();
+  // In a small window the table is wider than the dialog. It fades out at
+  // the side where it goes on, and nowhere else.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await page.keyboard.press("Control+Shift+R");
+  await table.waitFor();
+  // The colour of one pixel of the page.
+  const colour = async (x, y) => {
+    const shot = await page.screenshot({
+      clip: { x, y, width: 1, height: 1 },
+    });
+    return page.evaluate(async (png) => {
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const canvas = new OffscreenCanvas(1, 1).getContext("2d");
+      canvas.drawImage(await createImageBitmap(new Blob([bytes])), 0, 0);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    }, shot.toString("base64"));
+  };
+  const same = (one, other) =>
+    one.every((part, at) => Math.abs(part - other[at]) < 3);
+  const faded = async () => {
+    // The dialog is not see-through any more.
+    await dialog.evaluate((dialog) =>
+      Promise.all(dialog.getAnimations().map(({ finished }) => finished)),
+    );
+    const box = await table
+      .locator("th")
+      .first()
+      .evaluate((cell) => {
+        // The first column stays in view, and the others go under it.
+        const { top, height, right: left } = cell.getBoundingClientRect();
+        const { left: edge, right } = cell
+          .closest(".md-table")
+          .getBoundingClientRect();
+        return { edge, left, right, y: top + height - 6 };
+      });
+    // The fill of the header row, after the first column and at the right.
+    const outside = await colour(box.edge - 4, box.y);
+    const gone = async (x) => same(await colour(x, box.y), outside);
+    return { left: await gone(box.left + 3), right: await gone(box.right - 3) };
+  };
+  assert.deepEqual(await faded(), { left: false, right: true });
+  await table.hover();
+  await page.mouse.wheel(150, 0);
+  await page.waitForFunction(
+    () => document.querySelector(".md-table").scrollLeft === 150,
+  );
+  assert.deepEqual(await faded(), { left: true, right: true });
+  await page.mouse.wheel(4000, 0);
+  await page.waitForFunction(() => {
+    const table = document.querySelector(".md-table");
+    return table.scrollLeft + table.clientWidth >= table.scrollWidth - 1;
+  });
+  assert.deepEqual(await faded(), { left: true, right: false });
+  // With the keyboard in it, the ring is whole: the cells that stay in view
+  // do not cover its left side.
+  await table.focus();
+  await page.keyboard.press("ArrowLeft");
+  const { x: left, y: top, height: tall } = await table.boundingBox();
+  assert.ok(
+    !same(
+      await colour(left - 1, top + tall / 2),
+      await colour(left - 6, top + tall / 2),
+    ),
+    "the ring has no left side",
+  );
+  await close();
+
+  // Beside a wide table, code and diagrams have the whole width too, and the
+  // text keeps its own. A drawing makes the dialog wider as a table does, and
+  // code does not.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  const parts = [
+    prose,
+    "",
+    "```",
+    "\u2588".repeat(300),
+    "```",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A[Collect the input] --> B[Check each record] --> C[Store the result]",
+    "  C --> D[Write the report] --> E[Send the message]",
+    "```",
+  ];
+  const widths = async (lines, end) => {
+    await print(ran([...lines, "", end]), end);
+    await page.keyboard.press("Control+Shift+R");
+    await body.locator(".md-diagram img").waitFor();
+    const width = async (part) => (await part.boundingBox()).width;
+    return {
+      dialog: await width(dialog),
+      room: await body.evaluate((node) => {
+        const { paddingLeft, paddingRight } = getComputedStyle(node);
+        return (
+          node.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+        );
+      }),
+      text: await width(body.getByText(prose)),
+      code: await width(body.locator(".md-code").first()),
+      drawing: await width(body.locator(".md-diagram")),
+    };
+  };
+  const chart = await widths(parts, "After the parts.");
+  assert.ok(chart.drawing > 800, `a drawing ${chart.drawing} px wide`);
+  assert.ok(chart.text <= 668, `a line ${chart.text} px wide`);
+  await close();
+  const small = [...parts.slice(0, 8), "  A[Read] --> B[Write]", "```"];
+  const without = await widths(small, "After the small one.");
+  assert.ok(without.dialog < 720, `a dialog ${without.dialog} px wide`);
+  await close();
+  const beside = await widths([...wide, "", ...parts], "After the table.");
+  assert.ok(beside.room > 800, `${beside.room} px`);
+  assert.ok(beside.text <= 668, `a line ${beside.text} px wide`);
+  for (const part of ["code", "drawing"])
+    assert.ok(
+      Math.abs(beside[part] - beside.room) <= 1,
+      `${part}: ${beside[part]} of ${beside.room} px`,
+    );
+  // A line of code that goes on fades at that side.
+  const code300 = body.locator(".md-code pre").first();
+  await code300.scrollIntoViewIfNeeded();
+  await dialog.evaluate((dialog) =>
+    Promise.all(dialog.getAnimations().map(({ finished }) => finished)),
+  );
+  // A line of full blocks: as bright at a side as in the middle, or not.
+  const dims = async (side) => {
+    const { x, y, width } = await code300.boundingBox();
+    const at = (from) => colour(from, y + 18);
+    const [middle] = await at(x + width / 2);
+    const [end] = await at(side === "right" ? x + width - 2 : x + 2);
+    const [fill] = await colour(x + 2, y + 4);
+    return Math.abs(end - fill) < Math.abs(middle - fill) / 4;
+  };
+  assert.equal(await dims("right"), true, "code that goes on has no fade");
+  await code300.evaluate((node) => (node.scrollLeft = 200));
+  await code300.locator("xpath=self::*[@data-before]").waitFor();
+  assert.equal(await dims("left"), true, "code that began has no fade");
+  await close();
+
+  // A line break in a cell is a line. Every other tag is text.
+  await print(
+    ran([
+      "| Step | Work |",
+      "| --- | --- |",
+      "| 1 | Read the form<br>Write the page<br/>Send it<br />Then <b>rest</b> |",
+    ]),
+    "Then",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await table.waitFor();
+  assert.equal(
+    await table.locator("td").nth(1).innerText(),
+    "Read the form\nWrite the page\nSend it\nThen <b>rest</b>",
+  );
+  await close();
+  await page.setViewportSize({ width: 640, height: 480 });
+  // A small table is as wide as its words, and it has nothing to fade.
+  await print(
+    ran(["| Step | Risk |", "| --- | --- |", "| 1 | tiny |"]),
+    "tiny",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await table.waitFor();
+  assert.ok((await table.boundingBox()).width < 200);
+  assert.deepEqual(await faded(), { left: false, right: false });
+  await close();
+
+  // A person far down a table still reads the names of its columns, and far
+  // to the right the names of its rows.
+  const rows = (cells) =>
+    Array.from({ length: 30 }, (_, at) => `| row-${at} | ${cells(at)} |`);
+  const shows = async (lines, end) => {
+    await print(ran([...lines, "", end]), end);
+    await page.keyboard.press("Control+Shift+R");
+    await table.waitFor();
+    // Two frames, for the table to take its size.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+  };
+  const seen = (text) =>
+    table.getByText(text, { exact: true }).evaluate((cell) => {
+      const { left, right, top, bottom } = cell.getBoundingClientRect();
+      return [
+        [left + 4, top + 4],
+        [right - 4, bottom - 4],
+      ].every(([x, y]) => document.elementFromPoint(x, y) === cell);
+    });
+  // One that fits goes with the document and has no scroll of its own.
+  await shows(
+    ["| Name | Work |", "| --- | --- |", ...rows((at) => `Reads page ${at}`)],
+    "After the pages.",
+  );
+  const page29 = table.getByText("Reads page 29", { exact: true });
+  await page29.scrollIntoViewIfNeeded();
+  assert.ok(await seen("Work"), "the names of the columns are out of view");
+  assert.deepEqual(
+    await table.evaluate((table) => [table.scrollTop, table.tabIndex]),
+    [0, -1],
+  );
+  assert.ok(await body.evaluate((body) => body.scrollTop > 100));
+  await close();
+  // A wide one goes to the side in a box of its own, and up and down with the
+  // document. Its short cells do not fold.
+  const names =
+    "Region,Median,Slowest,Requests,Errors,Memory,Runbook,Person,Last".split(
+      ",",
+    );
+  await shows(
+    [
+      `| Name | ${names.join(" | ")} |`,
+      `| ---${" | ---".repeat(names.length)} |`,
+      ...rows(
+        (at) =>
+          `ap-southeast-1 | ${at} ms | 210 ms | ${1200 + at} | 0.02% | 104 MB of 2 GB | docs/run-${at}.md | person-${at} | after ${at} days`,
+      ),
+    ],
+    "After the regions.",
+  );
+  // Page Down passes no row, and the names of the columns stay at the top.
+  const past = new Set();
+  for (let top = -1; top !== (await body.evaluate((body) => body.scrollTop));) {
+    top = await body.evaluate((body) => body.scrollTop);
+
+    for (const row of await body.evaluate((body) => {
+      const view = body.getBoundingClientRect();
+      const names = body
+        .querySelector(".md-names, thead")
+        .getBoundingClientRect();
+      return [...body.querySelectorAll("tbody tr")]
+        .filter((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return top >= names.bottom - 2 && bottom <= view.bottom + 1;
+        })
+        .map((row) => row.cells[0].textContent);
+    }))
+      past.add(row);
+    if (top > 200) {
+      const { y } = await body.locator(".md-names").boundingBox();
+      const edge = (await body.boundingBox()).y;
+      assert.ok(Math.abs(y - edge) <= 1, `the names are at ${y - edge} px`);
+    }
+    await page.keyboard.press("PageDown");
+    await page.waitForTimeout(250);
+  }
+  assert.equal(past.size, 30, `Page Down shows ${past.size} of 30 rows`);
+  await body.evaluate((body) => (body.scrollTop = 200));
+  await table.hover();
+  await page.mouse.wheel(4000, 0);
+  await page.waitForFunction(() => {
+    const { scrollLeft, clientWidth, scrollWidth } =
+      document.querySelector(".md-table");
+    return scrollLeft && scrollLeft + clientWidth >= scrollWidth - 1;
+  });
+  await body.evaluate((body) => (body.scrollTop = body.scrollHeight));
+  for (const text of ["row-29", "after 29 days"])
+    assert.ok(await seen(text), text + " is out of view");
+  // Each name is over its column, also with the table at its far side.
+  assert.deepEqual(
+    await body.evaluate((body) => {
+      const lefts = (part) =>
+        [...body.querySelectorAll(part + " th")].map((cell) =>
+          Math.round(cell.getBoundingClientRect().left),
+        );
+      const [names, own] = [".md-names", ".md-table"].map(lefts);
+      return names.length === 10 && names.map((left, at) => left - own[at]);
+    }),
+    Array(10).fill(0),
+  );
+  // The scroll bar at the end of the view moves the table.
+  await body.locator(".md-table-bar").evaluate((bar) => (bar.scrollLeft = 120));
+  await page.waitForFunction(
+    () => document.querySelector(".md-table").scrollLeft === 120,
+  );
+  const height = (text) =>
+    table
+      .getByText(text, { exact: true })
+      .evaluate((cell) => cell.offsetHeight);
+  assert.ok((await height("row-29")) < 40, "a short cell folds");
+  await close();
+  // With the end of the table at the top, the names cover none of what is
+  // after it.
+  await shows(
+    [
+      `| Name | ${names.join(" | ")} |`,
+      `| ---${" | ---".repeat(names.length)} |`,
+      ...rows(() => names.map((name) => `${name} of the export`).join(" | ")),
+      "",
+      "## The next part",
+      ...Array(40).fill("\nIt has text of its own."),
+    ],
+    "After the next part.",
+  );
+  const part = body.getByRole("heading", { name: "The next part" });
+  await part.evaluate((heading) => heading.scrollIntoView());
+  await page.waitForTimeout(250);
+  const { x, y, height: high } = await part.boundingBox();
+  const picture = () =>
+    page.screenshot({ clip: { x, y, width: 200, height: high } });
+  const covered = await picture();
+  await body
+    .locator(".md-names")
+    .evaluate((names) => (names.style.visibility = "hidden"));
+  assert.ok(covered.equals(await picture()), "the names cover the heading");
+  await close();
+  await page.setViewportSize(narrow);
+  // A new size takes away a selection, so the terminal must have it first.
+  await page.waitForFunction(
+    (count) => document.querySelectorAll(".xterm-rows > div").length === count,
+    fitted,
+  );
+
   // Drags from the first visible character of one text to the end of
   // another, and opens the selection.
   const drag = async (from, to) => {
@@ -618,9 +1044,20 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await page.keyboard.press("Control+Comma");
   await dialog.locator("h2 small").filter({ hasText: "Screen" }).waitFor();
+  // Until then a line says that Canopy looks for the reply, and the answer
+  // takes its place: the text under it stays where it is.
+  await body.getByText("Looking for the last reply…").waitFor();
+  const reading = body.getByText("Run cargo test", { exact: false }).first();
+  const { y: before } = await reading.boundingBox();
   await page.waitForTimeout(1600);
+  assert.equal((await reading.boundingBox()).y, before);
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   assert.equal(await page.getByRole("dialog").count(), 1);
+  // It says that the reply is there, one press away.
+  await body.getByText("The last reply is ready now.").waitFor();
+  await body.getByRole("button", { name: "Show last reply" }).click();
+  await body.getByRole("heading", { name: "Retry plan" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Last reply");
   await close();
   // A reply that comes after Preview closed does not open it again.
   await replies([{ agent: "claude", text: reply }], 400);
@@ -644,6 +1081,17 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("step 6 of", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  // Preview says so, and the reply is one press away, by key too. The
+  // document then has the keyboard.
+  await body.getByText("The last reply is further up.").waitFor();
+  const last = body.getByRole("button", { name: "Show last reply" });
+  await page.keyboard.press("Tab");
+  assert.ok(await last.evaluate((node) => node === document.activeElement));
+  await page.keyboard.press("Enter");
+  await body.getByRole("heading", { name: "Retry plan" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Last reply");
+  assert.equal(await last.count(), 0);
+  assert.ok(await body.evaluate((node) => node === document.activeElement));
   await close();
   // The same reply again, under a line that the screen did not have, so
   // that the wait is for this screen and not for the one before it.
@@ -653,11 +1101,33 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("Then tell me", { exact: false }).first().waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
+  // It says so, and offers no reply that it is not sure of.
+  await body
+    .getByText("This is the whole screen, not only the last reply.")
+    .waitFor();
+  assert.equal(await last.count(), 0);
   await close();
+  // With nothing on the screen, it says what a person can preview.
+  await page.evaluate(() => {
+    window.canopyFixture.reset("");
+    window.canopyFixture.advance(25);
+  });
+  await page.waitForFunction(
+    () => !document.querySelector(".xterm-rows").textContent.trim(),
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body
+    .getByText(
+      "Nothing to preview. Select text in the terminal, or Ctrl+click the path of a file. Preview opens Markdown, Mermaid and image files.",
+    )
+    .waitFor();
+  await close();
+  await print(drawn.replace("Sautéed for 1s", "Brewed for 3s"), "Brewed");
   // An app that cannot say what agents wrote still shows the screen.
   await page.evaluate(() => window.canopyDesk.replies(undefined));
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("Then tell me", { exact: false }).first().waitFor();
+  await body.getByText("Could not read the last reply.").waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   await close();
   await replies([{ agent: "claude", text: reply }]);
@@ -673,6 +1143,100 @@ export async function preview(page, origin) {
   await page.keyboard.press("Control+Shift+R");
   await dialog.locator("h2 small").filter({ hasText: "Selection" }).waitFor();
   await close();
+  // The words of a column stand under its name, as in the terminal.
+  await print(
+    ran([
+      "CONTAINER ID   IMAGE         NAMES",
+      "4c1a09f3b2d1   postgres:16   db",
+      "9ee71c2aa010   redis:7       cache",
+    ]),
+    "redis",
+  );
+  await page.keyboard.press("Control+Shift+R");
+  await body.getByText("redis", { exact: false }).waitFor();
+  const starts = await body.evaluate((node) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const found = [];
+    while (walker.nextNode())
+      for (const { index } of walker.currentNode.data.matchAll(
+        /NAMES|db|cache/g,
+      )) {
+        range.setStart(walker.currentNode, index);
+        range.setEnd(walker.currentNode, index + 1);
+        found.push(Math.round(range.getBoundingClientRect().x));
+      }
+    return found;
+  });
+  assert.equal(starts.length, 3);
+  assert.equal(new Set(starts).size, 1, `the column starts at ${starts}`);
+  await close();
+  // Columns that need more room than text get it, up to that of the window.
+  {
+    const windowBefore = page.viewportSize();
+    const screenRows = page.locator(".xterm-rows > div");
+    const rowsBefore = await screenRows.count();
+    await page.setViewportSize({ width: 1120, height: 720 });
+    while (
+      windowBefore.height !== 720 &&
+      (await screenRows.count()) === rowsBefore
+    )
+      await page.waitForTimeout(20);
+    const inColumns = (...words) =>
+      words
+        .map((word) => word.padEnd(34))
+        .join("")
+        .trimEnd();
+    await print(
+      ran([
+        inColumns("CONTAINER", "IMAGE", "PORTS", "NAMES"),
+        inColumns(
+          "71fe02bb9c46",
+          "postgres:16",
+          "0.0.0.0:5432->5432/tcp",
+          "db",
+        ),
+        inColumns("c07d5e18f3aa", "redis:7", "0.0.0.0:6379->6379/tcp", "cache"),
+      ]),
+      "c07d5e18f3aa",
+    );
+    await page.keyboard.press("Control+Shift+R");
+    await body.getByText("c07d5e18f3aa", { exact: false }).waitFor();
+    const [seen, needed] = await body
+      .locator("pre")
+      .evaluate((node) => [node.clientWidth, node.scrollWidth]);
+    assert.ok(needed > 670, `${needed} px of columns`);
+    assert.equal(seen, needed);
+    await close();
+    // So does a table that a program drew with lines. It can be copied.
+    const rule = (left, between, right) =>
+      left + Array(4).fill("─".repeat(28)).join(between) + right;
+    const row = (...cells) =>
+      `│${cells.map((cell) => ` ${cell}`.padEnd(28)).join("│")}│`;
+    const table = [
+      rule("┌", "┬", "┐"),
+      row("CONTAINER", "IMAGE", "PORTS", "NAMES"),
+      rule("├", "┼", "┤"),
+      row("5be1f0a7d233", "nginx:1.27", "0.0.0.0:80->80/tcp", "proxy"),
+      rule("└", "┴", "┘"),
+    ];
+    await print(ran(table), "5be1f0a7d233");
+    await page.keyboard.press("Control+Shift+R");
+    const drawn = body.locator("pre", { hasText: "5be1f0a7d233" });
+    await drawn.waitFor();
+    assert.deepEqual(
+      await drawn.evaluate((node) => [
+        node.scrollWidth - node.clientWidth,
+        node.tabIndex,
+      ]),
+      [0, 0],
+    );
+    await body.getByRole("button", { name: "Copy", exact: true }).click();
+    await body.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(await clipboard(), table.join("\n"));
+    await close();
+    await page.setViewportSize(windowBefore);
+  }
   // A diagram alone is copied with the fence that other apps need. In
   // the narrowest window each button shows whole, clear of the others and of
   // a long name, also while it says what it copied.
@@ -717,13 +1281,14 @@ export async function preview(page, origin) {
   await page.setViewportSize(size);
   // The menu works from the keyboard. Escape closes the menu and leaves the
   // document open, and a second press on the arrow closes the menu too.
-  const arrow = dialog.getByRole("button", { name: "Copy for another app" });
+  const arrow = dialog.getByRole("button", { name: "More ways to copy" });
   const menu = dialog.getByRole("menu");
   await arrow.press("Enter");
   await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
   assert.equal(
     await page.evaluate(() => document.activeElement.textContent),
-    "Copy for Notion",
+    "Copy for Slack",
   );
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "detached" });

@@ -1,4 +1,5 @@
 import type { Client, SessionManager } from "../../src/client";
+import type { BellV1 } from "../../src/catalog";
 import type { ActionV1, WindowStateV1 } from "../../src/layout";
 import { leaves, split, type Tree } from "../../src/splits";
 import type { TitleV1 } from "../../src/titles";
@@ -19,7 +20,7 @@ type Shell = Fixture & {
   ended: boolean;
   working: boolean;
   done: boolean;
-  bell: boolean;
+  bell: BellV1 | false;
 };
 
 function without(tree: Tree, id: number): Tree | undefined {
@@ -90,18 +91,24 @@ export function createDesk(shell: () => Fixture) {
   let checks = 0;
   const installs: string[] = [];
   let dropped: ((drop: DropV1) => void) | undefined;
-  let quitAsked: (() => void) | undefined;
+  let menuChosen: ((item: string) => void) | undefined;
   let quits = 0;
   // The shells that wait at a prompt. Each other shell runs a program.
+  const asking = new Set<number>();
   const idle = new Set<number>();
-  let moveFails = false;
+  let moveFails: boolean | "after" = false;
   let gate: Promise<void> | undefined;
   let ungate = () => {};
   let waits = 0;
   // The steps that wait, by name, each with what lets it go on.
   const slow = new Map<
     string,
-    { wait: Promise<void>; go: () => void; refuse: () => void; met?: true }
+    {
+      wait: Promise<void>;
+      go: () => void;
+      refuse: (reason: unknown) => void;
+      met?: true;
+    }
   >();
   const pass = (step: string) => {
     const held = slow.get(step);
@@ -230,7 +237,7 @@ export function createDesk(shell: () => Fixture) {
         ended,
         ...(working && { working }),
         ...(done && { done }),
-        ...(bell && { bell }),
+        ...(asking.has(id) ? { bell: "asks" } : bell && { bell }),
       })),
   });
   const manager: SessionManager = {
@@ -240,8 +247,14 @@ export function createDesk(shell: () => Fixture) {
     select: async (id) => manager.apply!({ kind: "select", id }),
     // Quit goes to the app, so it works with no shell left.
     client: (id) => async (request) => {
-      if (request.kind === "quit") quits++;
-      if (request.kind === "read") await pass("read");
+      if (request.kind === "quit") {
+        await pass("end");
+        quits++;
+      }
+      if (request.kind === "read") {
+        await pass("read");
+        await pass("read " + id);
+      }
       const shell = shells.get(id);
       return shell ? shell.client(request) : { kind: "ok" };
     },
@@ -249,6 +262,10 @@ export function createDesk(shell: () => Fixture) {
     async busy(ids) {
       await pass("busy");
       return ids.some((id) => shells.has(id) && !idle.has(id));
+    },
+    async quitAsks() {
+      await pass("quit");
+      return [...shells].some(([id, { ended }]) => !ended && !idle.has(id));
     },
     open: async (url) => void opened.push(url),
     usage: async () => usage(),
@@ -265,8 +282,11 @@ export function createDesk(shell: () => Fixture) {
     drops(handler) {
       dropped = handler;
     },
-    quits(handler) {
-      quitAsked = handler;
+    menu(handler) {
+      menuChosen = handler;
+      // An item that was chosen with no window open.
+      const waiting = new URLSearchParams(location.search).get("menu");
+      if (waiting) handler(waiting);
     },
     async connectClaude(connect) {
       if (report.claude !== (connect ? "available" : "connected"))
@@ -299,7 +319,9 @@ export function createDesk(shell: () => Fixture) {
       if (held.has(path))
         await new Promise<void>((resolve) => held.set(path, resolve));
       const data = files.get(path);
-      if (!data) throw Error("not found");
+      // As in files.rs: the reason names the whole path.
+      if (!data)
+        throw (path[0] === "/" ? "" : "/code/app/") + path + " not found";
       return data.slice().buffer;
     },
     async pastedImage(id, number) {
@@ -319,6 +341,7 @@ export function createDesk(shell: () => Fixture) {
       return state();
     },
     async rename(id, name) {
+      await pass("rename");
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
       const clean = [...name.replace(/\p{Cc}/gu, "").trim()]
@@ -417,10 +440,11 @@ export function createDesk(shell: () => Fixture) {
           const here = action.window === 1;
           if (!here && action.window !== 0)
             throw Error("unsupported fixture move");
-          if (!here && moveFails) throw Error("window unavailable");
+          if (!here && moveFails === true) throw Error("cannot move");
           leave(action.id);
           if (!here) {
             away.push(action.id);
+            if (moveFails) throw Error("window unavailable");
             break;
           }
           if (action.target === null) groups.push(action.id);
@@ -514,8 +538,9 @@ export function createDesk(shell: () => Fixture) {
     opened: () => [...opened],
     moves: () => [...moves],
     away: () => [...away],
-    /** The next moves fail, as when a window cannot open. */
-    failMoves(fail: boolean) {
+    /** The next moves to a new window fail. With "after", the pane went and
+     * its window did not open, as in main.rs. */
+    failMoves(fail: boolean | "after") {
       moveFails = fail;
     },
     /** Give the fixture a file. The content is text, or base64 with a flag. */
@@ -543,23 +568,23 @@ export function createDesk(shell: () => Fixture) {
     },
     /** True while a close waits. */
     closeWaits: () => waits > 0,
-    /** Every "remember", "reopen", "read", "busy", "reorder" or action of
-     * this kind waits until letGo. */
+    /** Every "remember", "reopen", "read", "read 1" (of one pane), "busy",
+     * "reorder" or action of this kind waits until letGo. */
     holdStep(step: string) {
       let go = () => {};
-      let refuse = () => {};
+      let refuse = (_: unknown) => {};
       const wait = new Promise<void>((resolve, reject) => {
         go = resolve;
-        refuse = () => reject(Error("refused"));
+        refuse = reject;
       });
       slow.set(step, { wait, go, refuse });
     },
     /** True when a step of this kind waits. */
     waits: (step: string) => !!slow.get(step)?.met,
-    /** The steps that wait go on, or fail. */
-    letGo(step: string, fail = false) {
+    /** The steps that wait go on, or fail, with the reason of the runtime. */
+    letGo(step: string, fail: boolean | string = false) {
       const held = slow.get(step);
-      if (fail) held?.refuse();
+      if (fail) held?.refuse(fail === true ? Error("refused") : fail);
       else held?.go();
       slow.delete(step);
     },
@@ -615,17 +640,24 @@ export function createDesk(shell: () => Fixture) {
       shells.get(id)!.done = true;
     },
     /** A program in a pane that is not in view needs attention. */
-    bell(id: number) {
-      shells.get(id)!.bell = true;
+    bell(id: number, why: BellV1 = "rang") {
+      shells.get(id)!.bell = why;
+    },
+    /** An agent asks a question. It waits also after a person looked at it,
+     * until it has the answer. */
+    asks(id: number, yes = true) {
+      if (yes) asking.add(id);
+      else asking.delete(id);
     },
     /** The shell waits at its prompt, or runs a program again. */
     idle(id: number, yes = true) {
       if (yes) idle.add(id);
       else idle.delete(id);
     },
-    /** The person chooses Quit in the menu bar, or presses its key. */
-    askQuit() {
-      quitAsked?.();
+    /** The person chooses an item in the menu bar: "quit" or the name of
+     * a command. */
+    menu(item: string) {
+      menuChosen?.(item);
     },
     /** The times that the page told the app to quit. */
     quits: () => quits,

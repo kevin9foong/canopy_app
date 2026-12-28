@@ -47,7 +47,7 @@ test("a document reads no more images than the limits allow", async () => {
     load(href),
   );
   // The fifth image is past the count.
-  expect(all[4]).toBeUndefined();
+  await expect(all[4]).rejects.toThrow("shows the first 4 images");
   const done = await Promise.allSettled(all.slice(0, 4));
   // Three images hold 30 bytes, which is past 25: the fourth is not read.
   expect(done.map((result) => result.status)).toEqual([

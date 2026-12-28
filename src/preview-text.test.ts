@@ -1,8 +1,12 @@
 import { expect, test } from "vitest";
 import {
+  diagramName,
   fenceDiagrams,
+  headingNames,
+  replyAbove,
   replyOnScreen,
   isDiagram,
+  keepLines,
   outputEnd,
   outputLimit,
   screenText,
@@ -317,6 +321,231 @@ test("a reply that only ends like the one on the screen is not taken", () => {
   expect(replyOnScreen([first, short], screen(ask))).toBe(short);
 });
 
+// How agents draw what they do not draw letter for letter: a table with its
+// cells folded side by side or under the names of the columns, and a link as
+// its words or as its address.
+const told =
+  "I moved the export to pages, and the worker now retries a page three times.";
+const folds = {
+  "a table with folded cells": [
+    `${told}\n\n| Part | What it does | Risk |\n| --- | --- | --- |\n| api | Reads the answers of a form in pages of 500 | The queue can hold one page two times |\n| replyOnScreen | Compares the end of the reply with the screen | A folded cell mixes the words |`,
+    `  ┌──────────┬──────────────────────┬────────────────────┐
+  │ Part     │ What it does         │ Risk               │
+  ├──────────┼──────────────────────┼────────────────────┤
+  │ api      │ Reads the answers of │ The queue can hold │
+  │          │ a form in pages of   │ one page two times │
+  │          │ 500                  │                    │
+  ├──────────┼──────────────────────┼────────────────────┤
+  │ replyOnS │ Compares the end of  │ A folded cell      │
+  │ creen    │ the reply with the   │ mixes the words    │
+  │          │ screen               │                    │
+  └──────────┴──────────────────────┴────────────────────┘`,
+  ],
+  "a table as a list": [
+    `${told}\n\n| Part | Risk |\n| --- | --- |\n| api | The queue can hold one page two times |\n| mail | The owner gets one message for each form |`,
+    `  Part: api
+  Risk: The queue can hold one page two times
+  ────────────────────
+  Part: mail
+  Risk: The owner gets one message for each form`,
+  ],
+  "links as their words": [
+    `${told}\n\n- [the plan](docs/export/plan.md)\n- [the diagram](docs/export/architecture.mmd)\n- [the risks](docs/export/risks.md)`,
+    "  - the plan\n  - the diagram\n  - the risks",
+  ],
+  "links as their addresses": [
+    `${told}\n\n- [how a page goes through](docs/export/plan.md)\n- [what can go wrong](docs/export/risks.md)`,
+    "  - docs/export/plan.md\n  - docs/export/risks.md",
+  ],
+};
+
+for (const [what, [text, end]] of Object.entries(folds))
+  test(`a reply that ends in ${what} is found`, () => {
+    const reply = { text };
+    // The reply of another agent, on the same work and in the same form.
+    const other = {
+      text: `${told}\n\n| Part | What it does | Risk |\n| --- | --- | --- |\n| mail | Tells the owner of a form what failed | A copy can stay longer than a week |\n\nRead [the log](docs/export/log.md) for the pages that the worker dropped.`,
+    };
+    const drew = `❯ go\n\n⏺ ${told}\n\n${end}\n\n✻ Worked for 12s\n\n❯ `;
+    const next = "commit it\n\n⏺ Bash(git commit)\n  ⎿  Running…\n\n❯ ";
+    expect(replyOnScreen([other, reply], drew)).toBe(reply);
+    expect(replyOnScreen([other], drew)).toBeUndefined();
+    expect(replyOnScreen([reply], drew + next)).toBeUndefined();
+    expect(replyAbove([other, reply], drew + next)).toBe(reply);
+    expect(replyAbove([other], drew + next)).toBeUndefined();
+  });
+
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
+});
+
+test("a link finds a heading by the name that GitHub gives it", () => {
+  expect(
+    headingNames([
+      "Risks & costs",
+      "1. What `run()` does?",
+      "Größe",
+      "snake_case-name",
+      "Limits",
+      "Limits",
+      "Limits",
+    ]),
+  ).toEqual([
+    "risks--costs",
+    "1-what-run-does",
+    "größe",
+    "snake_case-name",
+    "limits",
+    "limits-1",
+    "limits-2",
+  ]);
+});
+
+test("the last reply is found above what came after it, or not at all", () => {
+  const first = {
+    text: "## Plan\n\nThe worker retries a page three times, then it stops.",
+  };
+  const second = {
+    text: "The mail now tells the owner of the form what failed, and when.",
+  };
+  const drew = ({ text }: { text: string }) =>
+    `⏺ ${text.replace(/[#*]/g, "")}\n\n`;
+  const after = "❯ now do it\n\n⏺ Bash(npm test)\n  ⎿  Running…\n\n❯ ";
+  expect(replyAbove([first], drew(first) + after)).toBe(first);
+  // The lower one is the last one, whichever session wrote later.
+  const both = drew(first) + drew(second) + after;
+  expect(replyAbove([first, second], both)).toBe(second);
+  expect(replyAbove([second, first], both)).toBe(second);
+  // One that the screen shows in part, or in other words, is not certain.
+  expect(replyAbove([first], drew(first).slice(30) + after)).toBeUndefined();
+  expect(replyAbove([second], drew(first) + after)).toBeUndefined();
+  // Another reply can end in the same words.
+  const ends = "Run cargo test in the workspace when you are ready to go.";
+  const [one, two] = ["reader", "writer"].map((part) => ({
+    text: `The ${part} of the export now keeps ${part}s apart, each with a ${part} lock of its own and a limit for the ${part}.\n\n${ends}`,
+  }));
+  expect(replyAbove([two], drew(one) + after)).toBeUndefined();
+  expect(replyAbove([two, one], drew(one) + after)).toBe(one);
+  // A few words came last. They say too little to tell whose they are.
+  const short = { text: "Done." };
+  expect(
+    replyAbove([short, first], drew(first) + "⏺ Done.\n\n" + after),
+  ).toBeUndefined();
+  // The same words in the output of a tool are no reply.
+  expect(
+    replyAbove([short, first], drew(first) + after + "\n  step 1 is done"),
+  ).toBe(first);
+});
+
+test("a line of a program stays a line, and folded prose stays one", () => {
+  const kept = (text: string, cols = 120) =>
+    keepLines(text, cols)
+      .split("\n")
+      .flatMap((line, at) => (line.endsWith("  ") ? [at] : []));
+  expect(
+    kept(
+      "PASS tests/export.test.ts\n  reads in pages (12 ms)\n  writes each page (9 ms)\nPASS tests/mail.test.ts",
+    ),
+  ).toEqual([0, 1, 2]);
+  // One name before each colon, also when a line is longer than the others.
+  expect(
+    kept(
+      "commit 4c1a09f\nAuthor: Ann of the export team <ann@example.com>\nDate:   Mon Dec 28 09:12:44 2026 +0800",
+    ),
+  ).toEqual([0, 1]);
+  // A log has a line for each entry, however long it is.
+  const log = [
+    "4c1a09f fix(export): read each page three times before the export stops at that page",
+    "b20dd3e feat(export): write each page as it arrives, and keep 500 rows of it in memory",
+    "9ee71c2 docs(export): say how the owner of a form hears that the export is complete",
+  ];
+  expect(kept(log.join("\n"))).toEqual([0, 1]);
+  expect(kept(log.map((line) => "2026-12-28 " + line).join("\n"))).toEqual([
+    0, 1,
+  ]);
+  expect(kept(log.map((line) => "[09:12:44] " + line).join("\n"))).toEqual([
+    0, 1,
+  ]);
+  // Prose that was folded at 72 columns, at the edge of the terminal, and as
+  // an item of a list.
+  const prose =
+    "The export reads a form in pages and writes each page as it arrives. It\nkeeps 500 rows in memory, so a form with many responses needs no more of\nit than a small one. A page that fails is read three times.";
+  expect(kept(prose)).toEqual([]);
+  // The words of a line can look like the name of a commit.
+  expect(
+    kept(
+      "The team was slow to fold each of the lines, and the look of it had\nfaded long before the day on which the first of the new pages went out.",
+    ),
+  ).toEqual([]);
+  expect(kept("- " + prose.replaceAll("\n", "\n  "))).toEqual([]);
+  expect(
+    kept("It reads a form in pages and\nwrites each of them.", 38),
+  ).toEqual([]);
+  // One line of it that ended early.
+  expect(kept(prose + "\nSee:\n" + prose)).toEqual([3]);
+  // Two lines longer than the terminal, which has them on several rows.
+  const long = "word ".repeat(40).trim();
+  expect(kept(`${long}\n${long}`)).toEqual([0]);
+  // Code, headings, items and drawings keep their lines without this.
+  for (const text of [
+    "```sh\nnpm ci\nnpm test\n```",
+    "    npm ci\n    npm test",
+    "# One\ntwo",
+    "- one\n- two",
+    "| a | b |\n| - | - |\n| 1 | 2 |",
+    "│ a │\n│ b │",
+  ])
+    expect(kept(text), text).toEqual([]);
+});
+
+test("a diagram has the name that a person calls it", () => {
+  const names = {
+    "flowchart LR\n  A --> B": "Flowchart",
+    "graph TD;\n  A --> B": "Flowchart",
+    "classDiagram-v2\n  class A": "Class diagram",
+    "stateDiagram-v2\n  [*] --> A": "State diagram",
+    "xychart-beta\n  bar [1, 2]": "Chart",
+    "C4Container\n  Person(a, A)": "C4 diagram",
+    "gitGraph:\n  commit": "Git graph",
+    "---\ntitle: Plan\n---\ngantt\n  section A": "Gantt chart",
+    '%%{init: {"theme": "dark"}}%%\n%% a note\npie\n  "A": 1': "Pie chart",
+    "flowchrt LR\n  A --> B": "Diagram",
+    "constructor\n  A": "Diagram",
+    "": "Diagram",
+  };
+  for (const [source, name] of Object.entries(names))
+    expect(diagramName(source), source).toBe(name);
+});
+
+test("columns that a program printed keep their spaces", () => {
+  const code = (text: string) => "```text columns\n" + text + "\n```";
+  const shown = (text: string) => keepLines(text, 120);
+  for (const text of [
+    "total 848\n-rw-r--r--@  1 ann  staff    1204 Dec 28 09:12 plan.md\n-rw-r--r--@ 12 ann  staff  119040 Dec 28 09:14 pages.csv",
+    // The longest number has one space before it.
+    "total 48\n-rw-r--r-- 1 ann staff  3840 Dec 28 00:21 plan.md\n-rw-r--r-- 1 ann staff 38019 Dec 28 00:21 pages.csv\n-rw-r--r-- 1 ann staff   392 Dec 28 00:21 both.py",
+    "CONTAINER ID   IMAGE         STATUS       NAMES\n4c1a09f3b2d1   postgres:16   Up 2 hours   db",
+    "Test Files  2 passed (2)\n     Tests  58 passed (58)\n  Duration  484ms",
+    // One of the lines starts as an item of a list does.
+    "* main         d089552 ci: check each change once\n  agents-md    a203ad9 docs: add a guide\n  check-fast   df69279 feat: add a fast check",
+  ])
+    expect(shown(text)).toBe(code(text));
+  // A heading over them stays a heading, and an item keeps its block.
+  const rows = "NAME   AGE\ndb     2h\ncache  9h";
+  expect(shown("# Pods\n" + rows)).toBe("# Pods\n" + code(rows));
+  expect(shown("- Pods:\n\n  " + rows.replaceAll("\n", "\n  "))).toBe(
+    "- Pods:\n\n  " + code(rows).replaceAll("\n", "\n  "),
+  );
+  // Markdown with wide spaces stays a document.
+  for (const text of [
+    "| Name   | Owner    |\n| ------ | -------- |\n| api    | Platform |\n| worker | Growth   |",
+    "Name   | Owner\n------ | --------\napi    | Platform\nworker | Growth",
+    "- **Speed**    fast\n- **Cost**     low\n- **Risk**     none",
+    "1. Read   it\n2. Test   it\n3. Ship   it",
+    "> Speed   fast\n> Cost    low\n> Risk    none",
+    "[a]:   https://a.test\n[bc]:  https://b.test\n[def]: https://c.test",
+    "The export  reads a form in pages.  It keeps 500\nrows  in memory, and it  needs no more.",
+    "It reads in pages.  Then\nit writes a page.  Then\nit sends a mail.  Then",
+  ])
+    expect(shown(text), text).not.toContain("```");
 });

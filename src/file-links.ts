@@ -15,6 +15,12 @@ const kinds: Record<string, FileKind> = {
   bmp: "image",
   avif: "image",
 };
+// Files that agents often name and Preview does not open.
+const others =
+  "ts tsx mts cts js jsx mjs cjs json jsonc yaml yml toml ini lock txt log csv " +
+  "tsv xml html htm css scss less rs go py rb php java kt swift c h cc cpp hpp " +
+  "cs sh bash zsh fish ps1 bat sql graphql proto vue svelte tf ipynb pdf docx " +
+  "xlsx pptx zip";
 const types: Record<string, string> = {
   jpg: "image/jpeg",
   svg: "image/svg+xml",
@@ -27,6 +33,24 @@ const extension = (path: string) =>
 export const fileKind = (path: string): FileKind | undefined =>
   kinds[extension(path)];
 
+/** Why Preview does not show a file. */
+export const notShown = (path: string) => {
+  const type = extension(path);
+  return `Preview does not open ${type ? `.${type}` : "such"} files`;
+};
+
+/** The same for a person who pressed its path, with what they can do. A link
+ * does not show its path, so the words must. */
+export const openElsewhere = (path: string, link?: boolean) =>
+  `${notShown(path)}. Copy the path to open it in another app${link ? `: ${path}` : "."}`;
+
+/** What Preview shows, for a person who asked for something else. */
+export const shownFiles = "Markdown, Mermaid and image files";
+
+/** What is wrong with an image that does not show, and what to do. */
+export const badImage =
+  "The file is damaged or is not an image. Ask the agent to make it again.";
+
 /** The media type of an image path. */
 export const imageType = (path: string) =>
   types[extension(path)] ?? "image/" + extension(path);
@@ -37,22 +61,32 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop()!;
 // closing single quote is not here: it is also an apostrophe.
 const enclosing = "\u201c\u201d\u2018\u2500-\u259f";
 
-const pattern = new RegExp(
-  `[^\\s"'\`<>()\\[\\]{}|,;${enclosing}]+\\.(?:` +
-    Object.keys(kinds).join("|") +
-    ")(?!_*(?:[a-z0-9/-]|\\.\\w))",
-  "gi",
-);
+const pathsWith = (extensions: string[]) =>
+  new RegExp(
+    `[^\\s"'\`<>()\\[\\]{}|,;${enclosing}]+\\.(?:` +
+      extensions.join("|") +
+      ")(?!_*(?:[a-z0-9/-]|\\.\\w))",
+    "gi",
+  );
+const pattern = pathsWith(Object.keys(kinds));
+/** Finds the paths that Preview does not open. */
+export const otherFiles = pathsWith(others.split(" "));
 // Marks before a path: bold, a mention, or a word such as "file:". One
 // letter and a colon is a drive. An underscore can start a name, so it is
 // a mark only when one follows the path too.
 const marks = /^(?:[*@]|[a-z]{2,}:(?!\/\/))+/i;
 const italicMarks = /^(?:[*@_]|[a-z]{2,}:(?!\/\/))+/i;
 
+// The line of a file, as in "plan.md:12" or "plan.md:12-20".
+const lineNumber = /:\d+(?:[:-]\d+)*$/;
+
 /** Paths in a line of terminal text that Preview can show. Web addresses
  * are not paths, and neither is an extension alone, as in "*.md". */
-export function findPaths(line: string): { path: string; start: number }[] {
-  return [...line.matchAll(pattern)]
+export function findPaths(
+  line: string,
+  files = pattern,
+): { path: string; start: number }[] {
+  return [...line.matchAll(files)]
     .map(({ 0: text, index }) => {
       const italic = line[index + text.length] === "_";
       const bare = text.replace(italic ? italicMarks : marks, "");
@@ -65,6 +99,25 @@ export function findPaths(line: string): { path: string; start: number }[] {
     })
     .filter(({ path }) => !/^(?:[a-z][a-z0-9+.-]*:\/\/|\.\w+$)/i.test(path));
 }
+
+/** The path that a piece of code in a document is, if it is one path that
+ * Preview can show and nothing more. A line number can follow it. */
+export function codePath(code: string): string | undefined {
+  const [found] = findPaths(code);
+  return found &&
+    found.path === code.replace(lineNumber, "") &&
+    !/[*?]/.test(found.path)
+    ? found.path
+    : undefined;
+}
+
+/** The paths in the text of a document. An agent also writes a path with a part
+ * left out, or one that stands for many: those name no file. */
+export const textPaths = (text: string) =>
+  // A long run of characters with no space is data, and slow to look through.
+  /\S{1000}/.test(text)
+    ? []
+    : findPaths(text).filter(({ path }) => !/[*?…]|\.{3}/.test(path));
 
 const part = `[^\\s"'*(){}|\\\\^<>\`${enclosing}]`;
 const group = `\\((?:${part}|\\(${part}*\\))*\\)`;
@@ -125,9 +178,9 @@ function readLine(rows: Line) {
 }
 
 /** The paths in one line of output and the cells each covers. */
-export function pathRanges(rows: Line) {
+export function pathRanges(rows: Line, files?: RegExp) {
   const { text, cells } = readLine(rows);
-  return findPaths(text).map(({ path, start }) => ({
+  return findPaths(text, files).map(({ path, start }) => ({
     path,
     ...cells(start, path.length),
   }));
@@ -179,11 +232,29 @@ export function fileBeside(
   document: string | undefined,
   href: string,
 ): string | undefined {
+  const path = joined(document, href);
+  return path && fileKind(path) ? path : undefined;
+}
+
+/** The path of any file that a link names, from where the path of the document
+ * starts: "../src/a.ts" in "docs/plan.md" is "src/a.ts". */
+export function pathBeside(document: string | undefined, href: string) {
+  let path = joined(document, href) ?? href;
+  // A folder and the "../" after it are nothing.
+  const up = /(^|[\\/])(?!\.\.?[\\/])[^\\/]+[\\/]\.\.[\\/]/;
+  while (up.test(path)) path = path.replace(up, "$1");
+  return path;
+}
+
+function joined(
+  document: string | undefined,
+  href: string,
+): string | undefined {
   // A webview skips these characters, so " java\nscript:" has a scheme.
   href = href
     .replace(/^[\0-\x20]+|[\t\r\n]/g, "")
     .split(/[?#]/, 1)[0]
-    .replace(/:\d+(?:[:-]\d+)*$/, "");
+    .replace(lineNumber, "");
   const drive = /^[a-z]:[\\/]/i.test(href);
   if (!drive && /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
   let path: string;
@@ -197,15 +268,28 @@ export function fileBeside(
   if (/^[\\/]{2}/.test(path)) return;
   // "./a.png" is "a.png".
   path = path.replace(/^(?:\.[\\/])+/, "");
-  if (!fileKind(path)) return;
   if (drive || /^~?\//.test(path) || !document) return path;
   return document.slice(0, document.search(/[^\\/]*$/)) + path;
 }
 
+// "/C:/a.png" is the path of a file on a Windows drive.
+const local = (uri: string) =>
+  /^file:\/\/(?:localhost)?(\/.*)$/i
+    .exec(uri)?.[1]
+    .replace(/^\/(?=[a-z]:\/)/i, "");
+
 /** The file of this computer that a link in terminal text names, if Preview
  * shows that kind of file. */
 export function linkedFile(uri: string): string | undefined {
-  const path = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(uri)?.[1];
-  // "/C:/a.png" is the path of a file on a Windows drive.
-  return path && fileBeside(undefined, path.replace(/^\/(?=[a-z]:\/)/i, ""));
+  const path = local(uri);
+  return path && fileBeside(undefined, path);
+}
+
+/** The path of any file that a link names, to copy it. */
+export function linkedPath(uri: string): string {
+  try {
+    return decodeURIComponent(local(uri) ?? uri);
+  } catch {
+    return uri;
+  }
 }

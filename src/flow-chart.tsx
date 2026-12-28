@@ -1,12 +1,63 @@
 import { memo } from "react";
 import { AgentLogo, hasLogo } from "./agent-logos";
-import { phaseWord, stateWord, type Flow, type Phase, type Step } from "./flow";
+import {
+  named,
+  phaseWord,
+  stateWord,
+  unstarted,
+  type Flow,
+  type Phase,
+  type Step,
+} from "./flow";
 
-// The page places each task itself, so there is nothing to arrange.
-const WIDTH = 240;
+// The page places each task itself, so there is nothing to arrange. Four
+// tasks fit side by side in a window of 1120 pixels.
+const WIDTH = 224;
 const HEIGHT = 68;
-const ACROSS = 60;
+const ACROSS = 48;
 const DOWN = 18;
+type Place = Flow["places"][number];
+/** How far a line stays from a card that it goes around. */
+const CLEAR = 7;
+const left = (column: number) => column * (WIDTH + ACROSS);
+const top = (row: number) => row * (HEIGHT + DOWN);
+const middle = (row: number) => top(row) + HEIGHT / 2;
+
+/** The line from one task to a later one. It goes around the cards of the
+ * columns that it passes, so it never seems to join a task between them. */
+function route(places: Place[], a: Place, b: Place) {
+  let x = left(a.column) + WIDTH;
+  let y = middle(a.row);
+  let path = `M${x} ${y}`;
+  const curve = (toX: number, toY: number) => {
+    const bend = ACROSS / 2;
+    path += `C${x + bend} ${y} ${toX - bend} ${toY} ${toX} ${toY}`;
+    [x, y] = [toX, toY];
+  };
+  const end = middle(b.row);
+  for (let column = a.column + 1; column < b.column; column++) {
+    const cards = places.filter((p) => p.column === column);
+    const free = (at: number) =>
+      cards.every((p) => Math.abs(middle(p.row) - at) >= HEIGHT / 2 + CLEAR);
+    const far = (at: number) => Math.abs(at - y) + Math.abs(at - end);
+    // Straight on where there is room, or else above or below a card.
+    const [best] = [
+      end,
+      y,
+      ...cards.flatMap((p) => [
+        top(p.row) - CLEAR,
+        top(p.row) + HEIGHT + CLEAR,
+      ]),
+    ]
+      .filter(free)
+      .sort((one, other) => far(one) - far(other));
+    curve(left(column), best);
+    x += WIDTH;
+    path += `H${x}`;
+  }
+  curve(left(b.column), end);
+  return path;
+}
 
 /** A filled circle asks a person to look. The others only inform. */
 export function PhaseIcon({
@@ -72,46 +123,94 @@ export function AgentMark({ provider }: { provider: string }) {
   );
 }
 
+const PlusIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 4v8M4 8h8" />
+  </svg>
+);
+
+/** One line that becomes two. */
+const BranchIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M2.5 8H5c3 0 2-4 5-4h3M5 8c3 0 2 4 5 4h3" />
+  </svg>
+);
+
 function StepCard({
   step,
+  name,
+  folder,
+  next,
+  ahead,
+  follows,
   selected,
   select,
   add,
 }: {
   step: Step;
+  name: string;
+  folder?: string;
+  /** The names of the tasks right after it. */
+  next: string[];
+  /** The number of the chain before this one, when the page shows it. */
+  ahead: number;
+  /** What the narrow layout says above the card. */
+  follows: string;
   selected: boolean;
   select: (id: number) => void;
   add: (after: number) => void;
 }) {
   const { card, phase, line, fresh, stopped } = step;
-  const { title, provider } = card.draft;
+  const { title, provider, cwd } = card.draft;
+  // A card has no room for the name of another chain.
+  const short = ahead && step.ahead ? `After chain ${ahead}` : line;
   return (
     <>
       <button
         className="step-card"
         aria-label={`${title}, ${stateWord(step).toLowerCase()}`}
-        aria-description={line}
+        aria-description={folder ? `${line}. In ${folder}` : line}
+        title={[title, line, folder && cwd].filter(Boolean).join("\n")}
         aria-pressed={selected}
         onClick={() => select(card.id)}
       >
         <PhaseIcon phase={phase} fresh={fresh} stopped={stopped} />
-        <strong dir="auto">{title}</strong>
+        <strong dir="auto">{name}</strong>
+        {/* The list of a narrow window has room for all of it. */}
+        {name !== title && (
+          <strong className="step-full" dir="auto">
+            {title}
+          </strong>
+        )}
         <AgentMark provider={provider} />
-        <span className="step-line" dir="auto">
-          {fresh && <b>New</b>}
-          {fresh && line !== phaseWord.done && " · "}
-          {!(fresh && line === phaseWord.done) && line}
+        <span className="step-foot">
+          <span
+            className="step-line"
+            dir="auto"
+            data-repeats={line === follows || undefined}
+          >
+            {fresh && <b>New</b>}
+            {fresh && line !== phaseWord.done && " · "}
+            {!(fresh && line === phaseWord.done) && short}
+          </span>
+          {folder && (
+            <span className="step-folder" dir="auto">
+              {folder}
+            </span>
+          )}
         </span>
       </button>
       <button
         className="step-add"
         aria-label={"Add a task after " + title}
-        title="Add a task after this one"
+        title={
+          next.length
+            ? `Add a task beside ${named(next)}`
+            : "Add a task after this one"
+        }
         onClick={() => add(card.id)}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M8 4v8M4 8h8" />
-        </svg>
+        {next.length ? <BranchIcon /> : <PlusIcon />}
       </button>
     </>
   );
@@ -120,27 +219,40 @@ function StepCard({
 export const FlowChart = memo(function FlowChart({
   flow,
   all,
+  names,
+  folders,
+  ahead,
   selected,
   select,
   add,
 }: {
   flow: Flow;
   all: Map<number, Step>;
+  /** What a card calls the task of each name. */
+  names: Map<string, string>;
+  /** The short name of the folder of each task, when they use several. */
+  folders: Map<number, string>;
+  ahead: number;
   selected?: number;
   select: (id: number) => void;
-  add: (after: number) => void;
+  add: (after: number, next?: number) => void;
 }) {
   const places = new Map(flow.places.map((place) => [place.id, place]));
-  const left = (column: number) => column * (WIDTH + ACROSS);
-  const top = (row: number) => row * (HEIGHT + DOWN);
   const sources = new Set(flow.edges.map(([from]) => from));
   return (
-    <div className="flow-scroll">
+    // Chrome gives Tab a place that scrolls, when it has no other Tab stop.
+    <div
+      className="flow-scroll"
+      tabIndex={-1}
+      onScroll={({ currentTarget: row }) =>
+        row.toggleAttribute("data-before", row.scrollLeft > 1)
+      }
+    >
       <ol
         className="flow"
         style={{
           // Room for the button after the last task.
-          width: left(flow.columns - 1) + WIDTH + 44,
+          width: left(flow.columns - 1) + WIDTH + 40,
           height: top(flow.rows - 1) + HEIGHT,
         }}
       >
@@ -153,11 +265,6 @@ export const FlowChart = memo(function FlowChart({
           {flow.edges.map(([from, to]) => {
             const a = places.get(from)!;
             const b = places.get(to)!;
-            const x1 = left(a.column) + WIDTH;
-            const y1 = top(a.row) + HEIGHT / 2;
-            const x2 = left(b.column);
-            const y2 = top(b.row) + HEIGHT / 2;
-            const bend = ACROSS / 2;
             const done = all.get(from)?.phase === "done";
             return (
               <path
@@ -169,7 +276,7 @@ export const FlowChart = memo(function FlowChart({
                       ? "done"
                       : undefined
                 }
-                d={`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`}
+                d={route(flow.places, a, b)}
               />
             );
           })}
@@ -199,10 +306,43 @@ export const FlowChart = memo(function FlowChart({
               )}
               <StepCard
                 step={step}
+                name={names.get(step.card.draft.title)!}
+                folder={folders.get(id)}
+                next={flow.edges
+                  .filter(([from]) => from === id)
+                  .map(([, to]) => all.get(to)!.card.draft.title)}
+                ahead={ahead}
+                follows={
+                  after.length > 1
+                    ? `After ${after.length} tasks`
+                    : `After “${after[0]}”`
+                }
                 selected={selected === id}
                 select={select}
                 add={add}
               />
+              {unstarted(step) &&
+                flow.edges.map(([from, to]) => {
+                  const source = places.get(from)!;
+                  // A longer line passes other cards.
+                  if (to !== id || source.column !== column - 1) return null;
+                  const name = `Add a task between “${all.get(from)!.card.draft.title}” and “${step.card.draft.title}”`;
+                  return (
+                    <button
+                      key={from}
+                      className="line-add"
+                      aria-label={name}
+                      title={name}
+                      style={{
+                        left: -ACROSS / 2,
+                        top: (top(source.row - row) + HEIGHT) / 2,
+                      }}
+                      onClick={() => add(from, id)}
+                    >
+                      <PlusIcon />
+                    </button>
+                  );
+                })}
             </li>
           );
         })}
@@ -210,3 +350,31 @@ export const FlowChart = memo(function FlowChart({
     </div>
   );
 });
+
+/** The card that an arrow key goes to from this one: in its chain, or up and
+ * down also in the next chain. It reads the page, because a small window has
+ * one card under the other. */
+export function cardBeside(card: Element, key: string, cards: HTMLElement[]) {
+  const box = (node: Element) => node.getBoundingClientRect();
+  const across = key === "ArrowLeft" || key === "ArrowRight";
+  const sign = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+  const chainOf = (node: Element) => node.closest(".flow")!;
+  const from = box(card);
+  const x = (node: Element) => box(node).left - from.left;
+  const y = (node: Element) => box(node).top - from.top;
+  let found = cards.filter(
+    (other) =>
+      chainOf(other) === chainOf(card) &&
+      (across ? sign * x(other) > 1 : !x(other) && sign * y(other) > 1),
+  );
+  if (!across && !found.length) {
+    const chains = [...new Set(cards.map(chainOf))];
+    const next = chains[chains.indexOf(chainOf(card)) + sign];
+    found = cards.filter((other) => chainOf(other) === next);
+  }
+  const far = (node: Element) => [Math.abs(x(node)), Math.abs(y(node))];
+  return found.sort((a, b) => {
+    const [one, two] = [far(a), far(b)];
+    return one[0] - two[0] || one[1] - two[1];
+  })[0];
+}

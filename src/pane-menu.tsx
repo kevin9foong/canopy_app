@@ -1,19 +1,42 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { Keymap } from "./keymap";
+import { itemFor } from "./navigation";
 import {
   ariaShortcut,
   currentPlatform,
+  linkKey,
   shortcutLabel,
   type CommandId,
 } from "./commands";
 
+/** What the output links at a point: a web address, the path of a file, or the
+ * marker of a pasted image. */
+export type LinkHere = {
+  kind: "web" | "file" | "image";
+  text: string;
+  /** Missing for a file that Preview does not open. */
+  open?: () => void;
+};
 export type PaneAction =
   | "right"
   | "down"
   | "zoom"
   | "rename"
+  | "find"
+  | "previous-prompt"
+  | "next-prompt"
   | "preview"
   | "close"
+  | "paste"
+  // The text that was selected when the menu opened.
+  | { copy: string }
   | { window: number; target: number | null };
 export interface MenuPosition {
   id: number;
@@ -23,14 +46,19 @@ export interface MenuPosition {
   tab?: boolean;
   /** The panes of that tab when the menu opened. */
   ids?: number[];
+  /** The link in the output that was pressed. */
+  link?: LinkHere;
   /** The menu ends at `y`: it opens above the button that asked for it. */
   above?: boolean;
   /** The menu ends at `x`: its right side is that of its button. */
   end?: boolean;
+  /** Enlarges the diagram that was pressed. */
+  enlarge?: () => void;
 }
 export type TabAction =
   | "new"
   | "reopen"
+  | "find"
   | "rename"
   | "close"
   | "others"
@@ -38,12 +66,14 @@ export type TabAction =
   // The project to move the tab to, or null to take it out of its project.
   | { project: number | null };
 
-/** A menu at a point of the window. The arrow keys move through its items,
- * and Escape, Tab or a press outside it closes it. */
+/** A menu at a point of the window. The arrow keys, Home, End and the letters
+ * of a name move through its items, and Escape, Tab or a press outside it
+ * closes it. */
 export function Menu({
   label,
   position,
   owner,
+  wide,
   close,
   children,
 }: {
@@ -51,20 +81,29 @@ export function Menu({
   position: MenuPosition;
   /** The button of the menu, when a second press on it closes the menu. */
   owner?: RefObject<HTMLElement | null>;
+  /** The menu has room for long names. */
+  wide?: boolean;
   close: (focus: boolean) => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The keys of Windows are longer. The same widths are in workspace.css.
+  const width = wide ? 340 : currentPlatform() === "mac" ? 212 : 264;
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
+    // A second press on its button must not land on an item.
+    if (position.above) menu.style.maxHeight = position.y - 4 + "px";
     const top = position.above ? position.y - menu.offsetHeight : position.y;
     menu.style.top =
       Math.max(4, Math.min(top, innerHeight - menu.offsetHeight - 4)) + "px";
   });
   useLayoutEffect(() => {
     const menu = ref.current!;
-    menu.querySelector("button")?.focus();
+    (
+      menu.querySelector<HTMLElement>("[aria-current]") ??
+      menu.querySelector("button")
+    )?.focus();
     const dismiss = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!menu.contains(target) && !owner?.current?.contains(target))
@@ -80,9 +119,13 @@ export function Menu({
       className="pane-menu"
       ref={ref}
       style={{
+        width: `min(${width}px, calc(100vw - 8px))`,
         left: Math.max(
           4,
-          Math.min(position.x - (position.end ? 212 : 0), innerWidth - 216),
+          Math.min(
+            position.x - (position.end ? width : 0),
+            innerWidth - width - 4,
+          ),
         ),
       }}
       // One item is lit: the one under the pointer takes the keys.
@@ -98,22 +141,53 @@ export function Menu({
           event.preventDefault();
           close(true);
         }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          const buttons = [
-            ...ref.current!.querySelectorAll("button:enabled"),
-          ] as HTMLButtonElement[];
-          buttons[
-            (buttons.indexOf(document.activeElement as HTMLButtonElement) +
-              (event.key === "ArrowDown" ? 1 : -1) +
-              buttons.length) %
-              buttons.length
-          ].focus();
-        }
+        const next = itemFor(
+          event,
+          [...ref.current!.querySelectorAll<HTMLElement>("button:enabled")],
+          ["ArrowUp", "ArrowDown"],
+          true,
+        );
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
       }}
     >
       {children}
     </div>
+  );
+}
+
+/** With more places than this, a menu has one item for them, which opens their
+ * list. Its last items then stay in a small window. */
+const FEW_PLACES = 3;
+
+/** The places that a tab or a pane can move to, with their whole names. */
+function MoveList({
+  label,
+  position,
+  places,
+  note,
+  close,
+}: {
+  label: string;
+  position: MenuPosition;
+  places: { key: number | null; label: string; move: () => void }[];
+  note?: string;
+  close: (focus: boolean) => void;
+}) {
+  return (
+    <Menu label={label} position={position} wide close={close}>
+      {places.map(({ key, label, move }) => (
+        <button key={key} role="menuitem" title={label} onClick={move}>
+          <span className="move-name">{label}</span>
+        </button>
+      ))}
+      {note && (
+        <p role="none" className="menu-note">
+          {note}
+        </p>
+      )}
+    </Menu>
   );
 }
 
@@ -147,6 +221,22 @@ export function TabMenu({
   close: (focus: boolean) => void;
 }) {
   const platform = currentPlatform();
+  const listed = destinations.length > FEW_PLACES;
+  const [moving, setMoving] = useState(false);
+  if (moving)
+    return (
+      <MoveList
+        key="projects"
+        label="Move to project"
+        position={position}
+        places={destinations.map(({ project, label }) => ({
+          key: project,
+          label,
+          move: () => choose({ project }),
+        }))}
+        close={close}
+      />
+    );
   return (
     <Menu label="Tab actions" position={position} close={close}>
       <button
@@ -155,13 +245,7 @@ export function TabMenu({
         aria-keyshortcuts={ariaShortcut("terminal.new", platform, keys)}
         onClick={() => choose("new")}
       >
-        New tab{" "}
-        <kbd>
-          {shortcutLabel("terminal.new", platform, keys).replace(
-            "Ctrl+Shift+",
-            "Ctrl ⇧ ",
-          )}
-        </kbd>
+        New tab <kbd>{shortcutLabel("terminal.new", platform, keys)}</kbd>
       </button>
       <button
         role="menuitem"
@@ -175,6 +259,16 @@ export function TabMenu({
           <kbd>{shortcutLabel("group.reopen", platform, keys)}</kbd>
         )}
       </button>
+      <button
+        role="menuitem"
+        aria-label="Find a tab by name"
+        aria-keyshortcuts={ariaShortcut("tabs.focus", platform, keys)}
+        disabled={!others}
+        onClick={() => choose("find")}
+      >
+        Find a tab by name{" "}
+        <kbd>{shortcutLabel("tabs.focus", platform, keys)}</kbd>
+      </button>
       <hr />
       {rename && (
         <>
@@ -184,13 +278,23 @@ export function TabMenu({
           <hr />
         </>
       )}
-      {destinations.map(({ project, label }) => (
+      {listed && (
+        <button
+          role="menuitem"
+          aria-haspopup="menu"
+          onClick={() => setMoving(true)}
+        >
+          Move to project…
+        </button>
+      )}
+      {(listed ? [] : destinations).map(({ project, label }) => (
         <button
           key={project}
           role="menuitem"
+          title={label}
           onClick={() => choose({ project })}
         >
-          {project === null ? label : `Move to ${label}`}
+          <span>{project === null ? label : `Move to ${label}`}</span>
         </button>
       ))}
       {destinations.length > 0 && <hr />}
@@ -223,7 +327,9 @@ export function PaneMenu({
   keys,
   position,
   zoom,
-  canZoom,
+  several,
+  selection,
+  hasMouse,
   rename,
   destinations,
   choose,
@@ -232,7 +338,13 @@ export function PaneMenu({
   keys: Keymap;
   position: MenuPosition;
   zoom: boolean;
-  canZoom: boolean;
+  /** The tab has other panes. Without them there is nothing to zoom, or to
+   * move to a tab of its own, so the menu does not offer it. */
+  several: boolean;
+  /** The text that is selected in the pane. */
+  selection: () => string;
+  /** The program in the pane gets the mouse, so a drag selects no text. */
+  hasMouse: () => boolean;
   // The tab of the pane can take a name.
   rename?: boolean;
   destinations?: {
@@ -240,17 +352,110 @@ export function PaneMenu({
     // The other tabs that can take the pane, with the label each shows.
     groups: { id: number; label: string }[];
     windows: number[];
+    // Why some tabs are not in the list.
+    note?: string;
   };
   choose: (action: PaneAction) => void;
   close: (focus: boolean) => void;
 }) {
   const platform = currentPlatform();
   const aria = (id: CommandId) => ariaShortcut(id, platform, keys);
-  // Windows menus keep their compact form: "Ctrl ⇧ D".
-  const hint = (id: CommandId) =>
-    shortcutLabel(id, platform, keys).replace("Ctrl+Shift+", "Ctrl ⇧ ");
+  // An agent can draw over the selected rows while the menu is open.
+  const [selected] = useState(selection);
+  // A press on a link can select it, and one item copies it.
+  const { link } = position;
+  const copy = selected.trim() === link?.text ? "" : selected;
+  const [drags] = useState(hasMouse);
+  // On macOS the page would have to ask before it reads the clipboard. The key
+  // and the menu bar do not ask, so the menu names the key.
+  const paste = platform !== "mac";
+  const select =
+    !selected && drags
+      ? `Hold ${paste ? "Shift" : "⌥"} and drag to select text.`
+      : "";
+  const listed = destinations && destinations.groups.length > FEW_PLACES;
+  const [moving, setMoving] = useState(false);
+  const hint = (id: CommandId) => shortcutLabel(id, platform, keys);
+  if (moving && destinations)
+    return (
+      <MoveList
+        key="tabs"
+        label="Move to tab"
+        position={position}
+        places={destinations.groups.map(({ id: target, label }) => ({
+          key: target,
+          label,
+          move: () => choose({ window: destinations.current, target }),
+        }))}
+        note={destinations.note}
+        close={close}
+      />
+    );
   return (
     <Menu label="Pane actions" position={position} close={close}>
+      {position.enlarge && (
+        <>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close(false);
+              position.enlarge!();
+            }}
+          >
+            Enlarge diagram
+          </button>
+          <hr />
+        </>
+      )}
+      {link && (
+        <>
+          {link.open && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                close(true);
+                link.open?.();
+              }}
+            >
+              {link.kind === "web" ? "Open link" : "Open in Preview"}{" "}
+              <kbd aria-hidden="true">{linkKey(platform)}</kbd>
+            </button>
+          )}
+          {link.kind !== "image" && (
+            <button role="menuitem" onClick={() => choose({ copy: link.text })}>
+              {link.kind === "web" ? "Copy link" : "Copy path"}
+            </button>
+          )}
+          <hr />
+        </>
+      )}
+      {copy && (
+        <button
+          role="menuitem"
+          aria-label="Copy"
+          aria-keyshortcuts={aria("terminal.copy")}
+          onClick={() => choose({ copy })}
+        >
+          Copy <kbd>{hint("terminal.copy")}</kbd>
+        </button>
+      )}
+      {paste && (
+        <button
+          role="menuitem"
+          aria-label="Paste"
+          aria-keyshortcuts={aria("terminal.paste")}
+          onClick={() => choose("paste")}
+        >
+          Paste <kbd>{hint("terminal.paste")}</kbd>
+        </button>
+      )}
+      {(select || !paste) && (
+        <p role="none" className="menu-note">
+          {select}
+          {!paste && ` ${hint("terminal.paste")} pastes here.`}
+        </p>
+      )}
+      <hr />
       <button
         role="menuitem"
         aria-label="Split right"
@@ -267,15 +472,16 @@ export function PaneMenu({
       >
         Split down <kbd>{hint("pane.split-down")}</kbd>
       </button>
-      <button
-        role="menuitem"
-        aria-label={zoom ? "Restore panes" : "Zoom pane"}
-        aria-keyshortcuts={aria("pane.zoom")}
-        disabled={!canZoom}
-        onClick={() => choose("zoom")}
-      >
-        {zoom ? "Restore panes" : "Zoom pane"} <kbd>{hint("pane.zoom")}</kbd>
-      </button>
+      {several && (
+        <button
+          role="menuitem"
+          aria-label={zoom ? "Restore panes" : "Zoom pane"}
+          aria-keyshortcuts={aria("pane.zoom")}
+          onClick={() => choose("zoom")}
+        >
+          {zoom ? "Restore panes" : "Zoom pane"} <kbd>{hint("pane.zoom")}</kbd>
+        </button>
+      )}
       {rename && (
         <button role="menuitem" onClick={() => choose("rename")}>
           Rename tab…
@@ -284,33 +490,73 @@ export function PaneMenu({
       <hr />
       <button
         role="menuitem"
-        aria-label="Preview output"
+        aria-label="Find…"
+        aria-keyshortcuts={aria("terminal.find")}
+        onClick={() => choose("find")}
+      >
+        Find… <kbd>{hint("terminal.find")}</kbd>
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Previous prompt"
+        aria-keyshortcuts={aria("terminal.prompt-previous")}
+        onClick={() => choose("previous-prompt")}
+      >
+        Previous prompt <kbd>{hint("terminal.prompt-previous")}</kbd>
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Next prompt"
+        aria-keyshortcuts={aria("terminal.prompt-next")}
+        onClick={() => choose("next-prompt")}
+      >
+        Next prompt <kbd>{hint("terminal.prompt-next")}</kbd>
+      </button>
+      <button
+        role="menuitem"
+        aria-label="Preview output or reply"
         aria-keyshortcuts={aria("terminal.preview")}
         onClick={() => choose("preview")}
       >
-        Preview output <kbd>{hint("terminal.preview")}</kbd>
+        Preview output or reply <kbd>{hint("terminal.preview")}</kbd>
       </button>
       {destinations && (
         <>
           <hr />
-          <button
-            role="menuitem"
-            disabled={!canZoom}
-            onClick={() =>
-              choose({ window: destinations.current, target: null })
-            }
-          >
-            Move to new tab
-          </button>
-          {destinations.groups.map(({ id: target, label }) => (
+          {several && (
+            <button
+              role="menuitem"
+              onClick={() =>
+                choose({ window: destinations.current, target: null })
+              }
+            >
+              Move to new tab
+            </button>
+          )}
+          {listed && (
+            <button
+              role="menuitem"
+              aria-haspopup="menu"
+              onClick={() => setMoving(true)}
+            >
+              Move to tab…
+            </button>
+          )}
+          {(listed ? [] : destinations.groups).map(({ id: target, label }) => (
             <button
               key={"g" + target}
               role="menuitem"
+              title={label}
               onClick={() => choose({ window: destinations.current, target })}
             >
-              Move to “{label}”
+              <span>Move to “{label}”</span>
             </button>
           ))}
+          {!listed && destinations.note && (
+            <p role="none" className="menu-note">
+              {destinations.note}
+            </p>
+          )}
           <button
             role="menuitem"
             onClick={() => choose({ window: 0, target: null })}
@@ -344,14 +590,30 @@ export function PaneMenu({
 export function ClosePane({
   ids,
   tab,
+  pane,
+  running,
+  tabs,
   close,
 }: {
   ids: number[];
   // The label of the tab, when the whole tab closes.
   tab?: string;
+  // What runs in the pane, when it reports that and its tab stays.
+  pane?: string;
+  // The labels of the tabs that run a program, when several tabs close.
+  running: string[];
+  // How many whole tabs close. None means a pane of a tab that stays.
+  tabs: number;
   close: (confirmed: boolean) => void;
 }) {
   const several = ids.length > 1;
+  const more = running.length - 3;
+  const named =
+    more > 0
+      ? `: ${running.slice(0, 3).join(", ")} and ${more} more`
+      : running.length > 0
+        ? `: ${running.join(", ")}`
+        : "";
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -359,6 +621,19 @@ export function ClosePane({
     // The person asked to close, so Enter confirms and Escape backs out.
     confirm.current!.focus();
   }, []);
+  // A person who pressed the key by mistake types on for the program in the
+  // pane. The Enter at the end of that must not close it.
+  const cancel = useRef<HTMLButtonElement>(null);
+  const typing = useRef(false);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Tab") typing.current = false;
+    if (event.key.length > 1 || event.metaKey || event.ctrlKey) return;
+    // A space alone presses the button that has the keyboard.
+    if (event.key === " " && !typing.current) return;
+    event.preventDefault();
+    typing.current = true;
+    cancel.current!.focus();
+  };
   return (
     <dialog
       className="pane-confirm"
@@ -372,19 +647,70 @@ export function ClosePane({
         close(false);
       }}
       onClose={() => close(false)}
+      onKeyDown={onKeyDown}
     >
       <h2 id="close-title" className="dialog-title">
-        {tab === undefined ? "Close this pane?" : `Close ${tab}?`}
+        {tab !== undefined
+          ? `Close ${tab}?`
+          : pane
+            ? `Close the pane “${pane}”?`
+            : "Close this pane?"}
       </h2>
       <p id="close-note">
         {several
-          ? `This ends ${ids.length} sessions and stops their running processes.`
-          : "This ends the session and stops its running processes."}
+          ? `This ends ${ids.length} terminals and what runs in them${named}. Their output is lost.`
+          : "This ends the terminal and what runs in it. Its output is lost."}
       </p>
       <div>
-        <button onClick={() => dialog.current?.close()}>Cancel</button>
+        <button ref={cancel} onClick={() => dialog.current?.close()}>
+          Cancel
+        </button>
         <button ref={confirm} onClick={() => close(true)}>
-          {several ? "End sessions" : "End session"}
+          {tabs > 1 ? "Close tabs" : tabs ? "Close tab" : "Close pane"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/** The question before a paste of several lines, which a program that does not
+ * know bracketed paste runs one after the other. */
+export function PasteQuestion({
+  lines,
+  answer,
+}: {
+  lines: string;
+  answer: (paste: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    dialog.current!.showModal();
+    // The person asked to paste, so Enter confirms and Escape backs out.
+    confirm.current!.focus();
+  }, []);
+  return (
+    <dialog
+      className="pane-confirm"
+      ref={dialog}
+      aria-labelledby="paste-title"
+      aria-describedby="paste-note"
+      onCancel={(event) => {
+        event.preventDefault();
+        answer(false);
+      }}
+    >
+      <h2 id="paste-title" className="dialog-title">
+        Paste {lines.split(/\r\n|\r|\n/).length} lines?
+      </h2>
+      <p id="paste-note">The program in this pane can run each line at once.</p>
+      <pre tabIndex={0} aria-label="Text to paste">
+        {lines}
+      </pre>
+      <div>
+        <button onClick={() => answer(false)}>Cancel</button>
+        <button ref={confirm} onClick={() => answer(true)}>
+          Paste
         </button>
       </div>
     </dialog>
@@ -461,19 +787,19 @@ export function RenameTab({
   );
 }
 
-/** The question before Quit in the menu bar ends every shell. */
+/** The question before Quit ends every shell. */
 export function QuitQuestion({
   answer,
   lost,
 }: {
   answer: (quit: boolean) => void;
-  // The person stays, and nothing had the keyboard before the question.
+  // Nothing had the keyboard before the question.
   lost: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   // Quit can come at any time, over a terminal or over another dialog.
-  // What had the keyboard gets it back when the person stays.
+  // What had the keyboard gets it back, also for a quit, which can fail.
   const before = useRef<Element | null>(null);
   useLayoutEffect(() => {
     before.current = document.activeElement;
@@ -481,7 +807,7 @@ export function QuitQuestion({
     // The person asked to quit, so Enter confirms and Escape backs out.
     confirm.current!.focus();
   }, []);
-  const stay = () => {
+  const close = (quit: boolean) => {
     // The rest of the page takes no focus while the dialog is open.
     dialog.current?.close();
     const held =
@@ -489,7 +815,7 @@ export function QuitQuestion({
         ? before.current
         : undefined;
     held?.focus();
-    answer(false);
+    answer(quit);
     // In a window that opens to ask, the question comes before the
     // terminal has the keyboard. The focus stays on the closed dialog for
     // a moment in WebKit, so the focused element does not tell.
@@ -503,19 +829,19 @@ export function QuitQuestion({
       aria-describedby="quit-note"
       onCancel={(event) => {
         event.preventDefault();
-        stay();
+        close(false);
       }}
     >
       <h2 id="quit-title" className="dialog-title">
         Quit Canopy?
       </h2>
       <p id="quit-note">
-        This ends every session and stops its running processes. To keep them
-        running, close the window.
+        This ends every terminal and what runs in it. To keep them running,
+        close the window.
       </p>
       <div>
-        <button onClick={stay}>Cancel</button>
-        <button ref={confirm} onClick={() => answer(true)}>
+        <button onClick={() => close(false)}>Cancel</button>
+        <button ref={confirm} onClick={() => close(true)}>
           Quit
         </button>
       </div>

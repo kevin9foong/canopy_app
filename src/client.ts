@@ -39,6 +39,8 @@ export interface SessionManager {
   titles?(): Promise<TitleV1[]>;
   /** True when one of these sessions runs a program, or cannot tell. */
   busy?(ids: number[]): Promise<boolean>;
+  /** True when the Quit button would end a shell that is busy, or a task. */
+  quitAsks?(): Promise<boolean>;
   open?(url: string): Promise<void>;
   usage?(): Promise<UsageV1>;
   connectClaude?(connect: boolean): Promise<UsageV1>;
@@ -60,8 +62,9 @@ export interface SessionManager {
   attention?(): Promise<void>;
   /** Hear of each drop of files on this window, from now on. */
   drops?(dropped: (drop: DropV1) => void): void;
-  /** Hear when Quit in the menu bar wants an answer, from now on. */
-  quits?(asked: () => void): void;
+  /** Hear which item of the menu bar is chosen, from now on: "quit"
+   * or the name of a command. */
+  menu?(chosen: (item: string) => void): void;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
   /** The path of the image that `[Image #number]` stands for in the Claude
@@ -115,6 +118,7 @@ export const sessions: SessionManager = {
   reopen: () => invoke("reopen_tab"),
   titles: () => invoke("session_titles"),
   busy: (ids) => invoke("session_busy", { ids }),
+  quitAsks: () => invoke("quit_asks"),
   open: (url) => invoke("open_link", { url }),
   usage: () => invoke("usage_read"),
   connectClaude: (connect) => invoke("usage_connect_claude", { connect }),
@@ -133,10 +137,10 @@ export const sessions: SessionManager = {
     void invoke("watch_drops", { sink: new Channel<DropV1>(dropped) }).catch(
       () => {},
     ),
-  quits: (asked) =>
-    void invoke("watch_quit", {
-      sink: new Channel<boolean>(() => asked()),
-    }).catch(() => {}),
+  menu: (chosen) =>
+    void invoke("watch_menu", { sink: new Channel<string>(chosen) }).catch(
+      () => {},
+    ),
   projects: () => invoke("project_list"),
   project: (action) => invoke("project_action", { action }),
   editProject: (id, name, folders) =>

@@ -1,12 +1,15 @@
 import { expect, test } from "vitest";
 import {
+  codePath,
   fileKind,
   fileName,
   findPaths,
+  textPaths,
   fileBeside,
   imageType,
   linkedFile,
   markerRanges,
+  pathBeside,
   pathRanges,
   webAddress,
   type Cell,
@@ -203,6 +206,17 @@ test("a file that a document names starts at the folder of the document", () => 
   expect(fileBeside("docs/plan.md", "././chart.svg")).toBe("docs/chart.svg");
   expect(fileBeside("docs/plan.md", "design.md#goals")).toBe("docs/design.md");
   expect(fileBeside("docs/plan.md", "flow.mmd")).toBe("docs/flow.mmd");
+  // A copied path works outside the document, for any kind of file.
+  for (const [document, href, path] of [
+    ["docs/plan.md", "../src/a.ts", "src/a.ts"],
+    ["docs/plan.md", "a%20b.ts", "docs/a b.ts"],
+    ["docs/plan.md", "../../lib/a.ts", "../lib/a.ts"],
+    ["../docs/plan.md", "../src/a.ts", "../src/a.ts"],
+    ["C:\\work\\docs\\plan.md", "..\\src\\a.ts", "C:\\work\\src\\a.ts"],
+    ["docs/plan.md", "/work/src/a.ts", "/work/src/a.ts"],
+    [undefined, "../src/a.ts", "../src/a.ts"],
+  ] as const)
+    expect(pathBeside(document, href)).toBe(path);
   // A line number after the name is not part of it.
   for (const place of ["plan.md:12", "plan.md:12:3", "plan.md:12-20#goals"])
     expect(fileBeside("docs/a.md", place)).toBe("docs/plan.md");
@@ -278,4 +292,37 @@ test("the marker of a pasted image is found, also where a line breaks", () => {
     ["an issue", "#2] is open"],
   ])
     expect(markerRanges(lines.map((text) => [row(text)]))).toEqual([]);
+});
+
+test("code is a path only when it is one path and nothing more", () => {
+  expect(codePath("docs/plan.md")).toBe("docs/plan.md");
+  expect(codePath("plan.md:12-20")).toBe("plan.md");
+  for (const code of [
+    "src/main.rs",
+    "cat docs/plan.md",
+    "a.md b.md",
+    "docs/*.md",
+    ".md",
+    "https://example.com/plan.md",
+    "npm test",
+  ])
+    expect(codePath(code), code).toBeUndefined();
+});
+
+test("a path in the text of a document is one that names a file", () => {
+  const found = (text: string) => textPaths(text).map(({ path }) => path);
+  expect(found("Read docs/plan.md:12, then (shot.png).")).toEqual([
+    "docs/plan.md",
+    "shot.png",
+  ]);
+  for (const text of [
+    "each .md file",
+    "docs/*.md",
+    "report-?.png",
+    "…/docs/plan.md",
+    ".../docs/plan.md",
+    "src/main.rs and e.g. Node.js",
+    "x".repeat(200_000) + ".md",
+  ])
+    expect(found(text), text.slice(0, 40)).toEqual([]);
 });

@@ -1,3 +1,4 @@
+use crate::catalog::BellV1;
 use anyhow::{Context, Result};
 use portable_pty::{native_pty_system, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -537,13 +538,26 @@ impl Grid {
         self.control.status.done() && !self.ended
     }
     fn has_bell(&self) -> bool {
-        (self.bell || self.control.status.blocked()) && !self.ended
+        let status = &self.control.status;
+        (self.bell || status.blocked() || status.failed()) && !self.ended
+    }
+    /// The reason of a bell. A question comes first: it holds up the program.
+    fn why(&self) -> BellV1 {
+        let status = &self.control.status;
+        if status.blocked() {
+            BellV1::Asks
+        } else if status.failed() {
+            BellV1::Failed
+        } else {
+            BellV1::Rang
+        }
     }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
     }
     fn read(&mut self, after: Option<u32>) -> ReplyV1 {
-        if self.ended {
+        // A pane that is out of view, or slow, first gets the last output.
+        if self.ended && after.is_none_or(|n| n == self.seq) {
             return ReplyV1::Ended;
         }
         let screen = self.parser.screen();
@@ -571,7 +585,6 @@ impl Grid {
         self.held &= !all || self.pictures.inside;
         // The frames of a picture that waited are one piece of news.
         if all {
-            self.control.status.seen();
             self.bell = false;
         }
         ReplyV1::Frame {
@@ -580,6 +593,13 @@ impl Grid {
             cols,
             reset: pending.is_none(),
             bytes,
+        }
+    }
+
+    /// The pane has the keyboard, so a person sees what it has read.
+    fn look(&mut self) {
+        if self.seen && self.read == self.seq {
+            self.control.status.seen();
         }
     }
 
@@ -800,6 +820,16 @@ impl Session {
                     launch.shell.display(),
                     launch.cwd.display()
                 )
+            })
+            .map_err(|error| {
+                if launch.shell.exists() {
+                    return error;
+                }
+                // Canopy chooses the shell when it starts.
+                anyhow::anyhow!(
+                    "The shell {} moved or is gone. Quit Canopy and open it again",
+                    launch.shell.display()
+                )
             })?;
         drop(pair.slave);
         #[cfg(windows)]
@@ -958,16 +988,23 @@ impl Session {
             .is_some_and(|mode| mode.local_flags.bits() & typed == typed)
     }
 
-    /// Work in this live session ended and no view has shown it since. Output
-    /// alone is not news: a program prints all the time while it works.
+    /// Work in this live session ended, and its pane did not have the keyboard
+    /// since. Output alone is not news: a program prints all the time while it
+    /// works.
     pub fn has_done(&self) -> bool {
         self.grid.lock().unwrap().has_done()
     }
 
-    /// A program waits for a person, or rang the bell and no view has read
-    /// the output since.
-    pub fn has_bell(&self) -> bool {
-        self.grid.lock().unwrap().has_bell()
+    /// The pane of this session has the keyboard.
+    pub fn look(&self) {
+        self.grid.lock().unwrap().look();
+    }
+
+    /// A program waits for a person or stopped with an error, or rang the bell
+    /// and no view has read the output since.
+    pub fn bell(&self) -> Option<BellV1> {
+        let grid = self.grid.lock().unwrap();
+        grid.has_bell().then(|| grid.why())
     }
 
     /// True when the end of this session can lose work. On macOS that is a
@@ -1130,7 +1167,7 @@ fn a_bell_stays_until_a_view_reads_the_output() {
     g.push(b"\x1b]2;build\x07done");
     assert!(!g.has_bell());
     g.push(b"\x07");
-    assert!(g.has_bell());
+    assert!(g.has_bell() && g.why() == BellV1::Rang);
     g.read(None);
     assert!(!g.has_bell());
     // A bell between the two bytes of an escape sequence still rings.
@@ -1160,12 +1197,22 @@ fn a_program_that_waits_is_marked_until_it_has_its_answer() {
     let mut g = Grid::new(10, 40);
     g.push(b"\x1b]7501;state=blocked:kind=permission\x07");
     g.read(None);
-    assert!(g.has_bell());
+    assert!(g.has_bell() && g.why() == BellV1::Asks);
     g.push(b"\x1b]7501;state=working\x07");
     assert!(!g.has_bell());
     // A full reset takes the reports away.
     g.push(b"\x1b]7501;state=blocked\x07\x1bc");
     assert!(!g.has_bell());
+}
+
+#[test]
+fn a_program_that_failed_is_marked_until_a_person_looks() {
+    let mut g = Grid::new(10, 40);
+    g.push(b"\x1b]7501;state=working\x07\x1b]7501;state=error\x07");
+    g.read(None);
+    assert!(g.has_bell() && !g.has_done() && g.why() == BellV1::Failed);
+    g.look();
+    assert!(!g.has_bell() && !g.has_done());
 }
 
 // A real shell: it is busy while it runs a program, in front or behind the
@@ -1210,6 +1257,23 @@ fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
     wait("the shell did not end", &|| session.ended());
     assert!(!session.busy());
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_that_is_gone_says_how_to_get_another_one() {
+    let shell = std::env::temp_dir().join("no such shell");
+    let started = Session::start(&crate::launch::Launch {
+        shell: shell.clone(),
+        cwd: std::env::temp_dir(),
+    });
+    assert_eq!(
+        format!("{:#}", started.err().unwrap()),
+        format!(
+            "The shell {} moved or is gone. Quit Canopy and open it again",
+            shell.display()
+        )
+    );
 }
 
 // A real shell: what a command prints is not news, and its end is.
@@ -1395,19 +1459,25 @@ fn a_pane_reads_a_whole_picture_from_a_real_shell() -> Result<()> {
 }
 
 #[test]
-fn done_stays_until_a_frame_is_read() {
+fn done_stays_until_its_pane_has_read_it_and_has_the_keyboard() {
     let done = b"\x1b]7501;state=done\x07";
     let mut g = Grid::new(10, 40);
     g.push(done);
+    // The pane has the keyboard, but did not draw the news yet.
+    g.look();
     assert!(g.has_done());
-    assert!(matches!(
-        g.read(Some(0)),
-        ReplyV1::Frame { reset: false, .. }
-    ));
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    // A pane beside the keyboard draws it, and a person can miss it there.
+    assert!(g.has_done());
+    g.look();
     assert!(!g.has_done());
     g.push(done);
+    g.look();
     assert!(g.has_done());
-    assert!(matches!(g.read(None), ReplyV1::Frame { reset: true, .. }));
+    g.read(Some(seq));
+    g.look();
     assert!(!g.has_done());
 }
 
@@ -1446,6 +1516,21 @@ fn snapshot_then_deltas_and_overflow() {
     ));
     g.ended = true;
     assert!(matches!(g.read(None), ReplyV1::Ended));
+}
+
+#[test]
+fn a_pane_gets_the_last_output_before_it_hears_that_the_session_ended() {
+    let mut g = Grid::new(10, 40);
+    let ReplyV1::Frame { seq, .. } = g.read(None) else {
+        panic!()
+    };
+    g.push(b"All tests pass.");
+    g.ended = true;
+    let ReplyV1::Frame { seq, bytes, .. } = g.read(Some(seq)) else {
+        panic!()
+    };
+    assert_eq!(bytes, b"All tests pass.");
+    assert!(matches!(g.read(Some(seq)), ReplyV1::Ended));
 }
 
 // Reads what the pane has not read, one frame after another.
@@ -1656,6 +1741,7 @@ fn a_picture_in_frames_is_news_until_its_last_frame() {
     assert_eq!(bytes.len(), FRAME);
     assert!(g.has_done() && g.has_bell());
     g.read(Some(seq));
+    g.look();
     assert!(!g.has_done() && !g.has_bell());
 }
 

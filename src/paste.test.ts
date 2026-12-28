@@ -1,7 +1,18 @@
 import { expect, test } from "vitest";
 import type { Client } from "./client";
 import { hasPendingInput, sendInput } from "./input";
-import { pasteable, pasteReads } from "./paste";
+import { pasteable, pastedLines, pasteReads } from "./paste";
+
+test("a paste of several lines runs them only without bracketed paste", () => {
+  expect(pastedLines("rm -rf build\nnpm run deploy\n", false)).toBe(
+    "rm -rf build\nnpm run deploy",
+  );
+  expect(pastedLines("a\r\nb", false)).toBe("a\r\nb");
+  expect(pastedLines("a\r\nb", true)).toBeUndefined();
+  // One line runs as it does when a person types it.
+  for (const one of ["npm test", "npm test\n", "\n  npm test  \r\n\n", "\n"])
+    expect(pastedLines(one, false)).toBeUndefined();
+});
 
 function clipboard() {
   let resolve!: (value: string) => void;

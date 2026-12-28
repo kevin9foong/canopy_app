@@ -1,5 +1,7 @@
-import type { Terminal } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import { expect, test } from "vitest";
+import claude from "../tests/fixtures/claude-inline.vt?raw";
+import codex from "../tests/fixtures/codex-inline.vt?raw";
 import { promptMarks } from "./prompt-marks";
 
 function marker(line: number) {
@@ -23,9 +25,14 @@ function marker(line: number) {
 function fixture() {
   const normal = { type: "normal", baseY: 0, viewportY: 0, cursorY: 0 };
   const alternate = { ...normal, type: "alternate" };
-  const buffer = { normal, alternate, active: normal };
+  const buffer = {
+    normal,
+    alternate,
+    active: normal,
+    onBufferChange: () => ({ dispose() {} }),
+  };
   const markers: ReturnType<typeof marker>[] = [];
-  let handler: ((data: string) => unknown) | undefined;
+  const handlers = new Map<number, (data: string) => unknown>();
   let reset: (() => boolean) | undefined;
   const term = {
     buffer,
@@ -39,14 +46,9 @@ function fixture() {
           },
         };
       },
-      registerOscHandler(id: number, callback: typeof handler) {
-        expect(id).toBe(133);
-        handler = callback;
-        return {
-          dispose: () => {
-            handler = undefined;
-          },
-        };
+      registerOscHandler(id: number, callback: (data: string) => unknown) {
+        handlers.set(id, callback);
+        return { dispose: () => handlers.delete(id) };
       },
     },
     registerMarker(offset = 0) {
@@ -64,7 +66,7 @@ function fixture() {
   const prompts = promptMarks(term as unknown as Terminal);
   function emit(row: number, data = "A") {
     buffer.active.cursorY = row - buffer.active.baseY;
-    return handler?.(data);
+    return handlers.get(133)?.(data);
   }
   function bottom(row: number) {
     normal.baseY = normal.viewportY = row;
@@ -77,7 +79,7 @@ function fixture() {
     buffer,
     markers,
     reset: () => reset?.(),
-    listening: () => !!handler || !!reset,
+    listening: () => handlers.size > 0 || !!reset,
   };
 }
 
@@ -98,15 +100,16 @@ test("only OSC 133 A and A with parameters create normal screen marks", () => {
   bottom(10);
   buffer.active = buffer.alternate;
   expect(emit(6)).toBe(false);
-  expect(prompts.jump(-1)).toBe(false);
-  expect(prompts.jump(1)).toBe(false);
+  // A program that has the whole screen gets the key.
+  expect(prompts.jump(-1)).toBeUndefined();
+  expect(prompts.jump(1)).toBeUndefined();
   expect(normal.viewportY).toBe(10);
   buffer.active = normal;
   expect(prompts.jump(-1)).toBe(true);
   expect(normal.viewportY).toBe(4);
 });
 
-test("jumps use strict row order from the current viewport and consume boundaries", () => {
+test("jumps use strict row order from the current viewport and stop at the ends", () => {
   const { prompts, emit, bottom, normal } = fixture();
   emit(9);
   emit(0);
@@ -119,15 +122,15 @@ test("jumps use strict row order from the current viewport and consume boundarie
   jump(-1, 9);
   jump(-1, 4);
   jump(-1, 0);
-  jump(-1, 0);
+  expect(prompts.jump(-1)).toBe(false);
   jump(1, 4);
   normal.viewportY = 6;
   jump(1, 9);
   jump(1, 12);
-  jump(1, 12);
+  expect(prompts.jump(1)).toBe(false);
 });
 
-test("keys pass through without scrollback or a reachable prompt", () => {
+test("a jump finds nothing without scrollback or a reachable prompt", () => {
   const { prompts, emit, bottom, normal } = fixture();
   bottom(2);
   expect(prompts.jump(-1)).toBe(false);
@@ -242,4 +245,171 @@ test("an output that pushed out its own start runs from the first line", () => {
   expect(prompts.lastOutput()).toBeUndefined();
   prompt.dispose();
   expect(prompts.lastOutput()).toEqual({ start: 0, end: 9, cut: true });
+});
+
+const write = (term: Terminal, data: string) =>
+  new Promise<void>((done) => term.write(data, done));
+
+const shellPrompt = "\r\n\x1b]133;A\x07% ";
+const run = (command: string) => command + "\r\n\x1b]133;C\x07";
+
+/** A real terminal of 60 columns and 16 rows, the size of the recordings. */
+async function terminal(data: string) {
+  const term = new Terminal({
+    cols: 60,
+    rows: 16,
+    scrollback: 1000,
+    allowProposedApi: true,
+  });
+  const prompts = promptMarks(term);
+  await write(term, data);
+  const top = () =>
+    term.buffer.active
+      .getLine(term.buffer.active.viewportY)!
+      .translateToString(true)
+      .trimEnd();
+  /** Jump until there is no prompt left, and list the first row of each. */
+  const walk = (direction: -1 | 1) => {
+    const seen: string[] = [];
+    while (seen.length < 20 && prompts.jump(direction)) seen.push(top());
+    return seen;
+  };
+  return { term, prompts, walk, top };
+}
+
+// Claude Code and Codex, recorded with their inline display from the start to
+// the end. The first prompt has one row, the second wraps, the third is a
+// paste of three lines, and the last was sent while the agent worked.
+const asked = [
+  "Prompt number 1: one row",
+  "Prompt number 2: a long line that wraps a long line that",
+  "Prompt number 3: pasted",
+  "Prompt number 4: typed while it worked",
+];
+
+for (const [name, data, sign] of [
+  ["Claude Code", claude, "❯ "],
+  ["Codex", codex, "› "],
+]) {
+  const rows = asked.map((text) => sign + text);
+  const newest = [...rows].reverse();
+
+  test(`${name}: jumps go to the first row of each prompt`, async () => {
+    const { term, prompts, walk } = await terminal(data);
+    expect(walk(-1)).toEqual(newest);
+    // The end of the output comes after the last prompt.
+    expect(walk(1).slice(0, -1)).toEqual(rows.slice(1));
+    const { viewportY, baseY } = term.buffer.active;
+    expect(viewportY).toBe(baseY);
+    prompts.clear();
+    expect(walk(-1)).toEqual([]);
+  });
+
+  // Codex does this when the pane gets another width.
+  test(`${name}: jumps find a talk that it printed again`, async () => {
+    const { term, walk } = await terminal(data);
+    const talk = Array.from({ length: term.buffer.active.length }, (_, row) =>
+      term.buffer.active.getLine(row)!.translateToString(true),
+    );
+    const drop = "\x1b[r\x1b[H\x1b[2J\x1b[3J\x1b[H";
+    await write(term, drop + talk.join("\r\n"));
+    expect(walk(-1)).toEqual(newest);
+  });
+
+  test(`${name}: the shell around it keeps its marks`, async () => {
+    // The recording starts at the top of the screen.
+    const session = "\r\n".repeat(16) + "\x1b[H" + data;
+    const { term, prompts, walk } = await terminal(
+      shellPrompt + run("agent") + session + shellPrompt,
+    );
+    const row = (line: number) =>
+      term.buffer.active.getLine(line)?.translateToString(true);
+    const { start: first, end: last } = prompts.lastOutput()!;
+    expect([row(first - 1), row(last)]).toEqual(["% agent", "% "]);
+    // A line that looks like a prompt is one only while an agent talks.
+    const lines = (sign + "output\r\n").repeat(30);
+    await write(term, run("build") + lines + shellPrompt);
+    const { start, end } = prompts.lastOutput()!;
+    expect(end - start).toBe(31);
+    expect(walk(-1)).toEqual(["% build", ...newest, "% agent"]);
+  });
+}
+
+const working = "\x1b]7501;state=working:app=agent\x07";
+const long = "\r\nwork".repeat(20);
+// The field of an agent, at the end of what it printed.
+const typed = (text: string) => `\r\n\r\n❯ ${text}`;
+
+test("a question in the middle of a turn adds no prompt", async () => {
+  const { walk } = await terminal(
+    typed("first") +
+      working +
+      long +
+      "\x1b]7501;state=blocked:app=agent\x07\r\n  ❯ 1. Yes" +
+      working +
+      long +
+      typed("second") +
+      working +
+      long,
+  );
+  expect(walk(-1)).toEqual(["❯ second", "❯ first"]);
+});
+
+test("the next agent has its own prompts after one that was stopped", async () => {
+  const agent = (text: string) =>
+    shellPrompt + run("agent") + typed(text) + working + long;
+  const { walk } = await terminal(agent("first") + agent("second"));
+  expect(walk(-1)).toEqual(["❯ second", "% agent", "❯ first", "% agent"]);
+});
+
+test("a cleared screen has only the prompts of the shell, one stop for each", async () => {
+  const shell = (command: string) =>
+    "\x1b]133;A\x07~/code\r\n❯ " + run(command) + long + "\r\n";
+  const { walk } = await terminal(
+    shell("agent") + typed("first") + working + long + "\r\n",
+  );
+  expect(walk(-1)).toEqual(["❯ first", "~/code"]);
+  const cleared = await terminal(
+    shell("agent") +
+      typed("first") +
+      working +
+      long +
+      "\x1b[H\x1b[2J\x1b[3J" +
+      shell("one") +
+      shell("two"),
+  );
+  expect(cleared.walk(-1)).toEqual(["~/code", "~/code"]);
+});
+
+test("an agent on the alternate screen leaves no marks behind", async () => {
+  const { term, prompts } = await terminal(
+    long + "\x1b[?1049h" + typed("first") + working,
+  );
+  expect(prompts.jump(-1)).toBeUndefined();
+  await write(term, "\x1b[?1049l");
+  expect(prompts.jump(-1)).toBe(false);
+});
+
+test("a full-screen agent has its own way to a prompt, until it goes", async () => {
+  const says = (app: string) => `\x1b]7501;state=idle:app=${app}\x07`;
+  const { term, prompts } = await terminal("\x1b[?1049h" + says("claude-code"));
+  expect(prompts.jump(-1)).toBeUndefined();
+  expect(prompts.ownWay(-1, true)).toContain("press Ctrl+O, then {");
+  expect(prompts.ownWay(1, true)).toContain("press Ctrl+O, then }");
+  expect(prompts.ownFind(true)).toContain("press Ctrl+O, then /");
+  await write(term, says("codex"));
+  expect(prompts.ownWay(-1, true)).toContain("fn+F3");
+  expect(prompts.ownWay(-1, false)).toContain("press F3");
+  expect(prompts.ownFind(true)).toContain("fn+F3");
+  expect(prompts.ownFind(false)).toContain("press F3");
+  // The next program that fills the screen is an editor.
+  await write(term, "\x1b[?1049l\x1b[?1049h");
+  expect(prompts.ownWay(-1, true)).toBeUndefined();
+  expect(prompts.ownFind(true)).toBeUndefined();
+  await write(term, says("codex") + says("other"));
+  expect(prompts.ownWay(-1, true)).toBeUndefined();
+  // In its inline display the agent leaves its talk to the terminal, where
+  // Find sees all of it.
+  await write(term, "\x1b[?1049l" + says("codex"));
+  expect(prompts.ownFind(true)).toBeUndefined();
 });

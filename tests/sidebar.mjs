@@ -52,7 +52,20 @@ export async function sidebar(page, origin) {
   assert.equal(await opacity(cross(label)), 0);
   assert.ok((await opacity(cross("Terminal 3"))) > 0);
   const before = await row(2).boundingBox();
+  // A long name has the whole row until the cross takes its end.
+  const words = () => nav.getByText("a program with a name").boundingBox();
+  const wide = await words();
+  assert.ok(
+    before.x + before.width - wide.x - wide.width <= 8,
+    "the name goes to the end of its row",
+  );
   await row(2).hover();
+  const beside = await words();
+  assert.equal(beside.x, wide.x);
+  assert.ok(
+    beside.x + beside.width <= (await cross(label).boundingBox()).x,
+    "the name ends before the cross",
+  );
   assert.ok((await opacity(cross(label))) > 0);
   assert.equal(await opacity(cross("Terminal 1")), 0);
   assert.deepEqual(await row(2).boundingBox(), before);
@@ -69,7 +82,10 @@ export async function sidebar(page, origin) {
   // An agent that works says so in the tab in view too.
   await row(3).locator(".tab-working").waitFor();
   assert.deepEqual(await row(2).boundingBox(), before);
-  assert.equal(await row(2).getAttribute("title"), label + "\n/code/atlas-web");
+  assert.equal(
+    await row(2).getAttribute("title"),
+    label + "\nNeeds attention\n/code/atlas-web",
+  );
 
   // A tab has the same name, signs, words and hint in the strip.
   const facts = (tabs) =>
@@ -97,7 +113,7 @@ export async function sidebar(page, origin) {
   // It closes its own tab, and the tab in view keeps the keyboard. A shell
   // that runs a program asks first.
   await cross(label).click();
-  const question = page.getByRole("dialog", { name: `Close ${label}?` });
+  const question = page.getByRole("dialog", { name: `Close “${label}”?` });
   await question.waitFor();
   await press("Escape");
   await question.waitFor({ state: "detached" });
@@ -129,6 +145,16 @@ export async function sidebar(page, origin) {
   ];
   const middle = (side.x + side.width + 1120) / 2;
   assert.ok(Math.abs(line.x + line.width / 2 - middle) < 1);
+  // The smallest window puts the two buttons under each other, with a gap.
+  await page.setViewportSize({ width: 450, height: 320 });
+  await page.waitForFunction(() => {
+    const [upper, lower] = Array.from(
+      document.querySelectorAll(".empty-window button"),
+      (button) => button.getBoundingClientRect(),
+    );
+    return lower && lower.top - upper.bottom >= 8;
+  });
+  await page.setViewportSize({ width: 1120, height: 720 });
 
   // The key for the sidebar works, and leaves the choice for tabs alone.
   await press("Meta+b");
@@ -268,26 +294,15 @@ export async function sidebar(page, origin) {
   await row(4).click();
   await focused(4);
 
-  // Under the pointer the row of a folder says that it opens a tab.
-  const says = (name) =>
-    nav
-      .getByRole("button", { name: "New tab in " + name })
-      .evaluate((node) => getComputedStyle(node, "::after").content);
-  assert.equal(await says("api"), "none");
-  await nav.getByRole("button", { name: "New tab in api" }).hover();
-  assert.match(await says("api"), /New\stab"/);
-  assert.equal(await says("docs"), "none");
-  // In a narrow sidebar the name stays whole, and the words give way.
+  // In a narrow sidebar the name of a folder stays whole beside its plus.
   const width = await nav.evaluate((node) => {
     const { width } = node.style;
     node.style.width = "130px";
     return width;
   });
-  await nav.getByRole("button", { name: "New tab in docs" }).hover();
-  assert.match(await says("docs"), /New\stab"/);
   assert.ok(
     await folder("docs")
-      .locator(".open-folder .tab-label")
+      .locator(".folder-heading .tab-label")
       .evaluate((node) => node.scrollWidth <= node.clientWidth),
   );
   await nav.evaluate((node, width) => (node.style.width = width), width);

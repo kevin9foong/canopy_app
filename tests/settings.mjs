@@ -1,5 +1,29 @@
 import assert from "node:assert/strict";
 
+/** The contrast between the edge of a control and what is around it. */
+export const edge = (control, around) =>
+  control.evaluate((node, around) => {
+    const pixel = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true });
+    const light = (colour) => {
+      pixel.fillStyle = colour;
+      pixel.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map((part) => {
+        const value = part / 255;
+        return value <= 0.04045
+          ? value / 12.92
+          : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const [high, low] = [
+      light(getComputedStyle(node).borderTopColor),
+      light(getComputedStyle(node.closest(around)).backgroundColor),
+    ].sort((a, b) => b - a);
+    return (high + 0.05) / (low + 0.05);
+  }, around);
+
 // Settings apply at once to every open terminal and stay after a relaunch.
 export async function settings(page, origin, capture) {
   const key = "canopy.settings.v1";
@@ -238,7 +262,10 @@ export async function settings(page, origin, capture) {
       .count(),
     0,
   );
-  await dialog.getByLabel("Font", { exact: true }).fill("Menlo");
+  // Windows and macOS both have this one.
+  await dialog.getByLabel("Font", { exact: true }).fill("Courier New");
+  // It does not stay for the time that a new name gets.
+  await note.waitFor({ state: "detached", timeout: 300 });
 
   // Match system follows the appearance of the computer while it changes.
   await page.emulateMedia({ colorScheme: "dark" });
@@ -253,8 +280,26 @@ export async function settings(page, origin, capture) {
     () => document.documentElement.dataset.palette === undefined,
   );
 
-  // Reset puts every setting back and removes the stored copy.
-  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  // Reset puts every setting back and removes the stored copy. Its button
+  // keeps the keyboard, and takes the reset back.
+  const mine = await stored();
+  const family = await dialog.getByLabel("Font", { exact: true }).inputValue();
+  assert.ok(mine && family);
+  const reset = dialog.getByRole("button", { name: "Reset to defaults" });
+  const undo = dialog.getByRole("button", { name: "Undo reset" });
+  await reset.focus();
+  await press("Enter");
+  await undo.and(page.locator(":focus")).waitFor();
+  assert.equal(await stored(), null);
+  await press("Enter");
+  await reset.and(page.locator(":focus")).waitFor();
+  assert.deepEqual(await stored(), mine);
+  assert.equal(
+    await dialog.getByLabel("Font", { exact: true }).inputValue(),
+    family,
+  );
+  await press("Enter");
+  await undo.waitFor();
   assert.equal(await style(1, "fontSize"), "14px");
   assert.equal(await palette(), "dark");
   assert.equal(await stored(), null);
@@ -464,10 +509,10 @@ export async function settings(page, origin, capture) {
   await keysHelp.waitFor();
   assert.equal(await keysHelp.getByRole("checkbox").count(), 0);
   assert.equal(await keysHelp.getByRole("switch").count(), 0);
-  // Its button is at the end of the list, where Settings has its own.
+  // Its button is at the end of the list, after the way to the guide.
   const ends = await keysHelp.evaluate((node) => {
     const list = node.querySelector('[role="region"]');
-    return list.lastElementChild.textContent.trim();
+    return list.lastElementChild.lastElementChild.textContent.trim();
   });
   assert.equal(ends, "Reset shortcuts");
   await press("Escape");
@@ -546,6 +591,30 @@ export async function settings(page, origin, capture) {
   await press("Control+Shift+d");
   await focused(2);
   await page.evaluate(() => localStorage.clear());
+
+  // The edge of a button and of a field shows against what is around it, in
+  // both themes and with each of the named colours.
+  await page.goto(origin + "/index.html?platform=other#tabs");
+  await page.reload();
+  await focused(1);
+  await press("Control+Comma");
+  await dialog.waitFor();
+  for (const mode of ["Dark", "Light"]) {
+    await theme(mode).check();
+    for (const name of await names()) {
+      await colours.selectOption({ label: name });
+      for (const [control, around] of [
+        [page.locator("footer .quit"), "footer"],
+        [dialog.getByLabel("Font", { exact: true }), "dialog"],
+      ]) {
+        const ratio = await edge(control, around);
+        assert.ok(ratio >= 3, `${name}, ${mode}, ${around}: ${ratio}`);
+      }
+    }
+  }
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  await press("Escape");
+  await focused(1);
   console.log(
     "Browser passed settings for theme, colours, font, cursor, Option key and screen reader",
   );

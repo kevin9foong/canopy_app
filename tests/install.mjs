@@ -15,6 +15,7 @@ import { join, resolve, dirname, basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { createProfile } from "../tools/profile.mjs";
+import { quitQuestion } from "./quit.mjs";
 
 assert.equal(process.platform, "win32");
 assert.equal(
@@ -281,6 +282,16 @@ async function exercise(fresh) {
         await button("Terminal").click();
       }
       await button("Quit").click();
+      // The version from before the question ends at once.
+      const question = quitQuestion(page);
+      await until(
+        "Quit or its question",
+        async () =>
+          app.exitCode !== null ||
+          (await question.isVisible().catch(() => false)),
+      );
+      if (app.exitCode === null)
+        await question.getByRole("button", { name: "Quit" }).click();
       await until("Quit", () => app.exitCode !== null);
       assert.equal((await exited)[0], 0);
       await until("WebView shutdown", async () => !(await endpoint()));

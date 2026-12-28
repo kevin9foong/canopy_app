@@ -134,7 +134,7 @@ export async function projectsDialog(page, origin) {
     "Remove /code/typed",
   ])
     assert.equal(await button(name).isDisabled(), true, name);
-  await press("Escape");
+  for (let i = 0; i < 6; i++) await press("Escape");
   assert.equal(await dialog.count(), 1);
   await desk("letGo", "choose");
   await dialog.locator('button[type="submit"]:enabled').waitFor();
@@ -143,7 +143,9 @@ export async function projectsDialog(page, origin) {
   // A save that fails keeps the dialog and what is in it.
   await named.fill("bravo");
   await button("Save").click();
-  await alert("project name already exists").waitFor();
+  await alert(
+    "A project named “bravo” already exists. Choose another name.",
+  ).waitFor();
   // The button that had the keyboard was off while the save ran. The name
   // takes the keyboard, so that the person can type another one.
   await onNow(named);
@@ -272,7 +274,7 @@ export async function projectsDialog(page, origin) {
   await page.waitForFunction(() => window.canopyDesk.waits("delete"));
   assert.equal(await button("Delete project").isDisabled(), true);
   await desk("letGo", "delete", true);
-  await alert("refused").waitFor();
+  await alert("Could not delete the project. Try again.").waitFor();
   await onNow(button("Delete project"));
 
   // The terminal of a deleted project runs on with no project.

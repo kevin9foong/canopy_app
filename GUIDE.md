@@ -36,7 +36,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
-| Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
+| Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V. A program that does not know bracketed paste, such as cmd, runs each line of a paste at once. There Canopy asks before it pastes several lines |
 | Type the path of a file | Drag the file from another app onto a pane. The path is quoted for the shell, and that pane takes the keyboard |
 | Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |
 | Set the theme, colours, font, font size and cursor for every terminal | Ctrl+, or the sliders button in the footer opens **Settings**. On macOS press ⌘,. Changes apply at once and stay after a relaunch. **Colours** offers named sets of terminal colours, such as Dracula, Nord, Tokyo Night and Catppuccin, and the tab strip, the sidebar and the footer take their shade from the set. A dark window and a light window each keep their own choice. With a named set, Canopy raises text that is faint on its background to a contrast of 3 to 1, also where a program chooses the colour itself. The font field lists the common monospace fonts that the computer has, and takes the name of any other installed font. |

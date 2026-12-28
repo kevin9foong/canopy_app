@@ -107,6 +107,11 @@ export async function panes(page, origin) {
     return { box, x: box.x + 60, y: box.y + box.height / 2 };
   };
 
+  // The answer to the question before a paste of two lines.
+  const runLines = page
+    .getByRole("dialog", { name: "Paste 2 lines?" })
+    .getByRole("button", { name: "Paste", exact: true });
+
   const cases = {
     // The button can come up anywhere, also far from the tab.
     async "a tab let go of outside the strip stays where it was"() {
@@ -626,6 +631,7 @@ export async function panes(page, origin) {
         await press("Alt+ArrowLeft");
         await press("Enter");
         await letGo("create");
+        await runLines.click();
         await focused(2);
         await page.keyboard.type("e");
         await received(2, "abc\rd\x1bb\re");
@@ -652,6 +658,7 @@ export async function panes(page, origin) {
       await press("Control+Shift+v");
       await page.keyboard.type("e");
       await letGo("create");
+      await runLines.click();
       await focused(2);
       await received(2, "abc\rde");
       assert.equal(await typed(1), "");

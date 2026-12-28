@@ -463,6 +463,19 @@
 .pane-confirm h2 {
   margin: 0 0 8px;
 }
+.pane-confirm pre {
+  max-height: 128px;
+  margin: 0 0 16px;
+  padding: 8px;
+  overflow: auto;
+  background: var(--graphite);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-control);
+  font:
+    12px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+}
 .pane-confirm p {
   margin: 0 0 16px;
 }

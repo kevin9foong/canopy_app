@@ -41,7 +41,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./view.css";
 import type { Client } from "./client";
 import { sendInput, watchInput } from "./input";
-import { pasteable, pasteReads } from "./paste";
+import { pasteable, pastedLines, pasteReads } from "./paste";
 import { pump, inputWake } from "./pump";
 import { cursorKey, macTextKey, resizeFont } from "./keys";
 import { currentPlatform, matchCommand, shortcutLabel } from "./commands";
@@ -83,6 +83,7 @@ export function App({
   openDiagram,
   ended,
   bell,
+  askPaste,
 }: {
   client: Client;
   sleep?: (ms: number) => Promise<void>;
@@ -95,6 +96,8 @@ export function App({
   readSelection?: RefObject<(() => string) | null>;
   readScreen?: RefObject<(() => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
+  /** Asks before a paste runs each of its lines. */
+  askPaste?: (lines: string) => Promise<boolean>;
   /** Input that did not come through the keyboard of this terminal, such as
    * the path of a dropped file. */
   typing?: RefObject<Typing | null>;
@@ -132,6 +135,8 @@ export function App({
   exited.current = ended;
   const rings = useRef(bell);
   rings.current = bell;
+  const asksPaste = useRef(askPaste);
+  asksPaste.current = askPaste;
   const applyReader = useRef<((enabled: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const quit = useRef<HTMLButtonElement>(null);
@@ -519,7 +524,14 @@ export function App({
       }
     };
     // xterm emits normalized, optionally bracketed paste via onData.
-    const pasted = (text: string) => made(() => term.paste(pasteable(text)));
+    const type = (text: string) => made(() => term.paste(pasteable(text)));
+    const pasted = (text: string) => {
+      const lines = pastedLines(text, term.modes.bracketedPasteMode);
+      const answer = lines && asksPaste.current?.(lines);
+      if (!answer) return type(text);
+      // What a person typed after the paste waits for the answer.
+      return answer.then((paste) => (paste && active ? type(text) : ""));
+    };
     const onPaste = (event: ClipboardEvent) => {
       if (event.target === field || !event.clipboardData) return;
       event.preventDefault();

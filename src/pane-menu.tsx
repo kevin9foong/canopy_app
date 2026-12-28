@@ -391,6 +391,50 @@ export function ClosePane({
   );
 }
 
+/** The question before a paste of several lines, which a program that does not
+ * know bracketed paste runs one after the other. */
+export function PasteQuestion({
+  lines,
+  answer,
+}: {
+  lines: string;
+  answer: (paste: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    dialog.current!.showModal();
+    // The person asked to paste, so Enter confirms and Escape backs out.
+    confirm.current!.focus();
+  }, []);
+  return (
+    <dialog
+      className="pane-confirm"
+      ref={dialog}
+      aria-labelledby="paste-title"
+      aria-describedby="paste-note"
+      onCancel={(event) => {
+        event.preventDefault();
+        answer(false);
+      }}
+    >
+      <h2 id="paste-title" className="dialog-title">
+        Paste {lines.split(/\r\n|\r|\n/).length} lines?
+      </h2>
+      <p id="paste-note">The program in this pane can run each line at once.</p>
+      <pre tabIndex={0} aria-label="Text to paste">
+        {lines}
+      </pre>
+      <div>
+        <button onClick={() => answer(false)}>Cancel</button>
+        <button ref={confirm} onClick={() => answer(true)}>
+          Paste
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 /** The longest name of a tab. Keep in step with NAME_LIMIT in storage.rs. */
 export const tabNameLimit = 60;
 

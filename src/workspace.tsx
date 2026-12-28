@@ -4,6 +4,7 @@ import { createRef } from "react";
 import { Splits, equalize, leaves, nudge, split, type Tree } from "./splits";
 import {
   ClosePane,
+  PasteQuestion,
   QuitQuestion,
   PaneMenu,
   RenameTab,
@@ -210,6 +211,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const [zoomed, setZoomed] = useState<number[]>([]);
   const [menu, setMenu] = useState<MenuPosition>();
   const [closing, setClosing] = useState<{ ids: number[]; tab?: string }>();
+  const [pasting, setPasting] = useState<{
+    lines: string;
+    answer: (paste: boolean) => void;
+  }>();
+  const askPaste = (lines: string) =>
+    new Promise<boolean>((answer) => setPasting({ lines, answer }));
   // The panes that had the keyboard, the latest last.
   const recent = useRef<number[]>([]);
   // The pane of a tab that had the keyboard last. The runtime knows it for
@@ -465,6 +472,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const uncovered =
     !menu &&
     !closing &&
+    !pasting &&
     !renaming &&
     !projectDialog &&
     !help &&
@@ -526,6 +534,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     settings,
     board,
     closing,
+    pasting,
   ]);
 
   // What a person types during a change is for the pane that the change
@@ -919,6 +928,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       switching ||
       menu ||
       closing ||
+      pasting ||
       renaming ||
       projectDialog ||
       help ||
@@ -1297,6 +1307,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (!empty) return;
     setMenu(undefined);
     setClosing(undefined);
+    setPasting(undefined);
     setRenaming(undefined);
     setProjectDialog(undefined);
     setHelp(false);
@@ -1319,6 +1330,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         (!empty &&
           (menu ||
             closing ||
+            pasting ||
             renaming ||
             help ||
             preview ||
@@ -1890,6 +1902,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   switching={switching}
                   shown={inView.includes(id)}
                   bell={() => ring(id)}
+                  askPaste={askPaste}
                   readSelection={view(id).selection}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
@@ -2107,6 +2120,15 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           close={(confirmed) => {
             setClosing(undefined);
             if (confirmed) void closeAll(closing.ids);
+          }}
+        />
+      )}
+      {pasting && (
+        <PasteQuestion
+          lines={pasting.lines}
+          answer={(paste) => {
+            setPasting(undefined);
+            pasting.answer(paste);
           }}
         />
       )}

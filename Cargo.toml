@@ -5,7 +5,7 @@ edition = "2021"
 
 [features]
 default = ["custom-protocol"]
-# Loads the page from the built files. `node dev.mjs dev` turns it off, and the
+# Loads the page from the built files. `node dev.ts dev` turns it off, and the
 # page then comes from the Vite server at devUrl.
 custom-protocol = ["tauri/custom-protocol"]
 

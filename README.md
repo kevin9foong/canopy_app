@@ -130,8 +130,8 @@ You need Node.js 24 and stable Rust. On macOS, also install the Xcode command li
 git clone https://github.com/kevin9foong/canopy_app.git
 cd canopy_app
 rustup component add rustfmt clippy
-node dev.mjs bootstrap
-node dev.mjs run-isolated
+node dev.ts bootstrap
+node dev.ts run-isolated
 ```
 
 `run-isolated` opens Canopy with a temporary profile and deletes it when you quit. See the [development guide](DEVELOPMENT.md) for tests and releases.

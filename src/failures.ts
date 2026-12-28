@@ -78,7 +78,7 @@ export function fileFailed(path: string, reason: unknown): string {
 
 /** Why Canopy did not find the image behind a marker such as `[Image #2]`. */
 export function imageFailed(number: number, reason: unknown): string {
-  // After a pull, the page of `dev.mjs dev` can be newer than the app that it
+  // After a pull, the page of `dev.ts dev` can be newer than the app that it
   // runs in.
   if (reason === "Command pasted_image not found")
     return "Restart Canopy to open pasted images.";

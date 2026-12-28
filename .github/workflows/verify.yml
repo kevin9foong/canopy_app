@@ -23,11 +23,11 @@ jobs:
           node-version: 24
       - run: npm ci --no-audit --no-fund
       - name: Check wire compatibility before building
-        run: node tests/ipc-check.mjs
+        run: node tests/ipc-check.ts
       - name: Check release startup failures with simulated time
-        run: node --test tests/startup.node.mjs
+        run: node --test tests/startup.node.ts
       - name: Check the local release command with simulated builds
-        run: node --test tests/release-local.node.mjs
+        run: node --test tests/release-local.node.ts
       - name: Check restart geometry on simulated desktops
         shell: pwsh
         run: ./tests/restart-bounds.ps1
@@ -60,9 +60,9 @@ jobs:
             $install = Start-Process -FilePath $setup -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "WebView2 installer exited $($install.ExitCode)" }
           }
-          node dev.mjs doctor
+          node dev.ts doctor
       - name: Exercise browser, debug and release
-        run: node dev.mjs check
+        run: node dev.ts check
   macos-build:
     runs-on: macos-latest
     timeout-minutes: 60
@@ -77,7 +77,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: node tests/ipc-check.mjs
+      - run: node tests/ipc-check.ts
+      - run: npm run typecheck:node
       - run: npm run build
       - run: npm test
       - run: cargo fmt --all -- --check

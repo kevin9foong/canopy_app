@@ -263,7 +263,7 @@ A prompt uses an ephemeral thread. A goal needs a model that supports the Codex 
 
 The goal must return a final answer and a matching complete status after that turn. A missing or ambiguous result leaves the attempt for review. Check the result and any external effects before starting another run. Goals do not resume prior threads, edit files or run project acceptance checks in this mode.
 
-Run `node acceptance/candidate.mjs <setup> <fresh-output-folder> <sha256> managed` from the source root with CANOPY_CODEX_EXE set to the local Codex executable for a simulated model response.
+Run `node acceptance/candidate.ts <setup> <fresh-output-folder> <sha256> managed` from the source root with CANOPY_CODEX_EXE set to the local Codex executable for a simulated model response.
 
 ## Back up, upgrade or remove
 

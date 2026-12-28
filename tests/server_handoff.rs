@@ -8,10 +8,10 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 #[test]
-#[ignore = "requires installed Codex, invoked by verify.mjs with CANOPY_CODEX_EXE"]
+#[ignore = "requires installed Codex, invoked by verify.ts with CANOPY_CODEX_EXE"]
 fn two_offline_threads() {
     let mut server = Command::new("node")
-        .args(["tests/provider-server.mjs", "--handoff"])
+        .args(["tests/provider-server.ts", "--handoff"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -42,13 +42,13 @@ fn two_offline_threads() {
 }
 
 #[test]
-#[ignore = "requires installed Codex, invoked by verify.mjs with CANOPY_CODEX_EXE"]
+#[ignore = "requires installed Codex, invoked by verify.ts with CANOPY_CODEX_EXE"]
 fn scheduled_offline_handoff() -> anyhow::Result<()> {
     use canopy_orchestration::{Capabilities, Command as AdapterCommand, Dispatcher};
     use canopy_scheduler::*;
 
     let mut server = Command::new("node")
-        .args(["tests/provider-server.mjs", "--handoff", "--scheduled"])
+        .args(["tests/provider-server.ts", "--handoff", "--scheduled"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

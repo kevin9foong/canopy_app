@@ -5,9 +5,10 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "scenario": "node tests/desktop.mjs",
+    "typecheck:node": "tsc -p tsconfig.node.json",
+    "scenario": "node tests/desktop.ts",
     "tauri": "tauri",
-    "release:local": "node tools/release-local.mjs",
+    "release:local": "node tools/release-local.ts",
     "release": "commit-and-tag-version"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2",
+    "@types/node": "^24.13.3",
     "@types/react": "19",
     "@types/react-dom": "19",
     "commit-and-tag-version": "13",

@@ -14,14 +14,14 @@ cd canopy_app
 git switch --detach f8afd8a23ec81dc8754f7fdc50b7957bef08b2f0
 git rev-parse HEAD
 unset UPDATE_BINDINGS CANOPY_CODEX_EXE
-node dev.mjs doctor
-node dev.mjs bootstrap
+node dev.ts doctor
+node dev.ts bootstrap
 cargo fetch --locked
 export CARGO_NET_OFFLINE=true
-node dev.mjs check macos
+node dev.ts check macos
 ~~~
 
-Stop at the first failing command and record its output. Keep the console output and partial directory even if the check fails. With a completed result.json, run node dev.mjs collect-evidence RUN-ID to hash selected evidence. Use the outer check-… directory name, even if a nested smoke test also prints a soak-… identifier. For a focused native rerun after building use node dev.mjs scenario reattach. Preserve the negative control. Keep packaging separate from the source check. The local Mac packaging script uses an ad hoc signature. Leave packaging pending unless that step is authorized. Verify launch, upgrade, data retention, Quit and cleanup separately. Do not publish.
+Stop at the first failing command and record its output. Keep the console output and partial directory even if the check fails. With a completed result.json, run node dev.ts collect-evidence RUN-ID to hash selected evidence. Use the outer check-… directory name, even if a nested smoke test also prints a soak-… identifier. For a focused native rerun after building use node dev.ts scenario reattach. Preserve the negative control. Keep packaging separate from the source check. The local Mac packaging script uses an ad hoc signature. Leave packaging pending unless that step is authorized. Verify launch, upgrade, data retention, Quit and cleanup separately. Do not publish.
 
 Windows local goal checks used Codex 0.179.0 and a loopback fixture. They establish no Mac or authenticated support. Keep providers disabled on this pass. Run node node_modules/vitest/vitest.mjs run src/queue-goal.test.ts for the shared preview rules.
 

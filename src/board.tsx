@@ -1050,9 +1050,7 @@ export function Board({
         (data) => live && data && setBackups(data.backups),
         () =>
           live &&
-          setWarning(
-            "Could not read your unsaved tasks. Open this page again.",
-          ),
+          setWarning("Could not read your task drafts. Open this page again."),
       );
     void managed?.({ kind: "status" }).then(
       (port) => live && setLocalCodex(!!port),
@@ -2241,6 +2239,35 @@ export function Board({
           </button>
         </div>
       )}
+      {cards && backup && !edit && (
+        <div className="board-notice board-draft" role="status">
+          <p>
+            <strong>
+              Recovered task draft
+              {backup.draft.project && ` in ${backup.draft.project}`}
+            </strong>
+            {backup.draft.title ||
+              nameOf(backup.draft.instruction) ||
+              "Untitled task"}
+          </p>
+          <button
+            onClick={() => {
+              const card = cards.find((c) => c.id === backup.id);
+              void act(async () => {
+                await control?.({ kind: "claim", token: backup.token });
+                setChosen(backup.draft.project);
+                openEditor({
+                  token: backup.token,
+                  restored: backup.draft,
+                  card: card?.revision === backup.revision ? card : undefined,
+                });
+              }, "Could not open the task draft");
+            }}
+          >
+            Edit draft
+          </button>
+        </div>
+      )}
       <div
         className="board-main"
         style={{ "--side-width": side.width + "px" } as React.CSSProperties}
@@ -2263,36 +2290,6 @@ export function Board({
             !error && <p role="status">Loading tasks…</p>
           ) : (
             <>
-              {backup && !edit && (
-                <p className="board-unsaved">
-                  <span>
-                    Unsaved task “
-                    {backup.draft.title ||
-                      nameOf(backup.draft.instruction) ||
-                      "No name"}
-                    ”
-                  </span>
-                  <button
-                    onClick={() => {
-                      const card = cards.find((c) => c.id === backup.id);
-                      void act(async () => {
-                        await control?.({ kind: "claim", token: backup.token });
-                        setChosen(backup.draft.project);
-                        openEditor({
-                          token: backup.token,
-                          restored: backup.draft,
-                          card:
-                            card?.revision === backup.revision
-                              ? card
-                              : undefined,
-                        });
-                      }, "Could not open the unsaved task");
-                    }}
-                  >
-                    Continue
-                  </button>
-                </p>
-              )}
               {/* A screen reader says it with the choice in the header. */}
               {risky && (
                 <p className="board-shared" aria-hidden="true">

@@ -144,7 +144,7 @@ export async function overnight(page, capture) {
   await tasks.getByText("Tomorrow").waitFor();
   await button("Schedule").click();
   await step(5)
-    .getByText(/^Starts at /)
+    .getByText(/^(Starts|Tomorrow) at /)
     .waitFor();
   await button("Stop all").click();
 

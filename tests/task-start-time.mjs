@@ -11,7 +11,7 @@ export async function taskStartTime(page, origin, capture) {
   const task = (id) => tasks.locator(`[data-task="${id}"]`);
   const phase = (id, name) =>
     tasks.locator(`[data-task="${id}"][data-phase="${name}"]`).waitFor();
-  const start = tasks.getByRole("button", { name: /^Starts at / });
+  const start = tasks.getByRole("button", { name: /^Starts (tomorrow )?at / });
   const field = tasks.getByLabel("Start at");
   await page.getByRole("button", { name: /^Tasks/ }).click();
   await task(5).waitFor();
@@ -26,6 +26,11 @@ export async function taskStartTime(page, origin, capture) {
   // Without a time, the box names no day.
   const day = tasks.locator(".run-later").getByText(/^(Today|Tomorrow)$/);
   assert.equal(await day.count(), 1);
+  // The page names the day too, when that is not today.
+  const when = (await day.textContent()) === "Tomorrow" ? "tomorrow at" : "at";
+  await tasks.getByText(`Starts ${when} 12:00`).first().waitFor();
+  const line = when === "at" ? "Starts at" : "Tomorrow at";
+  await task(5).getByText(`${line} 12:00`).waitFor();
   await field.fill("");
   assert.equal(await day.count(), 0);
   await field.fill("01:00");
@@ -34,7 +39,7 @@ export async function taskStartTime(page, origin, capture) {
   await start.filter({ hasText: "1:00" }).waitFor();
   for (const id of [1, 5])
     await task(id)
-      .getByText(/^Starts at 1:00/)
+      .getByText(/^(Starts|Tomorrow) at 1:00/)
       .waitFor();
 
   // The box stays in a small window too.
@@ -94,7 +99,9 @@ export async function taskStartTime(page, origin, capture) {
       new Date(Date.now() + hours * 3_600_000).toTimeString().slice(0, 5),
     ),
   );
-  const next = tasks.getByRole("button", { name: /^Next starts at / });
+  const next = tasks.getByRole("button", {
+    name: /^Next starts (tomorrow )?at /,
+  });
   const schedule = async (time) => {
     await button("Run later").click();
     if (time) await field.fill(time);

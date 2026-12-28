@@ -20,7 +20,7 @@ import {
   type Flow,
   type Phase,
   type Step,
-  clock,
+  startTime,
 } from "./flow";
 import { FlowChart, PhaseIcon } from "./flow-chart";
 import type { ActivityV1, AttemptV1 } from "./progress-api";
@@ -833,7 +833,7 @@ export function Board({
           <div className="run-group">
             <RunLater
               set={startsAt}
-              label={`${times.length > 1 ? "Next starts" : "Starts"} at ${clock(startsAt)}`}
+              label={`${times.length > 1 ? "Next starts" : "Starts"} ${startTime(startsAt, now)}`}
               start={(at) => void move(withTime(startsAt, later), at)}
               callOff={() =>
                 void stop(withTime(startsAt, later).map((s) => s.card.id))

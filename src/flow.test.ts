@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import type { CardV1 } from "./board-api";
-import { flows, followers, plain, stateWord, steps, toRun } from "./flow";
+import {
+  clock,
+  flows,
+  followers,
+  plain,
+  stateWord,
+  steps,
+  toRun,
+} from "./flow";
 import type { ActivityV1 } from "./progress-api";
 
 const card = (id: number, after: number[] = []): CardV1 => ({
@@ -89,6 +97,17 @@ test("only a task that a person must act on needs them", () => {
   const later = steps(cards, [did(4, "done")], new Set([40]), 0);
   expect(later.get(4)!.fresh).toBe(false);
   expect(later.get(1)!.line).toBe("Not started");
+});
+
+test("a start time that is not today says tomorrow", () => {
+  const at = (day: number, hour: number) =>
+    new Date(2026, 0, day, hour).getTime();
+  const line = (start: number, now: number) =>
+    steps([card(1)], [did(1, "queued", String(start))], new Set(), now).get(1)!
+      .line;
+  const one = clock(at(2, 1));
+  expect(line(at(2, 1), at(1, 22))).toBe(`Tomorrow at ${one}`);
+  expect(line(at(2, 1), at(2, 0))).toBe(`Starts at ${one}`);
 });
 
 test("running a task brings the tasks before it that are not done", () => {

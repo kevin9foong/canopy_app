@@ -51,6 +51,14 @@ export function clock(ms: number) {
   });
 }
 
+/** When a task starts, which is at most a day ahead. */
+export const startTime = (ms: number, now: number) =>
+  (new Date(ms).getDate() === new Date(now).getDate() ? "" : "tomorrow ") +
+  `at ${clock(ms)}`;
+/** The same on a card, which has room for one word before the time. */
+const startLine = (ms: number, now: number) =>
+  `Starts ${startTime(ms, now)}`.replace("Starts tomorrow", "Tomorrow");
+
 export function span(ms: number) {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "under a minute";
@@ -88,8 +96,7 @@ export function steps(
     // A task that nobody runs holds the chain, so it is named first.
     const held = open.find((id) => ["needs", "idle"].includes(phase(id)));
     if (held !== undefined) return `Waits for ${quote(titles.get(held)!)}`;
-    if (Number(item.started) > now)
-      return `Starts at ${clock(Number(item.started))}`;
+    if (Number(item.started) > now) return startLine(Number(item.started), now);
     if (open.length) return `After ${quote(titles.get(open[0])!)}`;
     return "Waits for its turn";
   }

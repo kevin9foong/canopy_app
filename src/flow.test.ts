@@ -186,7 +186,8 @@ test.each([
 
 test("a task that never ran could not start", () => {
   const never = { ...did(1, "failed"), attempt: null, summary: "No folder" };
-  const all = steps([card(1), card(2)], [never, did(2, "stale")], new Set(), 0);
+  const old = { ...did(2, "stale"), summary: "Changed since it ran" };
+  const all = steps([card(1), card(2)], [never, old], new Set(), 0);
   expect(all.get(1)!.line).toBe("Could not start · No folder");
   expect(stateWord(all.get(2)!)).toBe("Changed since it ran");
 });

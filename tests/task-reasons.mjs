@@ -67,7 +67,7 @@ export async function taskReasons(page, origin, capture) {
   await phase(1, "running");
   await finish(1, "interrupted", "Running npm test");
   await says("Research the schema", "Not allowed · Running npm test");
-  await says("Research the schema", "Allow it in the settings of Claude Code");
+  await says("Research the schema", "To allow it, type /permissions in Claude");
 
   // A command that failed or took too long.
   const record = (exit, late) =>
@@ -87,7 +87,8 @@ export async function taskReasons(page, origin, capture) {
   await finish(5, "failed", "", record("unknown", true));
   await says("Run the linter", "Failed · Reached the time limit");
 
-  // A long reason leaves the buttons in view, and the output has all of it.
+  // A long reason leaves the buttons in view. The output has the rest of it,
+  // and not the same words again.
   await button("Run again", panel("Run the linter")).click();
   await phase(5, "running");
   const long = "The server refused the request. ".repeat(12) + "Code 4711";
@@ -96,6 +97,9 @@ export async function taskReasons(page, origin, capture) {
   const short = panel("Run the linter").getByRole("status");
   assert((await short.innerText()).length < 300);
   await output.getByText("Code 4711").waitFor();
+  const [, above] = (await short.innerText()).split(/Failed · |…/);
+  const [, rest] = (await output.locator("pre").innerText()).split("…");
+  assert.equal(`${above} ${rest}`, long);
   await capture("task-reason-long");
 
   // The line on the card has the words of a table, not its marks.
@@ -112,7 +116,7 @@ export async function taskReasons(page, origin, capture) {
   await says("Run the linter", "Stopped");
   await button("Run", panel("Run the linter")).click();
   await phase(5, "running");
-  await finish(5, "stale", "All good");
+  await finish(5, "stale", "Changed since it ran");
   await button("Run the linter, changed since it ran").waitFor();
   await says("Run the linter", "Changed since it ran");
 

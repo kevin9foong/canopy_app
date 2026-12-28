@@ -40,16 +40,19 @@ function when(attempt: AttemptV1, now: number) {
 /** How much of a reason has room above the buttons, about four lines. */
 const ROOM = 200;
 
-/** What a run left, without the words that the page already `said` about it. */
+/** What a run left, without the words that the page already `said` about it.
+ * When those were `cut`, it goes on from there. */
 function Result({
   title,
   attempt,
-  said,
+  said = "",
+  cut,
   open,
 }: {
   title: string;
   attempt: AttemptV1;
   said?: string;
+  cut?: boolean;
   open: (url: string) => void;
 }) {
   const text = (name: string) =>
@@ -72,7 +75,13 @@ function Result({
   const printed = [error, errors, text("stdout")].flatMap((part) => part || []);
   const isNew = (part: string) => plain(part) !== said;
   const notes = problems.filter(isNew);
-  const parts = printed.filter(isNew);
+  const parts = printed
+    .filter(isNew)
+    .map((part) =>
+      cut && part.startsWith(said)
+        ? "…" + part.slice(said.length).trimStart()
+        : part,
+    );
   const empty = !answer && !problems.length && !printed.length;
   const nothing = attempt.status === "cancelled" ? "Stopped" : "No output";
   if (!answer && !notes.length && !parts.length && !(empty && isNew(nothing)))
@@ -173,21 +182,23 @@ export function TaskPanel({
   const earlier = past ? history : history.slice(1);
   const word = stateWord(step);
   const because = plain(reason(why));
-  // The result has all of a long reason. Above the buttons it moves them away.
-  const long = phase === "needs" && !!latest && step.line.length > ROOM;
+  // A whole long reason above the buttons moves them away. The result has the
+  // rest of it.
+  const long = phase === "needs" && !!latest && because.length > ROOM;
+  const start = long ? because.slice(0, ROOM).replace(/\s+\S*$/, "") : because;
   const line = unstarted
     ? `Could not start · ${because}`
     : phase === "done"
       ? word
       : long
-        ? step.line.slice(0, ROOM).replace(/\s+\S*$/, "") + "…"
+        ? step.line.replace(because, () => start + "…")
         : step.line;
-  const said = phase === "needs" ? (long ? line : because) : word;
+  const said = phase === "needs" ? start : word;
   const hint =
     activity?.status === "review"
       ? "Canopy cannot know how it ended. Check the folder. Then mark the task as done, or run it again."
       : because.startsWith("Not allowed")
-        ? `Allow it in the settings of ${agentName(draft.provider)}, then run it again.`
+        ? "To allow it, type /permissions in Claude Code. Then run it again."
         : phase === "running" && resume && draft.provider !== "shell"
           ? "After a stop, you can continue in a terminal."
           : "";
@@ -245,6 +256,7 @@ export function TaskPanel({
             title={draft.provider === "shell" ? "Output" : "Result"}
             attempt={latest}
             said={said}
+            cut={long}
             open={openLink}
           />
         )}

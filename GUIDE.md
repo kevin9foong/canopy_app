@@ -184,7 +184,7 @@ On macOS, a command runs in `/bin/sh` with the PATH of your login shell, so it f
 A task for **Claude Code** or **Codex** runs the command line tool that you installed, with your account and your settings, in the folder of the task. Install the tool and sign in once in a terminal first. Canopy finds it with the PATH of your login shell.
 
 - Nobody is there to answer a question, so Claude Code works in [auto mode](https://code.claude.com/docs/en/permission-modes). An automatic check allows or blocks each action, including commands and changes outside the folder. The deny rules in your settings still apply. Where auto mode is not available, Claude Code can edit files in its folder, and runs a command only when it is read-only or your settings allow it. Codex works in its workspace sandbox.
-- When an agent could not take an action, the task needs you and names what was not allowed. Allow it in your settings, then run the task again.
+- When an agent could not take an action, the task needs you and names what was not allowed. To allow it, type `/permissions` in Claude Code and add a rule, such as `Bash(npm test)`. Then run the task again.
 - Two agents can work in one folder at the same time. They see each other's changes, so give them separate files, or run one after the other. A command has the folder to itself.
 - Canopy leaves out an earlier result that looks like it holds a credential, and cuts a long one. The next agent can read the files.
 

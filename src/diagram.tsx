@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { isLightPalette } from "./palette";
 import { CopyButton } from "./copy-button";
+import { fenced } from "./copy-for";
 import { diagramName } from "./preview-text";
 import { Enlarge, type Picture } from "./picture-viewer";
 
@@ -112,6 +113,19 @@ export function Diagram({ source, bare }: { source: string; bare?: boolean }) {
   return <DiagramBlock source={source} drawn={useDiagram(source, bare)} />;
 }
 
+const problem = (message: string) => `Could not draw this diagram. ${message}`;
+
+/** What the agent needs to fix a diagram that cannot be drawn. */
+export const sourceAndError = (source: string, message: string) =>
+  `${problem(message)}\n\n${fenced(source, "mermaid")}`;
+
+/** The heading that a part of a document is under. */
+function headingAbove(part: Element): string | undefined {
+  for (let at: Element | null = part; at;)
+    if (at.matches("[data-depth]")) return at.textContent;
+    else at = at.previousElementSibling ?? at.parentElement;
+}
+
 export function DiagramBlock({
   source,
   drawn,
@@ -121,24 +135,34 @@ export function DiagramBlock({
 }) {
   const enlarge = useContext(Enlarge);
   const image = useRef<HTMLImageElement>(null);
-  if (drawn.state !== "drawn")
+  if (drawn.state === "loading")
+    return <CodeFrame text={source} label="Copy source" busy />;
+  if (drawn.state === "failed")
     return (
       <>
-        {drawn.state === "failed" && (
-          <p role="alert" className="md-problem">
-            Could not draw this diagram. {drawn.message}
-          </p>
-        )}
+        <p role="alert" className="md-problem">
+          {problem(drawn.message)} Copy the source and the error, and ask the
+          agent to fix it.
+        </p>
         <CodeFrame
           text={source}
-          label="Copy source"
-          busy={drawn.state === "loading"}
+          label="Copy source and error"
+          copies={sourceAndError(source, drawn.message)}
         />
       </>
     );
   const picture = diagramPicture(drawn);
   const open =
-    enlarge && (() => enlarge({ ...picture, pressed: image.current!.width }));
+    enlarge &&
+    (() =>
+      enlarge({
+        ...picture,
+        // A document can have several flowcharts.
+        name: [headingAbove(image.current!), picture.name]
+          .filter(Boolean)
+          .join(" · "),
+        pressed: image.current!.width,
+      }));
   return (
     <>
       <figure className="md-diagram" aria-label={picture.name}>
@@ -177,11 +201,14 @@ export function DiagramBlock({
 export function CodeFrame({
   text,
   label = "Copy",
+  copies = text,
   wrapped,
   busy,
 }: {
   text: string;
   label?: string;
+  /** What the button copies, when that is more than the text. */
+  copies?: string;
   wrapped?: boolean;
   busy?: boolean;
 }) {
@@ -195,7 +222,7 @@ export function CodeFrame({
         <code>{text}</code>
       </pre>
       <span className="block-tools">
-        <CopyButton label={label} text={text} drawn />
+        <CopyButton label={label} text={copies} drawn />
       </span>
     </div>
   );

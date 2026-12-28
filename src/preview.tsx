@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { appCopies, PictureCopy } from "./copy-actions";
 import { CopyMenu } from "./copy-button";
 import { fenced } from "./copy-for";
-import { DiagramBlock, diagramPicture, useDiagram } from "./diagram";
+import {
+  DiagramBlock,
+  diagramPicture,
+  sourceAndError,
+  useDiagram,
+} from "./diagram";
 import { fileBeside, fileName, imageType, type FileKind } from "./file-links";
 import {
   Files,
@@ -98,6 +103,7 @@ export function Preview({
     diagram ? (pressed?.source ?? text) : undefined,
     !file,
   );
+  const failed = drawn.state === "failed" ? drawn : undefined;
   // The image as a blob address: it can run no script and load nothing.
   const image = useMemo(
     () =>
@@ -212,8 +218,14 @@ export function Preview({
             ) : (
               !image && (
                 <CopyMenu
-                  label={diagram ? "Copy source" : "Copy Markdown"}
-                  text={text}
+                  label={
+                    failed
+                      ? "Copy source and error"
+                      : diagram
+                        ? "Copy source"
+                        : "Copy Markdown"
+                  }
+                  text={failed ? sourceAndError(text, failed.message) : text}
                   ways={appCopies(markdown)}
                 />
               )

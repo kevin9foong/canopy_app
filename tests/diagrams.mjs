@@ -145,6 +145,25 @@ export async function diagrams(page, origin) {
   await dialog.getByRole("button", { name: "Copy source" }).click();
   assert.equal(await clipboard(), "graph TD\n  A[Plan] --> B[Ship]");
 
+  // One that cannot be drawn is copied with the error, as the message asks,
+  // from the header and with the copy key.
+  await page.keyboard.press("Escape");
+  await show(["flowchart LR", "    A -->"]);
+  await dialog.getByRole("alert").waitFor();
+  const both =
+    /^Could not draw this diagram\. Error at line 2.*\n\n```mermaid\nflowchart LR\n {4}A -->\n```$/;
+  const header = dialog.locator("header");
+  await header.getByRole("button", { name: "Copy source and error" }).click();
+  await header.getByRole("button", { name: "Copied" }).waitFor();
+  assert.match(await clipboard(), both);
+  await page.evaluate(() => (window.copied = ""));
+  await page.keyboard.press("Meta+c");
+  await page.waitForFunction(() => window.copied);
+  assert.match(await clipboard(), both);
+  await page.keyboard.press("Escape");
+  await show(["  graph TD", "    A[Plan] --> B[Ship]"]);
+  await stage.locator("img").waitFor();
+
   // A small diagram shows at twice its size, and a wide one fits the dialog.
   await copySvg(dialog);
   const own = Number(/viewBox="\S+ \S+ (\S+)/.exec(await clipboard())[1]);

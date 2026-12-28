@@ -149,7 +149,8 @@ export async function enlarge(page, origin, capture) {
   await preview.getByRole("button", { name: "Enlarge" }).click();
   await viewer.waitFor();
   await ready();
-  assert.equal(await viewer.locator("h2").innerText(), "Flowchart");
+  // The heading above it tells it from the others of the document.
+  assert.equal(await viewer.locator("h2").innerText(), "Plan · Flowchart");
   assert.ok(await stage.evaluate((node) => node === document.activeElement));
   await fills();
   assert.ok((await box()).width > (await drawing.boundingBox()).width * 1.2);
@@ -393,7 +394,7 @@ export async function enlarge(page, origin, capture) {
   await linked.click();
   await preview.getByRole("heading", { name: "Next page" }).waitFor();
   assert.equal(await viewer.count(), 0);
-  await page.keyboard.press("Escape");
+  await preview.getByRole("button", { name: /^Close/ }).click();
   await preview.waitFor({ state: "detached" });
   await terminal.waitFor({ state: "attached" });
 

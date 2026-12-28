@@ -782,34 +782,44 @@ export async function preview(page, origin) {
   assert.equal(new Set(starts).size, 1, `the column starts at ${starts}`);
   await close();
   // Columns that need more room than text get it, up to that of the window.
-  const windowBefore = page.viewportSize();
-  const rows = page.locator(".xterm-rows > div");
-  const rowsBefore = await rows.count();
-  await page.setViewportSize({ width: 1120, height: 720 });
-  while (windowBefore.height !== 720 && (await rows.count()) === rowsBefore)
-    await page.waitForTimeout(20);
-  const inColumns = (...words) =>
-    words
-      .map((word) => word.padEnd(34))
-      .join("")
-      .trimEnd();
-  await print(
-    ran([
-      inColumns("CONTAINER", "IMAGE", "PORTS", "NAMES"),
-      inColumns("71fe02bb9c46", "postgres:16", "0.0.0.0:5432->5432/tcp", "db"),
-      inColumns("c07d5e18f3aa", "redis:7", "0.0.0.0:6379->6379/tcp", "cache"),
-    ]),
-    "c07d5e18f3aa",
-  );
-  await page.keyboard.press("Control+Shift+R");
-  await body.getByText("c07d5e18f3aa", { exact: false }).waitFor();
-  const [seen, needed] = await body
-    .locator("pre")
-    .evaluate((node) => [node.clientWidth, node.scrollWidth]);
-  assert.ok(needed > 670, `${needed} px of columns`);
-  assert.equal(seen, needed);
-  await close();
-  await page.setViewportSize(windowBefore);
+  {
+    const windowBefore = page.viewportSize();
+    const screenRows = page.locator(".xterm-rows > div");
+    const rowsBefore = await screenRows.count();
+    await page.setViewportSize({ width: 1120, height: 720 });
+    while (
+      windowBefore.height !== 720 &&
+      (await screenRows.count()) === rowsBefore
+    )
+      await page.waitForTimeout(20);
+    const inColumns = (...words) =>
+      words
+        .map((word) => word.padEnd(34))
+        .join("")
+        .trimEnd();
+    await print(
+      ran([
+        inColumns("CONTAINER", "IMAGE", "PORTS", "NAMES"),
+        inColumns(
+          "71fe02bb9c46",
+          "postgres:16",
+          "0.0.0.0:5432->5432/tcp",
+          "db",
+        ),
+        inColumns("c07d5e18f3aa", "redis:7", "0.0.0.0:6379->6379/tcp", "cache"),
+      ]),
+      "c07d5e18f3aa",
+    );
+    await page.keyboard.press("Control+Shift+R");
+    await body.getByText("c07d5e18f3aa", { exact: false }).waitFor();
+    const [seen, needed] = await body
+      .locator("pre")
+      .evaluate((node) => [node.clientWidth, node.scrollWidth]);
+    assert.ok(needed > 670, `${needed} px of columns`);
+    assert.equal(seen, needed);
+    await close();
+    await page.setViewportSize(windowBefore);
+  }
   // A diagram alone is copied with the fence that other apps need. In
   // the narrowest window each button shows whole, clear of the others and of
   // a long name, also while it says what it copied.

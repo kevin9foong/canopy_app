@@ -67,13 +67,17 @@ export async function taskChange(page, origin, capture) {
   await now.waitFor();
   // The question leaves the prompt where the person reads it.
   await page.setViewportSize({ width: 1120, height: 480 });
-  const scrolled = () =>
-    form.locator(".side-body").evaluate((node) => node.scrollTop);
-  assert.equal(await scrolled(), 0);
+  await form.locator("textarea").focus();
+  const body = form.locator(".side-body");
+  await body.evaluate((node) => (node.scrollTop = 0));
   const { x, y } = await now.boundingBox();
   await page.mouse.click(x + 10, y + 10);
   await sure.waitFor();
-  assert.equal(await scrolled(), 0, "The form stays in place");
+  assert.equal(
+    await body.evaluate((node) => node.scrollTop),
+    0,
+    "The form stays in place",
+  );
   await capture("task-stop-and-run-still");
   await page.keyboard.press("Escape");
   await now.waitFor();

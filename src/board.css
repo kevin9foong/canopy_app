@@ -882,6 +882,7 @@
 }
 /* A long reason leaves the prompt in view. The panel has the whole of it. */
 .editor-why {
+  flex: none;
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;

@@ -204,10 +204,11 @@ pub struct Program {
 }
 
 // The marks say when the program starts and how it ends, as zsh does for a
-// command that a person types.
+// command that a person types. `aid` tells the last one from the marks of a
+// shell that the program runs. Ctrl+C ends the program, not this script.
 #[cfg(target_os = "macos")]
-const THEN_SHELL: &str = r#"login=$1; shift
-printf '\033]133;C\007'; "$@"; printf '\033]133;D;%d\007' $?
+const THEN_SHELL: &str = r#"login=$1; shift; trap : INT
+printf '\033]133;C\007'; "$@"; printf '\033]133;D;%d;aid=canopy\007' $?
 exec "$0" $login"#;
 
 pub struct Launch {

@@ -586,8 +586,19 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool, _shared: &Shared) -> R
     let dispatcher = Dispatcher::with_clock(now);
     #[cfg(target_os = "macos")]
     let dispatcher = dispatcher.with_path(crate::agents::path());
+    #[cfg(target_os = "macos")]
+    let owner = db.attempt(id)?.key.task;
+    #[cfg(target_os = "macos")]
+    let terminal = |task: &canopy_scheduler::Task| {
+        let terminals = _shared.terminals.get()?;
+        terminals.command(owner, id, task, cancel)
+    };
+    #[cfg(target_os = "macos")]
+    let place: Option<canopy_orchestration::Place> = Some(&terminal);
+    #[cfg(not(target_os = "macos"))]
+    let place = None;
     let report = dispatcher
-        .run_shell(&mut db, id, now(), cancel)?
+        .run_shell_in(&mut db, id, now(), cancel, place)?
         .context("Command not issued")?;
     let checks: Vec<_> = task
         .checks
@@ -604,11 +615,15 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool, _shared: &Shared) -> R
             }
         })
         .collect();
+    let completion = complete_shell(&mut db, &report, now(), &checks)?;
+    #[cfg(target_os = "macos")]
+    if completion == Completion::Recorded(canopy_scheduler::Status::Succeeded) {
+        if let Some(terminals) = _shared.terminals.get() {
+            terminals.finished(owner);
+        }
+    }
     ensure!(
-        matches!(
-            complete_shell(&mut db, &report, now(), &checks)?,
-            Completion::Recorded(_)
-        ),
+        matches!(completion, Completion::Recorded(_)),
         "Outcome requires review"
     );
     Ok(())
@@ -821,7 +836,8 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
         thread::sleep(std::time::Duration::from_millis(500));
         let mut work = shared.work.lock().unwrap();
         let terminals = shared.terminals.get();
-        let all = terminals.map(|t| t.bound().clone()).unwrap_or_default();
+        let mut all = terminals.map(|t| t.bound().clone()).unwrap_or_default();
+        all.retain(|_, bound| !bound.command());
         if all.is_empty() || work.stopped {
             work.following = false;
             return;

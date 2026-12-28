@@ -254,7 +254,44 @@ export async function terminalTasks(page, origin, capture) {
   await back();
   await row("Run the linter, needs you").waitFor({ state: "detached" });
 
-  const here = await page.evaluate(() => window.canopyDesk.state().active);
+  // A command works in a tab too, which opens behind the one in use.
+  await page.evaluate(() => (window.agents.commandTabs = true));
+  const active = () => page.evaluate(() => window.canopyDesk.state().active);
+  const here = await active();
+  const checks = panel("npm run check");
+  const checkTab = nav.locator("[data-tab]", { hasText: "npm run check" });
+  await footer.click();
+  // A command has the folder to itself.
+  await button("Stop all", tasks).click();
+  await tasks.getByRole("button", { name: /^Stop \d/ }).click();
+  await button("Stop all", tasks).waitFor({ state: "detached" });
+  await button("New task", tasks).click();
+  await editor.getByText("Command", { exact: true }).click();
+  await editor.getByLabel("Which command should run?").fill("npm run check");
+  await button("Save task", editor).click();
+  await button("Run", checks).click();
+  await back();
+  await checkTab.locator(".tab-working").waitFor();
+  assert.equal(await rows.count(), 0);
+  assert.equal(await active(), here);
+  await captureBoth("command-tab");
+  const id = await page.evaluate(() => window.agents.newest());
+  // It stays when the command fails, and goes when it is done.
+  const ended = "shell exit=1 status=Failed cancelled=false timed_out=false";
+  await finish(id, "failed", "2 problems in src/page.tsx", ended);
+  await footer.click();
+  await card("npm run check, needs you").click();
+  await button("Show terminal", checks).waitFor();
+  await captureBoth("command-failed");
+  await button("Run again", checks).click();
+  await panel("npm run check").getByText("Running").waitFor();
+  await finish(id, "done", "All good", "shell exit=0");
+  await checks.getByText("All good").first().waitFor();
+  assert.equal(await button("Show terminal", checks).count(), 0);
+  await back();
+  await checkTab.waitFor({ state: "detached" });
+  assert.equal(await active(), here);
+
   // A tab that opens behind leaves an open menu alone.
   await tab(here).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Tab actions" });

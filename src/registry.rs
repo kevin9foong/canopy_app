@@ -1024,12 +1024,25 @@ impl Registry {
         self.session(id, Session::work)
     }
 
+    /// The terminal of a task, also when its shell ended.
+    #[cfg(target_os = "macos")]
+    pub fn of_task<T>(&self, id: u32, look: impl FnOnce(&Session) -> T) -> Option<T> {
+        let entry = self.state.lock().unwrap().sessions.get(&id)?.clone();
+        entry.session.as_ref().map(look)
+    }
+
     /// The tab of this pane is the one in use in its window.
     #[cfg(target_os = "macos")]
     pub fn in_use(&self, id: u32) -> bool {
         let state = self.state.lock().unwrap();
         let mut windows = state.windows.values();
         windows.any(|w| w.tab(id).is_ok_and(|tab| tab.contains(w.active)))
+    }
+
+    /// The program of a task reads each key itself, as for a question.
+    #[cfg(target_os = "macos")]
+    pub fn takes_keys(&self, id: u32) -> bool {
+        self.session(id, |session| !session.has_working()) == Some(true)
     }
 
     /// Shows this pane in its window.

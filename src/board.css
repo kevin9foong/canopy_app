@@ -317,16 +317,17 @@
 .board-notice button {
   color: var(--text);
 }
-/* It stays at the top right, however many lines the message has. */
+/* It is in one line with the close button of the panel, and stays at the right
+   however many lines the message has. */
 .board-notice:has(> .side-close) {
   position: relative;
-  padding-right: calc(var(--gutter) + 34px);
+  padding-right: 52px;
 }
 .task-board .board-notice > .side-close {
   position: absolute;
-  top: 4px;
-  right: var(--gutter);
-  margin: 0;
+  inset: 0 12px 0 auto;
+  height: 28px;
+  margin: auto 0;
 }
 .board-unsaved {
   display: flex;

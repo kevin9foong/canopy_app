@@ -1661,6 +1661,27 @@ fn chains_that_wait_for_a_time_can_change_their_turns_until_it_comes() -> Result
     Ok(())
 }
 
+#[test]
+fn a_chain_keeps_its_turn_from_the_moment_of_its_time() {
+    let order = |time| {
+        let chain = |id: u32, turn| Chain {
+            project: String::new(),
+            tasks: [id.into()].into(),
+            turn,
+        };
+        let mut work = Work {
+            line: vec![chain(1, true), chain(2, false), chain(3, false)],
+            waiting: [1, 2, 3].map(|id: u32| (id.into(), 1000)).into(),
+            ..Default::default()
+        };
+        change_turns(&mut work, &[3, 2, 1], time);
+        let first = |chain: &Chain| *chain.tasks.iter().next().unwrap();
+        work.line.iter().map(first).collect::<Vec<Id>>()
+    };
+    assert_eq!(order(999), [3, 2, 1]);
+    assert_eq!(order(1000), [1, 3, 2]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_change_of_turns_after_the_time_moves_only_what_still_waits() -> Result<()> {

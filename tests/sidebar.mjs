@@ -145,14 +145,18 @@ export async function sidebar(page, origin) {
   ];
   const middle = (side.x + side.width + 1120) / 2;
   assert.ok(Math.abs(line.x + line.width / 2 - middle) < 1);
-  // The smallest window puts the two buttons under each other, with a gap.
+  // In a narrow window the two buttons go under each other, with a gap. The
+  // fonts of Windows are narrow enough for one line at the smallest width.
   await page.setViewportSize({ width: 450, height: 320 });
   await page.waitForFunction(() => {
     const [upper, lower] = Array.from(
       document.querySelectorAll(".empty-window button"),
       (button) => button.getBoundingClientRect(),
     );
-    return lower && lower.top - upper.bottom >= 8;
+    if (!lower) return false;
+    return lower.top === upper.top
+      ? lower.left > upper.right
+      : lower.top - upper.bottom >= 8;
   });
   await page.setViewportSize({ width: 1120, height: 720 });
 

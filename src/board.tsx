@@ -812,6 +812,16 @@ export function Board({
               Edit task
             </button>
           )}
+          <button
+            className="side-close"
+            aria-label="Dismiss message"
+            title="Dismiss message"
+            onClick={() => setWarning("")}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 4 8 8M12 4l-8 8" />
+            </svg>
+          </button>
         </div>
       )}
       {replaced && stranded.length > 0 && !edit && (

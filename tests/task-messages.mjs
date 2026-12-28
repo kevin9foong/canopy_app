@@ -72,8 +72,13 @@ export async function taskMessages(page, origin, capture) {
   await card(8).click();
   await tasks.getByRole("alert").waitFor({ state: "detached" });
 
-  // One task stops a run of all. One press goes to its folder.
+  // One task stops a run of all. The person can put the message away, or go to
+  // the folder with one press.
   await button("Close task").click();
+  await button("Run 9 tasks").click();
+  await inView("cannot run: The folder /work/later does not exist");
+  await button("Dismiss message").click();
+  await tasks.getByRole("alert").waitFor({ state: "detached" });
   await button("Run 9 tasks").click();
   await inView("cannot run: The folder /work/later does not exist");
   await button("Edit task").click();

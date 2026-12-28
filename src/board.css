@@ -317,6 +317,17 @@
 .board-notice button {
   color: var(--text);
 }
+/* It stays at the top right, however many lines the message has. */
+.board-notice:has(> .side-close) {
+  position: relative;
+  padding-right: calc(var(--gutter) + 34px);
+}
+.task-board .board-notice > .side-close {
+  position: absolute;
+  top: 4px;
+  right: var(--gutter);
+  margin: 0;
+}
 .board-unsaved {
   display: flex;
   align-items: center;

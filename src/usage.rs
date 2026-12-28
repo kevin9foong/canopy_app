@@ -21,7 +21,7 @@ use std::{
 use ts_rs::TS;
 
 /// The names of the profile folders, which are beside each other: that of the
-/// installed app, and that of the app of `node dev.mjs dev`.
+/// installed app, and that of the app of `node dev.ts dev`.
 pub const PROFILES: [&str; 2] = ["Canopy", "Canopy Dev"];
 
 /// One limit window, such as five hours or a week.

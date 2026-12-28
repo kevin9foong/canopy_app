@@ -41,7 +41,7 @@ pub fn prepare(
     let slash_goal = instruction.split_whitespace().next() == Some("/goal");
     ensure!(!slash_goal || goal, "goal capability required");
     match provider {
-        // tests/provider-server.mjs observes an automatic turn on activation.
+        // tests/provider-server.ts observes an automatic turn on activation.
         // Never follow this request with a second turn/start.
         "codex" if goal => {
             let objective = if slash_goal {

@@ -10,7 +10,7 @@ import type { ActivityV1 } from "../../src/progress-api";
 import type { Tree } from "../../src/splits";
 import { createFixture } from "../../tests/browser/fake";
 
-// The real interface with made-up projects, terminals and tasks. shoot.mjs
+// The real interface with made-up projects, terminals and tasks. shoot.ts
 // opens this page and takes the pictures of the README. No shell runs.
 document.documentElement.dataset.platform = "mac";
 document.documentElement.dataset.titlebar = "overlay";

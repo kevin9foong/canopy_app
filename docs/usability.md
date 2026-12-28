@@ -10,7 +10,7 @@ Canopy is for a person who runs several coding agents at once and is often doing
 
 ## Metrics
 
-Run `node tests/usability.mjs`. It opens each state of each flow in the browser test page, in both themes and three window sizes, and does each key task with real clicks and keys. It needs a local Chrome.
+Run `node tests/usability.ts`. It opens each state of each flow in the browser test page, in both themes and three window sizes, and does each key task with real clicks and keys. It needs a local Chrome.
 
 | Metric                                                                                    | Target                             | Name in the report |
 | ----------------------------------------------------------------------------------------- | ---------------------------------- | ------------------ |
@@ -26,7 +26,7 @@ Run `node tests/usability.mjs`. It opens each state of each flow in the browser 
 | Controls that something covers in part                                                    | None                               | `covered`          |
 | Sideways scroll of the page                                                               | None                               | `sideways`         |
 
-The states and the budgets are in [`tests/usability/flows.mjs`](../tests/usability/flows.mjs). When you add a state to a main flow, add it there.
+The states and the budgets are in [`tests/usability/flows.ts`](../tests/usability/flows.ts). When you add a state to a main flow, add it there.
 
 The script does not judge words. Check these by hand:
 

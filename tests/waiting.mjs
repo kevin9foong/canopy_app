@@ -389,6 +389,8 @@ export async function waiting(page, origin) {
   await tasks.waitFor();
 
   // It opens them for a new result too, until the person has read that.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
   await start("#overnight");
   await press("Control+Shift+b");
   await tasks.getByRole("button", { name: "Run 5 tasks" }).click();
@@ -406,5 +408,6 @@ export async function waiting(page, origin) {
   await press("Control+Shift+u");
   await nothing.waitFor();
   assert.equal(await tasks.isVisible(), false);
+  await page.setViewportSize(size);
   console.log("Browser passed the signs and the key of an agent that waits");
 }

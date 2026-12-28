@@ -43,6 +43,15 @@ export async function taskStartTime(page, origin, capture) {
     await start.click();
   }
 
+  // The header has one row in a small window. The way back keeps its name.
+  await page.setViewportSize({ width: 640, height: 480 });
+  const tops = [];
+  for (const name of ["Terminal", "Stop all", "New task"])
+    tops.push((await button(name).boundingBox()).y);
+  assert.equal(new Set(tops).size, 1, "One row: " + tops);
+  await capture("task-start-time-640");
+  await page.setViewportSize({ width: 1120, height: 720 });
+
   // A task that does not wait for the time stays as it is.
   await task(5).locator(".step-card").click();
   await button("Don’t run").click();

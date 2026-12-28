@@ -18,8 +18,19 @@ export async function tabNames(page, origin) {
       .locator(`[data-pane="${id}"][data-focused=true] textarea:focus`)
       .waitFor({ state: "attached" });
   const at = () => page.evaluate(() => document.activeElement.textContent);
-  // Letters after this time start a new name.
+  // Letters go on after a pause, however long it is. The key for the list, an
+  // arrow or Escape starts a new name.
   const pause = () => page.waitForTimeout(1050);
+  const again = () => press("Meta+Shift+s");
+  // What the list says beside it.
+  const shown = () =>
+    page.evaluate(
+      () =>
+        getComputedStyle(
+          document.querySelector(".workspace"),
+          "::after",
+        ).content.match(/^"(.*?)" \//)?.[1],
+    );
   // Text that is cut, with its end out of view.
   const cut = (locator) =>
     locator.evaluateAll(
@@ -96,6 +107,12 @@ export async function tabNames(page, origin) {
 
   // The key for the list, the letters of a name and Enter open a tab.
   await tab("psql").waitFor();
+  assert.equal(await shown(), undefined);
+  await press("Meta+Shift+s");
+  assert.equal(await shown(), "Type a name");
+  await press("Escape");
+  await focused(6);
+  assert.equal(await shown(), undefined);
   await press("Meta+Shift+s");
   await type("triage");
   assert.equal(await at(), "triage flaky test");
@@ -106,15 +123,15 @@ export async function tabNames(page, origin) {
   await press("Meta+Shift+s");
   await type("beacon");
   assert.equal(await at(), "claude· beacon");
-  await pause();
-  await type("run dev");
+  await again();
+  await type("run dev b");
   assert.equal(await at(), "npm run dev· beacon");
   assert.equal(
     await tab("triage flaky test").getAttribute("aria-selected"),
     "true",
   );
   // One letter that is pressed again goes through the names that start with it.
-  await pause();
+  await again();
   await press("c");
   assert.equal(await at(), "claude· atlas");
   await press("c");
@@ -124,14 +141,6 @@ export async function tabNames(page, origin) {
   const typed = () =>
     page.evaluate(() =>
       [1, 2, 3, 4, 5, 6].map((id) => window.canopyDesk.typed(id)).join("|"),
-    );
-  const shown = () =>
-    page.evaluate(
-      () =>
-        getComputedStyle(
-          document.querySelector(".workspace"),
-          "::after",
-        ).content.match(/^"(.*?)" \//)?.[1],
     );
   const quiet = await typed();
   const lit = page.locator(
@@ -160,7 +169,7 @@ export async function tabNames(page, origin) {
   const opened = () =>
     page.evaluate(() => window.canopyDesk.state().groups.length);
   const count = await opened();
-  await pause();
+  await again();
   await type("trk");
   await noTab("trk");
   await type("s run");
@@ -172,7 +181,7 @@ export async function tabNames(page, origin) {
   assert.equal(await at(), "triage flaky test");
   // The last letter goes too, and the tab stays lit.
   for (let i = 0; i < 3; i++) await press("Backspace");
-  assert.equal(await shown(), undefined);
+  assert.equal(await shown(), "Type a name");
   assert.equal(await at(), "triage flaky test");
   // An arrow goes on from the tab that was lit last, and a new name starts
   // after a pause.
@@ -180,9 +189,9 @@ export async function tabNames(page, origin) {
   await noTab("zz");
   await press("ArrowLeft");
   assert.equal(await at(), "npm run dev· beacon");
-  assert.equal(await shown(), undefined);
+  assert.equal(await shown(), "Type a name");
   await type("zz");
-  await pause();
+  await again();
   await type("claude b");
   assert.equal(await at(), "claude· beacon");
   await press("Backspace");
@@ -192,28 +201,31 @@ export async function tabNames(page, origin) {
   // After letters only Enter opens. A space is one of the letters after a
   // pause too, when it fits no name, and after an arrow key, so no text goes
   // to the program in a tab. The letters show beside the list.
+  await again();
+  await type("npm ");
   await pause();
-  await type("npm");
+  await type("run");
   await pause();
-  await type(" run dev");
+  await type(" dev");
   assert.match(await at(), /^npm run dev/);
   assert.equal(await shown(), "Find: npm run dev");
-  await pause();
+  await again();
   await type("npm-run dev");
   await noTab("npm-run dev");
   await press("ArrowRight");
-  assert.equal(await shown(), undefined);
+  assert.equal(await shown(), "Type a name");
   await type(" run");
   assert.equal(await strip.locator(":focus").count(), 1);
   assert.equal(await typed(), quiet);
   // Enter opens the tab, and the next search starts with no letters. Space
   // opens a tab then, as it presses any button.
-  await pause();
+  await again();
   await type("claude");
   await press("Enter");
   await focused(1);
   assert.equal(await shown(), undefined);
   await press("Meta+Shift+s");
+  assert.equal(await shown(), "Type a name");
   await press("ArrowRight");
   await press("ArrowRight");
   await press("Space");
@@ -242,21 +254,21 @@ export async function tabNames(page, origin) {
     await nav.locator('[data-tab="3"]').innerText(),
     "claude\n· beacon",
   );
-  // A folder opens a new tab, so letters go past it to a tab: to one that has
+  // Letters go to a tab before a folder, which opens a new tab: to one that has
   // them in its name, or else to the first one under that folder or project.
   // The arrow keys and End go to a folder and to the last button.
   const all = await opened();
   await press("Meta+Shift+s");
   await type("atlas");
   assert.equal(await at(), "claude· atlas");
-  await pause();
+  await again();
   await desk("title", 7, "psql", "/code/beacon");
   await desk("title", 3, "claude", "/code/preview");
   await desk("title", 4, "npm run dev");
   await nav.locator('[data-tab="7"]', { hasText: "psql" }).waitFor();
   await type("new p");
   await noTab("new p");
-  await pause();
+  await again();
   await type("beacon");
   assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
   await press("End");
@@ -267,6 +279,7 @@ export async function tabNames(page, origin) {
   assert.equal(await at(), "beacon");
   await press("Escape");
   await focused(7);
+  assert.equal(await shown(), undefined);
   assert.equal(await opened(), all);
   await desk("title", 7, "claude", "/code/beacon");
   await desk("title", 3, "claude", "/code/beacon");
@@ -287,6 +300,33 @@ export async function tabNames(page, origin) {
   assert.equal(await cut(places), 0);
   assert.equal(await cut(nav.locator(".open-folder .tab-label")), 2);
   assert.ok(await nav.evaluate((n) => n.scrollWidth <= n.clientWidth));
+
+  // A project or a folder with no tab has only its folder. It gets the
+  // keyboard, and the list says that Enter opens a new tab there. The letters
+  // alone open nothing.
+  const enter = `New tab in ${long} · billing`;
+  const folder = nav.getByRole("button", { name: enter });
+  for (const name of ["procurement", "worktrees"]) {
+    await again();
+    await type(name);
+    assert.equal(await shown(), `No tab has “${name}”. Enter: ${enter}`);
+    assert.equal(await folder.and(page.locator(":focus")).count(), 1, name);
+  }
+  // One letter more that nothing has, and then back.
+  await type("q");
+  await noTab("worktreesq");
+  await press("Backspace");
+  assert.equal(await shown(), `No tab has “worktrees”. Enter: ${enter}`);
+  await press("Escape");
+  await focused(7);
+  assert.equal(await opened(), all);
+  // The label goes with the list.
+  await again();
+  await press("Meta+b");
+  await focused(7);
+  assert.equal(await shown(), undefined);
+  await press("Meta+b");
+  await nav.waitFor();
 
   // In a small window two tabs of one name keep it, and the end of each folder,
   // which is the part that differs. The tab in view has less room.
@@ -336,6 +376,7 @@ export async function tabNames(page, origin) {
   await press("Enter");
   await menu.waitFor({ state: "detached" });
   assert.equal(await nav.locator('[data-tab="7"]:focus').count(), 1);
+  assert.equal(await shown(), "Type a name");
   await type("psql");
   await press("Enter");
   await focused(6);

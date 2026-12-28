@@ -113,49 +113,78 @@ export function itemFor(
   return around ? all[(at + step + all.length) % all.length] : all[at + step];
 }
 
-/** Shows the letters beside the list, by a rule in workspace.css, or that no
- * tab has them. A screen reader hears that one with the list, which has the
- * keyboard then. */
-function showLetters(list: HTMLElement, text: string, none = false) {
-  const { style } = list.closest<HTMLElement>(".workspace")!;
-  const says = none ? `No tab has “${text}”` : "Find: " + text;
-  if (text) style.setProperty("--typed", JSON.stringify(says));
+const ASK = "Type a name";
+// A key moved the keyboard, so its place shows. Without this, a browser hides
+// the mark on a row that the person clicked before. TypeScript does not know
+// the option yet.
+const marked = { preventScroll: false, focusVisible: true } as FocusOptions;
+
+/** The list that waits for a name, because the person chose to find a tab. */
+let asking: Element | undefined;
+
+/** Shows beside the list, by a rule in workspace.css, what the list does with
+ * the letters. With `alone` the list has the keyboard and no item says it, so a
+ * screen reader hears it with the list. */
+function say(list: HTMLElement, says: string, alone = false) {
+  const { style } = document.querySelector<HTMLElement>(".workspace")!;
+  if (says) style.setProperty("--typed", JSON.stringify(says));
   else style.removeProperty("--typed");
-  if (none) list.setAttribute("aria-description", says);
+  if (says && alone) list.setAttribute("aria-description", says);
   else list.removeAttribute("aria-description");
 }
 
+/** Gives an item of a list the keyboard, and says that a name can be typed. */
+export function askForName(item: HTMLElement | null) {
+  const list = item?.closest<HTMLElement>("nav, [role=tablist]");
+  if (!item || !list) return;
+  item.focus(marked);
+  asking = list;
+  letters.list = undefined;
+  letters.text = "";
+  untilLeft(list);
+  say(list, ASK, true);
+}
+
 /** The letters end when the keyboard leaves the list, but not when the person
- * looks at another app. */
+ * looks at another app. A list that goes away tells WebKit nothing, so what
+ * gets the keyboard next ends them too. */
+function untilLeft(list: HTMLElement) {
+  list.addEventListener("focusout", endLetters);
+  document.addEventListener("focusin", endLetters);
+}
 function endLetters(event: FocusEvent) {
-  const list = event.currentTarget as HTMLElement;
+  const list = (letters.list ?? asking) as HTMLElement;
   if (
     list.contains(event.relatedTarget as Node | null) ||
     list.contains(document.activeElement)
   )
     return;
   list.removeEventListener("focusout", endLetters);
+  document.removeEventListener("focusin", endLetters);
   list.removeAttribute("tabindex");
-  showLetters(list, "");
-  letters.list = undefined;
+  say(list, "");
+  letters.list = asking = undefined;
 }
 
-/** The folder and the project that a tab of the sidebar is under. */
-const above = (tab: HTMLElement) =>
+/** The folder and the project that a row of the sidebar is under. */
+const above = (row: HTMLElement) =>
   [
-    tab.closest(".project-folder")?.querySelector(".open-folder"),
-    tab.closest(".project-section")?.querySelector(".project-heading"),
+    row.closest(".project-folder")?.querySelector(".open-folder"),
+    row.closest(".project-section")?.querySelector(".project-heading"),
   ]
     .map((place) => place?.textContent ?? "")
     .join(" ");
 
 /** The keys of a list of tabs, in the strip and in the sidebar. The arrows go
  * to each item. Letters go to a tab: by its name, or else to the first one of
- * the folder or the project that has them. A folder opens a new tab, which is
- * not what a person who looks for one wants. While no tab has the letters, none
- * is lit and Enter does nothing. Escape leaves. A tab opens only when the person
- * asks for it, with Enter, Space or a click. After letters only Enter opens, or
- * the rest of a name that has a space would go to the program in the tab. */
+ * the folder or the project that has them. When no tab has them, they go to a
+ * folder. That one opens a new tab, which is not what a person who looks for a
+ * tab expects, so the list says what Enter does. When nothing has the letters,
+ * nothing is lit and Enter does nothing. The letters stay until the person
+ * takes them back, moves or leaves. Escape leaves. A tab opens only when the
+ * person asks for it, with Enter, Space or a click. After letters only Enter
+ * opens, or the rest of a name that has a space would go to the program in the
+ * tab. */
 export function listKeys(
   event: React.KeyboardEvent<HTMLElement>,
   items: string,
@@ -170,18 +199,21 @@ export function listKeys(
   const own =
     letters.list === list && (active === list || all.includes(active));
   const space = key === " " && own;
-  // A space goes on with the name, however long the person looked at the list.
-  if (space && letters.text) letters.time = event.timeStamp;
+  // The letters show, so the next one goes on with them, however long the
+  // person looked at the list.
+  if (own && letters.text) letters.time = event.timeStamp;
+  const folders = all.filter((item) => item.matches(".open-folder"));
   const tabs = all.filter((item) => item.matches("[data-tab], [role=tab]"));
-  // A window with no tab still has folders.
-  const named = tabs.length ? tabs : all;
   const back = key === "Backspace" && own && !held && !!letters.text;
   const find: Find = (text, from) => {
-    const at = named.indexOf(from as HTMLElement);
-    const by = (name: (item: HTMLElement) => string) =>
-      named[findName(named.map(name), text, at, back)];
-    // The dot before the place of a tab is not a letter of its name.
-    return by((item) => item.textContent!.replace(/\s*· /g, " ")) ?? by(above);
+    const among = (rows: HTMLElement[]) => {
+      const at = rows.indexOf(from as HTMLElement);
+      const by = (name: (row: HTMLElement) => string) =>
+        rows[findName(rows.map(name), text, at, back)];
+      // The dot before the place of a tab is not a letter of its name.
+      return by((row) => row.textContent!.replace(/\s*· /g, " ")) ?? by(above);
+    };
+    return among(tabs) ?? among(folders);
   };
   let next: HTMLElement | undefined;
   if (back) {
@@ -196,8 +228,13 @@ export function listKeys(
   const letter = !held && (back || key.length === 1);
   const none = letter && letters.list === list && !!letters.text && !next;
   if (letters.list === list) {
-    if (letter || !letters.text) showLetters(list, letters.text, none);
-    list.addEventListener("focusout", endLetters);
+    const { text } = letters;
+    if (!text) say(list, asking === list ? ASK : "", true);
+    else if (none) say(list, `No tab has “${text}”`, true);
+    else if (letter && next && folders.includes(next))
+      say(list, `No tab has “${text}”. Enter: ${next.ariaLabel}`);
+    else if (letter) say(list, "Find: " + text);
+    untilLeft(list);
   }
   if (none && active !== list) {
     list.tabIndex = -1;

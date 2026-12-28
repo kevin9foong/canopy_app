@@ -60,7 +60,12 @@ import { intoField, typeAhead, type Typing } from "./type-ahead";
 import { tabLabel, tellApart } from "./tab-title";
 import type { TitleV1 } from "./titles";
 import { SideEdge, terminalsSide, useSide } from "./side-edge";
-import { listKeys, loadNavigation, saveNavigation } from "./navigation";
+import {
+  askForName,
+  listKeys,
+  loadNavigation,
+  saveNavigation,
+} from "./navigation";
 import { hasOverlayTitlebar, watchTitlebar } from "./titlebar";
 import { loadSettings, settingsEvent } from "./settings";
 import { dropText } from "./drop-paths";
@@ -77,11 +82,6 @@ const refreshError = "Could not refresh projects. Retrying…";
 // the person reads or types.
 type ProjectDialogState =
   { kind: "new" } | { kind: "edit" | "delete"; project: ProjectV1 };
-
-// A key moved the keyboard, so its place shows. Without this, a browser hides
-// the mark on a row that the person clicked before. TypeScript does not know
-// the option yet.
-const marked = { preventScroll: false, focusVisible: true } as FocusOptions;
 
 // The place of a pane in the layout. The pane's own element comes and goes
 // with its place, and the terminal inside it stays whole.
@@ -1203,11 +1203,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               : id === "tabs.focus" && manager.project
                 ? () => {
                     flushSync(() => setEmptySidebar(true));
-                    document
-                      .querySelector<HTMLElement>(
+                    askForName(
+                      document.querySelector(
                         ".workspace nav :is(.open-folder, .new-project)",
-                      )
-                      ?.focus(marked);
+                      ),
+                    );
                   }
                 : undefined;
     const panes = group.ids;
@@ -1259,11 +1259,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           // A window with one tab can show no list. The sidebar is one. The
           // person did not choose it, so the choice for later stays.
           if (!expanded && !strip) flushSync(() => setExpanded(true));
-          document
-            .querySelector<HTMLElement>(
+          askForName(
+            document.querySelector(
               '.workspace nav [aria-current="true"], .tab-strip [aria-selected="true"]',
-            )
-            ?.focus(marked);
+            ),
+          );
         };
       case "group.previous":
         return () => showGroup(cycle(groups, group, -1).id);

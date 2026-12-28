@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { loadFonts } from "../../src/fonts";
 import { startSettings } from "../../src/settings";
 import { Workspace } from "../../src/workspace";
+import type { BellV1 } from "../../src/catalog";
 import type { CardV1 } from "../../src/board-api";
 import type { SessionManager } from "../../src/client";
 import type { WindowStateV1 } from "../../src/layout";
@@ -130,7 +131,10 @@ const shells = new Map(
   Object.entries(screens).map(([id, screen]) => {
     const fixture = createFixture();
     fixture.controls.reset(screen);
-    return [Number(id), { ...fixture, done: false, bell: false }];
+    return [
+      Number(id),
+      { ...fixture, done: false, bell: false as BellV1 | false },
+    ];
   }),
 );
 const shell = (id: number) => shells.get(id)!;
@@ -248,7 +252,7 @@ const manager: SessionManager = {
 };
 
 const demo = {
-  bell: (id: number) => void (shell(id).bell = true),
+  bell: (id: number) => void (shell(id).bell = "asks"),
   done: (id: number) => void (shell(id).done = true),
   print: (id: number, text: string) => shell(id).controls.output(text),
   /** Where each task is: its status and its line, in the order of the tasks. */

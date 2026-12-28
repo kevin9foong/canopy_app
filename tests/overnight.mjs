@@ -651,16 +651,17 @@ export async function overnight(page, capture) {
   // The choice says what it is good for.
   await tasks.getByTitle(/agents of two chains do not change/).waitFor();
   const order = () =>
-    tasks
-      .locator(".chain")
-      .evaluateAll((nodes) =>
-        nodes.map((node) =>
+    tasks.locator(".chain").evaluateAll((nodes) =>
+      // The open terminal has a card too, and takes no turn.
+      nodes
+        .filter((node) => node.querySelector("[data-task]"))
+        .map((node) =>
           [
             node.querySelector(".chain-turn select")?.value,
             node.querySelector("[data-task]").dataset.task,
           ].join(":"),
         ),
-      );
+    );
   // A task alone is not below the chains that a person wrote after it.
   assert.deepEqual(await order(), [":1", ":5", ":7"]);
   await turns.check();
@@ -834,7 +835,7 @@ export async function overnight(page, capture) {
       await editor.waitFor({ state: "detached" });
     }
   await button("Close task").click();
-  const rows = tasks.locator(".chain");
+  const rows = tasks.locator(".chain:has([data-task])");
   assert.equal(await rows.count(), 3);
   const cut = () =>
     rows.evaluateAll((nodes) =>

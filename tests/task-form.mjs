@@ -27,7 +27,8 @@ export async function taskForm(page, origin, capture) {
   await button("Add a task after Run the linter").click();
   const after = form.getByRole("group", { name: "Start after" });
   const before = after.getByRole("checkbox");
-  assert.equal(await before.count(), 5);
+  // The five tasks, and the open terminal.
+  assert.equal(await before.count(), 6);
   assert(await before.first().isChecked());
   await after.getByText("Run the linter").waitFor();
   const [box, last] = await Promise.all([

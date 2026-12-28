@@ -20,13 +20,16 @@ export async function taskTurns(page, origin, capture) {
   /** The chains by number, each by its first task. A choice has its turns. */
   const numbers = async () => {
     const chains = await tasks.locator(".chain").evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const field = node.querySelector(".chain-turn select");
-        const turn = field
-          ? `${field.value} of ${[...field.options].map((o) => o.value)}`
-          : (node.querySelector(".chain-turn")?.textContent ?? "none");
-        return [turn, node.querySelector("[data-task]").dataset.task];
-      }),
+      // The open terminal has a card too, and takes no turn.
+      nodes
+        .filter((node) => node.querySelector("[data-task]"))
+        .map((node) => {
+          const field = node.querySelector(".chain-turn select");
+          const turn = field
+            ? `${field.value} of ${[...field.options].map((o) => o.value)}`
+            : (node.querySelector(".chain-turn")?.textContent ?? "none");
+          return [turn, node.querySelector("[data-task]").dataset.task];
+        }),
     );
     return chains
       .sort(([a], [b]) => parseInt(a) - parseInt(b))

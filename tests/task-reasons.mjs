@@ -225,13 +225,22 @@ export async function taskReasons(page, origin, capture) {
   await capture("task-continue");
   await resume.click();
   await tasks.waitFor({ state: "hidden" });
-  await page.waitForFunction(() =>
-    window.canopyDesk.typed(2).includes("claude --resume 'session-1'"),
-  );
+  // It is a tab with the name of the task, and it has the keyboard.
+  const opened = await page.evaluate(() => window.canopyDesk.state().active);
+  assert.notEqual(opened, 1);
+  await page
+    .locator(`[data-pane="${opened}"][data-focused=true] textarea:focus`)
+    .waitFor({ state: "attached" });
 
   // To correct an agent that runs, a person stops it and goes on in a terminal.
   // The good work then goes back into the chain.
-  await page.keyboard.press("Meta+Shift+b");
+  // The tabs of this page have no project, and the tasks do.
+  const back = async () => {
+    await page.keyboard.press("Meta+Shift+b");
+    await tasks.getByLabel("Project").selectOption("Canopy");
+    await card(1).click();
+  };
+  await back();
   await button("Run again", schema).click();
   await phase(1, "running");
   await schema.getByText("After a stop, you can continue").waitFor();
@@ -244,7 +253,7 @@ export async function taskReasons(page, origin, capture) {
   await capture("task-stopped-agent");
   await button("Continue in terminal", schema).click();
   await tasks.waitFor({ state: "hidden" });
-  await page.keyboard.press("Meta+Shift+b");
+  await back();
   await button("Mark as done", schema).click();
   await phase(1, "done");
   for (const id of [2, 3]) await phase(id, "running");

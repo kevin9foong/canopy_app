@@ -90,6 +90,15 @@
 .workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
+.workspace footer .footer-word {
+  margin: 0;
+}
+/* In a small window the room is for the name of the tab that waits. */
+@media (max-width: 800px) {
+  .workspace footer .footer-word {
+    display: none;
+  }
+}
 /* The list that the button shows is open. */
 .workspace footer > button[aria-expanded="true"] {
   background: var(--tab-current);

@@ -1981,6 +1981,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   controls={
                     <>
                       <button
+                        aria-label="Projects"
                         aria-expanded={expanded}
                         title={
                           (expanded ? "Hide projects" : "Show projects") +
@@ -1999,7 +2000,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                           />
                           <path d="M6 3v10" />
                         </svg>
-                        Projects
+                        <span className="footer-word">Projects</span>
                       </button>
                       <button
                         aria-label="New tab"

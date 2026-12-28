@@ -48,7 +48,13 @@ export function fileFailed(path: string, reason: unknown): string {
   const text = String(reason).replace(/^Error: /, "");
   const what = "Could not open " + fileName(path);
   const [, folder] = /^(.*)[\\/][^\\/]+ not found$/.exec(text) ?? [];
-  if (folder !== undefined) return `${what}. It is not in ${folder || "/"}.`;
+  if (folder !== undefined)
+    return (
+      `${what}. It is not in ${folder || "/"}. ` +
+      (/^([\\/~]|[A-Za-z]:)/.test(path)
+        ? "Check that it was not moved or deleted."
+        : "If it is in another folder, use its full path.")
+    );
   if (text.endsWith(" is not a file")) return `${what}. It is not a file.`;
   const [, size] = / is larger than (\d+ MB)$/.exec(text) ?? [];
   if (size) return `${what}. It is larger than ${size}.`;
@@ -66,7 +72,7 @@ export function imageFailed(number: number, reason: unknown): string {
   return (
     `Could not find image ${number}. ` +
     (/ runs? in this pane$/.test(String(reason))
-      ? "Claude Code does not run in this pane."
-      : "This Claude Code session has no such image.")
+      ? "Claude Code does not run in this pane. Resume its session here, then try again."
+      : "This Claude Code session has no such image. Paste it again to open it.")
   );
 }

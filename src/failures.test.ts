@@ -60,10 +60,18 @@ test("a file that does not open says where Canopy looked", () => {
     [
       "docs/plan.md",
       "/code/app/docs/plan.md not found",
-      "It is not in /code/app/docs.",
+      "It is not in /code/app/docs. If it is in another folder, use its full path.",
     ],
-    ["/plan.md", "/plan.md not found", "It is not in /."],
-    ["C:\\a\\b.md", "C:\\a\\b.md not found", "It is not in C:\\a."],
+    [
+      "/plan.md",
+      "/plan.md not found",
+      "It is not in /. Check that it was not moved or deleted.",
+    ],
+    [
+      "C:\\a\\b.md",
+      "C:\\a\\b.md not found",
+      "It is not in C:\\a. Check that it was not moved or deleted.",
+    ],
     ["notes.md", "/code/notes.md is not a file", "It is not a file."],
     ["big.md", "/code/big.md is larger than 2 MB", "It is larger than 2 MB."],
     [
@@ -89,10 +97,10 @@ test("an image that is not found says if its Claude Code is gone", () => {
     "no program runs in this pane",
   ])
     expect(imageFailed(2, gone)).toBe(
-      "Could not find image 2. Claude Code does not run in this pane.",
+      "Could not find image 2. Claude Code does not run in this pane. Resume its session here, then try again.",
     );
   expect(imageFailed(2, "image 2 not found")).toBe(
-    "Could not find image 2. This Claude Code session has no such image.",
+    "Could not find image 2. This Claude Code session has no such image. Paste it again to open it.",
   );
   expect(imageFailed(2, "Command pasted_image not found")).toBe(
     "Restart Canopy to open pasted images.",

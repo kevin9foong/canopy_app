@@ -189,7 +189,9 @@ export async function messages(page, origin, capture = async () => {}) {
   await says("Moved to Birch");
   await desk("output", 3, "\r\ndocs/none.md\r\n");
   await open("docs/none.md");
-  await says("Could not open none.md. It is not in /code/app/docs.");
+  await says(
+    "Could not open none.md. It is not in /code/app/docs. If it is in another folder, use its full path.",
+  );
   assert.equal(await footer.getByText("Moved to Birch").count(), 0);
   await later(8);
   await alert.waitFor({ state: "detached" });
@@ -210,6 +212,17 @@ export async function messages(page, origin, capture = async () => {}) {
   });
   await page.evaluate(() => dispatchEvent(new Event("focus")));
   await footer.locator("button.usage").waitFor();
+  // The name of the tab that waits is whole where the footer has room.
+  const name = footer.locator("button.bell span");
+  await page.setViewportSize({ width: 1120, height: 480 });
+  await name.waitFor();
+  assert.deepEqual(
+    await name.evaluate((node) => [
+      node.textContent,
+      node.scrollWidth > node.clientWidth,
+    ]),
+    ["Fix the refund webhook that fails twice", false],
+  );
   await desk("file", "docs/plan.md", "# Plan\n");
   await desk("output", 3, "\r\ndocs/plan.md\r\ndocs/missing.md\r\n");
   await footer.getByText("Done (1)").waitFor();
@@ -218,7 +231,8 @@ export async function messages(page, origin, capture = async () => {}) {
     const height = () => footer.evaluate((node) => node.offsetHeight);
     const before = await height();
     await open("docs/missing.md");
-    const text = "Could not open missing.md. It is not in /code/app/docs.";
+    const text =
+      "Could not open missing.md. It is not in /code/app/docs. If it is in another folder, use its full path.";
     await says(text);
     assert.equal(await height(), before);
     assert.equal(

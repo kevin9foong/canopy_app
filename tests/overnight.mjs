@@ -453,10 +453,10 @@ export async function overnight(page, capture) {
   await page.setViewportSize({ width: 1120, height: 720 });
   assert(await why.isVisible());
   await capture("tasks-turns-why");
-  const before = await top();
+  const stood = await top();
   await turns.check();
   await why.waitFor({ state: "detached" });
-  assert.equal(await top(), before, "The words take no room of the tasks");
+  assert.equal(await top(), stood, "The words take no room of the tasks");
 
   // A chain of four has room beside its number.
   await page.setViewportSize({ width: 1120, height: 720 });

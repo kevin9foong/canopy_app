@@ -126,6 +126,53 @@ const screens: Record<number, string> = {
   6: `${c(36, "~")} ${c(32, "❯")} `,
 };
 
+// Four agents, each with its role, for the picture at the top of the README.
+// Each one waits, then works, then is done. The last rows stay empty: the
+// picture puts the name of the role there.
+const agent = (command: string, name: string, sign: string) => {
+  const head = `${prompt("web", "rate-limit")}${command}${NL}${NL}`;
+  return (ask: string, work: string[], result: string) => [
+    `${head}${name}${NL}${NL}${sign} `,
+    `${head}${D}${sign}${R} ${ask}${NL}${NL}${work.join(NL)}${NL}`,
+    `${head}${D}${sign}${R} ${ask}${NL}${NL}${work.join(NL)}${NL}${result}${NL}`,
+  ];
+};
+const crew: Record<number, string[]> = {
+  11: agent("claude", `${c(33, "✻")} ${B}Claude Code${R}`, ">")(
+    "Plan first. Write no code.",
+    [
+      `${c(32, "⏺")} ${B}Read${R}(src/server/routes.ts)`,
+      `${c(32, "⏺")} ${B}Read${R}(src/server/auth.ts)`,
+    ],
+    `${c(37, "⏺")} Three routes need a limit.`,
+  ),
+  12: agent("codex", `${B}>_ OpenAI Codex${R}`, "›")(
+    "Build it in small changes.",
+    [
+      `${c(32, "•")} ${B}Added${R} limiter.ts ${c(32, "+48")}`,
+      `${c(32, "•")} ${B}Edited${R} routes.ts ${c(32, "+6")} ${c(31, "-2")}`,
+    ],
+    `${c(32, "•")} The limiter is in place.`,
+  ),
+  13: agent("gemini", `${c(34, "✦")} ${B}Gemini CLI${R}`, ">")(
+    "Test the edge cases.",
+    [
+      `${c(32, "✓")} ${B}WriteFile${R} limiter.test.ts`,
+      `${c(32, "✓")} ${B}Shell${R} npm test`,
+    ],
+    `${c(34, "✦")} All 26 tests pass.`,
+  ),
+  14: agent("opencode", `${c(35, "▣")} ${B}OpenCode${R}`, ">")(
+    "Look for mistakes.",
+    [
+      `${c(35, "→")} ${B}Read${R} limiter.ts`,
+      `${c(35, "→")} ${B}Read${R} limiter.test.ts`,
+    ],
+    `${c(35, "▣")} No problems found.`,
+  ),
+};
+for (const [id, [waits]] of Object.entries(crew)) screens[Number(id)] = waits;
+
 const shells = new Map(
   Object.entries(screens).map(([id, screen]) => {
     const fixture = createFixture();
@@ -135,29 +182,41 @@ const shells = new Map(
 );
 const shell = (id: number) => shells.get(id)!;
 
-const groups: Tree[] = [
-  6,
-  {
-    axis: "x",
-    ratio: 0.56,
-    first: 1,
-    second: { axis: "y", ratio: 0.48, first: 2, second: 3 },
-  },
-  4,
-  5,
-];
-let active = 1;
+const withCrew = location.hash === "#crew";
+const groups: Tree[] = withCrew
+  ? [
+      6,
+      {
+        axis: "x",
+        ratio: 0.5,
+        first: { axis: "y", ratio: 0.5, first: 11, second: 12 },
+        second: { axis: "y", ratio: 0.5, first: 13, second: 14 },
+      },
+      2,
+      5,
+    ]
+  : [
+      6,
+      {
+        axis: "x",
+        ratio: 0.56,
+        first: 1,
+        second: { axis: "y", ratio: 0.48, first: 2, second: 3 },
+      },
+      4,
+      5,
+    ];
+const shown = withCrew ? [6, 11, 12, 13, 14, 2, 5] : [6, 1, 2, 3, 4, 5];
+let active = withCrew ? 11 : 1;
 const state = (): WindowStateV1 => ({
   window: 1,
   active,
   windows: [1],
   groups,
-  sessions: [...shells].map(([id, { done, bell }]) => ({
-    id,
-    ended: false,
-    ...(done && { done }),
-    ...(bell && { bell }),
-  })),
+  sessions: shown.map((id) => {
+    const { done, bell } = shell(id);
+    return { id, ended: false, ...(done && { done }), ...(bell && { bell }) };
+  }),
 });
 const select = (id: number) => {
   active = id;
@@ -213,7 +272,11 @@ const manager: SessionManager = {
     action.kind === "select" ? select(action.id) : state(),
   client: (id) => shell(id).client,
   titles: async () => [
-    ...[1, 2, 3].map((id) => ({ id, title: "Claude Code" })),
+    ...[1, 3, 11].map((id) => ({ id, title: "Claude Code" })),
+    { id: 2, title: withCrew ? "npm run dev" : "Claude Code" },
+    { id: 12, title: "Codex" },
+    { id: 13, title: "Gemini CLI" },
+    { id: 14, title: "OpenCode" },
     { id: 4, title: "Codex" },
     { id: 5, title: "npm run build" },
     { id: 6, title: "~" },
@@ -228,10 +291,14 @@ const manager: SessionManager = {
       { id: 2, name: "Beacon", folders: [code + "beacon/docs"] },
     ],
     bindings: [
-      ...[1, 2, 3].map((id) => ({ id, project: 1, folder: 0 })),
+      ...[1, 2, 3, 11, 12, 13, 14].map((id) => ({
+        id,
+        project: 1,
+        folder: 0,
+      })),
       { id: 4, project: 1, folder: 1 },
       { id: 5, project: 2, folder: 0 },
-    ],
+    ].filter(({ id }) => shown.includes(id)),
   }),
   project: async () => state(),
   usage: async () => ({
@@ -251,6 +318,11 @@ const demo = {
   bell: (id: number) => void (shell(id).bell = true),
   done: (id: number) => void (shell(id).done = true),
   print: (id: number, text: string) => shell(id).controls.output(text),
+  /** Moves the four agents on: 0 waits, 1 works, 2 is done. */
+  crew: (step: number) => {
+    for (const [id, steps] of Object.entries(crew))
+      shell(Number(id)).controls.output(`\x1b[2J\x1b[H${steps[step]}`);
+  },
   /** Where each task is: its status and its line, in the order of the tasks. */
   tasks: (states: [status: string, summary: string][]) => {
     activity = states.flatMap(([status, summary], i) =>

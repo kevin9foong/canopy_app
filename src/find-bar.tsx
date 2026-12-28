@@ -25,6 +25,9 @@ export function FindBar({
   step: (by: -1 | 1) => void;
   close: () => void;
 }) {
+  // Only a count has a match to go to. A disabled button would let a press
+  // take the keys from the field, so these say it and do nothing.
+  const none = !/^\d/.test(result) || undefined;
   return (
     <div
       className="terminal-find"
@@ -49,7 +52,8 @@ export function FindBar({
         tabIndex={-1}
         aria-label="Previous match"
         title={"Previous match (" + previous + ")"}
-        onClick={() => step(-1)}
+        aria-disabled={none}
+        onClick={() => none || step(-1)}
       >
         <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="m4 10 4-4 4 4" />
@@ -60,7 +64,8 @@ export function FindBar({
         tabIndex={-1}
         aria-label="Next match"
         title={"Next match (" + next + ")"}
-        onClick={() => step(1)}
+        aria-disabled={none}
+        onClick={() => none || step(1)}
       >
         <svg aria-hidden="true" viewBox="0 0 16 16">
           <path d="m4 6 4 4 4-4" />

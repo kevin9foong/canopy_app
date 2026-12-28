@@ -390,8 +390,22 @@ export async function find(page, origin) {
       // Text that comes after a search with no match is found.
       await field.fill("later");
       await at("No matches", undefined);
+      // The arrows have nowhere to go, look so, and leave the field its keys.
+      const arrows = ["Previous match", "Next match"].map(button);
+      for (const arrow of arrows) {
+        await arrow.hover();
+        assert.equal(await arrow.getAttribute("aria-disabled"), "true");
+        assert.equal(
+          await arrow.evaluate((node) => getComputedStyle(node).opacity),
+          "0.35",
+        );
+        await arrow.click({ force: true });
+      }
+      await field.and(page.locator(":focus")).waitFor();
       await print("\r\nIt comes later\r\nCANOPY> ");
       await at("1 of 1", "It comes later");
+      for (const arrow of arrows)
+        assert.equal(await arrow.getAttribute("aria-disabled"), null);
     },
     async "a copy in the find field takes its selected text or the match"() {
       await open();

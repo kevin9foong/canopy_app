@@ -96,6 +96,10 @@ main {
   opacity: 1;
   background: #ffffff1f;
 }
+.terminal-find button[aria-disabled] {
+  opacity: 0.35;
+  background: none;
+}
 .terminal-find svg {
   width: 14px;
   height: 14px;
@@ -105,7 +109,7 @@ main {
   stroke-linejoin: round;
   fill: none;
 }
-:root[data-palette="light"] .terminal-find button:hover {
+:root[data-palette="light"] .terminal-find button:not([aria-disabled]):hover {
   background: #0000001a;
 }
 .terminal-find input {

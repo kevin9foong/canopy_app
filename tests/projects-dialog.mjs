@@ -59,10 +59,11 @@ export async function projectsDialog(page, origin) {
 
   // The first screen has a button that says Projects, and it leads to them.
   const footer = page.getByRole("button", { name: "Projects", exact: true });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
   assert.equal(await footer.innerText(), "Projects");
   // A small window leaves the room for the name of a tab that waits. The
   // button keeps its name.
-  const size = page.viewportSize();
   await page.setViewportSize({ width: 640, height: 480 });
   assert.equal(await footer.innerText(), "");
   await page.setViewportSize(size);

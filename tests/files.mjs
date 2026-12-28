@@ -887,6 +887,8 @@ export async function files(page, origin, capture) {
       });
       await say(
         "\x1bc\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h" +
+          // A message over the panes lies on the first rows.
+          "\r\n".repeat(6) +
           "look at [Image #7] and [Image\r\n  #8] but [Image #9]\r\n",
       );
       await page.locator(".xterm-rows").filter({ hasText: "#9]" }).waitFor();

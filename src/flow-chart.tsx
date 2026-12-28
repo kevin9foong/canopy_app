@@ -223,6 +223,15 @@ export const FlowChart = memo(function FlowChart({
               {after.length > 0 && (
                 <p className="step-after">After {after.join(" and ")}</p>
               )}
+              <StepCard
+                step={step}
+                next={flow.edges
+                  .filter(([from]) => from === id)
+                  .map(([, to]) => all.get(to)!.card.draft.title)}
+                selected={selected === id}
+                select={select}
+                add={add}
+              />
               {unstarted(step) &&
                 flow.edges.map(([from, to]) => {
                   const source = places.get(from)!;
@@ -245,15 +254,6 @@ export const FlowChart = memo(function FlowChart({
                     </button>
                   );
                 })}
-              <StepCard
-                step={step}
-                next={flow.edges
-                  .filter(([from]) => from === id)
-                  .map(([, to]) => all.get(to)!.card.draft.title)}
-                selected={selected === id}
-                select={select}
-                add={add}
-              />
             </li>
           );
         })}

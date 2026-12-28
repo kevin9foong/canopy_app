@@ -87,6 +87,14 @@ export async function taskReasons(page, origin, capture) {
   await finish(5, "failed", "", record("unknown", true));
   await says("Run the linter", "Failed · Reached the time limit");
 
+  // The end of a reason does not stand alone under the buttons.
+  await button("Run again", panel("Run the linter")).click();
+  await phase(5, "running");
+  const some = "The server refused the request. ".repeat(7) + "It is kept.";
+  await finish(5, "failed", some);
+  await says("Run the linter", "Failed · " + some);
+  assert.equal(await output.count(), 0);
+
   // A long reason leaves the buttons in view. The output has the rest of it,
   // and not the same words again.
   await button("Run again", panel("Run the linter")).click();
@@ -114,8 +122,17 @@ export async function taskReasons(page, origin, capture) {
   await finish(5, "cancelled", "", "claude exit=unknown");
   await button("Run the linter, stopped").waitFor();
   await says("Run the linter", "Stopped");
+  // A run that just started does not show how the last one ended as its own,
+  // also before the page has read the new one.
+  const state = panel("Run the linter").getByRole("status");
+  await state.getByText("took under a minute").waitFor();
+  await page.evaluate(() => (window.agents.unreadable = true));
   await button("Run", panel("Run the linter")).click();
   await phase(5, "running");
+  await state.getByText("Running").waitFor();
+  assert.equal(await state.getByText("took under a minute").count(), 0);
+  assert.equal(await output.count(), 0);
+  await page.evaluate(() => (window.agents.unreadable = false));
   await finish(5, "stale", "Changed since it ran");
   await button("Run the linter, changed since it ran").waitFor();
   await says("Run the linter", "Changed since it ran");

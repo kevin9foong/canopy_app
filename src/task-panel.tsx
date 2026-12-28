@@ -39,6 +39,8 @@ function when(attempt: AttemptV1, now: number) {
 
 /** How much of a reason has room above the buttons, about four lines. */
 const ROOM = 200;
+/** A rest shorter than this is worth its line or two there. */
+const REST = 100;
 
 /** What a run left, without the words that the page already `said` about it.
  * When those were `cut`, it goes on from there. */
@@ -175,16 +177,17 @@ export function TaskPanel({
     last.id === activity.attempt &&
     !last.outputs.some((o) => o.text.includes(why)) &&
     !last.evidence.some((line) => line.includes(why));
-  // One that waits to run again has no result now. The person can come back to
-  // read how the last run went.
-  const past = unstarted || (phase === "next" && !!last?.finished);
+  // One that waits to run again, or just started to, has no result now. The
+  // person can come back to read how the last run went.
+  const past =
+    unstarted || (["next", "running"].includes(phase) && !!last?.finished);
   const latest = past ? undefined : last;
   const earlier = past ? history : history.slice(1);
   const word = stateWord(step);
   const because = plain(reason(why));
   // A whole long reason above the buttons moves them away. The result has the
   // rest of it.
-  const long = phase === "needs" && !!latest && because.length > ROOM;
+  const long = phase === "needs" && !!latest && because.length > ROOM + REST;
   const start = long ? because.slice(0, ROOM).replace(/\s+\S*$/, "") : because;
   const line = unstarted
     ? `Could not start · ${because}`

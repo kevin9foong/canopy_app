@@ -615,12 +615,30 @@ export async function tabs(page, origin) {
   await all.waitFor({ state: "detached" });
   await focused(middle);
   assert((await names()).length > 2);
+  // The question says what is lost, with the names of the tabs that run a
+  // program, and its button says what closes. The first tab is at its prompt.
+  for (let more = (await names()).length; more < 6; more++) {
+    await press("Meta+t");
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('[role="tab"]').length > count,
+      more,
+    );
+  }
+  const [quiet, ...busy] = (await names()).filter(
+    (name) => name !== "Terminal " + middle,
+  );
+  const first = (await desk()).groups[0];
+  await page.evaluate((id) => window.canopyDesk.idle(id), first.first ?? first);
   await open(middle);
   await item("Close other tabs").click();
-  // The question says what is lost, and its button what closes.
+  const [a, b, c] = busy;
   await all
-    .getByText(/^This ends \d+ terminals .* Their output is lost\.$/)
+    .getByText(
+      `This ends ${busy.length + 1} terminals and what runs in them: “${a}”, “${b}”, “${c}” and 1 more. Their output is lost.`,
+      { exact: true },
+    )
     .waitFor();
+  assert.equal(await all.getByText(quiet).count(), 0);
   await all.getByRole("button", { name: "Close tabs" }).click();
   await focused(middle);
   assert.equal(await strip.count(), 0);

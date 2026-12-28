@@ -345,6 +345,7 @@ export function ClosePane({
   ids,
   tab,
   pane,
+  running,
   tabs,
   close,
 }: {
@@ -353,11 +354,20 @@ export function ClosePane({
   tab?: string;
   // What runs in the pane, when it reports that and its tab stays.
   pane?: string;
+  // The labels of the tabs that run a program, when several tabs close.
+  running: string[];
   // How many whole tabs close. None means a pane of a tab that stays.
   tabs: number;
   close: (confirmed: boolean) => void;
 }) {
   const several = ids.length > 1;
+  const more = running.length - 3;
+  const named =
+    more > 0
+      ? `: ${running.slice(0, 3).join(", ")} and ${more} more`
+      : running.length > 0
+        ? `: ${running.join(", ")}`
+        : "";
   const dialog = useRef<HTMLDialogElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -388,7 +398,7 @@ export function ClosePane({
       </h2>
       <p id="close-note">
         {several
-          ? `This ends ${ids.length} terminals and what runs in them. Their output is lost.`
+          ? `This ends ${ids.length} terminals and what runs in them${named}. Their output is lost.`
           : "This ends the terminal and what runs in it. Its output is lost."}
       </p>
       <div>

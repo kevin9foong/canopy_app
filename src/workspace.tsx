@@ -213,6 +213,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     ids: number[];
     tab?: string;
     pane?: string;
+    /** The panes of the tabs that run a program, when several tabs close. */
+    running?: number[];
   }>();
   // The panes that had the keyboard, the latest last.
   const recent = useRef<number[]>([]);
@@ -883,6 +885,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       left.length
         ? {
             ids: left,
+            running: closing.running,
             tab:
               closing.tab === undefined
                 ? undefined
@@ -898,12 +901,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // one that the app cannot read. A second request waits for the first.
   const checking = useRef<Promise<void>>(undefined);
   const close = (ids: number[], tab?: string, pane?: string) => {
-    const ask = () => setClosing({ ids, tab, pane });
-    if (!manager.busy) return ask();
+    const ask = (running?: number[]) => setClosing({ ids, tab, pane, running });
+    const { busy } = manager;
+    if (!busy) return ask();
     if (checking.current) return;
-    const check = manager
-      .busy(ids)
-      .then((busy) => (busy ? ask() : void closeAll(ids)), ask)
+    // Each of several tabs answers for itself, so that the question names the
+    // ones that run a program.
+    const tabs = groups.filter((g) => g.ids.every((id) => ids.includes(id)));
+    const parts = tabs.length > 1 ? tabs.map((g) => g.ids) : [ids];
+    const check = Promise.all(parts.map((part) => busy(part)))
+      .then(
+        (answers) => {
+          const running = parts.filter((_, i) => answers[i]).flat();
+          if (!running.length) void closeAll(ids);
+          else ask(tabs.length > 1 ? running : undefined);
+        },
+        () => ask(),
+      )
       .finally(() => (checking.current = undefined));
     checking.current = check;
     // What a person types now is not for a pane that closes. It waits for
@@ -2110,6 +2124,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ids={closing.ids}
           tab={closing.tab}
           pane={closing.pane}
+          running={groups
+            .filter((g) => g.ids.some((id) => closing.running?.includes(id)))
+            .map(quoted)}
           tabs={
             groups.filter((g) => g.ids.every((id) => closing.ids.includes(id)))
               .length

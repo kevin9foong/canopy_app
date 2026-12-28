@@ -993,11 +993,15 @@ export function Board({
                       Run again
                     </button>
                   )}
-                  {moveButton(step.card.id, "earlier")}
-                  {moveButton(step.card.id, "later")}
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}
+                  {/* In a row of their own, so that nothing else comes under
+                      the pointer when the task moves. */}
+                  <div className="panel-move">
+                    {moveButton(step.card.id, "earlier")}
+                    {moveButton(step.card.id, "later")}
+                  </div>
                 </>
               }
             />

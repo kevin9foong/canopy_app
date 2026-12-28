@@ -86,6 +86,14 @@ export async function taskMove(page, origin, capture) {
   await card(9).click();
   await button("Move earlier", panel("Task four")).waitFor();
   assert.equal(await button("Move later").count(), 0);
+  // The same button stays under the pointer, so a second press can start or
+  // remove nothing.
+  const box = await button("Move earlier").boundingBox();
+  await button("Move earlier").click();
+  await button("Move later").waitFor();
+  assert.deepEqual(await button("Move earlier").boundingBox(), box);
+  await button("Undo").click();
+  await becomes(planned);
 
   // Where a chain spreads out, the task takes the place of the one before it.
   // Where it joins, two are before the last one, so it has no earlier place.

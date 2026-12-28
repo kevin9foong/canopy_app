@@ -168,9 +168,15 @@ export async function taskKeys(page, origin, capture) {
   await card(5).waitFor({ state: "detached" });
   await at(card(4), "the card before the one that was removed");
 
-  // The panel covers the cards in a narrow window. They get no keyboard then.
+  // Back from a terminal, the same panel is open and has the keyboard.
   await press("Enter");
   await at(heading("Review both"), "the panel");
+  await press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await press("Control+Shift+b");
+  await at(heading("Review both"), "the panel on a later visit");
+
+  // It covers the cards in a narrow window. They get no keyboard then.
   await card(4).focus();
   await page.setViewportSize({ width: 640, height: 480 });
   await at(heading("Review both"), "the panel in a narrow window");

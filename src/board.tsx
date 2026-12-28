@@ -215,7 +215,7 @@ function RunLater({
               onChange={(event) => setTime(event.target.value)}
             />
           </label>
-          <span>{today ? "Today" : "Tomorrow"}</span>
+          <span>{at > 0 && (today ? "Today" : "Tomorrow")}</span>
           <button type="submit">{set ? "Change" : "Schedule"}</button>
           <small>Canopy must stay open. It keeps the computer awake.</small>
           {set && (
@@ -761,15 +761,6 @@ export function Board({
             Stop all
           </button>
         )}
-        {later.length > 0 && (
-          <div className="run-group">
-            <RunLater
-              set={startsAt}
-              start={(at) => void move(at)}
-              callOff={() => void stop(due)}
-            />
-          </div>
-        )}
         {idle.length > 0 && queue && (
           <div className="run-group">
             <button
@@ -785,6 +776,15 @@ export function Board({
                   at,
                 )
               }
+            />
+          </div>
+        )}
+        {later.length > 0 && (
+          <div className="run-group">
+            <RunLater
+              set={startsAt}
+              start={(at) => void move(at)}
+              callOff={() => void stop(due)}
             />
           </div>
         )}

@@ -23,6 +23,11 @@ export async function taskStartTime(page, origin, capture) {
   // The button says the time, and opens the box with that time in it.
   await start.filter({ hasText: "12:00" }).click();
   assert.equal(await field.inputValue(), "00:00");
+  // Without a time, the box names no day.
+  const day = tasks.locator(".run-later").getByText(/^(Today|Tomorrow)$/);
+  assert.equal(await day.count(), 1);
+  await field.fill("");
+  assert.equal(await day.count(), 0);
   await field.fill("01:00");
   await capture("task-start-time");
   await button("Change").click();

@@ -7,6 +7,7 @@
     "test": "vitest run",
     "scenario": "node tests/desktop.mjs",
     "tauri": "tauri",
+    "release:local": "node tools/release-local.mjs",
     "release": "commit-and-tag-version"
   },
   "dependencies": {

@@ -155,7 +155,26 @@ For a supplemental input check against an earlier build, run the same command fr
 
 ## Releasing
 
-You start the [release workflow](.github/workflows/release.yml) by hand. The workflow chooses the version, builds a universal macOS app and a Windows x64 installer, and publishes them as a GitHub release. Installed copies offer the new version as soon as the workflow finishes.
+To skip the GitHub macOS queue, run `npm run release:local` on your Mac. For a fully hosted build, use [GitHub Actions](#release-on-github). Both paths release from `main` and publish automatically.
+
+### Release from your Mac
+
+Install Node 24, npm, stable Rust with rustup, the GitHub CLI and Xcode Command Line Tools. Sign in with `gh auth login` using an account that can run workflows and publish releases. Export the existing `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from your secure backup. Set the password to an empty string if the key has no password. A new key would prevent installed copies from updating. The Mac build signs the app ad hoc unless you set `APPLE_SIGNING_IDENTITY` and supply your Apple signing credentials locally.
+
+From the repository root, run one of these commands and keep the Mac awake until it prints the published release URL.
+
+```sh
+npm run release:local                   # Choose the version from commits
+npm run release:local -- 2.2.0-rc.1     # Choose a specific pre-release
+```
+
+GitHub creates the tag and draft, then builds Windows. The command fetches the same tagged commit into a temporary directory and builds for Apple silicon. It leaves your checkout alone and caches Rust builds in `.tools/release-target`. Your Mac runs no GitHub Actions runner.
+
+A green workflow means Windows finished. The local command still needs to upload the Mac files, merge both platforms into `latest.json` and publish. Start only one release at a time. If a build fails, retry with the exact version printed by the command, for example `npm run release:local -- 2.2.0`. If an interruption leaves `.tools/release-local.lock`, remove that empty directory after checking the previous process has stopped.
+
+### Release on GitHub
+
+Leave the `local_mac` box unchecked. You start the [release workflow](.github/workflows/release.yml) by hand. The workflow chooses the version, builds a macOS app for Apple silicon and a Windows x64 installer, and publishes them as a GitHub release. Installed copies offer the new version as soon as the workflow finishes.
 
 1. On GitHub, open **Actions**, choose **Canopy release**, then choose **Run workflow**. Keep the `main` branch and leave the version empty. From a terminal, the same run is:
 

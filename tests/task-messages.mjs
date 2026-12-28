@@ -58,13 +58,13 @@ export async function taskMessages(page, origin, capture) {
   await card(9).scrollIntoViewIfNeeded();
   const run = button("Run", panel(word));
   await run.click();
-  await inView("cannot run: Choose a folder that exists");
+  await inView("cannot run: The folder /work/later does not exist");
   await capture("task-message-scrolled");
 
   // The panel takes the whole width here, and the message is over it.
   await page.setViewportSize({ width: 640, height: 480 });
   await run.click();
-  await inView("cannot run: Choose a folder that exists");
+  await inView("cannot run: The folder /work/later does not exist");
   await capture("task-message-narrow");
   await noSidewaysScroll();
   // Going to another task leaves the message behind.
@@ -75,7 +75,7 @@ export async function taskMessages(page, origin, capture) {
   // One task stops a run of all. One press goes to its folder.
   await button("Close task").click();
   await button("Run 9 tasks").click();
-  await inView("cannot run: Choose a folder that exists");
+  await inView("cannot run: The folder /work/later does not exist");
   await button("Edit task").click();
   await inView("This folder does not exist.");
   await capture("task-message-edit");

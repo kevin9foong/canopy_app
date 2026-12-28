@@ -70,8 +70,15 @@ pub(crate) fn now() -> i64 {
 const PREFIX: &str = "stdout contains:";
 /// Refuse a task that could never run, before it waits in the queue.
 fn validate(task: &canopy_scheduler::Task) -> Result<()> {
-    canopy_orchestration::workspace_identity(&task.cwd)
-        .context("Choose a folder that exists, by its full path")?;
+    if canopy_orchestration::workspace_identity(&task.cwd).is_err() {
+        // The form takes a folder that a link goes to, and a run does not.
+        ensure!(
+            !Path::new(&task.cwd).is_dir(),
+            "The folder {} is behind a link. Choose the folder that the link goes to",
+            task.cwd
+        );
+        anyhow::bail!("The folder {} does not exist. Choose another one", task.cwd);
+    }
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};
@@ -1030,16 +1037,20 @@ fn a_task_that_can_never_run_is_refused_by_name() -> Result<()> {
     let page = Page::new("refuse")?;
     let mut db = page.runner.open(&page.path)?;
     let mut task = canopy_scheduler::Task::new("Lost", "echo never");
-    task.cwd = page.dir.join("missing").to_string_lossy().into_owned();
+    let folder = page.dir.join("missing").to_string_lossy().into_owned();
+    task.cwd = folder.clone();
     db.create(task)?;
     let error = page.run(&[1], None).unwrap_err();
     assert_eq!(
-        format!("{error:#}").split(": ").take(2).collect::<Vec<_>>(),
-        [
-            "“Lost” cannot run",
-            "Choose a folder that exists, by its full path"
-        ]
+        format!("{error:#}"),
+        format!("“Lost” cannot run: The folder {folder} does not exist. Choose another one")
     );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&page.dir, &folder)?;
+        let error = format!("{:#}", page.run(&[1], None).unwrap_err());
+        assert!(error.contains(&format!("The folder {folder} is behind a link.")));
+    }
     assert!(page.states()?.is_empty());
     Ok(())
 }

@@ -229,7 +229,7 @@ export function overnight(client: Client): SessionManager {
           draft.cwd === agents.gone
         )
           throw Error(
-            `“${draft.title}” cannot run: Choose a folder that exists, by its full path`,
+            `“${draft.title}” cannot run: The folder ${draft.cwd} does not exist. Choose another one`,
           );
       waiting = waiting.filter((w) => !action.ids.includes(w.id));
       if (action.kind === "run")

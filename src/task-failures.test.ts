@@ -20,7 +20,9 @@ test("a failure says what did not work and what to do", () => {
   expect(
     taskFailed(
       "Could not run the tasks",
-      "“Fix it” cannot run: Choose a folder that exists, by its full path",
+      "“Fix it” cannot run: The folder /work/gone does not exist. Choose another one",
     ),
-  ).toBe("“Fix it” cannot run: Choose a folder that exists, by its full path.");
+  ).toBe(
+    "“Fix it” cannot run: The folder /work/gone does not exist. Choose another one.",
+  );
 });

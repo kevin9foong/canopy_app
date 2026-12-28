@@ -26,6 +26,8 @@ jobs:
         run: node tests/ipc-check.mjs
       - name: Check release startup failures with simulated time
         run: node --test tests/startup.node.mjs
+      - name: Check the local release command with simulated builds
+        run: node --test tests/release-local.node.mjs
       - name: Check restart geometry on simulated desktops
         shell: pwsh
         run: ./tests/restart-bounds.ps1

@@ -31,10 +31,14 @@ export const agentName = (provider: string) =>
 
 function when(attempt: AttemptV1, now: number) {
   const started = Number(attempt.started);
-  if (!attempt.finished) return `Started ${clock(started)}`;
+  if (!attempt.finished)
+    return `Started ${clock(started)} · ${span(now - started)} ago`;
   const finished = Number(attempt.finished);
   return `${span(now - finished)} ago · took ${span(finished - started)}`;
 }
+
+/** How much of a reason has room above the buttons, about four lines. */
+const ROOM = 200;
 
 /** What a run left, without the words that the page already `said` about it. */
 function Result({
@@ -162,19 +166,27 @@ export function TaskPanel({
     last.id === activity.attempt &&
     !last.outputs.some((o) => o.text.includes(why)) &&
     !last.evidence.some((line) => line.includes(why));
-  const latest = unstarted ? undefined : last;
-  const earlier = unstarted ? history : history.slice(1);
+  // One that waits to run again has no result now. The person can come back to
+  // read how the last run went.
+  const past = unstarted || (phase === "next" && !!last?.finished);
+  const latest = past ? undefined : last;
+  const earlier = past ? history : history.slice(1);
   const word = stateWord(step);
+  const because = plain(reason(why));
+  // The result has all of a long reason. Above the buttons it moves them away.
+  const long = phase === "needs" && !!latest && step.line.length > ROOM;
   const line = unstarted
-    ? `Could not start · ${plain(reason(why))}`
+    ? `Could not start · ${because}`
     : phase === "done"
       ? word
-      : step.line;
-  const said = phase === "needs" ? plain(reason(why)) : word;
+      : long
+        ? step.line.slice(0, ROOM).replace(/\s+\S*$/, "") + "…"
+        : step.line;
+  const said = phase === "needs" ? (long ? line : because) : word;
   const hint =
     activity?.status === "review"
       ? "Canopy cannot know how it ended. Check the folder. Then mark the task as done, or run it again."
-      : said.startsWith("Not allowed")
+      : because.startsWith("Not allowed")
         ? `Allow it in the settings of ${agentName(draft.provider)}, then run it again.`
         : phase === "running" && resume && draft.provider !== "shell"
           ? "After a stop, you can continue in a terminal."

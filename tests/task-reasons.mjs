@@ -87,6 +87,17 @@ export async function taskReasons(page, origin, capture) {
   await finish(5, "failed", "", record("unknown", true));
   await says("Run the linter", "Failed · Reached the time limit");
 
+  // A long reason leaves the buttons in view, and the output has all of it.
+  await button("Run again", panel("Run the linter")).click();
+  await phase(5, "running");
+  const long = "The server refused the request. ".repeat(12) + "Code 4711";
+  await finish(5, "failed", long);
+  await phase(5, "needs");
+  const short = panel("Run the linter").getByRole("status");
+  assert((await short.innerText()).length < 300);
+  await output.getByText("Code 4711").waitFor();
+  await capture("task-reason-long");
+
   // The line on the card has the words of a table, not its marks.
   await button("Run again", panel("Run the linter")).click();
   await phase(5, "running");
@@ -142,6 +153,23 @@ export async function taskReasons(page, origin, capture) {
     ),
   );
   await panel("Research the schema").getByText("Earlier results (4)").waitFor();
+
+  // One that failed and waits to run again still tells how it went.
+  const client = panel("Build the client");
+  await card(2).click();
+  await button("Run", client).click();
+  await phase(2, "running");
+  await finish(2, "failed", "Usage limit reached");
+  await phase(2, "needs");
+  await card(1).click();
+  await button("Run again", panel("Research the schema")).click();
+  await phase(1, "running");
+  await card(2).click();
+  await button("Run again", client).click();
+  await phase(2, "next");
+  await client.getByText("Earlier results (1)").click();
+  await client.getByText("Usage limit reached").waitFor();
+  await capture("task-reason-waits");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
@@ -188,7 +216,9 @@ export async function taskReasons(page, origin, capture) {
   await schema.getByText("After a stop, you can continue").waitFor();
   await capture("task-running-agent");
   await button("Stop", schema).click();
-  await phase(1, "idle");
+  const sure = schema.locator("button.danger");
+  if (await sure.count()) await sure.click();
+  await says("Research the schema", "Stopped");
   assert.equal(await schema.getByText("After a stop, you can").count(), 0);
   await capture("task-stopped-agent");
   await button("Continue in terminal", schema).click();

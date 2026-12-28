@@ -52,7 +52,7 @@ export async function taskStopAll(page, origin, capture) {
 
   // One press asks. The number of tasks that stop is in the question.
   await button("Stop all").click();
-  const sure = button("Stop 2 running, 3 up next");
+  const sure = button("Stop 2 running, don’t run 3");
   await sure.waitFor();
   await capture("task-stop-all");
   await phase(1, "running");

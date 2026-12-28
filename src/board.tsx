@@ -754,12 +754,13 @@ export function Board({
         <span className="board-space" />
         {busy.length > 0 && (
           <SureButton
-            label="Stop all"
+            // Only what runs can stop. What waits does not run.
+            label={running ? "Stop all" : "Don’t run any"}
             sureLabel={
-              "Stop " +
-              [running && `${running} running`, next && `${next} up next`]
-                .filter(Boolean)
-                .join(", ")
+              !running
+                ? `Don’t run ${next} ${next > 1 ? "tasks" : "task"}`
+                : `Stop ${running} running` +
+                  (next ? `, don’t run ${next}` : "")
             }
             act={() => void stop(busy.map((s) => s.card.id))}
           />

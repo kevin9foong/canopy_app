@@ -33,6 +33,16 @@ export const phases: Record<string, Phase> = {
   done: "done",
 };
 
+export const phaseOf = (item?: ActivityV1): Phase =>
+  phases[item?.status ?? ""] ?? "idle";
+
+/** Done, and nobody has opened the result. */
+export const isNew = (
+  item: ActivityV1 | undefined,
+  seen: ReadonlySet<number>,
+): boolean =>
+  phaseOf(item) === "done" && !!item?.attempt && !seen.has(item.attempt);
+
 /** The tasks that must be done before this one. */
 export function before(draft: DraftV1): number[] {
   const ids = [...draft.dependencies, ...draft.inputs.map((i) => i.source)];
@@ -111,7 +121,7 @@ export function steps(
               : [item!.status === "failed" && "Failed", plain(item!.summary)]
                   .filter(Boolean)
                   .join(" · ") || phaseWord[at];
-      const fresh = at === "done" && !!item?.attempt && !seen.has(item.attempt);
+      const fresh = isNew(item, seen);
       const stopped = at === "idle" && item?.status === "cancelled";
       return [
         card.id,

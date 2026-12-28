@@ -407,5 +407,28 @@ export async function waiting(page, origin) {
   await page.evaluate(() => window.agents.finish(5, "failed", "3 problems"));
   await press("Control+Shift+u");
   await tasks.waitFor();
+
+  // It opens them for a new result too, until the person has read that.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await start("#overnight");
+  // An earlier scenario can have opened a run with the same number.
+  await page.evaluate(() => localStorage.setItem("canopy.tasks.seen", "[]"));
+  await press("Control+Shift+b");
+  await tasks.getByRole("button", { name: "Run 5 tasks" }).click();
+  await tasks.locator('[data-task="5"][data-phase="running"]').waitFor();
+  await page.evaluate(() => window.agents.finish(5, "done", "No problems"));
+  await tasks.getByRole("button", { name: "1 new result" }).waitFor();
+  await press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await press("Control+Shift+u");
+  await tasks.waitFor();
+  await tasks.getByRole("button", { name: "Run the linter, done" }).click();
+  await tasks.getByRole("region", { name: "Output" }).waitFor();
+  await press("Control+Shift+b");
+  await tasks.waitFor({ state: "hidden" });
+  await press("Control+Shift+u");
+  await nothing.waitFor();
+  assert.equal(await tasks.isVisible(), false);
+  await page.setViewportSize(size);
   console.log("Browser passed the signs and the key of an agent that waits");
 }

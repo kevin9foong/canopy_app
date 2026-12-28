@@ -1,4 +1,4 @@
-import { Board, TasksButton } from "./board";
+import { Board, TasksButton, loadSeen } from "./board";
 import { createPortal, flushSync } from "react-dom";
 import { createRef } from "react";
 import { Splits, equalize, leaves, nudge, split, type Tree } from "./splits";
@@ -25,7 +25,7 @@ import { useTabDrag } from "./tab-drag";
 import { App } from "./view";
 import { ShortcutHelp } from "./shortcuts";
 import { Preview, type PreviewSource } from "./preview";
-import { phases } from "./flow";
+import { isNew, phaseOf } from "./flow";
 import { replyOnScreen, type ScreenText } from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
 import { fileKind, fileName } from "./file-links";
@@ -1303,8 +1303,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return () => showTab(groups[groups.length - 1].id);
       // The key is taken also when nothing waits: on Windows the shell would
       // read it as Ctrl+U and delete the line that the person types. A task
-      // that needs the person is on the page of tasks. A visit takes the sign
-      // of a done agent away, so the key goes on from there to the tasks.
+      // that needs the person or has a new result is on the page of tasks. A
+      // visit takes the sign of a done agent away, so the key goes on from
+      // there to the tasks.
       case "pane.attention":
         return () => {
           const next = nextWaiting ?? nextDone;
@@ -1314,7 +1315,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           if (!manager.progress) return none();
           void manager.progress({ kind: "list" }).then(
             ({ activity }) => {
-              if (activity.some(({ status }) => phases[status] === "needs"))
+              const seen = loadSeen(activity);
+              if (
+                activity.some(
+                  (item) => phaseOf(item) === "needs" || isNew(item, seen),
+                )
+              )
                 setBoard({});
               else none();
             },

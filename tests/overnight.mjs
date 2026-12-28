@@ -434,17 +434,17 @@ export async function overnight(page, capture) {
   await terminal.waitFor({ state: "attached" });
   await footer.click();
   const why = tasks.locator(".board-space").getByText(/^Chains that run/);
-  const below = tasks.locator(".board-body").getByText(/^Chains that run/);
+  const inPage = tasks.locator(".board-body").getByText(/^Chains that run/);
   const header = tasks.locator(".board-tools");
   const said = async () =>
     (await why.boundingBox()).y < (await turns.boundingBox()).y + 10;
   const tall = async () => (await header.boundingBox()).height;
   await page.setViewportSize({ width: 1120, height: 720 });
   assert(await said(), "The header says why");
-  assert(!(await below.isVisible()), "It says so once");
+  assert(!(await inPage.isVisible()), "It says so once");
   await page.setViewportSize({ width: 640, height: 480 });
   assert(!(await said()), "It has no room for that in a small window");
-  assert(await below.isVisible(), "The page says it there");
+  assert(await inPage.isVisible(), "The page says it there");
   await capture("tasks-turns-why-640");
   const without = await tall();
   await turns.check();

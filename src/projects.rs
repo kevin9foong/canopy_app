@@ -89,7 +89,7 @@ pub fn directory(raw: &str) -> Result<String> {
     #[cfg(windows)]
     ensure!(
         ordinary_path(path),
-        "“{raw}” is not on a local or mapped drive. Choose another folder"
+        "The folder {raw} is not on a local or mapped drive. Choose another folder"
     );
     let canonical = path.canonicalize().map_err(|error| match error.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => {
@@ -102,7 +102,7 @@ pub fn directory(raw: &str) -> Result<String> {
     })?;
     ensure!(
         canonical.is_dir(),
-        "{raw} is a file. Choose the folder that it is in"
+        "The path {raw} is a file. Choose the folder that it is in"
     );
     let resolved = canonical.to_str().context("Invalid folder encoding")?;
     ensure!(!resolved.contains(char::is_control), "Invalid folder path");
@@ -237,7 +237,9 @@ impl ProjectV1 {
             Ok(folder) if folder == *path => Ok(path.into()),
             Err(error) if !matches!(Path::new(path).try_exists(), Ok(false)) => Err(error),
             // Nothing is there, or a link that leads to another folder.
-            _ => bail!("{path} moved or is gone. Edit the project to choose its folder again"),
+            _ => bail!(
+                "The folder {path} moved or is gone. Edit the project to choose its folder again"
+            ),
         }
     }
 }
@@ -272,10 +274,13 @@ mod tests {
         let first = project.cwd(0)?;
         fs::remove_dir(&first)?;
         // Each reason says what the person can do in the place where it shows.
+        // It starts with a capital letter: the window shows only those.
         let gone = project.folders[0].clone();
         assert_eq!(
             project.cwd(0).unwrap_err().to_string(),
-            format!("{gone} moved or is gone. Edit the project to choose its folder again")
+            format!(
+                "The folder {gone} moved or is gone. Edit the project to choose its folder again"
+            )
         );
         let refused = |folder: &str| {
             validate(1, name.clone(), vec![folder.to_owned()], &[])
@@ -289,7 +294,7 @@ mod tests {
         fs::write(&first, [])?;
         assert_eq!(
             refused(&gone),
-            format!("{gone} is a file. Choose the folder that it is in")
+            format!("The path {gone} is a file. Choose the folder that it is in")
         );
         fs::remove_dir_all(root)?;
         Ok(())

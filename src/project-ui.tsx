@@ -169,6 +169,13 @@ export function ProjectDialog({
         onSubmit={(event) => {
           event.preventDefault();
           const paths = [...new Set([...folders, ...lines(typed)])];
+          // The name comes first, so a person can paste the folder there.
+          const [path] = lines(nameField.current!.value);
+          if (path && !paths.length && !notWhole([path])) {
+            paths.push(path);
+            setTyped(path);
+            nameField.current!.value = lastPart(path);
+          }
           const name =
             nameField.current!.value.trim() || lastPart(paths[0] ?? "");
           if (!name) {

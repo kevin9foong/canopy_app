@@ -337,6 +337,29 @@ export async function projectsDialog(page, origin) {
   await button("Cancel").click();
   await closed();
 
+  // A whole path in the name of a project with no folder is its folder. When
+  // Canopy refuses it, the path is where the person can put it right.
+  await press("Meta+Shift+o");
+  await named.fill("/code/gone");
+  await press("Enter");
+  await gone.waitFor();
+  await onNow(field);
+  assert.equal(await field.inputValue(), "/code/gone");
+  assert.equal(await named.inputValue(), "gone");
+  await field.fill("");
+  await named.fill("~/work/november/");
+  await press("Enter");
+  await closed();
+  await heading("november").waitFor();
+  await sidebar.getByRole("button", { name: "New tab in november" }).waitFor();
+  // Beside a folder it is a name, as any other text.
+  await press("Meta+Shift+o");
+  await type("/code/oscar");
+  await named.fill("/oscar");
+  await press("Enter");
+  await closed();
+  await heading("/oscar").waitFor();
+
   // A path that is not whole does not go in the list: typed, pasted among
   // others, or still in the field. The dialog names it, and the text stays.
   await sidebar.getByRole("button", { name: "New project…" }).click();

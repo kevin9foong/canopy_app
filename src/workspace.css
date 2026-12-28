@@ -218,8 +218,19 @@
   position: fixed;
   z-index: 12;
   padding: 5px;
+  /* A shade at an edge says that more items are there. The two covers move with
+     the items, so the first and the last one take it away. */
+  background:
+    linear-gradient(var(--box) 50%, transparent) top / 100% 56px no-repeat local,
+    linear-gradient(transparent, var(--box) 50%) bottom / 100% 56px no-repeat
+      local,
+    linear-gradient(var(--menu-shade), transparent) top / 100% 28px no-repeat,
+    linear-gradient(transparent, var(--menu-shade)) bottom / 100% 28px no-repeat,
+    var(--box);
+  --menu-shade: #000b;
 }
 :root[data-palette="light"] .pane-menu {
+  --menu-shade: #0003;
   box-shadow: 0 6px 18px #0003;
 }
 /* The whole name is in the tooltip. */

@@ -1926,7 +1926,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         ? void showFile(id, path).catch(() =>
                             setError("Could not open " + fileName(path)),
                           )
-                        : setError(notShown(path)))
+                        : setError(
+                            notShown(path) +
+                              ". Copy the path to open it in another app.",
+                          ))
                   }
                   openPasted={
                     manager.pastedImage && currentPlatform() === "mac"

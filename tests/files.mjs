@@ -225,7 +225,9 @@ export async function files(page, origin, capture) {
       await page.keyboard.up(modifier);
       await page
         .getByRole("alert")
-        .filter({ hasText: `Preview does not open ${type} files` })
+        .getByText(
+          `Preview does not open ${type} files. Copy the path to open it in another app.`,
+        )
         .waitFor();
       assert.equal(await page.locator(".xterm-cursor-pointer").count(), cursor);
       assert.equal(await dialog.count(), 0);

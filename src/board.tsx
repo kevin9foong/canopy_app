@@ -67,7 +67,7 @@ function saveSeen(attempts: Set<number>) {
   localStorage.setItem(seenKey, JSON.stringify([...attempts].slice(-2000)));
 }
 /** The results that a person has opened. None is new at the first use. */
-function loadSeen(activity: ActivityV1[]): Set<number> {
+export function loadSeen(activity: ActivityV1[]): Set<number> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(seenKey) ?? "");
     if (Array.isArray(saved)) return new Set(saved.map(Number));

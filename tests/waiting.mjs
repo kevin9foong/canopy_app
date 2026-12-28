@@ -283,6 +283,8 @@ export async function waiting(page, origin) {
 
   // The words of a bell say why: a question, an error, or only a bell, and
   // each has its own sign. The footer shows the word for the first two.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 1120, height: 720 });
   await start("?platform=mac&titlebar#tabs");
   await press("Meta+t");
   await focused(2);
@@ -318,7 +320,7 @@ export async function waiting(page, origin) {
     await strip.locator(`.tab-bell[data-why="${why}"]`).waitFor();
     assert.equal(await bell.innerText(), "Fix the refund webhook");
   }
-  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.setViewportSize(size);
 
   // A screen reader hears a pane by the name that the footer uses.
   await start("?platform=mac&titlebar#tabs");

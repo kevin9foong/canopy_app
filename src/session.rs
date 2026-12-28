@@ -800,6 +800,16 @@ impl Session {
                     launch.shell.display(),
                     launch.cwd.display()
                 )
+            })
+            .map_err(|error| {
+                if launch.shell.exists() {
+                    return error;
+                }
+                // Canopy chooses the shell when it starts.
+                anyhow::anyhow!(
+                    "The shell {} moved or is gone. Quit Canopy and open it again",
+                    launch.shell.display()
+                )
             })?;
         drop(pair.slave);
         #[cfg(windows)]
@@ -1166,6 +1176,23 @@ fn a_program_that_waits_is_marked_until_it_has_its_answer() {
     // A full reset takes the reports away.
     g.push(b"\x1b]7501;state=blocked\x07\x1bc");
     assert!(!g.has_bell());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_that_is_gone_says_how_to_get_another_one() {
+    let shell = std::env::temp_dir().join("no such shell");
+    let started = Session::start(&crate::launch::Launch {
+        shell: shell.clone(),
+        cwd: std::env::temp_dir(),
+    });
+    assert_eq!(
+        format!("{:#}", started.err().unwrap()),
+        format!(
+            "The shell {} moved or is gone. Quit Canopy and open it again",
+            shell.display()
+        )
+    );
 }
 
 // A real shell: it is busy while it runs a program, in front or behind the

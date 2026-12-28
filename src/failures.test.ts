@@ -36,6 +36,22 @@ test("a failure says what failed, why, and what to do", () => {
   );
 });
 
+test("each sentence of the runtime that says what to do reaches the person", () => {
+  const files = import.meta.glob<string>("./{projects,session,launch}.rs", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+  const sentences = Object.values(files).flatMap((text) =>
+    [...text.matchAll(/"([^"\\\n]+\. [A-Z][^"\\\n]+)"/g)].map(([, said]) =>
+      said.replace(/\{[^}]*\}/g, "/code/app"),
+    ),
+  );
+  expect(sentences).not.toEqual([]);
+  for (const said of sentences)
+    expect(failed("Could not open a new tab", said)).toContain(said);
+});
+
 test("a terminal whose window did not open says how to get it back", () => {
   for (const [platform, way] of [
     ["mac", "click Canopy in the Dock"],

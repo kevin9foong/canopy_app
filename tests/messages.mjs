@@ -147,14 +147,14 @@ export async function messages(page, origin, capture = async () => {}) {
   await naming.waitFor({ state: "detached" });
 
   // A first project leaves the keyboard where it was, so the footer says how
-  // to open a terminal in it. A sentence stays longer than "Moved to Atlas".
+  // to open a tab in it. A sentence stays longer than "Moved to Atlas".
   await press("Meta+b");
   await page.getByRole("button", { name: "New project…" }).click();
   const project = page.getByRole("dialog", { name: "New project" });
   await project.getByLabel("Name", { exact: true }).fill("Beacon");
   await project.getByLabel("Folders").fill("/code/beacon");
   await project.getByRole("button", { name: "Create" }).click();
-  const next = "Select “beacon” in the list to open a terminal there.";
+  const next = "Select “beacon” in the list to open a tab there.";
   await says(next);
   await later(3);
   await says(next);
@@ -407,12 +407,12 @@ export async function messages(page, origin, capture = async () => {}) {
   await holdWaits();
   await desk("holdStep", "create");
   await press("Meta+t");
-  await says("Opening a terminal…");
+  await says("Opening a tab…");
   await later(60);
-  await says("Opening a terminal…");
+  await says("Opening a tab…");
   await desk("letGo", "create");
   await tabsOpen(before + 1);
-  await footer.getByText("Opening a terminal…").waitFor({ state: "detached" });
+  await footer.getByText("Opening a tab…").waitFor({ state: "detached" });
   // One tab that closes can come back too.
   const last = await page.evaluate(() => window.canopyDesk.state().active);
   await focused(last);
@@ -455,9 +455,13 @@ export async function messages(page, origin, capture = async () => {}) {
   await tabsOpen(11);
 
   // A pane that closed in a split does not come back. The key says so.
+  // A pane that is slow to start is not called a tab.
   await page.goto(origin + "/index.html?platform=mac#tabs");
   await focused(1);
+  await desk("holdStep", "create");
   await press("Meta+d");
+  await says("Opening a pane…");
+  await desk("letGo", "create");
   await focused(2);
   await desk("idle", 2);
   await press("Meta+w");

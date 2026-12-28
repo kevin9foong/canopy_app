@@ -511,6 +511,12 @@ export function TaskEditor({
             )}
           </fieldset>
         )}
+        {card && late.size > 0 && opened.length + chains.length > 0 && (
+          <p className="panel-quiet">
+            Tasks that wait for this one are not in the list. To start after one
+            of them, edit that task first.
+          </p>
+        )}
         <label>
           Name
           <input

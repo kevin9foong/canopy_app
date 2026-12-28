@@ -297,6 +297,46 @@ export async function taskForm(page, origin, capture) {
   await panel("Edit task").locator(".task-folder").getByRole("alert").waitFor();
   await button("Cancel", panel("Edit task")).click();
 
+  // Names that begin alike are whole in the list, so a person can choose one.
+  const long = "Write the tests of the import for a team with several owners";
+  for (const part of ["part 1 of the plan", "part 2 of the plan"]) {
+    await button("New task").click();
+    await prompt.fill("git status");
+    await form.getByLabel("Name").fill(`${long} and more rules, ${part}`);
+    await button("Save task", form).click();
+    await form.waitFor({ state: "detached" });
+  }
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await tasks.locator('[data-task="2"] .step-card').click();
+  await button("Edit", panel("Build the client")).click();
+  const edit = panel("Edit task");
+  const names = edit.locator(".after label span", { hasText: long });
+  assert.equal(await names.count(), 2);
+  assert.deepEqual(
+    await names.evaluateAll((nodes) =>
+      nodes.map((n) => [
+        n.scrollWidth > n.clientWidth,
+        n.scrollHeight > n.clientHeight + 1,
+      ]),
+    ),
+    [
+      [false, false],
+      [false, false],
+    ],
+    "The end of each name is in the list",
+  );
+  // The form says why the task after this one is not there.
+  assert.equal(await edit.getByLabel("Review both").count(), 0);
+  await edit.getByText("Tasks that wait for this one are not in").waitFor();
+  await names.first().scrollIntoViewIfNeeded();
+  await capture("task-start-after-long");
+  await button("Cancel", edit).click();
+  await tasks.locator('[data-task="5"] .step-card').click();
+  await button("Edit", panel("Run the linter")).click();
+  await edit.getByLabel("Review both").waitFor();
+  assert.equal(await edit.getByText("Tasks that wait for this").count(), 0);
+  await button("Cancel", edit).click();
+
   // With no terminal and no folder in the project, a task starts at home.
   await tasks.getByLabel("Project").selectOption("Notes");
   await button("New task").click();

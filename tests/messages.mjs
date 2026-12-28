@@ -193,7 +193,8 @@ export async function messages(page, origin, capture = async () => {}) {
     "Could not open none.md. It is not in /code/app/docs. If it is in another folder, use its full path.",
   );
   assert.equal(await footer.getByText("Moved to Birch").count(), 0);
-  await later(8);
+  // It can stand over the panes, where it stays twice as long.
+  await later(16);
   await alert.waitFor({ state: "detached" });
 
   // In a small window with a bell, a done tab and the usage meter, a message

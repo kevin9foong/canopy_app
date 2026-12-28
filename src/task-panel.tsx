@@ -62,6 +62,7 @@ function Result({
 /** One task: what it did, what it was asked, and what a person can do now. */
 export function TaskPanel({
   step,
+  move,
   all,
   now,
   request,
@@ -72,6 +73,8 @@ export function TaskPanel({
   close,
 }: {
   step: Step;
+  /** The buttons that change the place of the task in its chain. */
+  move?: ReactNode;
   all: Map<number, Step>;
   now: number;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
@@ -125,16 +128,19 @@ export function TaskPanel({
         </button>
       </header>
       <div className="side-body">
-        <p className="panel-state" data-phase={phase} role="status">
-          <PhaseIcon phase={phase} stopped={step.stopped} />
-          <span>
-            <strong>{stateWord(step)}</strong>
-            {phase === "next" || phase === "running"
-              ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
-              : null}
-            {latest && phase !== "next" && <small>{when(latest, now)}</small>}
-          </span>
-        </p>
+        <div className="panel-top">
+          <p className="panel-state" data-phase={phase} role="status">
+            <PhaseIcon phase={phase} stopped={step.stopped} />
+            <span>
+              <strong>{stateWord(step)}</strong>
+              {phase === "next" || phase === "running"
+                ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
+                : null}
+              {latest && phase !== "next" && <small>{when(latest, now)}</small>}
+            </span>
+          </p>
+          {move}
+        </div>
         <div className="panel-actions">
           {actions}
           {session && resume && (

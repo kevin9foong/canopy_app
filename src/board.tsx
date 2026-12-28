@@ -659,17 +659,41 @@ export function Board({
     if (await swap(entry.id, entry.other))
       setMoved((list) => list.filter((one) => one !== entry));
   }
-  const moveButton = (id: number, way: Moved["way"]) => {
-    const other = neighbour(id, way, all)?.card;
+  /** The two places that a task can take. The other arrow keeps its place when
+   * one is gone, so a second press never lands on something else. */
+  const moves = (id: number) => {
+    const ways = (["earlier", "later"] as const).map((way) => ({
+      way,
+      other: neighbour(id, way, all)?.card,
+    }));
+    if (!ways.some(({ other }) => other)) return;
     return (
-      other && (
-        <button
-          title={`Change places with “${other.draft.title}”`}
-          onClick={() => void moveTask(id, way, other.id)}
-        >
-          Move {way}
-        </button>
-      )
+      <div className="panel-move" role="group" aria-label="Move this task">
+        <span aria-hidden="true">Move</span>
+        {ways.map(({ way, other }) =>
+          other ? (
+            <button
+              key={way}
+              className="icon"
+              aria-label={`Move ${way}`}
+              title={`Move ${way}: change places with “${other.draft.title}”`}
+              onClick={() => void moveTask(id, way, other.id)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d={
+                    way === "earlier"
+                      ? "M13 8H3m4-4L3 8l4 4"
+                      : "M3 8h10M9 4l4 4-4 4"
+                  }
+                />
+              </svg>
+            </button>
+          ) : (
+            <i key={way} />
+          ),
+        )}
+      </div>
     );
   };
   function removeAll(ids: number[]) {
@@ -973,6 +997,7 @@ export function Board({
             <TaskPanel
               key={step.card.id}
               step={step}
+              move={moves(step.card.id)}
               all={all}
               now={now}
               request={progress}
@@ -996,12 +1021,6 @@ export function Board({
                   {step.phase !== "running" && (
                     <RemoveButton remove={() => remove(step.card.id)} />
                   )}
-                  {/* In a row of their own, so that nothing else comes under
-                      the pointer when the task moves. */}
-                  <div className="panel-move">
-                    {moveButton(step.card.id, "earlier")}
-                    {moveButton(step.card.id, "later")}
-                  </div>
                 </>
               }
             />

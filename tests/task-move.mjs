@@ -32,7 +32,10 @@ export async function taskMove(page, origin, capture) {
     assert.equal(await saved(), order);
   };
   const focused = () =>
-    page.evaluate(() => document.activeElement.textContent.trim());
+    page.evaluate(() => {
+      const { ariaLabel, textContent } = document.activeElement;
+      return ariaLabel ?? textContent.trim();
+    });
 
   await page.getByRole("button", { name: /^Tasks/ }).click();
   await card(5).waitFor();

@@ -622,13 +622,37 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.panel-move {
-  flex: 1 0 100%;
+.panel-top {
   display: flex;
-  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
 }
-.panel-move:empty {
-  display: none;
+.panel-top > .panel-state {
+  margin-top: 2px;
+}
+.panel-move {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.panel-move > span {
+  margin-right: 4px;
+}
+.panel-move > :is(button, i) {
+  width: 24px;
+  height: 24px;
+}
+.task-board .panel-move > button {
+  display: grid;
+  min-height: 0;
+  height: 24px;
+  place-content: center;
+  padding: 0;
 }
 .side h3 {
   margin-bottom: 6px;
@@ -928,6 +952,10 @@
 /* In a narrow window the flow becomes a list that says what follows what,
    and the panel takes the whole width. */
 @container (max-width: 760px) {
+  /* The tasks go down the page there. */
+  .panel-move svg {
+    transform: rotate(90deg);
+  }
   .side {
     position: absolute;
     z-index: 2;

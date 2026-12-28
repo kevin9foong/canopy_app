@@ -2,7 +2,7 @@ use crate::*;
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{from_str, to_string};
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 pub struct Store {
     pub(crate) db: Connection,
@@ -91,8 +91,10 @@ impl Store {
                 "“{}” uses the result of this task",
                 next.title
             );
+            // What one of the others waits for already needs no line of its own.
+            let ahead = &next.prerequisites() | &gone.prerequisites();
             for id in gone.prerequisites() {
-                if !next.dependencies.contains(&id) {
+                if !next.prerequisites().contains(&id) && !comes_before(id, &ahead, &tasks) {
                     next.dependencies.push(id);
                 }
             }
@@ -517,6 +519,25 @@ pub(crate) fn start_selected(db: &Connection, selection: Selection) -> Result<Id
     Ok(run)
 }
 
+/// Whether one of these waits for the task, directly or through others.
+fn comes_before(task: Id, these: &BTreeSet<Id>, tasks: &[(Key, Task)]) -> bool {
+    let mut left: Vec<Id> = these.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    while let Some(id) = left.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some((_, found)) = tasks.iter().find(|(key, _)| key.task == id) else {
+            continue;
+        };
+        if found.prerequisites().contains(&task) {
+            return true;
+        }
+        left.extend(found.prerequisites());
+    }
+    false
+}
+
 #[cfg(test)]
 mod board_tests {
     use super::*;
@@ -554,6 +575,30 @@ mod board_tests {
         let mut selection = Selection::new(vec![board[0].0]);
         selection.reuse.insert(first.task, id);
         store.start_selected(selection)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_removed_branch_leaves_no_second_way_to_the_same_task() -> Result<()> {
+        let mut store = Store::open(":memory:")?;
+        let after = |title: &str, ids: &[Id]| {
+            let mut task = Task::new(title, "work");
+            task.dependencies = ids.to_vec();
+            task
+        };
+        let first = store.create(Task::new("First", "work"))?;
+        let left = store.create(after("Left", &[first.task]))?;
+        let right = store.create(after("Right", &[first.task]))?;
+        let last = store.create(after("Last", &[left.task, right.task]))?;
+        store.remove(left.task)?;
+        let waits = |store: &Store| -> Result<Vec<Id>> {
+            let tasks = store.board_tasks()?;
+            let (_, task) = tasks.iter().find(|(key, _)| key.task == last.task).unwrap();
+            Ok(task.dependencies.clone())
+        };
+        assert_eq!(waits(&store)?, [right.task]);
+        store.remove(right.task)?;
+        assert_eq!(waits(&store)?, [first.task]);
         Ok(())
     }
 

@@ -40,10 +40,8 @@ export async function taskUndo(page, origin, capture) {
   await card("Build the client").waitFor({ state: "detached" });
   const told = tasks.getByText("Removed “Build the client”");
   await told.waitFor();
-  assert.deepEqual(
-    (await saved())[2],
-    "Review both < Build the page < Research the schema",
-  );
+  // The page is after the research already, so no second line goes there.
+  assert.deepEqual((await saved())[2], "Review both < Build the page");
   await capture("task-undo");
   await button("Undo").click();
   await card("Build the client").and(page.locator(":focus")).waitFor();

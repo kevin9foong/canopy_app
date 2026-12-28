@@ -131,6 +131,7 @@ export function overnight(client: Client): SessionManager {
       if (action.kind === "remove") {
         const { id } = action;
         const card = cards.find((c) => c.id === id)!;
+        const known = cards;
         nextOf.set(id, cards[cards.indexOf(card) + 1]?.id);
         // A task that still waits for it waits for the tasks before it.
         const done = last(id)?.status === "done";
@@ -141,7 +142,16 @@ export function overnight(client: Client): SessionManager {
             const { dependencies: old } = card.draft;
             if (!old.includes(id)) return card;
             const kept = old.filter((other) => other !== id);
-            const dependencies = [...new Set([...kept, ...ahead])];
+            // What another one waits for already needs no line of its own.
+            const waits = (id: number, seen = new Set<number>()) => {
+              const before = known.find((c) => c.id === id)!.draft.dependencies;
+              for (const other of before)
+                if (!seen.has(other)) waits(other, seen.add(other));
+              return seen;
+            };
+            const covered = [...kept, ...ahead].flatMap((id) => [...waits(id)]);
+            const added = ahead.filter((id) => !covered.includes(id));
+            const dependencies = [...new Set([...kept, ...added])];
             const revision = card.revision + (done ? 0 : 1);
             return {
               ...card,

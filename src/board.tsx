@@ -256,6 +256,8 @@ export function Board({
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [stays, setStays] = useState("");
+  /** A folder that cannot be used any more, and the one that took its place. */
+  const [replaced, setReplaced] = useState<{ old: string; by: string }>();
   const [attempt, setAttempt] = useState(0);
   const [backups, setBackups] = useState<BackupV1[]>([]);
   const [localCodex, setLocalCodex] = useState(false);
@@ -388,6 +390,7 @@ export function Board({
     let live = true;
     // What went wrong at the last visit is old news.
     setWarning("");
+    setReplaced(undefined);
     request({ kind: "list" }).then(
       (result) => {
         if (!live) return;
@@ -537,6 +540,14 @@ export function Board({
     setCards(result);
     setSelected(id);
     closeEditor();
+    const old = card?.draft.cwd;
+    const by = result.find((c) => c.id === id)?.draft.cwd;
+    setReplaced(undefined);
+    if (old && by && old !== by)
+      void checkFolder?.(old).then(
+        (problem) => problem && setReplaced({ old, by }),
+        () => {},
+      );
     // A new task after one that already runs is part of that run.
     if (id !== undefined && !card && joins(draft.dependencies)) await run([id]);
   }
@@ -608,6 +619,30 @@ export function Board({
       setSelected(undefined);
     }, "Could not remove the task");
   }
+  // The other tasks that still have to run in the folder that is gone.
+  const stranded = replaced
+    ? list.filter(
+        ({ card, phase }) =>
+          card.draft.cwd === replaced.old &&
+          !["running", "done"].includes(phase),
+      )
+    : [];
+  const changeFolders = (by: string) =>
+    act(async () => {
+      let saved: CardV1[] | undefined;
+      try {
+        for (const { card } of stranded)
+          saved = await request({
+            kind: "save",
+            id: card.id,
+            revision: card.revision,
+            draft: { ...card.draft, cwd: by },
+          });
+        setReplaced(undefined);
+      } finally {
+        if (saved) setCards(saved);
+      }
+    }, "Could not change the folder of every task");
   function removeAll(ids: number[]) {
     if (held()) return;
     const gone = new Set(ids);
@@ -777,6 +812,22 @@ export function Board({
               Edit task
             </button>
           )}
+        </div>
+      )}
+      {replaced && stranded.length > 0 && !edit && (
+        <div className="board-notice" role="status">
+          <p>
+            {stranded.length === 1
+              ? "1 other task still uses"
+              : `${stranded.length} other tasks still use`}{" "}
+            {replaced.old}, and cannot run there.
+          </p>
+          <button
+            title={`Use ${replaced.by}`}
+            onClick={() => void changeFolders(replaced.by)}
+          >
+            Change {stranded.length === 1 ? "its" : "their"} folder too
+          </button>
         </div>
       )}
       <div

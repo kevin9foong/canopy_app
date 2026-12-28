@@ -170,7 +170,7 @@ To clear those tasks, choose **Remove all** beside **Done**, then **Remove all â
 
 - **Run again** starts it over with a fresh context.
 - **Mark as done** accepts the work as it is, and the next tasks start.
-- **Edit** changes the prompt first.
+- **Edit** changes the prompt first. When a folder has moved, choose the new one in one task. Canopy then offers it for the other tasks that use the old one.
 - **Open in terminal** continues the agent's own session in a new tab, on macOS.
 
 **Stop** ends one task, and **Stop all** ends every task of the project. Neither takes back changes already made. **Quit** also stops the tasks, and Canopy does not start them again by itself.

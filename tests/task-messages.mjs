@@ -136,6 +136,44 @@ export async function taskMessages(page, origin, capture) {
 
   // A form says above its buttons why it did not save, and keeps the text. The
   // one for an agent is the longest.
+  // A folder that moved is repaired once for every task that has to run there.
+  const folders = () =>
+    page.evaluate(() =>
+      window.agents.tasks().map((id) => window.agents.saved(id).cwd),
+    );
+  await page.goto(origin + "/index.html#overnight");
+  await page.reload();
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  await card(5).waitFor();
+  await page.setViewportSize({ width: 1120, height: 720 });
+  await page.evaluate(() => (window.agents.gone = "/work/canopy"));
+  await button("Run 5 tasks").click();
+  await button("Edit task").click();
+  await folder.fill("/work/site");
+  await button("Save task", edit).click();
+  await tasks.getByText("4 other tasks still use /work/canopy").waitFor();
+  await capture("task-folder-moved");
+  await button("Change their folder too").click();
+  await tasks
+    .getByText("still use /work/canopy")
+    .waitFor({ state: "detached" });
+  // The task of another project keeps its folder.
+  assert.deepEqual(await folders(), [
+    ...Array(5).fill("/work/site"),
+    "/work/canopy",
+  ]);
+  await button("Run 5 tasks").click();
+  await tasks.locator('[data-task="1"][data-phase="running"]').waitFor();
+  // A folder that is still there is a choice for one task.
+  await page.evaluate(() => (window.agents.gone = undefined));
+  await card(4).click();
+  await button("Edit").click();
+  await folder.fill("/work/canopy");
+  await button("Save task", edit).click();
+  await panel("Review both").waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await tasks.getByText("still use").count(), 0);
+
   await page.goto(origin + "/index.html?platform=mac#overnight");
   await page.reload();
   await page.getByRole("button", { name: /^Tasks/ }).click();

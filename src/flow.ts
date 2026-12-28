@@ -660,8 +660,7 @@ const after = (id: number, all: Map<number, Step>) =>
     ),
   ].map((after) => all.get(after)!);
 
-/** How many tasks after this one are done. When it runs again, their results
- * no longer count. */
+/** How many tasks after this one are done. */
 export const doneAfter = (id: number, all: Map<number, Step>) =>
   after(id, all).filter((step) => step.phase === "done").length;
 

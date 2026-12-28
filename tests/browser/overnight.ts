@@ -12,6 +12,10 @@ export type Agents = {
   finish(id: number, status: string, text: string, record?: string): void;
   /** Why a task cannot start, until it is asked to run again. */
   problems: Map<number, string>;
+  /** A command works in a tab too, as when a terminal is free. */
+  commandTabs?: boolean;
+  /** The task that a person saved last. */
+  newest(): number;
   /** Refuse to read the results of a task. */
   unreadable?: boolean;
   /** How each run of a task went. */
@@ -121,7 +125,7 @@ export function overnight(
       ? "stale"
       : attempt?.status;
   }
-  const changed = "Changed since it ran";
+  const changed = "Edited since it ran";
   const coming = (id: number) =>
     running(id) || waiting.some((w) => w.id === id);
   const ready = (id: number) =>
@@ -219,16 +223,24 @@ export function overnight(
       waiting = waiting.filter((w) => w.id !== id);
       const { title, mode } = draftOf(id);
       const agent = mode === "new" && provider !== "shell";
-      if (agent) terminals.delete(id);
-      if (desk && agent && !apart) {
+      const command = provider === "shell" && agents.commandTabs;
+      const old = terminalOf(id);
+      if (old && own.has(old.id) && !old.working) desk!.remove(old.id);
+      if (agent || command) terminals.delete(id);
+      if (desk && (agent || command) && !apart) {
         const pane = desk.openBehind(title, project);
         terminals.set(id, pane);
         own.add(pane);
-        desk.work(pane, {
-          working: true,
-          agent: provider,
-          doing: "Editing client.ts",
-        });
+        desk.work(
+          pane,
+          command
+            ? { working: true }
+            : {
+                working: true,
+                agent: provider,
+                doing: "Editing client.ts",
+              },
+        );
       }
       if (line.some((chain) => chain.includes(id))) turns.set(project, id);
       attempts.push({
@@ -262,6 +274,7 @@ export function overnight(
                 output,
                 text,
                 finished: from!.finished,
+                newer: null,
               };
             }),
       });
@@ -304,6 +317,7 @@ export function overnight(
         c.id === id ? { ...c, revision: c.revision + 1 } : c,
       );
     },
+    newest: () => newest,
     saved: (id) => cards.find((c) => c.id === id)!.draft,
     async image(path) {
       const blob = images.get(path)!;
@@ -315,6 +329,9 @@ export function overnight(
       attempt.status = status;
       const pane = terminalOf(id)?.id;
       if (pane) desk!.work(pane, { working: false, doing: undefined });
+      const unseen = pane && desk!.state().active !== pane;
+      if (unseen && attempt.provider === "shell" && status === "done")
+        desk!.remove(pane);
       // Nobody saw the end of a run that Canopy lost.
       if (status !== "review") attempt.finished = String(Date.now());
       if (record) {
@@ -605,7 +622,20 @@ export function overnight(
       if (action.kind === "details")
         return {
           activity: [],
-          history: attempts.filter((a) => a.task === action.id).reverse(),
+          history: attempts
+            .filter((a) => a.task === action.id)
+            .reverse()
+            .map((attempt) => ({
+              ...attempt,
+              used: attempt.used.map((used) => {
+                const from = attempts
+                  .filter((a) => a.task === used.task && a.status === "done")
+                  .at(-1);
+                const words = from?.outputs.find((o) => o.name === used.output);
+                const other = !!words && words.text !== used.text;
+                return { ...used, newer: other ? from!.finished : null };
+              }),
+            })),
         };
       const activity = cards.flatMap(({ id }) => {
         const queued = waiting.find((w) => w.id === id);

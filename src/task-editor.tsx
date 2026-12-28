@@ -171,6 +171,8 @@ export type EditorProps = {
   nextDone: boolean;
   /** The saved task runs now, and that run goes on without the change. */
   live: boolean;
+  /** A task after it is in the queue, and starts when this run ends well. */
+  leadsOn: boolean;
   /** That run can stop, so that the task runs with the change now. */
   stops: boolean;
   /** The saved task is done, and a change makes it run again. */
@@ -216,6 +218,7 @@ export function TaskEditor({
   next,
   nextDone,
   live,
+  leadsOn,
   stops,
   done,
   again,
@@ -619,13 +622,20 @@ export function TaskEditor({
           </p>
         )}
         {missed && (
-          <p className="editor-note">
+          <p className="run-note" data-ended={!live || undefined}>
+            <strong>
+              {live
+                ? "This run does not get your change."
+                : "This run ended without your change."}
+            </strong>{" "}
             {live
-              ? "This run does not get your change. When it ends, run the task again" +
+              ? "When it ends, run the task again" +
                 (stops ? ", or stop it now and start over" : "") +
                 (stops && agent ? " with a fresh context." : ".")
-              : "This run ended without your change. Save and run to use it."}
-            {live && late.size > 0 && " The tasks after it wait for that."}
+              : "Save and run to use it."}
+            {live &&
+              leadsOn &&
+              " If you save before this run ends, later tasks that have not started wait for the new run."}
           </p>
         )}
         {done && !missed && (

@@ -102,7 +102,7 @@ impl Shared {
         #[cfg(target_os = "macos")]
         if let Some(terminals) = self.terminals.get() {
             let bound = terminals.bound().get(&_task).copied();
-            return bound.is_some_and(|b| terminals.news(b) == Some(true));
+            return bound.is_some_and(|b| !b.command() && terminals.news(b) == Some(true));
         }
         false
     }
@@ -572,8 +572,19 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool, _shared: &Shared) -> R
     let dispatcher = Dispatcher::with_clock(now);
     #[cfg(target_os = "macos")]
     let dispatcher = dispatcher.with_path(crate::agents::path());
+    #[cfg(target_os = "macos")]
+    let owner = db.attempt(id)?.key.task;
+    #[cfg(target_os = "macos")]
+    let terminal = |task: &canopy_scheduler::Task| {
+        let terminals = _shared.terminals.get()?;
+        terminals.command(owner, id, task, cancel)
+    };
+    #[cfg(target_os = "macos")]
+    let place: Option<canopy_orchestration::Place> = Some(&terminal);
+    #[cfg(not(target_os = "macos"))]
+    let place = None;
     let report = dispatcher
-        .run_shell(&mut db, id, now(), cancel)?
+        .run_shell_in(&mut db, id, now(), cancel, place)?
         .context("Command not issued")?;
     let checks: Vec<_> = task
         .checks
@@ -590,11 +601,15 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool, _shared: &Shared) -> R
             }
         })
         .collect();
+    let completion = complete_shell(&mut db, &report, now(), &checks)?;
+    #[cfg(target_os = "macos")]
+    if completion == Completion::Recorded(canopy_scheduler::Status::Succeeded) {
+        if let Some(terminals) = _shared.terminals.get() {
+            terminals.finished(owner);
+        }
+    }
     ensure!(
-        matches!(
-            complete_shell(&mut db, &report, now(), &checks)?,
-            Completion::Recorded(_)
-        ),
+        matches!(completion, Completion::Recorded(_)),
         "Outcome requires review"
     );
     Ok(())
@@ -805,7 +820,8 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
         thread::sleep(std::time::Duration::from_millis(500));
         let mut work = shared.work.lock().unwrap();
         let terminals = shared.terminals.get();
-        let all = terminals.map(|t| t.bound().clone()).unwrap_or_default();
+        let mut all = terminals.map(|t| t.bound().clone()).unwrap_or_default();
+        all.retain(|_, bound| !bound.command());
         if all.is_empty() || work.stopped {
             work.following = false;
             return;
@@ -845,7 +861,7 @@ fn next_result(path: &Path, task: Id) -> Result<Start> {
     let body = db.task(key)?;
     let last = db.attempt_ids(task)?.first().copied();
     let last = last.context("No run")?;
-    ensure!(!db.is_stale(last)?, "Changed since it ran");
+    ensure!(!db.is_stale(last)?, "Edited since it ran");
     let mut selection = Selection::new(vec![key]);
     for source in body.prerequisites() {
         // The conversation goes on from what it got at its start.
@@ -1565,6 +1581,16 @@ impl Page {
     }
     fn remove(&self, id: Id) -> Result<()> {
         let id = id as u32;
+        // A task shows its result a moment before its run is over.
+        for _ in 0..100 {
+            if self
+                .board(crate::board::BoardActionV1::Remove { id })
+                .is_ok()
+            {
+                return Ok(());
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
         self.board(crate::board::BoardActionV1::Remove { id })?;
         Ok(())
     }
@@ -1895,7 +1921,7 @@ fn a_changed_task_needs_the_person_while_another_one_waits_for_it() -> Result<()
     save(2)?;
     // Only the one that changed says so.
     assert_eq!(page.settle()?, states(&[(1, "stale"), (2, "done")]));
-    assert_eq!(page.summary(first)?, "Changed since it ran");
+    assert_eq!(page.summary(first)?, "Edited since it ran");
     page.run(&[next], None)?;
     assert_eq!(page.settle()?, states(&[(1, "changed"), (2, "queued")]));
     page.runner.accept(&page.path, first)?;

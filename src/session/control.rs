@@ -22,6 +22,9 @@ pub(super) struct Control {
     pub(super) status: Status,
 }
 
+/// Takes the place of an erase command: the program of a task ended.
+pub(super) const ENDED: u8 = b'D';
+
 // The longest report of OSC 7501.
 const OSC_LIMIT: usize = 4096;
 
@@ -48,7 +51,7 @@ fn folder(bytes: &[u8]) -> Option<String> {
 }
 
 // The name of this computer, as shells write it in OSC 7.
-fn local_name() -> Option<&'static str> {
+pub fn local_name() -> Option<&'static str> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
         #[cfg(target_os = "macos")]
@@ -186,7 +189,11 @@ impl Control {
                 (Osc | UntilSt, 0x1b | 0x18 | 0x1a) | (Osc, 7) => {
                     start = i;
                     match (&self.state, b) {
-                        (Osc, 7) => self.report(),
+                        (Osc, 7) => {
+                            if let Some(code) = self.report() {
+                                emit(&[], Some((ENDED, code)));
+                            }
+                        }
                         (Osc, 0x1b) => self.osc_ending = true,
                         _ => {}
                     }
@@ -213,7 +220,9 @@ impl Control {
                 // ESC \ ends the string. Any other byte abandons it.
                 (Escape, b'\\') if self.osc_ending => {
                     self.osc_ending = false;
-                    self.report();
+                    if let Some(code) = self.report() {
+                        emit(&[], Some((ENDED, code)));
+                    }
                     self.state = Ground;
                 }
                 // Split the stream at ordinary ED and EL so the caller can
@@ -261,13 +270,21 @@ impl Control {
         }
     }
 
-    // Act on a complete OSC payload such as "2;title".
-    fn report(&mut self) {
+    // Act on a complete OSC payload such as "2;title". Returns the exit code
+    // of the program that Canopy started here, when it ended.
+    fn report(&mut self) -> Option<u16> {
+        let mut ended = None;
         if self.osc.len() <= OSC_LIMIT {
             let mut parts = self.osc.splitn(2, |b| *b == b';');
             match (parts.next(), parts.next().unwrap_or_default()) {
                 (Some(b"0" | b"2"), text) => self.title = label(text),
-                (Some(b"133"), text) => self.status.mark(text),
+                (Some(b"133"), text) => {
+                    self.status.mark(text);
+                    ended = text
+                        .strip_prefix(b"D;")
+                        .and_then(|text| text.strip_suffix(b";aid=canopy"))
+                        .and_then(|code| std::str::from_utf8(code).ok()?.parse().ok());
+                }
                 (Some(b"7501"), b"?") => self.asked = true,
                 (Some(b"7501"), text) => self.status.report(text),
                 (Some(b"7"), uri) => self.cwd = osc7_path(uri, local_name()),
@@ -284,6 +301,7 @@ impl Control {
             }
         }
         self.osc.clear();
+        ended
     }
 
     pub(super) fn resume(&self, bytes: &mut Vec<u8>) -> bool {

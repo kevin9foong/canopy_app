@@ -98,6 +98,10 @@ export type UsedV1 = {
   output: string;
   finished: string;
   /**
+   * When that task gave other words since, or nothing.
+   */
+  newer: string | null;
+  /**
    * The words that the agent got.
    */
   text: string;

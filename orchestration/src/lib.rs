@@ -23,6 +23,9 @@ use std::{
     sync::{atomic::AtomicBool, Arc, Mutex},
 };
 
+/// Runs a command where a person can see it. Nothing when it could not start.
+pub type Place<'a> = &'a dyn Fn(&canopy_scheduler::Task) -> Option<ShellReport>;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Capabilities {
     pub send: bool,
@@ -328,6 +331,19 @@ impl Dispatcher {
         now: i64,
         cancel: &AtomicBool,
     ) -> Result<Option<Execution>> {
+        self.run_shell_in(store, id, now, cancel, None)
+    }
+
+    /// Runs the command in `place`, or in the background when there is no
+    /// place for it.
+    pub fn run_shell_in(
+        &self,
+        store: &mut Store,
+        id: Id,
+        now: i64,
+        cancel: &AtomicBool,
+        place: Option<Place>,
+    ) -> Result<Option<Execution>> {
         if store.dispatch(id)? != Dispatch::Reserved {
             return Ok(None);
         }
@@ -353,14 +369,29 @@ impl Dispatcher {
         let Some(_permit) = self.permit(store, id, &session, now)? else {
             return Ok(None);
         };
-        let report = shell::run_checked(
-            path,
-            &task.instruction,
-            self.path.as_deref(),
-            task.timeout_ms,
-            cancel,
-            || self.before_effect(store, id, now),
-        )?;
+        let mut checked = false;
+        let placed = match place {
+            Some(place) => {
+                self.before_effect(store, id, now)?;
+                checked = true;
+                place(&task)
+            }
+            None => None,
+        };
+        let report = match placed {
+            Some(report) => report,
+            None => shell::run_checked(
+                path,
+                &task.instruction,
+                self.path.as_deref(),
+                task.timeout_ms,
+                cancel,
+                || match checked {
+                    true => Ok(()),
+                    false => self.before_effect(store, id, now),
+                },
+            )?,
+        };
         let receipt = format!("shell/{id}/{}", uuid::Uuid::new_v4());
         store.acknowledge(id, &receipt, self.timestamp(now))?;
         Ok(Some(Execution {

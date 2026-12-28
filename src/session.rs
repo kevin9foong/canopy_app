@@ -16,6 +16,7 @@ use ts_rs::TS;
 use windows_sys::Win32::System::JobObjects::*;
 
 mod control;
+pub use control::local_name;
 #[cfg(test)]
 mod control_tests;
 #[cfg(target_os = "macos")]
@@ -23,9 +24,9 @@ mod mac;
 #[cfg(test)]
 mod resize_tests;
 mod status;
+pub use status::Work;
 #[cfg(target_os = "macos")]
-pub use status::End;
-pub use status::{Now, Work};
+pub use status::{End, Now};
 #[cfg(test)]
 mod wrap_tests;
 
@@ -436,7 +437,54 @@ impl Pictures {
     }
 }
 
+/// What the program of a task printed, as the terminal shows it: without
+/// colors, and without the lines that it drew over.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Printed {
+    /// Nothing while it still runs.
+    pub code: Option<i32>,
+    pub text: String,
+    /// The start is missing.
+    pub cut: bool,
+}
+
+impl Printed {
+    fn read(screen: &mut vt100::Screen, code: Option<i32>) -> Self {
+        let mut copy;
+        let screen = if screen.alternate_screen() {
+            copy = underlying_screen(screen);
+            copy.screen_mut()
+        } else {
+            screen
+        };
+        let (_, cols) = screen.size();
+        screen.set_scrollback(HISTORY_ROWS);
+        let count = screen.scrollback();
+        let mut text = String::new();
+        for offset in (1..=count).rev() {
+            screen.set_scrollback(offset);
+            text.extend(screen.rows(0, cols).next());
+            if !screen.row_wrapped(0) {
+                text.push('\n');
+            }
+        }
+        screen.set_scrollback(0);
+        text.push_str(&screen.contents());
+        let mut cut = count == HISTORY_ROWS;
+        if text.len() > LIMIT {
+            let from = text.ceil_char_boundary(text.len() - LIMIT);
+            let line = text[from..].find('\n').map_or(from, |at| from + at + 1);
+            text.drain(..line);
+            cut = true;
+        }
+        Self { code, text, cut }
+    }
+}
+
 struct Grid {
+    // What the program of a task had printed when it ended.
+    printed: Option<Printed>,
     parser: vt100::Parser<History>,
     control: control::Control,
     breaks: WrapBreaks,
@@ -458,6 +506,7 @@ struct Grid {
 impl Grid {
     fn new(rows: u16, cols: u16) -> Self {
         Self {
+            printed: None,
             parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
             control: control::Control::default(),
             breaks: WrapBreaks::default(),
@@ -499,6 +548,7 @@ impl Grid {
         // vte's partial UTF-8 decoder can consume a following ASCII byte
         // when its four-byte lookahead ends inside another character.
         let parser = &mut self.parser;
+        let printed = &mut self.printed;
         self.control.feed(data, |data, command| {
             self.breaks.process(parser, data);
             if let Some((b'b', count)) = command {
@@ -507,6 +557,10 @@ impl Grid {
                     let text = text.repeat(count.max(1).into());
                     self.breaks.process(parser, text.as_bytes());
                 }
+            } else if let Some((control::ENDED, code)) = command {
+                // The shell that comes next prints on the same screen.
+                printed
+                    .get_or_insert_with(|| Printed::read(parser.screen_mut(), Some(code.into())));
             } else if let Some((command, mode)) = command {
                 self.breaks.erase(parser.screen_mut(), command, mode);
                 // RIS creates a fresh vt100 screen with empty scrollback.
@@ -963,6 +1017,20 @@ impl Session {
     /// What the programs in it do now, and how their last work ended.
     pub fn work(&self) -> Work {
         self.grid.lock().unwrap().control.status.work()
+    }
+
+    /// What the program of a task printed, up to its end.
+    #[cfg(target_os = "macos")]
+    pub fn printed(&self) -> Printed {
+        let grid = &mut *self.grid.lock().unwrap();
+        let ended = grid.printed.clone();
+        ended.unwrap_or_else(|| Printed::read(grid.parser.screen_mut(), None))
+    }
+
+    /// How the program of a task ended.
+    #[cfg(target_os = "macos")]
+    pub fn code(&self) -> Option<i32> {
+        self.grid.lock().unwrap().printed.as_ref()?.code
     }
 
     /// The text on the screen.

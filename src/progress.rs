@@ -19,6 +19,8 @@ pub struct UsedV1 {
     /// "output" is the reply of an agent, "stdout" what a command printed.
     output: String,
     finished: String,
+    /// When that task gave other words since, or nothing.
+    newer: Option<String>,
     /// The words that the agent got.
     text: String,
 }
@@ -172,7 +174,14 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
     }
     for passed in canopy_orchestration::passed_on(db, id).unwrap_or_default() {
         let source = db.outcome(passed.attempt)?.context("Missing result")?;
+        let newest = db.latest_success(passed.source)?.unwrap_or(passed.attempt);
+        let newest = db.outcome(newest)?.context("Missing result")?;
+        let words = newest.outputs.get(&passed.output);
+        let newer = words.is_some_and(|words| {
+            !words.trim().is_empty() && Some(words) != source.outputs.get(&passed.output)
+        });
         row.used.push(UsedV1 {
+            newer: newer.then(|| newest.finished_ms.to_string()),
             task: passed.source.try_into()?,
             title: passed.title,
             output: passed.output,
@@ -244,7 +253,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         }
         let mut summary = match state {
             _ if doing.is_some() => doing.unwrap_or_default().1,
-            "stale" | "changed" => "Changed since it ran".into(),
+            "stale" | "changed" => "Edited since it ran".into(),
             "stopped" => "Stopped".into(),
             "running" => String::new(),
             "waiting" => "Wants to run a command".into(),

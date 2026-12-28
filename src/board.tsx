@@ -144,7 +144,10 @@ function Summary({
       {jump(
         fresh,
         fresh.length === 1 ? "new result" : "new results",
-        "Show the next new result",
+        needs.length
+          ? "Show the next new result"
+          : `Show the next new result (${nextKey().label})`,
+        needs.length ? undefined : nextKey().aria,
       )}
       {count("running")}
       {count("next")}
@@ -709,10 +712,14 @@ export function Board({
           event.preventDefault();
           event.stopPropagation();
           // It presses the button in the header, for this project or else for
-          // another one, so that the key and the button do the same.
-          const next = event.currentTarget.querySelector<HTMLElement>(
-            '.board-summary [data-phase="needs"], .elsewhere:not([data-phase="done"])',
-          );
+          // another one, so that the key and the button do the same. A new
+          // result comes after every task that needs the person.
+          const page = event.currentTarget;
+          const find = (what: string) => page.querySelector<HTMLElement>(what);
+          const next =
+            find(
+              '.board-summary [data-phase="needs"], .elsewhere:not([data-phase="done"])',
+            ) ?? find('.board-summary [data-phase="done"], .elsewhere');
           if (!event.repeat) next?.click();
           return;
         }

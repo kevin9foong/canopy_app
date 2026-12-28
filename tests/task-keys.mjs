@@ -235,5 +235,19 @@ export async function taskKeys(page, origin, capture) {
   await button("Run 4 tasks").waitFor();
   await tasks.locator(".step-card:focus").waitFor();
   assert.equal(await panel("New task").count(), 0);
+
+  // With no task that needs a person, the key goes to a new result.
+  await press("Meta+Shift+u");
+  await at(heading("Run the linter"), "the task that failed");
+  await button("Run again", panel("Run the linter")).click();
+  await phase(5, "running");
+  if (await panel("Run the linter").count()) await close();
+  await finish(5, "done", "No problems");
+  const result = button("1 new result");
+  await result.waitFor();
+  assert.match(await result.getAttribute("title"), /\(⇧⌘U\)$/);
+  await press("Meta+Shift+u");
+  await at(heading("Run the linter"), "the new result");
+  await result.waitFor({ state: "detached" });
   console.log("Browser passed the tasks page with the keyboard alone");
 }

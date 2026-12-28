@@ -477,6 +477,18 @@
   margin-bottom: 20px;
   color: var(--muted);
 }
+.board-unsaved span {
+  overflow-wrap: anywhere;
+}
+.board-unsaved strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.board-unsaved button {
+  flex: none;
+}
 .board-empty {
   display: grid;
   justify-items: center;

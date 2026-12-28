@@ -1050,9 +1050,7 @@ export function Board({
         (data) => live && data && setBackups(data.backups),
         () =>
           live &&
-          setWarning(
-            "Could not read your unsaved tasks. Open this page again.",
-          ),
+          setWarning("Could not read your task drafts. Open this page again."),
       );
     void managed?.({ kind: "status" }).then(
       (port) => live && setLocalCodex(!!port),
@@ -2266,11 +2264,13 @@ export function Board({
               {backup && !edit && (
                 <p className="board-unsaved">
                   <span>
-                    Unsaved task “
+                    <strong>
+                      Recovered task draft
+                      {backup.draft.project && ` in ${backup.draft.project}`}
+                    </strong>
                     {backup.draft.title ||
                       nameOf(backup.draft.instruction) ||
-                      "No name"}
-                    ”
+                      "Untitled task"}
                   </span>
                   <button
                     onClick={() => {
@@ -2286,10 +2286,10 @@ export function Board({
                               ? card
                               : undefined,
                         });
-                      }, "Could not open the unsaved task");
+                      }, "Could not open the task draft");
                     }}
                   >
-                    Continue
+                    Edit draft
                   </button>
                 </p>
               )}

@@ -255,7 +255,7 @@ async function exercise(root: string, scale: number) {
     // The page opens at the task that needs a person.
     await panel("Wait").waitFor();
     await list();
-    await button("Continue").click();
+    await button("Edit draft").click();
     assert.equal(
       await panel("New task")
         .getByLabel("Which command should run?")

@@ -33,9 +33,17 @@ export type ScreenText = {
   cut?: boolean;
   /** The columns of the terminal, for text as a program printed it. */
   cols?: number;
-  /** An agent is here, and its screen does not end with a reply. The text is
-   * its last reply, when that is further up. */
-  last?: { text?: string };
+  /** An agent is here, and Preview shows its screen and not its last reply:
+   * the reason, and the reply when there is one to offer. */
+  last?: { why: keyof typeof lastWords; text?: string };
+};
+
+/** Why Preview shows the screen of an agent. */
+export const lastWords = {
+  above: "This is the screen. The last reply is further up.",
+  late: "This is the screen. The last reply is ready now.",
+  whole: "This is the whole screen, not only the last reply.",
+  failed: "This is the screen. Could not read the last reply.",
 };
 
 /** The most lines of one command that Preview lays out as a document. */

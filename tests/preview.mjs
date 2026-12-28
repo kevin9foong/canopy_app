@@ -657,6 +657,11 @@ export async function preview(page, origin) {
   await page.waitForTimeout(1600);
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   assert.equal(await page.getByRole("dialog").count(), 1);
+  // It says that the reply is there, one press away.
+  await body.getByText("The last reply is ready now.").waitFor();
+  await body.getByRole("button", { name: "Show last reply" }).click();
+  await body.getByRole("heading", { name: "Retry plan" }).waitFor();
+  assert.equal(await dialog.locator("h2 small").textContent(), "Last reply");
   await close();
   // A reply that comes after Preview closed does not open it again.
   await replies([{ agent: "claude", text: reply }], 400);
@@ -726,6 +731,7 @@ export async function preview(page, origin) {
   await page.evaluate(() => window.canopyDesk.replies(undefined));
   await page.keyboard.press("Control+Shift+R");
   await body.getByText("Then tell me", { exact: false }).first().waitFor();
+  await body.getByText("Could not read the last reply.").waitFor();
   assert.equal(await dialog.locator("h2 small").textContent(), "Screen");
   await close();
   await replies([{ agent: "claude", text: reply }]);

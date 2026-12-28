@@ -89,8 +89,8 @@ function PaneSlot({ host }: { host: HTMLElement }) {
 
 /** How long the text after a close waits to learn whether its pane closes. */
 const CHECK_WAIT = 2000;
-// A reply that comes later than this stays out: the person reads the
-// screen by then.
+// A reply that comes later than this does not take the place of the screen:
+// the person reads that by then. Preview offers it.
 const REPLY_WAIT = 1000;
 
 export function Workspace({ manager }: { manager: SessionManager }) {
@@ -797,30 +797,36 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     const asked = Date.now();
     if (shown.origin === "Selection") return restore();
     if (shown.origin !== "Screen") return;
+    const instead = (next: typeof shown) =>
+      setPreview((now) => (now === shown ? next : now));
     // An agent draws its reply without the Markdown that it wrote. Its
     // session file has the reply as written: the code in its fences and
     // the diagram as a diagram. Preview is open by now, and takes the
     // reply if it still shows this screen.
     void manager.agentReplies?.(pane).then(
       (replies) => {
-        if (Date.now() - asked >= REPLY_WAIT) return;
+        const late = Date.now() - asked >= REPLY_WAIT;
         const reply = replyOnScreen(replies, shown.text);
-        const instead = (next: typeof shown) =>
-          setPreview((now) => (now === shown ? next : now));
-        if (reply)
+        if (reply && !late)
           return instead({ pane, text: reply.text, origin: "Last reply" });
         // The person asked for a reply and gets the screen: say why.
-        const above = replyAbove(
-          replies,
-          view(pane).screen.current?.(true).text ?? "",
-        );
-        if (!above && !(replies.length && agentDrew(shown.text)))
+        const offered =
+          reply ??
+          replyAbove(replies, view(pane).screen.current?.(true).text ?? "");
+        if (!offered && !(replies.length && agentDrew(shown.text)))
           return restore();
-        const said = { ...shown, last: { text: above?.text } };
+        const why = reply ? "late" : offered ? "above" : "whole";
+        const said: typeof shown = {
+          ...shown,
+          last: { why, text: offered?.text },
+        };
         instead(said);
         restore(said);
       },
-      () => {},
+      () => {
+        if (agentDrew(shown.text))
+          instead({ ...shown, last: { why: "failed" } });
+      },
     );
   };
   const choose = (action: PaneAction, target = active) => {

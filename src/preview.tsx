@@ -23,6 +23,7 @@ import {
   fenceDiagrams,
   isDiagram,
   keepLines,
+  lastWords,
   outputLimit,
   tidy,
   type ScreenText,
@@ -281,9 +282,7 @@ export function Preview({
         )}
         {"last" in source && source.last && (
           <p className="preview-why">
-            {source.last.text
-              ? "This is the screen. The last reply is further up."
-              : "This is the whole screen, not only the last reply."}
+            {lastWords[source.last.why]}
             {source.last.text && (
               <button
                 type="button"

@@ -44,8 +44,11 @@ pub struct Bound {
     /// The task takes the work that goes on there. It does not start a new
     /// agent.
     pub follow: bool,
-    /// A later task has the result, so more work there is not of this task.
+    /// A later task has the result. It stays until a task after this one runs
+    /// again and takes the newer reply.
     pub used: bool,
+    /// When Canopy first saw work there that is newer than a used result.
+    pub since: Option<SystemTime>,
 }
 
 /// The agent that a task waits for, or none when any command will do.
@@ -95,6 +98,24 @@ impl Terminals {
         Some(!rests || !same)
     }
 
+    /// The terminal still belongs to a task whose result is used. In one that
+    /// the person opened, only the work of the same agent does.
+    pub fn stays(&self, bound: Bound) -> bool {
+        let work = self.registry.work(bound.pane);
+        bound.used
+            && bound.agent.is_some()
+            && work.is_some_and(|work| bound.own || work.agent.as_deref() == bound.agent)
+    }
+
+    /// The agent has, or works on, a newer reply than the one that is used. A
+    /// turn that ended with an error does not replace a good result.
+    pub fn newer(&self, bound: Bound) -> bool {
+        let good = |work: Work| work.now != Now::Rest || work.last == Some(Last::Done);
+        self.stays(bound)
+            && self.news(bound) == Some(true)
+            && self.registry.work(bound.pane).is_some_and(good)
+    }
+
     /// Nothing goes on in the terminal of this task.
     pub fn rests(&self, id: Id) -> bool {
         let bound = self.bound().get(&id).copied();
@@ -142,6 +163,7 @@ impl Terminals {
             own: true,
             follow: false,
             used,
+            since: None,
         };
         self.bound().insert(id, bound);
         Ok(pane)
@@ -184,12 +206,14 @@ impl Terminals {
                     own: true,
                     follow: true,
                     used: false,
+                    since: None,
                 };
                 self.bound().insert(id, bound);
                 (bound, session)
             }
         };
-        let start = SystemTime::now();
+        // The person can have the newer reply long before a task takes it.
+        let start = bound.since.unwrap_or_else(SystemTime::now);
         let followed = old == Some(bound);
         let (end, last) = self.watch(bound, followed, cancel, |doing| {
             self.doing.lock().unwrap().insert(attempt, doing);
@@ -230,6 +254,7 @@ impl Terminals {
         }
         if let Some(bound) = self.bound().get_mut(&id) {
             bound.follow = false;
+            bound.since = None;
             bound.turns = self.registry.work(bound.pane).map_or(0, |work| work.turns);
         }
         self.doing.lock().unwrap().remove(&attempt);

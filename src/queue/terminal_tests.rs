@@ -217,22 +217,101 @@ fn a_person_steers_a_task_in_its_terminal_until_another_task_has_the_result() ->
     let next = page.agent("Go on", &[first])?;
     page.run(&[next], None)?;
     page.shows(next, "done", "after BRAVO")?;
-    // The terminal is the person's again, and both results stay.
-    registry.press(pane(&row), "Something else\r");
-    for _ in 0..100 {
-        if page.row(first)?["terminal"].is_null() {
-            break;
+    // The later task keeps what it got, and the terminal stays.
+    let terminal = pane(&row);
+    registry.press(terminal, "Something else\r");
+    let same = |id: Id, row: &Value| row["status"] == "done" && row["id"] == id;
+    stays(&page, first, |row| {
+        same(first, row) && row["summary"] == "after BRAVO" && row["terminal"] == terminal
+    })?;
+    assert_eq!(page.row(next)?["summary"], "after BRAVO");
+    page.end(&registry)
+}
+
+/// The number of turns that ended in a terminal, once it is this one.
+fn turns(registry: &Registry, pane: u32, count: u32) -> Result<()> {
+    for _ in 0..200 {
+        let work = registry.work(pane).context("closed")?;
+        if work.turns == count && work.now == crate::session::Now::Rest {
+            return Ok(());
         }
         thread::sleep(std::time::Duration::from_millis(50));
     }
-    thread::sleep(std::time::Duration::from_secs(1));
-    let row = page.row(first)?;
-    assert!(row["terminal"].is_null(), "{row:#}");
-    assert_eq!(
-        (&row["status"], &row["summary"]),
-        (&"done".into(), &"after BRAVO".into())
-    );
-    assert_eq!(page.row(next)?["status"], "done");
+    anyhow::bail!("Expected {count} turns: {:?}", registry.work(pane))
+}
+
+#[test]
+fn a_later_task_that_runs_again_gets_the_newest_reply() -> Result<()> {
+    let (page, registry) = page("newest")?;
+    let first = page.agent("one ready", &[])?;
+    let mut task = Task::new("next", "Review {{01}}");
+    task.provider = "claude".into();
+    task.cwd = page.dir.to_string_lossy().into_owned();
+    task.dependencies = vec![first];
+    let output = "output".into();
+    let input = Input {
+        source: first,
+        output,
+    };
+    task.inputs.insert("01".into(), input);
+    let next = page.runner.open(&page.path)?.create(task)?.task;
+    page.run(&[first, next], None)?;
+    page.shows(next, "done", "got it")?;
+    let terminal = pane(&page.row(first)?);
+
+    // The reply is older than the time that a log can stay behind.
+    registry.press(terminal, "BRAVO\r");
+    turns(&registry, terminal, 2)?;
+    thread::sleep(std::time::Duration::from_secs(7));
+    assert_eq!(page.row(first)?["summary"], "one ready");
+    page.run(&[next], None)?;
+    page.shows(next, "done", "after BRAVO")?;
+    let row = page.shows(first, "done", "after BRAVO")?;
+    assert_eq!(pane(&row), terminal);
+
+    // The agent still works, so the later task waits.
+    registry.press(terminal, "Ask me\r");
+    while registry.work(terminal).unwrap().now != crate::session::Now::Blocked {
+        thread::sleep(std::time::Duration::from_millis(20));
+    }
+    page.run(&[next], None)?;
+    page.shows(first, "waiting", "Waits for your answer")?;
+    assert_eq!(page.row(next)?["status"], "queued");
+    registry.press(terminal, "one ready\r");
+    page.shows(next, "done", "got it")?;
+
+    // An error does not replace a good reply.
+    registry.press(terminal, "Error\r");
+    turns(&registry, terminal, 4)?;
+    page.run(&[next], None)?;
+    page.becomes(next, "done")?;
+    page.shows(first, "done", "one ready")?;
+    page.end(&registry)
+}
+
+#[test]
+fn a_newer_reply_does_not_hold_back_the_queue() -> Result<()> {
+    let (page, registry) = page("queue")?;
+    let first = page.agent("Hello", &[])?;
+    let slow = page.agent("Ask", &[first])?;
+    let last = page.agent("Ask last", &[slow])?;
+    page.run(&[first, slow, last], None)?;
+    let asks = pane(&page.shows(slow, "waiting", "Waits for your answer")?);
+    let terminal = pane(&page.row(first)?);
+    registry.press(terminal, "BRAVO\r");
+    turns(&registry, terminal, 2)?;
+    // Another task after the first one starts while the queue goes on.
+    let beside = page.agent("Ask beside", &[first])?;
+    page.run(&[beside], None)?;
+    let row = page.shows(beside, "waiting", "Waits for your answer")?;
+    registry.press(pane(&row), "Beside\r");
+    page.shows(beside, "done", "Beside")?;
+    page.shows(first, "done", "Hello")?;
+    registry.press(asks, "ok\r");
+    let row = page.shows(last, "waiting", "Waits for your answer")?;
+    registry.press(pane(&row), "Last\r");
+    page.shows(last, "done", "Last")?;
+    page.shows(slow, "done", "ok")?;
     page.end(&registry)
 }
 

@@ -805,7 +805,8 @@ fn begin(shared: &Arc<Shared>, path: &Path, work: &mut Work, start: Start) {
 }
 
 /// Looks at the terminals of tasks that ended. When the person goes on there,
-/// the task takes the new result, until another task has the first one.
+/// the task takes the new result. When another task has the first one, the new
+/// one waits in the terminal until `renew` asks for it.
 #[cfg(target_os = "macos")]
 fn follow(shared: &Arc<Shared>, path: &Path) {
     {
@@ -830,6 +831,14 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
             if work.live.contains_key(&task) || work.waiting.iter().any(|(id, _)| *id == task) {
                 continue;
             }
+            if terminals.stays(bound) {
+                if bound.since.is_none() && terminals.news(bound) == Some(true) {
+                    let seen = Some(std::time::SystemTime::now());
+                    let mut all = terminals.bound();
+                    all.entry(task).and_modify(|bound| bound.since = seen);
+                }
+                continue;
+            }
             let start = match terminals.news(bound) {
                 Some(false) => continue,
                 Some(true) if !bound.used => next_result(&path, task).ok(),
@@ -849,6 +858,58 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
             }
         }
     });
+}
+
+/// Lets the tasks that the person runs take the newest reply of the agents
+/// before them. A new result makes the other tasks that used the old one out of
+/// date, so it has to wait while the queue needs one of those.
+#[cfg(target_os = "macos")]
+fn renew(db: &Store, work: &Work, shared: &Shared, ids: &[Id]) -> Result<()> {
+    let Some(terminals) = shared.terminals.get() else {
+        return Ok(());
+    };
+    let board = db.board_tasks()?;
+    let after = |source: Id| {
+        let uses = move |(_, task): &&(Key, canopy_scheduler::Task)| {
+            task.prerequisites().contains(&source)
+        };
+        board.iter().filter(uses).map(|(key, _)| key.task)
+    };
+    let waits = |id: Id| work.waiting.iter().any(|(task, _)| *task == id);
+    let needed = |id: Id| {
+        let (mut left, mut seen) = (vec![id], BTreeSet::new());
+        while let Some(id) = left.pop() {
+            if work.live.contains_key(&id) || waits(id) {
+                return true;
+            }
+            if seen.insert(id) {
+                left.extend(after(id));
+            }
+        }
+        false
+    };
+    let sources: BTreeSet<_> = board
+        .iter()
+        .filter(|(key, _)| ids.contains(&key.task) && waits(key.task))
+        .flat_map(|(_, task)| task.prerequisites())
+        .collect();
+    for source in sources {
+        let bound = terminals.bound().get(&source).copied();
+        if work.live.contains_key(&source)
+            || waits(source)
+            || !bound.is_some_and(|bound| terminals.newer(bound))
+            || after(source).any(|id| !waits(id) && needed(id))
+        {
+            continue;
+        }
+        let last = db.attempt_ids(source)?.first().copied();
+        let done = last.is_some() && db.latest_success(source)? == last;
+        if done && !db.is_stale(last.unwrap())? {
+            let mut all = terminals.bound();
+            all.entry(source).and_modify(|bound| bound.used = false);
+        }
+    }
+    Ok(())
 }
 
 /// A new result of a task, with the inputs of its last one. An error when
@@ -1191,6 +1252,8 @@ impl Runner {
                     }
                 }
                 go_on(&db, &mut work, &ids, at)?;
+                #[cfg(target_os = "macos")]
+                renew(&db, &work, &self.shared, &ids)?;
                 work.save(&db, &path);
                 drop(work);
                 self.wake(&path);
@@ -1300,6 +1363,7 @@ impl Runner {
             own: false,
             follow: true,
             used: false,
+            since: None,
         };
         all.insert(id, bound);
         drop(all);

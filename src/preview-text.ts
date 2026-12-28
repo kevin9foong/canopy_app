@@ -360,6 +360,52 @@ const under = 240;
 // do. One under a reply says that the agent has gone on from it.
 const goesOn = /^[ \t]*[⏺●•][ \t]+\S/m;
 
+// A link, as its words and its address. An agent draws one of them or both.
+const links = /\[([^\]\n]*)\]\(([^()\s]*)[^()\n]*\)/g;
+
+const words = (text: string) =>
+  text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const size = (words: string[]) => words.join("").length;
+
+/** What an agent said and did, each from its mark to the next one. */
+const parts = (screen: string) =>
+  screen.split(new RegExp(`(?=${goesOn.source})`, "m"));
+
+/**
+ * The reply that a part of a screen shows, by its words in any order. An agent
+ * folds the cells of a table side by side, which mixes their words, and it
+ * draws a link its own way. Nearly all of the last words of the reply must be
+ * there, with little text that is not from the reply.
+ */
+function replyByWords<Reply extends { text: string }>(
+  replies: Reply[],
+  part: string,
+): Reply | undefined {
+  const shown = words(part);
+  const seen = new Set(shown);
+  // A narrow cell also breaks a long word.
+  const has = (word: string) =>
+    seen.has(word) ||
+    [...word].some(
+      (_, at) => at && seen.has(word.slice(0, at)) && seen.has(word.slice(at)),
+    );
+  let found: Reply | undefined;
+  let most = 0.9;
+  for (const reply of replies) {
+    const wrote = new Set(words(reply.text));
+    if (size(shown.filter((word) => !wrote.has(word))) > under) continue;
+    for (const drawn of ["$1", "$2"]) {
+      const text = reply.text.replace(fences, "").replace(links, drawn);
+      const last: string[] = [];
+      for (const word of words(text).reverse())
+        if (size(last) < 4 * probe) last.push(word);
+      const share = size(last.filter(has)) / size(last);
+      if (size(last) >= probe && share > most) [found, most] = [reply, share];
+    }
+  }
+  return found;
+}
+
 /** Whether an agent drew a part of a screen. */
 export const agentDrew = (screen: string) => goesOn.test(screen);
 
@@ -370,7 +416,8 @@ export const agentDrew = (screen: string) => goesOn.test(screen);
  * agent. One stretch can differ, where the agent drew an address or a
  * label its own way. More that differ make it another reply, which ends
  * with the same words. A reply with more under it is an older one, or one
- * that the agent has gone on from. A short reply needs no document.
+ * that the agent has gone on from. A short reply needs no document. When no
+ * reply is there letter for letter, its words decide.
  */
 export function replyOnScreen<Reply extends { text: string }>(
   replies: Reply[],
@@ -397,15 +444,16 @@ export function replyOnScreen<Reply extends { text: string }>(
     // Of two replies that end the screen, the one with more of it there.
     if (hits > most && hits >= count - 1) [found, most] = [reply, hits];
   }
-  return found;
+  return found ?? replyByWords(replies, parts(screen).at(-1)!);
 }
 
 /**
  * The last of the replies that the output of a terminal holds, whatever is
- * under it. It is never a guess: the end of the reply is there letter for
- * letter, with the rest of it above. As in replyOnScreen, one stretch of a
- * long reply can differ. When a reply of a few words is the last one, or when
- * two replies end in the same way, there is none to show.
+ * under it. The end of the reply is there letter for letter, with the rest of
+ * it above. As in replyOnScreen, one stretch of a long reply can differ, and
+ * its words decide when no reply is there like that. When a reply of a few
+ * words is the last one, or when two replies end in the same way, there is
+ * none to show.
  */
 export function replyAbove<Reply extends { text: string }>(
   replies: Reply[],
@@ -439,5 +487,9 @@ export function replyAbove<Reply extends { text: string }>(
     if (end > lowest) [found, lowest] = [count ? reply : undefined, end];
     else if (end === lowest && found?.text !== reply.text) found = undefined;
   }
-  return found;
+  if (lowest) return found;
+  for (const part of parts(output).reverse()) {
+    const reply = replyByWords(replies, part);
+    if (reply) return reply;
+  }
 }

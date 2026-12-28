@@ -7,6 +7,7 @@ import {
   imageType,
   linkedFile,
   markerRanges,
+  pathBeside,
   pathRanges,
   webAddress,
   type Cell,
@@ -203,6 +204,17 @@ test("a file that a document names starts at the folder of the document", () => 
   expect(fileBeside("docs/plan.md", "././chart.svg")).toBe("docs/chart.svg");
   expect(fileBeside("docs/plan.md", "design.md#goals")).toBe("docs/design.md");
   expect(fileBeside("docs/plan.md", "flow.mmd")).toBe("docs/flow.mmd");
+  // A copied path works outside the document, for any kind of file.
+  for (const [document, href, path] of [
+    ["docs/plan.md", "../src/a.ts", "src/a.ts"],
+    ["docs/plan.md", "a%20b.ts", "docs/a b.ts"],
+    ["docs/plan.md", "../../lib/a.ts", "../lib/a.ts"],
+    ["../docs/plan.md", "../src/a.ts", "../src/a.ts"],
+    ["C:\\work\\docs\\plan.md", "..\\src\\a.ts", "C:\\work\\src\\a.ts"],
+    ["docs/plan.md", "/work/src/a.ts", "/work/src/a.ts"],
+    [undefined, "../src/a.ts", "../src/a.ts"],
+  ] as const)
+    expect(pathBeside(document, href)).toBe(path);
   // A line number after the name is not part of it.
   for (const place of ["plan.md:12", "plan.md:12:3", "plan.md:12-20#goals"])
     expect(fileBeside("docs/a.md", place)).toBe("docs/plan.md");

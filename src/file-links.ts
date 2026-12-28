@@ -210,6 +210,24 @@ export function fileBeside(
   document: string | undefined,
   href: string,
 ): string | undefined {
+  const path = joined(document, href);
+  return path && fileKind(path) ? path : undefined;
+}
+
+/** The path of any file that a link names, from where the path of the document
+ * starts: "../src/a.ts" in "docs/plan.md" is "src/a.ts". */
+export function pathBeside(document: string | undefined, href: string) {
+  let path = joined(document, href) ?? href;
+  // A folder and the "../" after it are nothing.
+  const up = /(^|[\\/])(?!\.\.?[\\/])[^\\/]+[\\/]\.\.[\\/]/;
+  while (up.test(path)) path = path.replace(up, "$1");
+  return path;
+}
+
+function joined(
+  document: string | undefined,
+  href: string,
+): string | undefined {
   // A webview skips these characters, so " java\nscript:" has a scheme.
   href = href
     .replace(/^[\0-\x20]+|[\t\r\n]/g, "")
@@ -228,7 +246,6 @@ export function fileBeside(
   if (/^[\\/]{2}/.test(path)) return;
   // "./a.png" is "a.png".
   path = path.replace(/^(?:\.[\\/])+/, "");
-  if (!fileKind(path)) return;
   if (drive || /^~?\//.test(path) || !document) return path;
   return document.slice(0, document.search(/[^\\/]*$/)) + path;
 }

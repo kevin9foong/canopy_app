@@ -442,6 +442,9 @@ export async function files(page, origin, capture) {
     await dialog
       .getByText("Could not show gone.png. It is not in docs/img")
       .waitFor();
+    await dialog
+      .getByText("Ask the agent where it is.", { exact: false })
+      .waitFor();
     // The text goes on after it with one full stop. The name is no link: the
     // file would be missing there too.
     assert.doesNotMatch(
@@ -472,7 +475,25 @@ export async function files(page, origin, capture) {
         );
     const pathLine = dialog.getByText("It is in", { exact: false });
     await dialog.getByText("Source", { exact: true }).click();
-    await elsewhere(".rs", ": ../src/main.rs").waitFor();
+    // A person sees that it is a link. Its path works from the folder of the
+    // pane, and not from the one of the document.
+    assert.equal(
+      await dialog
+        .getByText("Source", { exact: true })
+        .evaluate((link) => getComputedStyle(link).textDecorationStyle),
+      "dotted",
+    );
+    await elsewhere(".rs", ": src/main.rs").waitFor();
+    await dialog.getByRole("button", { name: "Copy path" }).click();
+    const copied = dialog.getByRole("button", { name: "Copied" });
+    await copied.waitFor();
+    assert.equal(await page.evaluate(() => window.copied), "src/main.rs");
+    // It worked, so it is not in the colour of the failure around it.
+    const colour = (node) => getComputedStyle(node).color;
+    assert.notEqual(
+      await copied.evaluate(colour),
+      await dialog.getByRole("alert").evaluate(colour),
+    );
     await pathLine.locator("code").click();
     await elsewhere(".ts", ".").waitFor();
     // The path is one press away, and the keyboard stays with the document.

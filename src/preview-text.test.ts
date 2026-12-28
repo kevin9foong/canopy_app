@@ -319,6 +319,60 @@ test("a reply that only ends like the one on the screen is not taken", () => {
   expect(replyOnScreen([first, short], screen(ask))).toBe(short);
 });
 
+// How agents draw what they do not draw letter for letter: a table with its
+// cells folded side by side or under the names of the columns, and a link as
+// its words or as its address.
+const told =
+  "I moved the export to pages, and the worker now retries a page three times.";
+const folds = {
+  "a table with folded cells": [
+    `${told}\n\n| Part | What it does | Risk |\n| --- | --- | --- |\n| api | Reads the answers of a form in pages of 500 | The queue can hold one page two times |\n| replyOnScreen | Compares the end of the reply with the screen | A folded cell mixes the words |`,
+    `  ┌──────────┬──────────────────────┬────────────────────┐
+  │ Part     │ What it does         │ Risk               │
+  ├──────────┼──────────────────────┼────────────────────┤
+  │ api      │ Reads the answers of │ The queue can hold │
+  │          │ a form in pages of   │ one page two times │
+  │          │ 500                  │                    │
+  ├──────────┼──────────────────────┼────────────────────┤
+  │ replyOnS │ Compares the end of  │ A folded cell      │
+  │ creen    │ the reply with the   │ mixes the words    │
+  │          │ screen               │                    │
+  └──────────┴──────────────────────┴────────────────────┘`,
+  ],
+  "a table as a list": [
+    `${told}\n\n| Part | Risk |\n| --- | --- |\n| api | The queue can hold one page two times |\n| mail | The owner gets one message for each form |`,
+    `  Part: api
+  Risk: The queue can hold one page two times
+  ────────────────────
+  Part: mail
+  Risk: The owner gets one message for each form`,
+  ],
+  "links as their words": [
+    `${told}\n\n- [the plan](docs/export/plan.md)\n- [the diagram](docs/export/architecture.mmd)\n- [the risks](docs/export/risks.md)`,
+    "  - the plan\n  - the diagram\n  - the risks",
+  ],
+  "links as their addresses": [
+    `${told}\n\n- [how a page goes through](docs/export/plan.md)\n- [what can go wrong](docs/export/risks.md)`,
+    "  - docs/export/plan.md\n  - docs/export/risks.md",
+  ],
+};
+
+for (const [what, [text, end]] of Object.entries(folds))
+  test(`a reply that ends in ${what} is found`, () => {
+    const reply = { text };
+    // The reply of another agent, on the same work and in the same form.
+    const other = {
+      text: `${told}\n\n| Part | What it does | Risk |\n| --- | --- | --- |\n| mail | Tells the owner of a form what failed | A copy can stay longer than a week |\n\nRead [the log](docs/export/log.md) for the pages that the worker dropped.`,
+    };
+    const drew = `❯ go\n\n⏺ ${told}\n\n${end}\n\n✻ Worked for 12s\n\n❯ `;
+    const next = "commit it\n\n⏺ Bash(git commit)\n  ⎿  Running…\n\n❯ ";
+    expect(replyOnScreen([other, reply], drew)).toBe(reply);
+    expect(replyOnScreen([other], drew)).toBeUndefined();
+    expect(replyOnScreen([reply], drew + next)).toBeUndefined();
+    expect(replyAbove([other, reply], drew + next)).toBe(reply);
+    expect(replyAbove([other], drew + next)).toBeUndefined();
+  });
+
 test("a short reply is on many screens, so it is no match", () => {
   expect(replyOnScreen([{ text: "Done." }], "⏺ Done.\n\n❯ ")).toBeUndefined();
 });

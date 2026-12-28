@@ -328,9 +328,9 @@ export function TaskEditor({
     }
     setBusy(true);
     setError("");
-    // Only a task before this one can still make the folder.
-    const problem =
-      !picked.length && (await check?.(draft.cwd).catch(() => ""));
+    // The next task of a chain gets the same folder, and one wrong folder
+    // stops the run of all of them.
+    const problem = await check?.(draft.cwd).catch(() => "");
     if (problem) {
       checked.current++;
       setFolderError(problem);

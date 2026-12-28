@@ -256,16 +256,23 @@ export async function taskForm(page, origin, capture) {
   await problem.waitFor({ state: "detached" });
   assert.equal(await folder.getAttribute("aria-invalid"), "false");
 
-  // The first task of a chain could never run there. A later one can be saved,
-  // because the task before it can make the folder. The form says so again when
-  // it opens.
+  // No task can be saved there, also not one that starts after another. The
+  // queue would refuse the whole chain.
   await folder.fill("/work/gone");
   await button("Save task", form).click();
   await problem.waitFor();
   await form.getByRole("checkbox").first().check();
   await button("Save task", form).click();
+  await folder.and(page.locator(":focus")).waitFor();
+  assert.equal(await panel("git che").count(), 0);
+  await folder.fill("/work/canopy");
+  await button("Save task", form).click();
+  await panel("git che").waitFor();
+  // A folder that has gone since is marked as soon as the form opens.
+  await page.evaluate(() => (window.agents.gone = "/work/canopy"));
   await button("Edit", panel("git che")).click();
   await panel("Edit task").locator(".task-folder").getByRole("alert").waitFor();
+  await page.evaluate(() => (window.agents.gone = undefined));
   await button("Cancel", panel("Edit task")).click();
 
   // With no terminal and no folder in the project, a task starts at home.

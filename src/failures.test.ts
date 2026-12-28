@@ -20,6 +20,16 @@ test("a failure says what failed, why, and what to do", () => {
     ],
     ["Project folder changed: /code/app", "Project folder changed: /code/app."],
     ["unknown pane", "It is closed."],
+    [
+      "unknown session 4 in this window",
+      "It is closed or in another window now.",
+    ],
+    ["unknown window", "That window is closed."],
+    ["session ended", "Its terminal ended."],
+    [
+      "different repository assignments",
+      "That tab is in another project or folder now.",
+    ],
     ["Unknown project folder", "The project no longer has that folder."],
     [
       "session launch busy",

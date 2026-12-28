@@ -40,6 +40,12 @@
     display: none;
   }
 }
+/* In a small window the footer has no room for the word. The tooltip has it. */
+@media (max-width: 800px) {
+  .usage-left {
+    display: none;
+  }
+}
 .usage-bars i,
 .usage-track {
   display: block;

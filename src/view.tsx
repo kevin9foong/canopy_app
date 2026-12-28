@@ -620,7 +620,7 @@ export function App({
         if (!active) return "";
         setNotice(
           action === "copy"
-            ? "Could not copy. Try again."
+            ? "Could not copy. Click the terminal, then copy again."
             : "Could not read the clipboard. Click the terminal, then paste again.",
         );
       }

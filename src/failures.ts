@@ -9,6 +9,10 @@ const reasons: Record<string, string> = {
   "project limit reached":
     "Canopy cannot keep more projects. Delete one, then try again.",
   "unknown pane": "It is closed.",
+  "unknown window": "That window is closed.",
+  "session ended": "Its terminal ended.",
+  "different repository assignments":
+    "That tab is in another project or folder now.",
   "pane is not in this window": "It is in another window now.",
   "unknown project": "That project was deleted.",
   "Unknown project folder": "The project no longer has that folder.",
@@ -16,6 +20,7 @@ const reasons: Record<string, string> = {
     "Another terminal is still starting. Try again in a moment.",
 };
 const full = /^session limit reached \((\d+)\)$/;
+const elsewhere = /^unknown session \d+ in this window$/;
 
 // The runtime starts a reason that it wrote for a person with a capital
 // letter. The others are for a developer.
@@ -24,6 +29,7 @@ function why(reason: unknown): string | undefined {
     .replace(/ \(os error \d+\)$/, "")
     .trim();
   if (reasons[text]) return reasons[text];
+  if (elsewhere.test(text)) return "It is closed or in another window now.";
   if (/^\p{Lu}/u.test(text)) return /[.!?]$/.test(text) ? text : text + ".";
 }
 

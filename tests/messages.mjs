@@ -54,8 +54,9 @@ export async function messages(page, origin, capture = async () => {}) {
           }
       };
     });
-  // The message stands over the first rows of the panes, or else on the line
-  // of the footer. The last rows, where an agent asks its question, stay clear.
+  // The message stands over the first rows of the panes, or below the one of
+  // them that was pressed, or else on the line of the footer. The last rows,
+  // where an agent asks its question, stay clear.
   const stands = async () => {
     const [message, row, panes] = [
       await alert.boundingBox(),
@@ -65,7 +66,7 @@ export async function messages(page, origin, capture = async () => {}) {
     if (message.y >= row.y) return false;
     assert.ok(message.y > panes.y, "the message covers the tabs");
     const end = message.y + message.height - panes.y;
-    assert.ok(end < panes.height / 4, `the message ends ${end} px down`);
+    assert.ok(end < panes.height / 2, `the message ends ${end} px down`);
     return true;
   };
   const later = (seconds) =>
@@ -225,7 +226,7 @@ export async function messages(page, origin, capture = async () => {}) {
     ["Fix the refund webhook that fails twice", false],
   );
   await desk("file", "docs/plan.md", "# Plan\n");
-  await desk("output", 3, "\r\ndocs/plan.md\r\ndocs/missing.md\r\n");
+  await desk("output", 3, "\x1b[2J\x1b[Hdocs/plan.md\r\ndocs/missing.md\r\n");
   await footer.getByText("Done (1)").waitFor();
   for (const width of [640, 900]) {
     await page.setViewportSize({ width, height: 480 });
@@ -241,7 +242,17 @@ export async function messages(page, origin, capture = async () => {}) {
       false,
     );
     const above = await stands();
-    if (width === 640) assert.equal(above, true);
+    if (width === 640) {
+      assert.equal(above, true);
+      // The path that was pressed stays free for the next press.
+      const row = page
+        .locator(".xterm-rows > div")
+        .filter({ hasText: "docs/missing.md" });
+      const path = await row.last().boundingBox();
+      const { y } = await footer.locator(".message").boundingBox();
+      const middle = path.y + path.height / 2;
+      assert.ok(y > middle, `the message is at ${y}, the path at ${middle}`);
+    }
     await capture(`message-${width}`);
     if (above) {
       // Find opens at the same place, and the message makes room for it.
@@ -321,6 +332,9 @@ export async function messages(page, origin, capture = async () => {}) {
     });
     window.allowCopy = () => (refused = false);
   });
+  await press("Meta+a");
+  await press("Control+Shift+c");
+  await says("Could not copy. Click the terminal, then copy again.");
   await open("docs/plan.md");
   const preview = page.getByRole("dialog", { name: "Preview" });
   await preview.getByRole("button", { name: "Copy Markdown" }).click();

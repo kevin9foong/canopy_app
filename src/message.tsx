@@ -5,6 +5,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 const life = (role: "alert" | "status", text: string) =>
   role === "alert" ? 8000 : Math.max(3000, text.length * 100);
 
+// Where and when the pointer last pressed the page.
+let pressed = { y: 0, at: -Infinity };
+document.addEventListener(
+  "pointerdown",
+  ({ clientY }) => (pressed = { y: clientY, at: performance.now() }),
+  true,
+);
+
 /** A message in the footer. One that does not fit on its line stands over the
  * first rows of the panes with all of its words, and stays twice as long. It goes away by
  * itself, but not while the pointer or the keyboard is on it. */
@@ -27,17 +35,21 @@ export function Message({
   // The message that did not fit. Another one starts in the footer again.
   const [cut, setCut] = useState<string>();
   const whole = cut === text;
-  // Where the panes start. An agent asks its question in the last rows, so
-  // the message does not go there.
+  // An agent asks its question in the last rows, so the message goes to the
+  // first ones. It leaves a row free that the person just pressed there, such
+  // as a path that did not open: the next press is for that row too.
   const [top, setTop] = useState(0);
   useLayoutEffect(() => {
     if (whole) return;
     const node = words.current!;
     const measure = () => {
       if (node.scrollWidth <= node.clientWidth) return;
-      setTop(
-        document.querySelector(".pane-area")?.getBoundingClientRect().top ?? 0,
-      );
+      const start =
+        document.querySelector(".pane-area")?.getBoundingClientRect().top ?? 0;
+      const { y, at } = pressed;
+      const near =
+        performance.now() - at < 5000 && y >= start && y < start + 88;
+      setTop(near ? y + 14 : start + 8);
       setCut(text);
     };
     measure();
@@ -60,7 +72,7 @@ export function Message({
     <span
       className="message"
       data-whole={whole || undefined}
-      style={whole ? { top: top + 8 } : undefined}
+      style={whole ? { top } : undefined}
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}

@@ -284,7 +284,9 @@ function Chip({ agent, now }: { agent: AgentUsageV1; now: number }) {
           />
         ))}
       </span>
-      <b>{free}% left</b>
+      <b>
+        {free}%<span className="usage-left"> left</span>
+      </b>
     </span>
   );
 }

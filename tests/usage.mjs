@@ -175,6 +175,10 @@ export async function usage(page, origin, capture) {
   );
   assert.equal(await meter.innerText(), "91% left\n8% left");
   assert.equal(await meter.locator(".usage-bars i").count(), 7);
+  // In a small window the numbers stand alone. The tooltip has the word.
+  await page.setViewportSize({ width: 640, height: 480 });
+  assert.equal(await meter.innerText(), "91%\n8%");
+  await page.setViewportSize({ width: 1120, height: 720 });
   await meter.click();
   assert.deepEqual(await panel.locator("h3, .usage-row").allInnerTexts(), [
     "Weekly\n91% left\nresets in 6d 4h",

@@ -622,7 +622,9 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* A minimum height would let it shrink when a long result fills the panel. */
 .panel-top {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;

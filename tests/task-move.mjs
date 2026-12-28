@@ -155,5 +155,20 @@ export async function taskMove(page, origin, capture) {
   await card(5).click();
   await panel("Run the linter").waitFor();
   assert.equal(await button(/^Move/).count(), 0);
+
+  // A long result makes the panel scroll. The state of the task keeps its
+  // height there, so the buttons do not cover it.
+  const lines = Array.from({ length: 40 }, (_, n) => `Problem ${n + 1}.`);
+  await page.evaluate(
+    (text) => window.agents.finish(5, "failed", text),
+    lines.join("\n"),
+  );
+  await panel("Run the linter").getByText("Problem 40.").waitFor();
+  const space = await panel("Run the linter").evaluate((panel) => {
+    const edge = (part) =>
+      panel.querySelector(`.panel-${part}`).getBoundingClientRect();
+    return edge("actions").top - edge("state").bottom;
+  });
+  assert(space >= 16, `${space} px between the state and the buttons`);
   console.log("Browser passed the order of a chain: move, undo, refuse");
 }

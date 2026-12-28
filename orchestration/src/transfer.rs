@@ -237,11 +237,12 @@ fn request(store: &Store, id: Id) -> Result<String> {
     }
     let task = store.task(key)?;
     let what = match task.pass_on.trim() {
-        "" => "In under 200 words, give the outcome, the files you changed, decisions that matter for what comes next, and open problems. ".to_owned(),
-        own => format!("It must give: {own}\n"),
+        "" => "In under 200 words, give the outcome, the files you changed, decisions that matter for what comes next, and open problems. Leave out the steps you took.".to_owned(),
+        // The person can ask for anything, also for the steps.
+        own => format!("It must give: {own}"),
     };
     Ok(format!(
-        "\n\nYour final message is passed on to: {}. {what}Leave out the steps you took.",
+        "\n\nYour final message is passed on to: {}. {what}",
         readers.join(", ")
     ))
 }
@@ -497,7 +498,7 @@ mod tests {
 
         let (store, id) = chain("the failing tests", |_| {})?;
         let own = additions(&store, id)?;
-        assert!(own.contains("the failing tests") && !own.contains("200 words"));
+        assert!(own.ends_with("It must give: the failing tests"));
 
         let alone: [fn(&mut Task); 3] = [
             |next| next.ignores_results = true,

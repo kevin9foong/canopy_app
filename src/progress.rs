@@ -23,6 +23,10 @@ pub struct UsedV1 {
     newer: Option<String>,
     /// The words that the agent got.
     text: String,
+    // The newer result has a different kind after a change of tool.
+    #[ts(optional)]
+    #[serde(rename = "newerOutput", skip_serializing_if = "Option::is_none")]
+    newer_output: Option<String>,
 }
 #[derive(Serialize, TS)]
 pub struct OutputV1 {
@@ -176,11 +180,22 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
         let source = db.outcome(passed.attempt)?.context("Missing result")?;
         let newest = db.latest_success(passed.source)?.unwrap_or(passed.attempt);
         let newest = db.outcome(newest)?.context("Missing result")?;
-        let words = newest.outputs.get(&passed.output);
-        let newer = words.is_some_and(|words| {
+        // Automatic handoffs take either an agent reply or command output.
+        // An explicit input still asks for the same named output.
+        let named = task
+            .inputs
+            .values()
+            .any(|input| input.source == passed.source);
+        let output = match passed.output.as_str() {
+            "output" if !named && !newest.outputs.contains_key("output") => "stdout",
+            "stdout" if !named && newest.outputs.contains_key("output") => "output",
+            name => name,
+        };
+        let newer = newest.outputs.get(output).is_some_and(|words| {
             !words.trim().is_empty() && Some(words) != source.outputs.get(&passed.output)
         });
         row.used.push(UsedV1 {
+            newer_output: (newer && output != passed.output).then(|| output.to_owned()),
             newer: newer.then(|| newest.finished_ms.to_string()),
             task: passed.source.try_into()?,
             title: passed.title,

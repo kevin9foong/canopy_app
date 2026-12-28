@@ -12,7 +12,7 @@ newer: string | null,
 /**
  * The words that the agent got.
  */
-text: string, };
+text: string, newerOutput?: string, };
 export type OutputV1 = { name: string, text: string, };
 export type AttemptV1 = { id: number, run: number, revision: number, 
 /**

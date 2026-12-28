@@ -34,10 +34,11 @@ export function agentsHere(localCodex: boolean, own?: string): string[] {
   return own && !here.includes(own) ? [...here, own] : here;
 }
 
-/** The first line of the prompt is a good name for most tasks. */
+/** The first line of the prompt is a good name for most tasks. Goals can begin
+ * alike, so it is long enough to tell most of them apart. */
 export function nameOf(instruction: string) {
   const line = instruction.trim().split("\n")[0].trim();
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + "…" : line;
+  return line.length > 120 ? line.slice(0, 119).trimEnd() + "…" : line;
 }
 
 /** A command names the file of an image. An agent gets the image itself, at
@@ -59,6 +60,16 @@ export const nameFrom = ({
       instruction,
     ),
   );
+
+/** Nobody typed this name. An earlier version cut it at another length. */
+export function isFromPrompt(draft: DraftV1) {
+  const name = nameFrom(draft);
+  const [start, cut] = [draft.title.slice(0, -1), draft.title.endsWith("…")];
+  return draft.title === name || (cut && name.startsWith(start));
+}
+
+/** The whole home folder, and not a folder in it. */
+const isHome = (path: string) => /^~[\\/]*$/.test(path.trim());
 
 /** What the form saves. A task starts a fresh session, so the settings of an
  * earlier version that say otherwise go. */
@@ -194,6 +205,8 @@ export function TaskEditor({
   const places = [
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
   ].filter(Boolean);
+  const start = old?.cwd || source?.cwd || here || places[0] || "~";
+  const [home, setHome] = useState(() => isHome(start));
 
   useLayoutEffect(() => prompt.current?.focus(), []);
 
@@ -201,6 +214,7 @@ export function TaskEditor({
   function uncheckFolder() {
     checked.current++;
     setFolderError("");
+    setHome(isHome(cwd.current!.value));
   }
   async function checkFolder(wait = 0) {
     const turn = ++checked.current;
@@ -412,9 +426,15 @@ export function TaskEditor({
               name="cwd"
               placeholder="Full path of the folder to work in"
               required
-              defaultValue={old?.cwd || source?.cwd || here || places[0] || "~"}
+              defaultValue={start}
               aria-invalid={!!folderError}
-              aria-describedby={folderError ? "task-cwd-error" : undefined}
+              aria-describedby={
+                folderError
+                  ? "task-cwd-error"
+                  : agent && home
+                    ? "task-cwd-home"
+                    : undefined
+              }
               onChange={() => {
                 uncheckFolder();
                 touch();
@@ -453,10 +473,18 @@ export function TaskEditor({
               Choose…
             </button>
           )}
-          {folderError && (
+          {folderError ? (
             <p id="task-cwd-error" role="alert">
               {folderError}
             </p>
+          ) : (
+            agent &&
+            home && (
+              <p id="task-cwd-home" className="panel-quiet">
+                This is your whole home folder. The agent can change any file in
+                it.
+              </p>
+            )
           )}
         </div>
         {others.length > 0 && (
@@ -487,7 +515,7 @@ export function TaskEditor({
             maxLength={200}
             placeholder="From the first line"
             // A name from the prompt goes on following it.
-            defaultValue={old && old.title !== nameFrom(old) ? old.title : ""}
+            defaultValue={old && !isFromPrompt(old) ? old.title : ""}
             onChange={() => touch()}
           />
         </label>

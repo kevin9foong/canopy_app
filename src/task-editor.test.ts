@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { DraftV1 } from "./board-api";
-import { draftFrom, nameFrom, nameOf } from "./task-editor";
+import { draftFrom, isFromPrompt, nameFrom, nameOf } from "./task-editor";
 
 vi.stubGlobal("document", {
   documentElement: { dataset: { platform: "mac" } },
@@ -17,7 +17,18 @@ const form = {
 
 test("a task takes its name from the first line of the prompt", () => {
   expect(draftFrom(form, "Canopy").title).toBe("Fix the login test");
-  expect(nameOf("x".repeat(80))).toHaveLength(60);
+  expect(nameOf("x".repeat(200))).toHaveLength(120);
+  const goal =
+    "Fix the export of the reports page so that it keeps the filters, for ";
+  expect(nameOf(goal + "CSV")).not.toBe(nameOf(goal + "XLSX"));
+});
+
+test("a shorter name of an earlier version is still from the prompt", () => {
+  const instruction = "x".repeat(200);
+  const saved = { ...draftFrom({ ...form, instruction }, "Canopy") };
+  expect(isFromPrompt(saved)).toBe(true);
+  expect(isFromPrompt({ ...saved, title: "x".repeat(59) + "…" })).toBe(true);
+  expect(isFromPrompt({ ...saved, title: "Tidy up" })).toBe(false);
 });
 
 test("an agent and a command keep the images", () => {

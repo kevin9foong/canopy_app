@@ -264,11 +264,20 @@ export async function taskForm(page, origin, capture) {
   await panel("Edit task").locator(".task-folder").getByRole("alert").waitFor();
   await button("Cancel", panel("Edit task")).click();
 
-  // With no terminal and no folder in the project, a task starts at home.
+  // With no terminal and no folder in the project, a task starts at home. The
+  // form says what that means for an agent.
   await tasks.getByLabel("Project").selectOption("Notes");
   await button("New task").click();
   assert.equal(await folder.inputValue(), "~");
+  const whole = form.getByText("This is your whole home folder.");
+  await whole.waitFor();
   await capture("task-folder-home");
+  await folder.fill("~/notes");
+  await whole.waitFor({ state: "detached" });
+  await folder.fill("~/");
+  await whole.waitFor();
+  await mode("Command");
+  await whole.waitFor({ state: "detached" });
   await button("Cancel", form).click();
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

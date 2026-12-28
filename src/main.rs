@@ -89,7 +89,8 @@ async fn progress_action(
     })
     .await
     .map_err(|_| "Progress unavailable".to_owned())?
-    .map_err(|e| e.to_string())
+    // With the reason, such as a database that is locked.
+    .map_err(|e| format!("{e:#}"))
 }
 #[tauri::command]
 async fn queue_action(

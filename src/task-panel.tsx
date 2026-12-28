@@ -17,6 +17,7 @@ import {
 } from "./flow";
 import { AgentMark, PhaseIcon } from "./flow-chart";
 import { Markdown } from "./markdown";
+import { whyTask } from "./task-failures";
 import { Thumbnails, type TaskImages } from "./task-images";
 
 /** What a new run does, for the buttons that start one. */
@@ -127,7 +128,7 @@ export function TaskPanel({
   const { card, phase, activity } = step;
   const { draft, id } = card;
   const [loaded, setLoaded] = useState<{ id: number; history: AttemptV1[] }>();
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useState<string>();
   const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!request) return;
@@ -136,9 +137,9 @@ export function TaskPanel({
       ({ history }) => {
         if (!live) return;
         setLoaded({ id, history });
-        setLost(false);
+        setLost(undefined);
       },
-      () => live && setLost(true),
+      (reason) => live && setLost(whyTask(reason)),
     );
     return () => {
       live = false;
@@ -147,7 +148,7 @@ export function TaskPanel({
   // The button that tried again goes away, and the keyboard with it.
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (tries && !lost && document.activeElement === document.body)
+    if (tries && lost === undefined && document.activeElement === document.body)
       heading.current!.focus();
   }, [tries, lost]);
   const history = loaded?.id === id ? loaded.history : [];
@@ -221,9 +222,9 @@ export function TaskPanel({
             ),
           )}
         </div>
-        {lost && (
+        {lost !== undefined && (
           <p role="alert" className="panel-lost">
-            Could not load the result.
+            {`Could not load the result. ${lost}`.trim()}
             <button onClick={() => setTries(tries + 1)}>Try again</button>
           </p>
         )}

@@ -70,6 +70,15 @@ export function span(ms: number) {
 /** The words of an answer in Markdown, for one line of plain text. */
 export const plain = (text: string) =>
   text
+    // A row of a table starts with a pipe, and a command does not.
+    .replace(/^[ \t]*\|[ \t:|-]*$/gm, "")
+    .replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm, (_, row: string) =>
+      row
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+        .join(" · "),
+    )
     .replace(/```\S*|\*\*|`/g, "")
     .replace(/(^|\s)#{1,6}(?=\s)|^\s*[-*>](?=\s)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")

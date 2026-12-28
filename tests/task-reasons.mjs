@@ -87,6 +87,12 @@ export async function taskReasons(page, origin, capture) {
   await finish(5, "failed", "", record("unknown", true));
   await says("Run the linter", "Failed · Reached the time limit");
 
+  // The line on the card has the words of a table, not its marks.
+  await button("Run again", panel("Run the linter")).click();
+  await phase(5, "running");
+  await finish(5, "done", "| Rule | Found |\n| --- | --- |\n| no-var | 3 |");
+  await card(5).getByText("Rule · Found").waitFor();
+
   // One state has one name, on the card and in the panel.
   await button("Run again", panel("Run the linter")).click();
   await phase(5, "running");
@@ -121,7 +127,10 @@ export async function taskReasons(page, origin, capture) {
   await page.evaluate(() => (window.agents.unreadable = true));
   await card(1).click();
   const failed = panel("Research the schema").getByRole("alert");
-  await failed.getByText("Could not load the result.").waitFor();
+  await failed
+    .getByText("Could not load the result. Another program uses the task data.")
+    .waitFor();
+  await capture("task-result-lost");
   await page.evaluate(() => (window.agents.unreadable = false));
   await button("Try again", failed).focus();
   await page.keyboard.press("Enter");
@@ -149,7 +158,9 @@ export async function taskReasons(page, origin, capture) {
   const schema = panel("Research the schema");
   const resume = button("Continue in terminal", schema);
   await resume.waitFor();
-  const names = await schema.locator(".panel-actions button").allTextContents();
+  const names = await schema
+    .locator(".panel-actions button:not(.icon)")
+    .allTextContents();
   assert.deepEqual(names, [
     "Run again",
     "Mark as done",

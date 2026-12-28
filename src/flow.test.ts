@@ -127,6 +127,10 @@ test("the line of a task is plain text", () => {
     "Findings See two forms in the doc",
   );
   expect(plain("- 2 - 1 * 3 in snake_case")).toBe("2 - 1 * 3 in snake_case");
+  expect(plain("| Table | Rows |\n| --- | ---: |\n| `users` | 12 |")).toBe(
+    "Table · Rows users · 12",
+  );
+  expect(plain("Running ls | wc -l")).toBe("Running ls | wc -l");
 });
 
 // The left side is what the Rust code writes.

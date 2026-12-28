@@ -46,6 +46,24 @@ test("the tightest window speaks for the agent", () => {
   expect(summary([], now)).toBe("Agent usage");
 });
 
+test("the limit of one model does not speak for the agent", () => {
+  const model = { ...weekly, model: "Fable", used: 97 };
+  const agent = {
+    agent: "claude",
+    updated: now,
+    limits: [fiveHour, weekly, model],
+  };
+  expect(tightest(agent, now)).toBe(fiveHour);
+  expect(summary([agent], now)).toBe(
+    "Claude 24% left (5-hour), Fable 3% left (weekly)",
+  );
+  // The agent gave a period that Canopy does not know.
+  const { minutes: _, ...unknown } = model;
+  expect(summary([{ ...agent, limits: [weekly, unknown] }], now)).toBe(
+    "Claude 59% left (weekly), Fable 3% left",
+  );
+});
+
 test("levels warn before a window runs out", () => {
   expect([100, 26, 25, 11, 10, 0].map(level)).toEqual([
     "ok",

@@ -98,6 +98,8 @@ function PaneSlot({ host }: { host: HTMLElement }) {
   return <div className="pane-slot" ref={slot} />;
 }
 
+const noneClosed = "No closed tab to reopen. A closed pane does not come back.";
+
 /** How long the text after a close waits to learn whether its pane closes. */
 const CHECK_WAIT = 2000;
 // A reply that comes later than this stays out: the person reads the
@@ -1238,14 +1240,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // to the terminal.
   const command = (id: CommandId): (() => void) | undefined => {
     // The tab that closed last comes back, in an empty window too.
-    if (id === "group.reopen")
-      return (
-        manager.reopen &&
-        (() =>
-          reopenable
-            ? void apply({ kind: "reopen" })
-            : setSaid("No closed tab to reopen"))
-      );
+    if (id === "group.reopen") {
+      if (!manager.reopen) return;
+      if (reopenable) return () => void apply({ kind: "reopen" });
+      // A person can press it to get a pane of a split back.
+      return active ? () => setSaid(noneClosed) : undefined;
+    }
     // A window with no terminal can still open one, or another window, and
     // show or hide the projects.
     if (!active || !group)

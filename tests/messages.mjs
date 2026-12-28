@@ -89,10 +89,6 @@ export async function messages(page, origin, capture = async () => {}) {
   await focused(1);
   await holdWaits();
 
-  // The key that brings a tab back says when there is none.
-  await press("Meta+Shift+t");
-  await says("No closed tab to reopen");
-
   // A message has the words of the action, the reason and the next step.
   await refused("create", () => press("Meta+t"), "session limit reached (32)");
   await says(
@@ -422,4 +418,16 @@ export async function messages(page, origin, capture = async () => {}) {
   await press("Meta+Shift+t");
   await page.waitForTimeout(200);
   await tabsOpen(11);
+
+  // A pane that closed in a split does not come back. The key says so.
+  await page.goto(origin + "/index.html?platform=mac#tabs");
+  await focused(1);
+  await press("Meta+d");
+  await focused(2);
+  await desk("idle", 2);
+  await press("Meta+w");
+  await focused(1);
+  await press("Meta+Shift+t");
+  await says("No closed tab to reopen. A closed pane does not come back.");
+  assert.deepEqual((await desk("state")).groups, [1]);
 }

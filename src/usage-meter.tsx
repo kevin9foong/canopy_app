@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -188,29 +189,36 @@ export function UsageMeter({
                   </span>
                   <small>{age(agent.updated, now)}</small>
                 </h2>
-                {agent.limits.map((limit) => {
+                {agent.limits.map((limit, at) => {
                   const free = left(limit, now);
-                  const name = windowName(limit.minutes);
+                  const window = windowName(limit.minutes);
+                  const name = [
+                    agentNames[agent.agent] ?? agent.agent,
+                    limit.model,
+                    limit.minutes && window.toLowerCase(),
+                  ];
                   return (
-                    <div
-                      className="usage-row"
-                      data-level={level(free)}
-                      key={limit.minutes}
-                    >
-                      <span>{name}</span>
-                      <span
-                        className="usage-track"
-                        role="meter"
-                        aria-label={`${agentNames[agent.agent] ?? agent.agent} ${name.toLowerCase()} limit left`}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={free}
-                      >
-                        <i style={{ width: free + "%" }} />
-                      </span>
-                      <strong>{free}% left</strong>
-                      <small>{resets(limit, now)}</small>
-                    </div>
+                    <Fragment key={at}>
+                      {limit.model &&
+                        limit.model !== agent.limits[at - 1]?.model && (
+                          <h3>{limit.model}</h3>
+                        )}
+                      <div className="usage-row" data-level={level(free)}>
+                        <span>{window}</span>
+                        <span
+                          className="usage-track"
+                          role="meter"
+                          aria-label={`${name.filter(Boolean).join(" ")} limit left`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={free}
+                        >
+                          <i style={{ width: free + "%" }} />
+                        </span>
+                        <strong>{free}% left</strong>
+                        <small>{resets(limit, now)}</small>
+                      </div>
+                    </Fragment>
                   );
                 })}
               </section>
@@ -268,9 +276,9 @@ function Chip({ agent, now }: { agent: AgentUsageV1; now: number }) {
         (agentNames[agent.agent] ?? agent.agent)
       )}
       <span className="usage-bars" aria-hidden="true">
-        {agent.limits.map((limit) => (
+        {agent.limits.map((limit, at) => (
           <i
-            key={limit.minutes}
+            key={at}
             data-level={level(left(limit, now))}
             style={{ "--left": left(limit, now) + "%" } as React.CSSProperties}
           />

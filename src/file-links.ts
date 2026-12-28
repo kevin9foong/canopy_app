@@ -272,11 +272,28 @@ function joined(
   return document.slice(0, document.search(/[^\\/]*$/)) + path;
 }
 
+declare global {
+  /** The name of this computer. The app sets it before the page starts. */
+  var canopyComputer: string | null | undefined;
+}
+
+// Codex names the computer in its links, in lower case. The same computer
+// can have a longer name on a network: "mac.local" is "mac".
+function thisComputer(host: string) {
+  const short = (name: string) => name.split(".", 1)[0].toLowerCase();
+  return (
+    /^(?:localhost)?$/i.test(host) ||
+    (!!globalThis.canopyComputer &&
+      short(host) === short(globalThis.canopyComputer))
+  );
+}
+
 // "/C:/a.png" is the path of a file on a Windows drive.
-const local = (uri: string) =>
-  /^file:\/\/(?:localhost)?(\/.*)$/i
-    .exec(uri)?.[1]
-    .replace(/^\/(?=[a-z]:\/)/i, "");
+function local(uri: string) {
+  const [, host, path] = /^file:\/\/([^/]*)(\/.*)$/i.exec(uri) ?? [];
+  if (path === undefined || !thisComputer(host)) return;
+  return path.replace(/^\/(?=[a-z]:\/)/i, "");
+}
 
 /** The file of this computer that a link in terminal text names, if Preview
  * shows that kind of file. */

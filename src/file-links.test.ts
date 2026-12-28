@@ -268,6 +268,19 @@ test("a link to a file of this computer opens when Preview shows its kind", () =
     expect(linkedFile(uri), uri).toBeUndefined();
 });
 
+test("a link that names this computer opens, and one to another does not", () => {
+  globalThis.canopyComputer = "Work-Mac-2023-.local";
+  try {
+    for (const host of ["work-mac-2023-", "work-mac-2023-.lan"])
+      expect(linkedFile(`file://${host}/tmp/a.svg`)).toBe("/tmp/a.svg");
+    expect(linkedFile("file://build-server/tmp/a.svg")).toBeUndefined();
+    globalThis.canopyComputer = null;
+    expect(linkedFile("file://null/tmp/a.svg")).toBeUndefined();
+  } finally {
+    globalThis.canopyComputer = undefined;
+  }
+});
+
 test("the marker of a pasted image is found, also where a line breaks", () => {
   const row = (text: string) =>
     [...text.padEnd(20)].map((chars) => ({ chars, width: 1 }));

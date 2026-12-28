@@ -323,6 +323,8 @@ async function scenario(browser, files) {
   await macKeys(page, origin);
   const { tabs } = await import("./tabs.mjs");
   await tabs(page, origin);
+  const { newest } = await import("./newest.mjs");
+  await newest(page, origin, capture);
   const { rename } = await import("./rename.mjs");
   await rename(page, origin);
   const { projectsDialog } = await import("./projects-dialog.mjs");

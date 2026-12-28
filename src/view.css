@@ -129,6 +129,43 @@ main.ended::after {
   color: var(--muted);
   text-align: center;
 }
+/* The way back to the newest output, while the view is above it. */
+.to-newest {
+  position: absolute;
+  z-index: 4;
+  right: 20px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 5px;
+  color: var(--muted);
+  font: inherit;
+  background: var(--box);
+  border: 1px solid var(--box-line);
+  border-radius: 13px;
+  box-shadow: 0 6px 18px #0006;
+}
+:root[data-palette="light"] .to-newest {
+  box-shadow: 0 6px 18px #0003;
+}
+.to-newest:hover {
+  border-color: var(--control);
+}
+.to-newest[data-new] {
+  padding-left: 12px;
+  color: var(--accent);
+}
+.to-newest svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
 footer {
   display: flex;
   align-items: center;

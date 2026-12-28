@@ -36,6 +36,7 @@ To choose startup defaults, use `& $app --shell cmd.exe --cwd "$HOME"` when Cano
 | Split right or down | Ctrl+Shift+D or Ctrl+Shift+E |
 | Focus, resize or zoom | Alt+Arrow, drag a divider or press Alt+Shift+Arrow, or press Ctrl+Shift+Z. Alt+Shift+= makes the panes equal |
 | Move a pane | Ctrl+Shift+P, then choose a destination or **Move to new window** |
+| Go back to the newest output | When you scrolled up, press the arrow in the corner of the pane, or Ctrl+Shift+End, or ⌘End on macOS. The arrow says **New output** when more came since |
 | Copy selection or paste | Ctrl+Shift+C or Ctrl+Shift+V |
 | Type the path of a file | Drag the file from another app onto a pane. The path is quoted for the shell, and that pane takes the keyboard |
 | Change font size for one pane, or reset it | Ctrl+=, Ctrl+- or Ctrl+0 |

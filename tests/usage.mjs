@@ -173,7 +173,7 @@ export async function usage(page, origin, capture) {
       "GPT-Next-Codex-Large 80% left (weekly), Claude 8% left (5-hour), " +
       "Fable 3% left (weekly), Fable 50% left",
   );
-  assert.equal(await meter.innerText(), "91%\n8%");
+  assert.equal(await meter.innerText(), "91% left\n8% left");
   assert.equal(await meter.locator(".usage-bars i").count(), 7);
   await meter.click();
   assert.deepEqual(await panel.locator("h3, .usage-row").allInnerTexts(), [

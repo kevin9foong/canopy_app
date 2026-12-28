@@ -239,6 +239,7 @@ name = "canopy"
 version = "2.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "canopy-orchestration",
  "canopy-scheduler",
  "libc",

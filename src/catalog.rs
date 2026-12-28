@@ -24,6 +24,13 @@ pub struct SessionInfoV1 {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bell: Option<BellV1>,
+    /// The agent that runs in it, and its words about what it does.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]

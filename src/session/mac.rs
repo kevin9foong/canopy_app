@@ -34,6 +34,11 @@ impl Job {
         (len > 0).then(|| std::ffi::OsStr::from_bytes(&path[..len as usize]).into())
     }
 
+    /// The shell that the process becomes when its first program ends.
+    pub(super) fn expect(&self, shell: &std::path::Path) {
+        let _ = self.1.set(shell.canonicalize().ok());
+    }
+
     /// Call when output arrives. The first output comes from the shell
     /// itself: a launcher such as `/bin/sh` prints nothing before it gives
     /// its process to the real shell.

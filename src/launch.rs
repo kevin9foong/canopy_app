@@ -195,6 +195,21 @@ fn directory(request: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf>
     Ok(dir)
 }
 
+/// A program that a terminal runs before its shell.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug)]
+pub struct Program {
+    pub args: Vec<OsString>,
+    pub path: OsString,
+}
+
+// The marks say when the program starts and how it ends, as zsh does for a
+// command that a person types.
+#[cfg(target_os = "macos")]
+const THEN_SHELL: &str = r#"login=$1; shift
+printf '\033]133;C\007'; "$@"; printf '\033]133;D;%d\007' $?
+exec "$0" $login"#;
+
 pub struct Launch {
     pub shell: PathBuf,
     pub cwd: PathBuf,
@@ -214,6 +229,23 @@ impl Launch {
             )?,
             cwd: directory(options.cwd, env::home_dir())?,
         })
+    }
+
+    /// The program gets each argument as it is, whatever shell the person has.
+    #[cfg(target_os = "macos")]
+    pub fn command_with(&self, program: &Program) -> CommandBuilder {
+        let mut cmd = self.command();
+        let argv = cmd.get_argv_mut();
+        let login = argv.contains(&"-l".into());
+        *argv = ["/bin/sh", "-c", THEN_SHELL].map(OsString::from).to_vec();
+        argv.push(self.shell.clone().into());
+        argv.push(if login { "-l" } else { "" }.into());
+        argv.extend(program.args.iter().cloned());
+        cmd.env("PATH", &program.path);
+        // A Canopy that an agent started must not pass on that agent's session.
+        cmd.env_remove("CLAUDECODE");
+        cmd.env_remove("CLAUDE_CODE_ENTRYPOINT");
+        cmd
     }
 
     pub fn command(&self) -> CommandBuilder {

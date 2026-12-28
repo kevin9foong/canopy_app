@@ -17,6 +17,8 @@ pub(super) struct Control {
     pub(super) cwd: Option<String>,
     // The program rang the bell. A BEL that ends an OSC string is no bell.
     pub(super) rang: bool,
+    // The program asked whether this terminal reads its reports.
+    pub(super) asked: bool,
     pub(super) status: Status,
 }
 
@@ -25,7 +27,7 @@ const OSC_LIMIT: usize = 4096;
 
 // Titles come from the program in the terminal. Keep them short and free of
 // control characters before they reach the window chrome.
-fn label(bytes: &[u8]) -> Option<String> {
+pub(super) fn label(bytes: &[u8]) -> Option<String> {
     let text: String = String::from_utf8_lossy(bytes)
         .chars()
         .filter(|c| !c.is_control())
@@ -266,6 +268,7 @@ impl Control {
             match (parts.next(), parts.next().unwrap_or_default()) {
                 (Some(b"0" | b"2"), text) => self.title = label(text),
                 (Some(b"133"), text) => self.status.mark(text),
+                (Some(b"7501"), b"?") => self.asked = true,
                 (Some(b"7501"), text) => self.status.report(text),
                 (Some(b"7"), uri) => self.cwd = osc7_path(uri, local_name()),
                 // Windows shells report their folder as OSC 9;9;"path".

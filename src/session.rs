@@ -23,6 +23,9 @@ mod mac;
 #[cfg(test)]
 mod resize_tests;
 mod status;
+#[cfg(target_os = "macos")]
+pub use status::End;
+pub use status::{Now, Work};
 #[cfg(test)]
 mod wrap_tests;
 
@@ -552,6 +555,11 @@ impl Grid {
             BellV1::Rang
         }
     }
+    /// Takes the question of a program that asks for its reports. A view
+    /// answers it, so this is only for a session that no view has shown.
+    fn asked(&mut self) -> bool {
+        std::mem::take(&mut self.control.asked) && !self.seen
+    }
     fn title(&self) -> (Option<String>, Option<String>) {
         (self.control.title.clone(), self.control.cwd.clone())
     }
@@ -776,6 +784,10 @@ fn resize_grid(
     result
 }
 
+/// As src/program-status.ts answers it.
+const STATUS_REPLY: &[u8] =
+    b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
+
 /// The rows and columns of a shell that has no pane beside it to start from.
 pub const START: (u16, u16) = (30, 100);
 
@@ -786,9 +798,12 @@ pub struct Session {
     #[cfg(target_os = "macos")]
     job: Arc<mac::Job>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     grid: Arc<Mutex<Grid>>,
     started: std::path::PathBuf,
+    /// Canopy opened it for the agent of a task.
+    #[cfg(target_os = "macos")]
+    of_task: bool,
 }
 
 impl Session {
@@ -802,7 +817,27 @@ impl Session {
 
     /// Starts a shell that takes `(rows, columns)` as its first size. A view
     /// reports the real size of the pane after the shell starts.
-    pub fn start_sized(launch: &crate::launch::Launch, (rows, cols): (u16, u16)) -> Result<Self> {
+    pub fn start_sized(launch: &crate::launch::Launch, size: (u16, u16)) -> Result<Self> {
+        Self::spawn(launch, size, launch.command())
+    }
+
+    /// Starts a program that gives its place to the shell when it ends.
+    #[cfg(target_os = "macos")]
+    pub fn start_program(
+        launch: &crate::launch::Launch,
+        program: &crate::launch::Program,
+    ) -> Result<Self> {
+        let mut session = Self::spawn(launch, START, launch.command_with(program))?;
+        session.of_task = true;
+        session.job.expect(&launch.shell);
+        Ok(session)
+    }
+
+    fn spawn(
+        launch: &crate::launch::Launch,
+        (rows, cols): (u16, u16),
+        command: portable_pty::CommandBuilder,
+    ) -> Result<Self> {
         let size = PtySize {
             rows,
             cols,
@@ -813,7 +848,7 @@ impl Session {
         let writer = pair.master.take_writer()?;
         let child = pair
             .slave
-            .spawn_command(launch.command())
+            .spawn_command(command)
             .with_context(|| {
                 format!(
                     "Could not start {} in {}",
@@ -851,6 +886,8 @@ impl Session {
             writer.write_all(b"\x1b[1;1R")?;
             writer
         };
+        let writer = Arc::new(Mutex::new(writer));
+        let answers = Arc::downgrade(&writer);
         let grid = Arc::new(Mutex::new(Grid::new(size.rows, size.cols)));
         let output_watch = Arc::new(OutputWatch::default());
         let pushed = output_watch.clone();
@@ -867,7 +904,11 @@ impl Session {
                 shell.shown();
                 let mut g = output.lock().unwrap();
                 g.receive(&buf[..n]);
+                let asked = g.asked();
                 publish_output(g, &pushed);
+                if let Some(writer) = answers.upgrade().filter(|_| asked) {
+                    let _ = writer.lock().unwrap().write_all(STATUS_REPLY);
+                }
             }
         });
         let monitor = grid.clone();
@@ -895,8 +936,10 @@ impl Session {
             #[cfg(target_os = "macos")]
             job,
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            writer,
             grid,
+            #[cfg(target_os = "macos")]
+            of_task: false,
         })
     }
 
@@ -915,6 +958,17 @@ impl Session {
 
     pub fn ended(&self) -> bool {
         self.grid.lock().unwrap().ended
+    }
+
+    /// What the programs in it do now, and how their last work ended.
+    pub fn work(&self) -> Work {
+        self.grid.lock().unwrap().control.status.work()
+    }
+
+    /// The text on the screen.
+    #[cfg(target_os = "macos")]
+    pub fn screen(&self) -> String {
+        self.grid.lock().unwrap().parser.screen().contents()
     }
 
     /// The rows and columns of the screen.
@@ -1236,15 +1290,18 @@ fn a_shell_is_busy_only_while_it_runs_a_program() -> Result<()> {
     wait("the shell at its prompt stayed busy", &|| !session.busy());
     send("sleep 30\n")?;
     wait("a program in front did not count", &|| session.busy());
-    send("\x03")?;
+    // The first key can come before the program is in front.
     wait("the shell stayed busy after the program ended", &|| {
+        send("\x03").unwrap();
         !session.busy()
     });
     send("sleep 30 &\n")?;
     wait("a program behind the prompt did not count", &|| {
         session.busy()
     });
-    send("kill %1; wait\n")?;
+    // The shell ignores a softer signal, and so does its copy that becomes
+    // the program.
+    send("kill -9 %1; wait\n")?;
     wait("the shell stayed busy after the job ended", &|| {
         !session.busy()
     });

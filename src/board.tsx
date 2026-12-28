@@ -15,6 +15,7 @@ import {
   cardNames,
   doneAfter,
   flows,
+  inProgress,
   isLive,
   isTerminal,
   before,
@@ -756,7 +757,7 @@ export function Board({
     .map((flow) => idsOf(flow).filter((id) => startable(all.get(id)!)))
     .filter((ids) => ids.length > 0);
   const needs = list.some((s) => s.phase === "needs");
-  const running = own.filter((s) => s.phase === "running").length;
+  const running = own.filter(inProgress).length;
   // One reason can end many tasks. What was not allowed needs another setting
   // first, and a person has to check a task that Canopy lost.
   const failed = own.filter((s) => s.activity?.status === "failed");
@@ -854,12 +855,12 @@ export function Board({
     line.filter(
       (other) => movable.includes(other) && stageOf(other) === stageOf(flow),
     );
-  const busy = own.filter((s) => s.phase === "running" || s.phase === "next");
+  const busy = own.filter((s) => inProgress(s) || s.phase === "next");
   const upNext = busy.length - running;
   // Each of them was asked to stop, and an agent can take a while to end.
   const ending =
     busy.length > 0 &&
-    busy.every((s) => s.phase === "running" && asked.has(s.activity!.attempt!));
+    busy.every((s) => inProgress(s) && asked.has(s.activity!.attempt!));
   const missed = [...all.values()].filter(
     (s) => s.activity?.status === "missed",
   );
@@ -1217,9 +1218,7 @@ export function Board({
     for (const id of ids) restarts.current.delete(id);
     const now = ids.flatMap((id) => {
       const step = all.get(id);
-      const runs =
-        step?.phase === "running" || step?.activity?.status === "waiting";
-      return runs ? (step.activity!.attempt ?? []) : [];
+      return step && inProgress(step) ? (step.activity!.attempt ?? []) : [];
     });
     setAsked((old) => new Set([...old, ...now]));
     return act(async () => {
@@ -1299,8 +1298,7 @@ export function Board({
 
   // The saved task that is in the form. One that waits for an answer runs.
   const edited = edit?.card && all.get(edit.card.id);
-  const live =
-    edited?.phase === "running" || edited?.activity?.status === "waiting";
+  const live = !!edited && inProgress(edited);
 
   /** Another chain waits for the turn of this one. It would start as soon as
    * this run stops, and the task would then wait for that whole chain. */
@@ -1601,7 +1599,7 @@ export function Board({
               }
             />
           )}
-        {(phase === "running" || item?.status === "waiting") &&
+        {inProgress(step) &&
           (stopping.has(attemptId!) ? (
             <ActionButton waits act={() => {}}>
               Stopping…
@@ -2494,7 +2492,7 @@ export function Board({
                         Edit
                       </button>
                     )}
-                    {step.phase !== "running" && (
+                    {!inProgress(step) && (
                       <RemoveButton
                         undo={canUndo([step.card.id])}
                         note={removal(step.card.id, all)}

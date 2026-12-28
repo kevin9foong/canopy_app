@@ -440,7 +440,7 @@ export async function panes(page, origin) {
         return style;
       };
       await press("Meta+w");
-      const close = await look("Close “Terminal 3”?", "End session");
+      const close = await look("Close “Terminal 3”?", "Close tab");
       await tab(0).dblclick();
       assert.deepEqual(await look("Rename tab", "Rename"), close);
       assert.equal(close.fontWeight, "600");
@@ -1191,7 +1191,7 @@ export async function panes(page, origin) {
       await press("Meta+w");
       const question = page.getByRole("dialog");
       const close = await ring(
-        question.getByRole("button", { name: "End session" }),
+        question.getByRole("button", { name: "Close tab" }),
       );
       await press("Escape");
       await focused(3);
@@ -1221,7 +1221,7 @@ export async function panes(page, origin) {
       ];
       await press("Meta+w");
       controls.push(
-        await radius(dialog.getByRole("button", { name: "End session" })),
+        await radius(dialog.getByRole("button", { name: "Close tab" })),
       );
       await press("Escape");
       await focused(3);

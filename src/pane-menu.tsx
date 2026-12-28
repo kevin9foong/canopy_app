@@ -345,6 +345,7 @@ export function ClosePane({
   ids,
   tab,
   pane,
+  tabs,
   close,
 }: {
   ids: number[];
@@ -352,6 +353,8 @@ export function ClosePane({
   tab?: string;
   // What runs in the pane, when it reports that and its tab stays.
   pane?: string;
+  // How many whole tabs close. None means a pane of a tab that stays.
+  tabs: number;
   close: (confirmed: boolean) => void;
 }) {
   const several = ids.length > 1;
@@ -385,13 +388,13 @@ export function ClosePane({
       </h2>
       <p id="close-note">
         {several
-          ? `This ends ${ids.length} sessions and stops their running processes.`
-          : "This ends the session and stops its running processes."}
+          ? `This ends ${ids.length} terminals and what runs in them. Their output is lost.`
+          : "This ends the terminal and what runs in it. Its output is lost."}
       </p>
       <div>
         <button onClick={() => dialog.current?.close()}>Cancel</button>
         <button ref={confirm} onClick={() => close(true)}>
-          {several ? "End sessions" : "End session"}
+          {tabs > 1 ? "Close tabs" : tabs ? "Close tab" : "Close pane"}
         </button>
       </div>
     </dialog>

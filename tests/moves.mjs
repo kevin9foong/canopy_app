@@ -339,8 +339,7 @@ async function exercise(root) {
     assert(alive(running));
     await action("Close pane");
     const confirm = page.getByRole("button", {
-      name: "End session",
-      exact: true,
+      name: /^Close (pane|tab)$/,
     });
     await confirm.waitFor();
     assert(shells.every((s) => alive(s.pid)));

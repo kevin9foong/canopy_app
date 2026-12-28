@@ -317,17 +317,15 @@ export async function tabs(page, origin) {
   assert.ok(lines.some((tab) => tab.rest));
   for (const tab of lines) assert.equal(tab.line, tab.rest);
   await page.getByRole("button", { name: "Close vim notes.md" }).click();
-  await confirm
-    .getByRole("button", { name: "End session", exact: true })
-    .click();
+  await confirm.getByRole("button", { name: "Close tab", exact: true }).click();
   await tab("vim notes.md").waitFor({ state: "detached" });
   assert.deepEqual(await names(), ["Terminal 4", "Terminal 1"]);
 
-  // A tab with two panes names how many sessions end. A tab whose shell
+  // A tab with two panes names how many terminals end. A tab whose shell
   // exits closes by itself: tests/exit.mjs has the rest.
   await page.getByRole("button", { name: "Close Terminal 1" }).click();
   const both = page.getByRole("dialog", { name: "Close “Terminal 1”?" });
-  assert.match(await both.innerText(), /ends 2 sessions/);
+  assert.match(await both.innerText(), /ends 2 terminals/);
   await press("Enter");
   await page.waitForFunction(
     () => window.canopyDesk.state().groups.length === 1,
@@ -425,6 +423,8 @@ export async function tabs(page, origin) {
   await press("Meta+w");
   await page
     .getByRole("dialog", { name: "Close the pane “claude: fix the export”?" })
+    .getByRole("button", { name: "Close pane" })
+    .and(page.locator(":focus"))
     .waitFor();
   await press("Enter");
   await one.waitFor({ state: "detached" });
@@ -617,7 +617,11 @@ export async function tabs(page, origin) {
   assert((await names()).length > 2);
   await open(middle);
   await item("Close other tabs").click();
-  await all.getByRole("button", { name: "End sessions" }).click();
+  // The question says what is lost, and its button what closes.
+  await all
+    .getByText(/^This ends \d+ terminals .* Their output is lost\.$/)
+    .waitFor();
+  await all.getByRole("button", { name: "Close tabs" }).click();
   await focused(middle);
   assert.equal(await strip.count(), 0);
   assert.deepEqual(

@@ -2110,6 +2110,10 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           ids={closing.ids}
           tab={closing.tab}
           pane={closing.pane}
+          tabs={
+            groups.filter((g) => g.ids.every((id) => closing.ids.includes(id)))
+              .length
+          }
           close={(confirmed) => {
             setClosing(undefined);
             if (confirmed) void closeAll(closing.ids);

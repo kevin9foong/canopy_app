@@ -1,4 +1,4 @@
-// The picture at the top of the README, one frame at a time. shoot.mjs gives
+// The picture at the top of the README, one frame at a time. shoot.ts gives
 // it screenshots of the real app, then asks for each frame by its time.
 const W = 1600;
 const H = 1040;
@@ -394,7 +394,7 @@ export async function createHero({ shots, rects, run, rate, ends, size }) {
     views.run.style.visibility = t >= RUN ? "visible" : "hidden";
     if (t >= RUN) {
       const at = Math.min(run.length - 1, Math.floor((t - RUN) * rate + 0.01));
-      // The page has to draw the picture before shoot.mjs takes the frame.
+      // The page has to draw the picture before shoot.ts takes the frame.
       const picture = new Image();
       picture.src = run[at];
       await picture.decode();

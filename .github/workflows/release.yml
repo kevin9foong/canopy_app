@@ -6,6 +6,10 @@ on:
         description: Leave empty to choose the version from the commits. Or enter major, minor, patch or a version such as 1.2.0.
         required: false
         type: string
+      local_mac:
+        description: Build only Windows and leave the draft for npm run release:local.
+        type: boolean
+        default: false
 permissions:
   contents: read
 # One release at a time, so that two runs cannot both push to main.
@@ -21,14 +25,15 @@ jobs:
     outputs:
       id: ${{ steps.release.outputs.id }}
       tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
     steps:
       # This checkout keeps its credentials, because a later step pushes. It
       # fetches every commit and tag, because commit-and-tag-version reads the
       # commits since the last release.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       # No install scripts run here, because this job can push to main.
@@ -89,34 +94,33 @@ jobs:
             echo "::error::Release $TAG is already published"
             exit 1
           fi
+          echo "commit=$(git rev-parse "refs/tags/$TAG^{commit}")" >> "$GITHUB_OUTPUT"
           echo "id=$(view .databaseId)" >> "$GITHUB_OUTPUT"
 
   build:
+    # The local tool reads this run's tag, commit and draft ID from the jobs API.
+    name: Build ${{ matrix.os }} ${{ needs.draft.outputs.tag }} ${{ needs.draft.outputs.commit }} ${{ needs.draft.outputs.id }}
     needs: draft
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            args: --target universal-apple-darwin
-          - os: windows-2022
-            args: ""
+        os: ${{ fromJSON(inputs.local_mac && '["windows-2022"]' || '["windows-2022","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ needs.draft.outputs.tag }}
+          ref: ${{ needs.draft.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
-      - name: Add the targets of the universal build
+      - name: Add the Apple silicon target
         if: runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        run: rustup target add aarch64-apple-darwin
       # An empty certificate variable breaks the build, so export only the
       # secrets that are set. Without a certificate, sign ad hoc.
       - name: Choose the macOS signature
@@ -150,11 +154,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.draft.outputs.id }}
-          args: --config tauri.release.conf.json ${{ matrix.args }} ${{ env.SIGNED_CONFIG }} -- --locked
+          args: --config tauri.release.conf.json ${{ runner.os == 'macOS' && '--target aarch64-apple-darwin' || '' }} ${{ env.SIGNED_CONFIG }} -- --locked
 
   # Both builds passed, so the draft has every file. Installed copies see the
   # release from here on.
   publish:
+    if: ${{ !inputs.local_mac }}
     needs: [draft, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -174,6 +179,10 @@ jobs:
               exit 1
             fi
           done
+          # A retry must never offer the Apple silicon archive to Intel Macs.
+          gh release download "$TAG" --pattern latest.json --output - |
+            jq -e '.platforms | has("darwin-aarch64") and
+              (keys | all(.[]; (startswith("darwin-") | not) or startswith("darwin-aarch64")))' >/dev/null
           # A version such as 1.2.0-rc.1 is for testers. Installed copies only
           # read the latest release, which a pre-release never is.
           case $TAG in

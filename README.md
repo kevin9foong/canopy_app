@@ -62,7 +62,7 @@ Choose from 11 colour themes, one for light mode and one for dark.
 
 | | Get this from the [latest release](https://github.com/kevin9foong/canopy_app/releases/latest) | The first time you open it |
 | --- | --- | --- |
-| **macOS**, Apple silicon or Intel | `Canopy_…_universal.dmg` | Open **System Settings > Privacy & Security**, then choose **Open Anyway** |
+| **macOS**, Apple silicon | `Canopy_…_aarch64.dmg` | Open **System Settings > Privacy & Security**, then choose **Open Anyway** |
 | **Windows**, x64 | `Canopy_…_x64-setup.exe` | Choose **More info**, then **Run anyway** |
 
 Your computer shows a warning because the builds don't have a paid signing certificate yet. Canopy updates itself after that.
@@ -130,8 +130,8 @@ You need Node.js 24 and stable Rust. On macOS, also install the Xcode command li
 git clone https://github.com/kevin9foong/canopy_app.git
 cd canopy_app
 rustup component add rustfmt clippy
-node dev.mjs bootstrap
-node dev.mjs run-isolated
+node dev.ts bootstrap
+node dev.ts run-isolated
 ```
 
 `run-isolated` opens Canopy with a temporary profile and deletes it when you quit. See the [development guide](DEVELOPMENT.md) for tests and releases.

@@ -837,6 +837,10 @@ fn follow(shared: &Arc<Shared>, path: &Path) {
                 None => None,
             };
             let mut all = terminals.bound();
+            // The person may have reopened the task since we checked the old tab.
+            if all.get(&task) != Some(&bound) {
+                continue;
+            }
             if start.is_some() {
                 all.entry(task).and_modify(|bound| bound.follow = true);
             } else {

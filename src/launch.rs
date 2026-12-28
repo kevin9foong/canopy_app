@@ -424,7 +424,7 @@ mod tests {
         let profile = || Some(OsString::from("/profile"));
         let home = env::var_os("HOME");
 
-        // `node dev.mjs run-isolated`: the person's login shell and home.
+        // `node dev.ts run-isolated`: the person's login shell and home.
         for shell in ["/bin/zsh", "/bin/bash"] {
             let own = launch(shell).command_for(profile(), false);
             assert_eq!(own.get_argv(), &[shell, "-l"]);

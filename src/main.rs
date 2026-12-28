@@ -988,8 +988,8 @@ fn report_error(message: &str) {
 }
 
 fn run() -> anyhow::Result<()> {
-    // The app of `node dev.mjs dev` runs beside the installed one, so it keeps
-    // its own state. tools/dev.mjs has the same name.
+    // The app of `node dev.ts dev` runs beside the installed one, so it keeps
+    // its own state. tools/dev.ts has the same name.
     let folder = usage::PROFILES[usize::from(tauri::is_dev())];
     #[cfg(windows)]
     let profile = PathBuf::from(

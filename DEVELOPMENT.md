@@ -4,22 +4,26 @@ Run these commands at the repository root on an interactive Windows desktop for 
 
 | Command                                | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `node dev.mjs doctor`                  | Check Node, npm, Rust, formatting and lint tools, linker, PowerShell 7, WebView2 and direct packages. Failures stop bootstrap. Warnings identify missing dependencies or a missing debug build.                                                                                                                                                                                                                                                  |
-| `node dev.mjs bootstrap`               | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies.                                                                                                                                                                                                                                    |
-| `node dev.mjs dev`                     | Run Canopy from this checkout for daily use. A change to the page shows at once and keeps the terminals running. See [Use Canopy while you change it](#use-canopy-while-you-change-it).                                                                                                                                                                                                                                                          |
-| `node dev.mjs run-isolated`            | Launch the debug build with disposable state and no browser debugging port. On Windows each terminal is a cmd session with a disposable home. On macOS each terminal is your own login shell in your home folder, and only Canopy's own state (tabs, panes, settings, the board) is disposable. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
-| `node dev.mjs scenario concurrent`     | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`.                                                                                                                                                                                                                                               |
-| `node dev.mjs check`                   | Run `node verify.mjs` with an isolated evidence directory. This requires bootstrapped dependencies.                                                                                                                                                                                                                                                                                                                                              |
-| `node dev.mjs benchmark`               | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display.                                                                                                                                                                                                                                                                                                                       |
-| `node dev.mjs collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded.                                                                                                                                                                                                                                                                                       |
+| `node dev.ts doctor`                  | Check Node, npm, Rust, formatting and lint tools, linker, PowerShell 7, WebView2 and direct packages. Failures stop bootstrap. Warnings identify missing dependencies or a missing debug build.                                                                                                                                                                                                                                                  |
+| `node dev.ts bootstrap`               | Install locked npm packages if missing, build the frontend and compile the debug executable. Dependency setup may need registry access. Use `--install` to explicitly reinstall locked frontend dependencies.                                                                                                                                                                                                                                    |
+| `node dev.ts dev`                     | Run Canopy from this checkout for daily use. A change to the page shows at once and keeps the terminals running. See [Use Canopy while you change it](#use-canopy-while-you-change-it).                                                                                                                                                                                                                                                          |
+| `node dev.ts run-isolated`            | Launch the debug build with disposable state and no browser debugging port. On Windows each terminal is a cmd session with a disposable home. On macOS each terminal is your own login shell in your home folder, and only Canopy's own state (tabs, panes, settings, the board) is disposable. Closing detaches the view. Press Enter in the launcher to reopen it. Quit exits the runtime and removes its temporary profile and working files. |
+| `node dev.ts scenario concurrent`     | Exercise two independent windows, real keyboard input, close and reopen, fixture output, Quit and cleanup. Other scenario names are `alternate`, `interactions`, `latency`, `missing` and `codex`.                                                                                                                                                                                                                                               |
+| `node dev.ts check`                   | Run `node verify.ts` with an isolated evidence directory. This requires bootstrapped dependencies.                                                                                                                                                                                                                                                                                                                                              |
+| `node dev.ts benchmark`               | Measure debug shell startup and 40 keydown-to-DOM samples. This measures the DOM echo, which can precede physical display.                                                                                                                                                                                                                                                                                                                       |
+| `node dev.ts collect-evidence RUN-ID` | Print SHA-256 hashes for the completed check, benchmark or scenario directory identified by the last component of its printed path. No files are uploaded.                                                                                                                                                                                                                                                                                       |
 
 Use Node 24, npm, stable Rust with rustfmt and Clippy, a matching Windows linker, PowerShell 7 and WebView2. A local toolchain under .tools is selected when available. A linked Git worktree without one uses the toolchain in the main checkout. Its default build location is .tools/verify-target in the current worktree. A system Cargo installation uses its normal target directory. Keep any CARGO_TARGET_DIR override private to this worktree.
+
+Write new Node scripts in TypeScript. Node 24 runs them directly. Use explicit `.ts` extensions for local imports and `import type` for types. Run `npm run typecheck:node` to check the scripts, including the desktop and acceptance tests. The frontend uses its own TypeScript project.
+
+The `dev.mjs` and `verify.mjs` entry points still forward to the TypeScript commands. Keep JavaScript for files that a browser or WebView reads as source, standalone CommonJS fixtures and the CommonJS release updater.
 
 The default checks exercise local fixtures. To include installed Codex checks set `$env:CANOPY_CODEX_EXE = (Get-Command codex.exe -ErrorAction Stop).Source` in the same PowerShell session. Those probes use disposable configuration and local model responses. They never exercise a paid provider. The local model fixture cannot verify authenticated calls.
 
 ## Use Canopy while you change it
 
-`node dev.mjs dev` runs the app from this checkout. It reads the files on disk, so an edit, a `git pull` and a change of branch all count as changes. It never runs Git itself.
+`node dev.ts dev` runs the app from this checkout. It reads the files on disk, so an edit, a `git pull` and a change of branch all count as changes. It never runs Git itself.
 
 - **A change to the page** (TypeScript or CSS) shows at once. The terminals belong to the Rust process, so Claude Code, Codex and every other program in them keep running. An open dialog closes when the page reloads.
 - **A change to Rust, `tauri.conf.json` or an icon** needs a restart. The launcher tells you, and waits. Type `r` and press Enter to rebuild and restart. If the build fails, the running app stays open. The restart ends the running terminals. Their panes come back in the same folders with new shells, where `claude --continue` or `codex resume` continues a conversation.
@@ -31,27 +35,27 @@ Press Enter to reopen a closed window. Press Ctrl+C, or quit the app, to stop.
 
 The app is named Canopy Dev and keeps its tabs, projects and board in its own `Canopy Dev` folder, beside the `Canopy` folder of the installed app. Both apps can run together. On macOS each terminal is your own login shell in your home folder. Only one checkout can run `dev` at a time, because the page always comes from port 1420.
 
-The page has no content security policy here. Check a change that loads something new with `node dev.mjs run-isolated`, which uses the built page.
+The page has no content security policy here. Check a change that loads something new with `node dev.ts run-isolated`, which uses the built page.
 
 ## Isolation and recovery
 
 Each scenario gets a unique directory under .tools/runs. The concurrent profiles use separate temporary homes, command directories, owner files, reopen signals and WebView2 user-data directories. The browser runtime still needs the real Windows USERPROFILE during launch. The isolated shell receives a disposable home. The default-shell regression deliberately checks the Windows home path. The sandbox is a test fixture convention and does not restrict filesystem access by programs you run.
 
-The root command `node verify.mjs` retains the original evidence destination for release runs. It replaces root screenshots. Keep local screenshots and their ledger together. For day-to-day checks use `node dev.mjs check` to preserve those artifacts. A failed check has no passing result file. Investigate the failed step and rerun it in a fresh profile. Do not end other development sessions to release a locked build.
+The root command `node verify.ts` retains the original evidence destination for release runs. It replaces root screenshots. Keep local screenshots and their ledger together. For day-to-day checks use `node dev.ts check` to preserve those artifacts. A failed check has no passing result file. Investigate the failed step and rerun it in a fresh profile. Do not end other development sessions to release a locked build.
 
 ## Deterministic browser and release checks
 
-The browser check requires a local Chrome or Edge installation. Run `node dev.mjs scenario browser` after bootstrap to build the test entry in a temporary directory and drive the real React and xterm view. Playwright serves the exact build files in memory. The fixture controls synthetic output deadlines and the pump polling clock. Native rendering and clipboard timers still use real time.
+The browser check requires a local Chrome or Edge installation. Run `node dev.ts scenario browser` after bootstrap to build the test entry in a temporary directory and drive the real React and xterm view. Playwright serves the exact build files in memory. The fixture controls synthetic output deadlines and the pump polling clock. Native rendering and clipboard timers still use real time.
 
-Run `node tests/ipc-check.mjs` to compare the current API with the frozen V1 types. For intentional changes generate the TypeScript definitions with `UPDATE_BINDINGS=1` set only for `cargo test bindings_match` and review compatibility separately. Use a new protocol version for breaking changes. Never enable regeneration in verification.
+Run `node tests/ipc-check.ts` to compare the current API with the frozen V1 types. For intentional changes generate the TypeScript definitions with `UPDATE_BINDINGS=1` set only for `cargo test bindings_match` and review compatibility separately. Use a new protocol version for breaking changes. Never enable regeneration in verification.
 
-The [Windows workflow](.github/workflows/verify.yml) invokes the same contract check and `node dev.mjs check`. The full check builds debug and release executables. The release test supplies a disposable LOCALAPPDATA and working directory, checks production profile selection and exercises the IPC boundary. Its shell can access the Windows account home. The debugger is supplied to the disposable WebView by the test process. It is not enabled by Canopy on ordinary launches.
+The [Windows workflow](.github/workflows/verify.yml) invokes the same contract check and `node dev.ts check`. The full check builds debug and release executables. The release test supplies a disposable LOCALAPPDATA and working directory, checks production profile selection and exercises the IPC boundary. Its shell can access the Windows account home. The debugger is supplied to the disposable WebView by the test process. It is not enabled by Canopy on ordinary launches.
 
 ## Native platform checks
 
-Use `node dev.mjs check windows` on Windows and `node dev.mjs check macos` on macOS. Omitting the platform selects the current host. A mismatched platform fails. Both commands run the shared offline checks in a fresh output directory before the native desktop scenarios.
+Use `node dev.ts check windows` on Windows and `node dev.ts check macos` on macOS. Omitting the platform selects the current host. A mismatched platform fails. Both commands run the shared offline checks in a fresh output directory before the native desktop scenarios.
 
-On a Mac use Node 24, npm, stable Rust with rustfmt and Clippy, Xcode command line tools with xcrun and Swift, Chrome or Edge, and an unlocked, interactive desktop with US input. Use an isolated test account with Accessibility and Screen Recording authorized for the test runner. The harness posts keys to the verified Canopy process and captures only its window. Avoid changing focus during the run. Run `node dev.mjs doctor`, `node dev.mjs bootstrap`, then `node dev.mjs check macos`. For just the native check after building, use `node dev.mjs scenario reattach`. The macOS workflow only compiles the driver and checks the build and unit tests.
+On a Mac use Node 24, npm, stable Rust with rustfmt and Clippy, Xcode command line tools with xcrun and Swift, Chrome or Edge, and an unlocked, interactive desktop with US input. Use an isolated test account with Accessibility and Screen Recording authorized for the test runner. The harness posts keys to the verified Canopy process and captures only its window. Avoid changing focus during the run. Run `node dev.ts doctor`, `node dev.ts bootstrap`, then `node dev.ts check macos`. For just the native check after building, use `node dev.ts scenario reattach`. The macOS workflow only compiles the driver and checks the build and unit tests.
 
 The Mac test uses a fresh profile, Bash with startup files disabled, a working directory containing a space and a debug-only marker observer. It expects three view destruction and reattachment cycles with the same PID, ordered output, fresh input and explicit Quit. The killed-shell control must reopen ended with no replacement. Windows-only production controls, concurrency, benchmarks and installed Codex probes need separate Mac coverage. The macOS implementation targets the shell group and foreground PTY job on Quit. Separate background process groups can survive. Mac tests remain unverified until run on a native host.
 
@@ -59,19 +63,19 @@ The Mac test uses a fresh profile, Bash with startup files disabled, a working d
 
 Use the plus button or Ctrl+Shift+T to open another shell. A new shell or a split starts in the folder of the pane it comes from when Canopy knows that folder: on macOS always, and on Windows when the shell reports it with OSC 7 or OSC 9;9. Otherwise it starts with the original launch settings. A project pane stays inside its project folder. Each shell can change directories independently. Use Ctrl+PageUp and Ctrl+PageDown or the sidebar to switch. The left footer button toggles the sidebar. Closing the native window detaches all shells. Reopening selects the last active one. Quit ends the runtime and its shells. This increment allows 32 entries per runtime, including ended shells. The active terminal reattaches from its grid when selected. View-local scrollback and selection do not survive a switch.
 
-Run `node dev.mjs scenario multiplex` after bootstrap to exercise real Windows shells, hidden output, focus, reopening, one shell exiting and Quit with two live shells. `node dev.mjs check windows` includes this scenario. The original terminal command keeps addressing the first shell. Session-specific commands use IDs from the generated catalog. Regenerate all contracts with the same bindings_match command described above.
+Run `node dev.ts scenario multiplex` after bootstrap to exercise real Windows shells, hidden output, focus, reopening, one shell exiting and Quit with two live shells. `node dev.ts check windows` includes this scenario. The original terminal command keeps addressing the first shell. Session-specific commands use IDs from the generated catalog. Regenerate all contracts with the same bindings_match command described above.
 
 ## Nested panes on Windows
 
 Right-click a pane or use the footer menu. Ctrl+Shift+D opens a shell to the right. Ctrl+Shift+E opens one below. Click a pane or use Alt with an arrow to move focus. Drag a divider to resize. A focused divider accepts arrow keys, then Enter or Escape returns focus to the terminal. Ctrl+Shift+Z zooms the current pane or restores the split. The sidebar switches groups and returns to the last focused pane in each. Each pane needs at least 160 × 100 CSS pixels. A smaller viewport scrolls. Split geometry and window membership survive closing the view while the runtime stays alive.
 
-Run `node dev.mjs scenario splits` after bootstrap to exercise three real cmd shells, extreme pointer drags and repeated zoom. The full Windows check includes this scenario and a separate browser focus and resizing test.
+Run `node dev.ts scenario splits` after bootstrap to exercise three real cmd shells, extreme pointer drags and repeated zoom. The full Windows check includes this scenario and a separate browser focus and resizing test.
 
 ## Window ownership
 
 Press Ctrl+Shift+P or right-click to move a pane to another group or window. Arrow keys and Enter operate the menu. Retry a busy move after input finishes. Close pane asks for confirmation before ending the session. The native window close button detaches the view. Starting Canopy again reconnects the main window and all other windows that own sessions. Quit is global. Quit ends all processes. The saved layout retains their positions as ended sessions. There are up to 32 sessions and 32 windows at once, including ended sessions and empty open windows. Closing an empty secondary window frees its slot.
 
-Use `node dev.mjs scenario moves` after bootstrap on Windows. The full check also exercises ownership in both directions, detached output, layout recovery, closing an active foreground job and quitting from a secondary window.
+Use `node dev.ts scenario moves` after bootstrap on Windows. The full check also exercises ownership in both directions, detached output, layout recovery, closing an active foreground job and quitting from a secondary window.
 
 ## Project terminals
 
@@ -85,7 +89,7 @@ The runtime never uses a project ID twice in one run. workspace.json numbers pro
 
 The folder picker uses `rfd` without its `common-controls-v6` feature. Windows test binaries have no manifest for that feature and would not start.
 
-Use `node dev.mjs scenario projects` on a bootstrapped Windows host with Git to exercise the scratch session, three isolated local Git directories, negative choices and reattachment. The full suite includes this scenario.
+Use `node dev.ts scenario projects` on a bootstrapped Windows host with Git to exercise the scratch session, three isolated local Git directories, negative choices and reattachment. The full suite includes this scenario.
 
 ## Workspace recovery
 
@@ -93,13 +97,13 @@ Ctrl+Shift+PageUp and Ctrl+Shift+PageDown move the active group within its proje
 
 Quit attempts a final save. If saving fails, fix write access and retry, or explicitly choose Quit without saving to abandon pending changes. A process restart restores nonempty secondary windows, split layouts and focus, and starts a fresh shell in each pane. Earlier output and running commands do not return. A pane in a missing project folder returns ended, and the folder stays listed. Invalid workspace data is retained as a workspace.invalid- backup before a fresh start. Windows outside available work areas move back on screen. A crash can lose changes since the last successful save.
 
-Run `node dev.mjs scenario restart` on a bootstrapped Windows desktop to test cold recovery, missing folders, unreachable coordinates, malformed data and a failed final save. The moves scenario also checks a two-window restart.
+Run `node dev.ts scenario restart` on a bootstrapped Windows desktop to test cold recovery, missing folders, unreachable coordinates, malformed data and a failed final save. The moves scenario also checks a two-window restart.
 
 ## Activity and keyboard help
 
 Choose ? or press Ctrl+Shift+/ to open Keyboard shortcuts. Escape returns to the current pane. Done marks a background pane whose work ended since the runtime last served a frame. Output alone marks nothing, because an agent draws all the time while it works. Working comes from OSC 7501, and on macOS also from a command that has run for a second. Claude Code takes its own sign out of its title when a terminal answers the OSC 7501 query, so the tab must draw one. An idle agent is a command that runs too, so `runs_a_command` in `src/session.rs` counts a command only while the terminal is in line mode and shows what is typed. The dot is the same circle with its open half closed, so `TabSign` must keep one element for both. Use the footer count to reveal the first hidden pane that is done, including a sibling hidden by zoom. `src/session/status.rs` keeps what programs report with OSC 7501 and what the shell marks with OSC 133, and `src/program-status.ts` answers a program that asks for OSC 7501. A frame read clears Done even if that renderer subsequently disconnects. It does not clear a program that waits for an answer. A turn that an agent ends with `state=error` needs attention until a person looks at its pane. Claude Code and Codex send that when the server refuses a request.
 
-Run `node dev.mjs scenario activity` to test 20 cmd sessions and a waiting offline helper at two WebView2 scales with reduced motion. Run the splits scenario for activity behind zoom.
+Run `node dev.ts scenario activity` to test 20 cmd sessions and a waiting offline helper at two WebView2 scales with reduced motion. Run the splits scenario for activity behind zoom.
 
 ## Pasted images
 
@@ -125,13 +129,13 @@ A task can also follow a session that the person started. The `join` action make
 
 `src/task_images.rs` keeps the images of tasks as files in `task-images` in the profile, and a task holds their paths and numbers. The marker `[Image #2]` in the instruction is the place of image number 2. The instruction of a command has the path in that place. At the first use after a start, it deletes the images that no task and no unsaved task names. `orchestration/src/prompt.rs` ends the prompt of Claude Code with the path of each image, and gives them to Codex as `--image` arguments. The managed Codex on Windows takes no images.
 
-`node dev.mjs scenario browser` drives the page with simulated agents from `tests/browser/overnight.ts`. On Windows, `node dev.mjs scenario tasks` drives the real app: a chain, a failure and a retry, a closed window, stop, and a crash. `cargo test --locked --bin canopy installed_agents -- --ignored` runs your own Claude Code and Codex, and uses your account. Set `CANOPY_TRUSTED` to a folder that both tools trust.
+`node dev.ts scenario browser` drives the page with simulated agents from `tests/browser/overnight.ts`. On Windows, `node dev.ts scenario tasks` drives the real app: a chain, a failure and a retry, a closed window, stop, and a crash. `cargo test --locked --bin canopy installed_agents -- --ignored` runs your own Claude Code and Codex, and uses your account. Set `CANOPY_TRUSTED` to a folder that both tools trust.
 
 ## Release checks
 
-Use `node dev.mjs benchmark load` on the release build, keeping other desktop workloads stopped. The workload includes 20 shells, four noisy panes and 1,000 cards. Run `cargo test --offline --locked --test virtual_night --test night_cutoff` for a simulated twelve hours and deadline regressions. Run `node node_modules/vitest/vitest.mjs run acceptance/soak-audit.test.mjs` for synthetic evidence checks. Both run in the normal gate. Use these tests for development without waiting on elapsed runs. The original engine run remains historical evidence only.
+Use `node dev.ts benchmark load` on the release build, keeping other desktop workloads stopped. The workload includes 20 shells, four noisy panes and 1,000 cards. Run `cargo test --offline --locked --test virtual_night --test night_cutoff` for a simulated twelve hours and deadline regressions. Run `node node_modules/vitest/vitest.mjs run acceptance/soak-audit.test.ts` for synthetic evidence checks. Both run in the normal gate. Use these tests for development without waiting on elapsed runs. The original engine run remains historical evidence only.
 
-Run `node tools/package.mjs` on Windows. Only the release workspace has the private evidence archive used by `tools/ledger.mjs` and the original `acceptance/installed.mjs` scenario. For current packages use `acceptance/candidate.mjs`. Run `node tests/quality.mjs` to validate documentation links and source quality.
+Run `node tools/package.ts` on Windows. Only the release workspace has the private evidence archive used by `tools/ledger.ts` and the original `acceptance/installed.ts` scenario. For current packages use `acceptance/candidate.ts`. Run `node tests/quality.ts` to validate documentation links and source quality.
 
 `icons/icon.icns` is the icon of `Canopy.app`. It is made from `icons/icon.svg`: render the SVG at 1024 px with a transparent background, scale it with `sips` to the sizes of an `.iconset` folder, then run `iconutil -c icns`.
 
@@ -145,17 +149,36 @@ Run `node tools/package.mjs` on Windows. Only the release workspace has the priv
 
 Show a feature with a picture and one or two sentences. Details go in [GUIDE.md](GUIDE.md).
 
-**Pictures.** Run `node tools/readme-images/shoot.mjs` on a Mac after a change to the interface that the README shows. It opens the real interface with sample data in Chrome and writes the pictures to `docs/images`. For the animations it needs Python 3 with Pillow (`pip install pillow`), and `ffmpeg` with SVT-AV1 (`brew install ffmpeg`) for the header. To take only some pictures, name them: `hero`, `preview`, `tasks`, `themes` or `agent`. Look at the pictures, and commit only those that changed: two runs can differ in pixels that you cannot see. Each animation has a still picture for people who ask for less motion. The SVG files are drawn by hand.
+**Pictures.** Run `node tools/readme-images/shoot.ts` on a Mac after a change to the interface that the README shows. It opens the real interface with sample data in Chrome and writes the pictures to `docs/images`. For the animations it needs Python 3 with Pillow (`pip install pillow`), and `ffmpeg` with SVT-AV1 (`brew install ffmpeg`) for the header. To take only some pictures, name them: `hero`, `preview`, `tasks`, `themes` or `agent`. Look at the pictures, and commit only those that changed: two runs can differ in pixels that you cannot see. Each animation has a still picture for people who ask for less motion. The SVG files are drawn by hand.
 
 ### Installed Windows search and paste
 
-Run `node acceptance/candidate.mjs SETUP NEW_OUTPUT SHA256 input` on an interactive Windows desktop. Replace SETUP with the local setup path, NEW_OUTPUT with an unused directory and SHA256 with the trusted setup digest. Keep the original package.json and source.sha256 beside the setup. The test verifies the package and installed payload, exercises search, cancels pending reads from a synthetic clipboard, checks fresh input, then runs the split, reconnect and killed-shell controls before uninstalling.
+Run `node acceptance/candidate.ts SETUP NEW_OUTPUT SHA256 input` on an interactive Windows desktop. Replace SETUP with the local setup path, NEW_OUTPUT with an unused directory and SHA256 with the trusted setup digest. Keep the original package.json and source.sha256 beside the setup. The test verifies the package and installed payload, exercises search, cancels pending reads from a synthetic clipboard, checks fresh input, then runs the split, reconnect and killed-shell controls before uninstalling.
 
-For a supplemental input check against an earlier build, run the same command from the exact build source snapshot using an absolute path to the newer candidate.mjs. Every original file must match the build manifest byte for byte, including line endings. The installed.json report records the build identity and the actual test files separately. This scenario does not exercise system clipboard permissions.
+For a supplemental input check against an earlier build, run the same command from the exact build source snapshot using an absolute path to the newer candidate.ts. Every original file must match the build manifest byte for byte, including line endings. The installed.json report records the build identity and the actual test files separately. This scenario does not exercise system clipboard permissions.
 
 ## Releasing
 
-You start the [release workflow](.github/workflows/release.yml) by hand. The workflow chooses the version, builds a universal macOS app and a Windows x64 installer, and publishes them as a GitHub release. Installed copies offer the new version as soon as the workflow finishes.
+To skip the GitHub macOS queue, run `npm run release:local` on your Mac. For a fully hosted build, use [GitHub Actions](#release-on-github). Both paths release from `main` and publish automatically.
+
+### Release from your Mac
+
+Install Node 24, npm, stable Rust with rustup, the GitHub CLI and Xcode Command Line Tools. Sign in with `gh auth login` using an account that can run workflows and publish releases. Export the existing `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from your secure backup. Set the password to an empty string if the key has no password. A new key would prevent installed copies from updating. The Mac build signs the app ad hoc unless you set `APPLE_SIGNING_IDENTITY` and supply your Apple signing credentials locally.
+
+From the repository root, run one of these commands and keep the Mac awake until it prints the published release URL.
+
+```sh
+npm run release:local                   # Choose the version from commits
+npm run release:local -- 2.2.0-rc.1     # Choose a specific pre-release
+```
+
+GitHub creates the tag and draft, then builds Windows. The command fetches the same tagged commit into a temporary directory and builds for Apple silicon. It leaves your checkout alone and caches Rust builds in `.tools/release-target`. Your Mac runs no GitHub Actions runner.
+
+A green workflow means Windows finished. The local command still needs to upload the Mac files, merge both platforms into `latest.json` and publish. Start only one release at a time. If a build fails, retry with the exact version printed by the command, for example `npm run release:local -- 2.2.0`. If an interruption leaves `.tools/release-local.lock`, remove that empty directory after checking the previous process has stopped.
+
+### Release on GitHub
+
+Leave the `local_mac` box unchecked. You start the [release workflow](.github/workflows/release.yml) by hand. The workflow chooses the version, builds a macOS app for Apple silicon and a Windows x64 installer, and publishes them as a GitHub release. Installed copies offer the new version as soon as the workflow finishes.
 
 1. On GitHub, open **Actions**, choose **Canopy release**, then choose **Run workflow**. Keep the `main` branch and leave the version empty. From a terminal, the same run is:
 
@@ -173,7 +196,7 @@ Installed copies read `latest.json` from the latest published release that is no
 
 A copy looks for an update when a window opens and every six hours. It offers only a higher version.
 
-Only builds made with `tauri.release.conf.json` update themselves. Other builds, including those from `node tools/package.mjs`, never look for an update.
+Only builds made with `tauri.release.conf.json` update themselves. Other builds, including those from `node tools/package.ts`, never look for an update.
 
 The first install shows a warning because the builds have no paid certificate. On macOS, open the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**. On Windows, choose **More info**, then **Run anyway**. macOS can ask for privacy permissions again after each update, because an ad hoc signature changes with every build.
 

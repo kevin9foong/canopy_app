@@ -774,7 +774,7 @@ export function App({
     // xterm puts off the new size of its renderer while it takes the pane to
     // be out of view, and a busy page tells it late that the pane is back.
     // Until then its scroll area has the old height, and the next scroll
-    // leaves the pane above its newest output for good. tests/panes.mjs has
+    // leaves the pane above its newest output for good. tests/panes.ts has
     // the case, for when xterm renames what this reaches for.
     const grid = (cols: number, rows: number) => {
       term.resize(cols, rows);

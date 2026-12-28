@@ -138,7 +138,7 @@ function Used({
   open: (url: string) => void;
 }) {
   return attempt.used.map(
-    ({ task, title, output, finished, newer, text }, i) => (
+    ({ task, title, output, finished, newer, newerOutput, text }, i) => (
       <details key={i} className="panel-used">
         <summary>
           <span dir="auto">
@@ -147,8 +147,8 @@ function Used({
           </span>
           {newer && (
             <span className="panel-newer">
-              Newer {output === "stdout" ? "output" : "reply"} at{" "}
-              {moment(Number(newer), now)}
+              Newer {(newerOutput ?? output) === "stdout" ? "output" : "reply"}{" "}
+              at {moment(Number(newer), now)}
             </span>
           )}
         </summary>
@@ -358,7 +358,7 @@ export function TaskPanel({
         )}
         {latest?.finished && phase !== "next" && (
           <Result
-            title={draft.provider === "shell" ? "Output" : "Result"}
+            title={latest.provider === "shell" ? "Output" : "Result"}
             attempt={latest}
             said={said}
             cut={long}

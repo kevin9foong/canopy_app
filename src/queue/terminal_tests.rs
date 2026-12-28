@@ -321,6 +321,48 @@ fn a_later_task_that_runs_again_gets_the_newest_reply() -> Result<()> {
 }
 
 #[test]
+fn the_task_before_can_change_between_a_command_and_an_agent() -> Result<()> {
+    let (page, registry) = page("switch-provider")?;
+    let first = page.agent("Original", &[])?;
+    let next = page.agent("Review", &[first])?;
+    page.run(&[first, next], None)?;
+    page.becomes(next, "done")?;
+    assert_eq!(page.used(next)?, ["Original"]);
+
+    let change = |provider: &str, instruction: &str| -> Result<()> {
+        let mut db = Store::open(&page.path)?;
+        let key = head(&db, first)?;
+        let mut task = db.task(key)?;
+        task.provider = provider.into();
+        task.instruction = instruction.into();
+        db.edit(key, task)?;
+        page.run(&[first], None)
+    };
+    let used = || -> Result<Value> {
+        let details = crate::progress::ProgressActionV1::Details { id: next as u32 };
+        Ok(page.read(details)?["history"][0]["used"][0].take())
+    };
+    change("shell", "printf Changed")?;
+    page.shows(first, "done", "Changed")?;
+    assert_eq!(page.row(next)?["status"], "done");
+    assert_eq!(page.used(next)?, ["Original"]);
+    assert!(page.newer(next)?);
+    assert_eq!(used()?["newerOutput"], "stdout");
+
+    page.run(&[next], None)?;
+    page.becomes(next, "done")?;
+    assert_eq!(page.used(next)?, ["Changed"]);
+    assert!(!page.newer(next)?);
+
+    change("claude", "Final")?;
+    page.shows(first, "done", "Final")?;
+    assert_eq!(page.used(next)?, ["Changed"]);
+    assert!(page.newer(next)?);
+    assert_eq!(used()?["newerOutput"], "output");
+    page.end(&registry)
+}
+
+#[test]
 fn a_newer_reply_does_not_hold_back_the_queue() -> Result<()> {
     let (page, registry) = page("queue")?;
     let first = page.agent("Hello", &[])?;
@@ -611,6 +653,19 @@ fn a_task_that_opens_again_keeps_its_terminal_and_result() -> Result<()> {
     let row = page.shows(id, "done", "Hello")?;
     registry.close(pane(&row))?;
     let opened = page.ask(QueueActionV1::Open { id: id as u32 })?;
+    // A second request can arrive before Tasks sees the tab from the first.
+    let again = page.ask(QueueActionV1::Open { id: id as u32 })?;
+    assert_eq!(opened, again);
+    registry.apply(
+        1,
+        crate::layout::ActionV1::Move {
+            id: opened,
+            window: 0,
+            target: None,
+        },
+    )?;
+    let error = page.ask(QueueActionV1::Open { id: id as u32 }).unwrap_err();
+    assert_eq!(error.to_string(), "Its terminal is in another window.");
     // The agent starts for a second, which is not new work.
     stays(&page, id, |row| {
         row["status"] == "done" && row["terminal"] == opened

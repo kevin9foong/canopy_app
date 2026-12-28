@@ -100,6 +100,10 @@ export function terminalSteps(
 /** The work in a terminal that the person started, not Canopy. */
 export const isTerminal = (draft: DraftV1) => draft.mode === "existing";
 
+/** A question changes the card to Needs you, but the run has not ended. */
+export const inProgress = (step: Step) =>
+  step.phase === "running" || step.activity?.status === "waiting";
+
 /** It works now, or waits for the work in its terminal. */
 export const isLive = ({ card, activity }: Step) =>
   card.id < 0 ||

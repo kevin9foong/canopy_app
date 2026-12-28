@@ -29,8 +29,11 @@ export async function sidebar(page, origin) {
   await focused(1);
   await desk("addProject", "Atlas", ["/code/atlas-web"]);
   await press("Meta+b");
+  // Only the plus of a folder opens a tab. A press on its name does nothing.
+  await nav.getByText("atlas-web", { exact: true }).click();
   await nav.getByRole("button", { name: "New tab in atlas-web" }).click();
   await focused(2);
+  assert.equal((await desk("state")).groups.length, 2);
   // A new tab is in the project of the tab that it comes from.
   await press("Meta+t");
   await focused(3);

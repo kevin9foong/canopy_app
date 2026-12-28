@@ -9,14 +9,19 @@ import { lexer, type Token, type Tokens } from "marked";
 import { CopyButton } from "./copy-button";
 import { Diagram } from "./diagram";
 import { fileBeside, fileName } from "./file-links";
+import { withTags } from "./html-tags";
 
 // Markdown as React elements. Terminal output is not trusted, so nothing
-// here turns source text into HTML: tags in the source show as text.
+// here turns source text into HTML: tags in the source show as text, or as the
+// few elements of html-tags.ts.
 export function Markdown({
   source,
+  printed,
   onLink,
 }: {
   source: string;
+  /** What a program printed. A tag in it is most often code. */
+  printed?: boolean;
   onLink?: (url: string) => void;
 }) {
   // Text can nest deeper than a person can read, such as a line of a
@@ -25,10 +30,12 @@ export function Markdown({
   // was written in both.
   try {
     const { matter, tokens } = parse(source);
+    const shown = printed ? tokens : withTags(tokens);
+    if (tooDeep(shown, 0)) throw Error("too deep");
     return (
       <>
         {matter && <CodeBlock lang="yaml" text={matter} wrapped />}
-        {blocks(tokens, onLink)}
+        {blocks(shown, onLink)}
       </>
     );
   } catch {
@@ -86,10 +93,13 @@ export const Images = createContext<ImageLoader | undefined>(undefined);
 function Picture({
   href,
   alt,
+  size,
   children,
 }: {
   href: string;
   alt: string;
+  /** The size in pixels that a tag names. */
+  size: { width?: number; height?: number };
   children: ReactNode;
 }) {
   const load = useContext(Images);
@@ -117,6 +127,9 @@ function Picture({
     <img
       className="md-image"
       src={url}
+      width={size.width}
+      // An icon in a line has only its height.
+      style={size.width ? undefined : { height: size.height }}
       alt={alt}
       title={href}
       onError={() => setLost(true)}
@@ -237,7 +250,9 @@ function block(token: Tokens.Generic, key: number, follow: Follow): ReactNode {
       return <CodeBlock key={key} lang={token.lang ?? ""} text={token.text} />;
     case "blockquote":
       return (
-        <blockquote key={key}>{blocks(token.tokens ?? [], follow)}</blockquote>
+        <blockquote key={key} data-kind={token.kind}>
+          {blocks(token.tokens ?? [], follow)}
+        </blockquote>
       );
     case "list": {
       const list = token as Tokens.List;
@@ -319,6 +334,10 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
         return <code key={key}>{token.text}</code>;
       case "br":
         return <br key={key} />;
+      case "tag": {
+        const Tag = token.tag as "kbd" | "sub" | "sup" | "code";
+        return <Tag key={key}>{inline(token.tokens, follow)}</Tag>;
+      }
       case "link":
       case "image": {
         const href = decode(token.href);
@@ -329,7 +348,12 @@ function inline(tokens: Token[] | undefined, follow: Follow): ReactNode[] {
             </Link>
           );
         return (
-          <Picture key={key} href={href} alt={token.text}>
+          <Picture
+            key={key}
+            href={href}
+            alt={token.text}
+            size={{ width: token.width, height: token.height }}
+          >
             <Link href={href} follow={follow}>
               {`Image: ${token.text || token.href}`}
             </Link>

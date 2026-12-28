@@ -262,7 +262,13 @@ export function Preview({
         ) : text ? (
           <Files value={files}>
             <Images value={images}>
-              <Markdown source={fenceDiagrams(text)} onLink={onLink} />
+              <Markdown
+                source={fenceDiagrams(text)}
+                printed={
+                  !file && (source as ScreenText).origin !== "Last reply"
+                }
+                onLink={onLink}
+              />
             </Images>
           </Files>
         ) : (

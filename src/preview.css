@@ -234,6 +234,35 @@
   border-left: 3px solid var(--line);
   color: var(--muted);
 }
+/* An alert, as GitHub shows one. Its first line names its kind. */
+.preview-body blockquote[data-kind] {
+  border-color: var(--accent);
+  color: inherit;
+}
+.preview-body blockquote[data-kind="warning"] {
+  border-color: var(--warning, #efcb82);
+}
+.preview-body blockquote[data-kind="caution"] {
+  border-color: var(--danger);
+}
+.preview-body blockquote[data-kind] > p:first-child {
+  margin-bottom: 0;
+}
+.preview-body blockquote[data-kind] > p:nth-child(2) {
+  margin-top: 0;
+}
+.preview-body :is(sub, sup) {
+  line-height: 0;
+}
+.preview-body kbd {
+  margin: 0;
+  padding: 1px 5px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: inherit;
+  font-size: 0.85em;
+}
 .preview-body hr {
   border: 0;
   border-top: 1px solid var(--line);

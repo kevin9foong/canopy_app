@@ -21,7 +21,7 @@ Run Claude Code, Codex and your dev servers side by side, grouped by project.<br
 
 ## See which agent needs you
 
-<img src="docs/images/sign-bell.svg" height="16" align="absmiddle" alt="Bell"> needs your answer. &nbsp; <img src="docs/images/sign-done.svg" height="16" align="absmiddle" alt="Dot"> is done. &nbsp; No sign means it's still working.
+<img src="docs/images/sign-bell.svg" height="16" align="absmiddle" alt="Bell"> needs your answer. &nbsp; <img src="docs/images/sign-done.svg" height="16" align="absmiddle" alt="Dot"> is done. &nbsp; <img src="docs/images/sign-working.svg" height="16" align="absmiddle" alt="Half-filled circle"> is still working.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/agent-bell-still.webp">

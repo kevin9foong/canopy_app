@@ -454,6 +454,11 @@ impl State {
             .map(|(id, entry)| SessionInfoV1 {
                 id,
                 ended: entry.session.as_ref().is_none_or(Session::ended),
+                working: entry
+                    .session
+                    .as_ref()
+                    .is_some_and(Session::has_working)
+                    .then_some(true),
                 done: entry
                     .session
                     .as_ref()

@@ -30,6 +30,12 @@ export async function paste(page, origin, capture = async () => {}) {
       );
     }, text);
   const lines = "rm -rf build\nnpm run deploy\n";
+  const noText = page
+    .locator("footer")
+    .getByText(
+      "The clipboard has no text. To send a picture, drag its file onto the pane.",
+      { exact: true },
+    );
 
   await start("?platform=mac");
   await give(lines);
@@ -71,6 +77,15 @@ export async function paste(page, origin, capture = async () => {}) {
   await give("one\ntwo");
   await settled("npm test\r\x1b[200~one\rtwo\x1b[201~");
   assert.equal(await question.count(), 0);
+  // An empty paste tells an agent to read a picture from the clipboard.
+  await give("");
+  await settled("npm test\r\x1b[200~one\rtwo\x1b[201~\x1b[200~\x1b[201~");
+  assert.equal(await noText.count(), 0);
+  // Another program gets nothing from a picture, and the footer says so.
+  await start("?platform=mac");
+  await give("");
+  await noText.waitFor();
+  assert.equal(await typed(), "");
 
   // The key of Windows reads the clipboard itself. What a person types while
   // it does stays behind the paste.
@@ -93,5 +108,9 @@ export async function paste(page, origin, capture = async () => {}) {
   await page.evaluate(() => window.finishPaste("dir\r\ncls"));
   await question.getByRole("button", { name: "Paste", exact: true }).click();
   await settled("xdir\rclsy");
+  await page.keyboard.press("Control+Shift+v");
+  await page.evaluate(() => window.finishPaste(""));
+  await noText.waitFor();
+  assert.equal(await typed(), "xdir\rclsy");
   console.log("Browser passed the question before a paste of several lines");
 }

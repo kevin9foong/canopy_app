@@ -532,12 +532,26 @@ export function App({
       // What a person typed after the paste waits for the answer.
       return answer.then((paste) => (paste && active ? type(text) : ""));
     };
+    const say = (text: string) => {
+      setNotice(text);
+      window.clearTimeout(noticeTimer);
+      noticeTimer = window.setTimeout(() => setNotice(""), 8000);
+    };
+    const noText = () => {
+      say(
+        "The clipboard has no text. To send a picture, drag its file onto the pane.",
+      );
+      return "";
+    };
     const onPaste = (event: ClipboardEvent) => {
       if (event.target === field || !event.clipboardData) return;
       event.preventDefault();
       event.stopPropagation();
       const text = event.clipboardData.getData("text/plain");
-      enqueue(() => pasted(text));
+      // An empty bracketed paste tells an agent to read the picture itself.
+      enqueue(() =>
+        text || term.modes.bracketedPasteMode ? pasted(text) : noText(),
+      );
     };
     node.addEventListener("paste", onPaste, true);
     if (typing)
@@ -613,17 +627,14 @@ export function App({
           if (
             active &&
             ready &&
-            text &&
             generation === focusGeneration &&
             term.textarea === document.activeElement
           )
-            return pasted(text);
+            return text ? pasted(text) : noText();
         }
       } catch {
         if (!active) return "";
-        setNotice(action === "copy" ? "Copy failed" : "Paste failed");
-        window.clearTimeout(noticeTimer);
-        noticeTimer = window.setTimeout(() => setNotice(""), 3000);
+        say(action === "copy" ? "Copy failed" : "Paste failed");
       }
       return "";
     };

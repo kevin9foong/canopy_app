@@ -133,6 +133,10 @@ main {
     padding-left: 2px;
     white-space: normal;
   }
+  /* A count stands beside the buttons, and a sentence over them. */
+  .terminal-find[data-long] span {
+    grid-column: 1 / -1;
+  }
   .terminal-find button {
     margin: 0;
   }

@@ -218,7 +218,15 @@ export function findTerminal(
           : last;
   if (!hit) {
     term.clearSelection();
-    return "No matches";
+    // A capital letter makes the search exact. When only that hides a match,
+    // say what finds it.
+    const plain = small(query);
+    let other = false;
+    if (plain !== query)
+      scanMatches(term, plain, 0, term.buffer.active.length, () => {
+        other = true;
+      });
+    return other ? "No matches. Try small letters." : "No matches";
   }
   const row = Math.floor(hit.start / term.cols);
   term.select(hit.start % term.cols, row, hit.length);

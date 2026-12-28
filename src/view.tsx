@@ -629,13 +629,17 @@ export function App({
     const highlights = searchHighlights(term, field, setResult);
     const { navigate } = highlights;
     const search = () => navigate(0);
+    // Where Find starts when it opens: at the match that is still selected,
+    // or, with the keys for the next and the previous match, one from it.
+    let first: 1 | -1 | "stay" = "stay";
     findControl.current = (step) => {
       if (step === "stop") return highlights.clear();
       if (step === "uncover") return highlights.uncover();
       // The last word is searched again: from its match, if that is still
       // selected, or else from the newest one.
       if (step === "open") {
-        if (field.value) navigate(term.hasSelection() ? "stay" : 0);
+        if (field.value) navigate(term.hasSelection() ? first : 0);
+        first = "stay";
         return;
       }
       if (step !== "close") return navigate(step);
@@ -652,8 +656,9 @@ export function App({
     };
     field.addEventListener("blur", onFindBlur);
     field.addEventListener("input", search);
-    const openFind = () => {
+    const openFind = (step: typeof first = "stay") => {
       if (!quit.current || node.inert) return;
+      first = step;
       setResult("");
       setFinding(true);
     };
@@ -665,7 +670,7 @@ export function App({
           term.focus();
           enqueue(() => clipboard("paste"));
         },
-        find: openFind,
+        find: () => openFind(),
       };
     const onShortcut = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -685,10 +690,10 @@ export function App({
         command === "terminal.find-next" ||
         command === "terminal.find-previous"
       ) {
-        // Outside the find field there is no search to continue.
-        if (event.target !== field) return;
         taken();
-        navigate(command === "terminal.find-next" ? 1 : -1);
+        const step = command === "terminal.find-next" ? 1 : -1;
+        if (event.target === field) navigate(step);
+        else openFind(step);
         return;
       }
       // These act on the terminal from the field too.

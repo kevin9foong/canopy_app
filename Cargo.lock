@@ -252,6 +252,7 @@ dependencies = [
  "tauri-plugin-updater",
  "time",
  "ts-rs",
+ "uuid",
  "vt100",
  "windows-sys 0.61.2",
 ]
@@ -261,7 +262,6 @@ name = "canopy-orchestration"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.23.1",
  "canopy-scheduler",
  "libc",
  "serde",

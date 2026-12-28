@@ -1,12 +1,10 @@
 //! What an agent reads: the text of the task, and its images. A marker such
 //! as `[Image #2]` in the text is the place where the person pasted one.
-use anyhow::{bail, Context, Result};
-use base64::prelude::{Engine, BASE64_STANDARD};
+use anyhow::{Context, Result};
 use canopy_scheduler::Image;
-use serde_json::{json, Value};
-use std::{ops::Range, path::Path};
+use std::ops::Range;
 
-pub(crate) struct Prompt<'a> {
+pub struct Prompt<'a> {
     /// The words of the person. Only a marker in here is a place.
     pub instruction: &'a str,
     /// What Canopy adds after them, such as the results of earlier tasks.
@@ -30,25 +28,11 @@ fn lost(image: &Image) -> String {
     format!("An image of this task cannot be read: {}", image.path)
 }
 
-fn block(image: &Image) -> Result<Value> {
-    let data = std::fs::read(&image.path).with_context(|| lost(image))?;
-    let kind = match Path::new(&image.path).extension().and_then(|e| e.to_str()) {
-        Some("jpg") => "jpeg",
-        Some(other) => other,
-        None => bail!("Unknown image type: {}", image.path),
-    };
-    Ok(json!({"type": "image", "source": {
-        "type": "base64",
-        "media_type": format!("image/{kind}"),
-        "data": BASE64_STANDARD.encode(data),
-    }}))
-}
-
 impl Prompt<'_> {
     /// Codex gets the images as arguments. It names them `[Image #1]`,
     /// `[Image #2]` in that order, so the markers get the same numbers. They
     /// differ after the person removed an image.
-    pub fn codex(&self) -> Result<String> {
+    fn codex(&self) -> Result<String> {
         for image in self.images {
             std::fs::File::open(&image.path).with_context(|| lost(image))?;
         }
@@ -65,19 +49,30 @@ impl Prompt<'_> {
         Ok(text + &self.instruction[end..] + self.results)
     }
 
-    /// One message for Claude Code. Each image comes after its marker, and
-    /// then the whole prompt names the markers. Claude Code reads `/skill`
-    /// and `@file` only in the last text, so nothing may split the prompt.
-    pub fn claude(&self) -> Result<String> {
-        let text = |text: String| json!({"type": "text", "text": text});
-        let mut content = Vec::new();
-        for image in self.images {
-            content.push(text(format!("[Image #{}]:", image.number)));
-            content.push(block(image)?);
+    /// Claude Code gets the path of each image after the text, under the
+    /// name of its marker.
+    fn claude(&self) -> Result<String> {
+        let mut text = format!("{}{}", self.instruction, self.results);
+        for (at, image) in self.images.iter().enumerate() {
+            std::fs::File::open(&image.path).with_context(|| lost(image))?;
+            text += if at == 0 { "\n\n" } else { "\n" };
+            text += &format!("[Image #{}]: {}", image.number, image.path);
         }
-        content.push(text(format!("{}{}", self.instruction, self.results)));
-        let message = json!({"type": "user", "message": {"role": "user", "content": content}});
-        Ok(format!("{message}\n"))
+        Ok(text)
+    }
+
+    /// The last arguments of the command line of an agent.
+    pub fn args(&self, provider: &str) -> Result<Vec<String>> {
+        let (mut args, text) = match provider {
+            "codex" => {
+                let image = |image: &Image| format!("--image={}", image.path);
+                (self.images.iter().map(image).collect(), self.codex()?)
+            }
+            _ => (Vec::new(), self.claude()?),
+        };
+        // A prompt can start with a dash.
+        args.extend(["--".into(), text]);
+        Ok(args)
     }
 }
 
@@ -98,20 +93,6 @@ mod tests {
         (dir, images.into())
     }
 
-    /// The content of the message, with an image as the bytes of its file.
-    fn claude(prompt: &Prompt) -> Vec<String> {
-        let message: Value = serde_json::from_str(&prompt.claude().unwrap()).unwrap();
-        let parts = message["message"]["content"].as_array().unwrap();
-        let part = |part: &Value| match part["source"]["data"].as_str() {
-            Some(data) => {
-                let bytes = BASE64_STANDARD.decode(data).unwrap();
-                format!("<{}>", String::from_utf8(bytes).unwrap())
-            }
-            None => part["text"].as_str().unwrap().to_owned(),
-        };
-        parts.iter().map(part).collect()
-    }
-
     #[test]
     fn each_image_has_the_number_of_its_marker() {
         let (dir, images) = images("prompt-places");
@@ -122,20 +103,34 @@ mod tests {
             results: "\n\nEarlier: [Image #2]",
             images: &images,
         };
+        let [two, three] = [2, 3].map(|n| dir.join(format!("{n}.png")).display().to_string());
         assert_eq!(
-            claude(&prompt),
+            prompt.args("claude").unwrap(),
             [
-                "[Image #2]:",
-                "<2>",
-                "[Image #3]:",
-                "<3>",
-                "/fix 雪 [Image #3] [Image #9] [Image #] like [Image #3]\n\nEarlier: [Image #2]",
+                "--".to_owned(),
+                format!(
+                    "/fix 雪 [Image #3] [Image #9] [Image #] like [Image #3]\n\nEarlier: [Image #2]\n\n[Image #2]: {two}\n[Image #3]: {three}"
+                ),
             ]
         );
         assert_eq!(
-            prompt.codex().unwrap(),
-            "/fix 雪 [Image #2] [Image #9] [Image #] like [Image #2]\n\nEarlier: [Image #2]"
+            prompt.args("codex").unwrap(),
+            [
+                format!("--image={two}"),
+                format!("--image={three}"),
+                "--".into(),
+                "/fix 雪 [Image #2] [Image #9] [Image #] like [Image #2]\n\nEarlier: [Image #2]"
+                    .into(),
+            ]
         );
+        std::fs::remove_file(&two).unwrap();
+        for provider in ["claude", "codex"] {
+            let error = prompt.args(provider).unwrap_err().to_string();
+            assert_eq!(
+                error,
+                format!("An image of this task cannot be read: {two}")
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

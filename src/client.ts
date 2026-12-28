@@ -23,7 +23,8 @@ export interface SessionManager {
   managed?(action: ManagedActionV1): Promise<number | null>;
   control?(action: ControlActionV1): Promise<ControlV1>;
   progress?(action: ProgressActionV1): Promise<ProgressV1>;
-  queue?(action: QueueActionV1): Promise<void>;
+  /** Gives the task or the terminal that the action made. */
+  queue?(action: QueueActionV1): Promise<number | null>;
   board?(action: BoardActionV1): Promise<CardV1[]>;
   discard?(): Promise<void>;
   notice?(): Promise<string | null>;

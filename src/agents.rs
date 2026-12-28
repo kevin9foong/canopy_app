@@ -1,11 +1,8 @@
 //! Finds the person's own Claude Code and Codex, with the PATH that they
 //! have in a terminal. An app opened from Finder has almost none.
 use anyhow::{Context, Result};
-use canopy_orchestration::Agent;
-use canopy_scheduler::Id;
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
     env,
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
@@ -16,26 +13,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The program and the PATH that its tools need.
+#[derive(Clone, Debug)]
+pub struct Agent {
+    pub exe: PathBuf,
+    pub path: OsString,
+}
+
 pub fn name(provider: &str) -> &'static str {
     if provider == "codex" {
         "Codex"
     } else {
         "Claude Code"
     }
-}
-
-static DOING: Mutex<BTreeMap<Id, String>> = Mutex::new(BTreeMap::new());
-
-/// What a running agent does now. Kept in memory only.
-pub fn doing(id: Id) -> Option<String> {
-    DOING.lock().unwrap().get(&id).cloned()
-}
-pub fn set_doing(id: Id, now: Option<String>) {
-    let mut all = DOING.lock().unwrap();
-    match now {
-        Some(now) => all.insert(id, now),
-        None => all.remove(&id),
-    };
 }
 
 /// The last PATH line that `env` printed. A startup file can print too.
@@ -86,6 +76,12 @@ fn search(name: &str, path: &OsString) -> Option<PathBuf> {
 }
 
 static PATH: Mutex<Option<OsString>> = Mutex::new(None);
+
+/// Use these programs in place of the person's own.
+#[cfg(test)]
+pub fn use_path(path: OsString) {
+    *PATH.lock().unwrap() = Some(path);
+}
 
 /// The PATH of the person's terminal.
 pub fn path() -> OsString {

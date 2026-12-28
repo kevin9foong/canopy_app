@@ -10,10 +10,12 @@ mod agent;
 mod prompt;
 mod shell;
 #[cfg(unix)]
-pub use agent::{Agent, AgentReport};
+pub use agent::{AgentReport, End};
 use anyhow::{ensure, Context, Result};
 use canopy_scheduler::{Dispatch, Id, RunState, Store, Target};
 pub use managed::{Command, Mode};
+#[cfg(unix)]
+pub use prompt::Prompt;
 pub use shell::ShellReport;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -371,16 +373,17 @@ impl Dispatcher {
 
 #[cfg(unix)]
 impl Dispatcher {
-    /// Run one agent in a fresh session. The person's own command line tool
-    /// does the work, so no conversation is bound before it starts.
+    /// Hand the prompt of a task to `work`, which gives it to an agent and
+    /// waits for the end. Work that goes on already has its
+    /// prompt, and does not claim its folder.
     pub fn run_agent(
         &self,
         store: &mut Store,
         id: Id,
         now: i64,
         cancel: &AtomicBool,
-        agent: Result<Agent>,
-        doing: impl FnMut(String),
+        goes_on: bool,
+        work: impl FnOnce(&Prompt) -> AgentReport,
     ) -> Result<Option<AgentExecution>> {
         if store.dispatch(id)? != Dispatch::Reserved {
             return Ok(None);
@@ -388,50 +391,36 @@ impl Dispatcher {
         let attempt = store.attempt(id)?;
         let task = store.task(attempt.key)?;
         let session = attempt.session.context("Missing agent session")?;
-        ensure!(
-            matches!(task.provider.as_str(), "codex" | "claude") && task.target == Target::New,
-            "Only agents with a fresh session are supported"
-        );
-        if cancel.load(std::sync::atomic::Ordering::Acquire) || !workspace_ready(store, id, &task)?
+        if cancel.load(std::sync::atomic::Ordering::Acquire)
+            || !goes_on && !workspace_ready(store, id, &task)?
         {
             return Ok(None);
         }
-        let prompt = transfer::render(store, id, true)
-            .and_then(|transfer| Ok(transfer.instruction + &transfer::earlier_results(store, id)?));
+        let prompt = if goes_on {
+            Ok(task.instruction.clone())
+        } else {
+            transfer::render(store, id, true).and_then(|transfer| {
+                Ok(transfer.instruction + &transfer::earlier_results(store, id)?)
+            })
+        };
         let Some(_permit) = self.permit(store, id, &session, now)? else {
             return Ok(None);
         };
         self.before_effect(store, id, now)?;
-        let remote = uuid::Uuid::new_v4().to_string();
-        let report = match (agent, prompt) {
-            (Ok(agent), Ok(prompt)) => agent::run(
-                &task.provider,
-                &agent,
-                Path::new(&task.cwd),
-                &{
-                    // Canopy only adds text after the words of the person.
-                    let (instruction, results) = prompt.split_at(task.instruction.len());
-                    prompt::Prompt {
-                        instruction,
-                        results,
-                        images: &task.images,
-                    }
-                },
-                &remote,
-                task.timeout_ms,
-                cancel,
-                doing,
-            )?,
-            // Nothing ran, and the result says why.
-            (Err(error), _) => AgentReport::refused(&remote, error.to_string()),
-            (_, Err(error)) => {
-                AgentReport::refused(&remote, format!("Could not pass on an answer: {error}"))
+        let report = match prompt {
+            Ok(prompt) => {
+                // Canopy only adds text after the words of the person.
+                let (instruction, results) = prompt.split_at(task.instruction.len());
+                work(&Prompt {
+                    instruction,
+                    results,
+                    images: &task.images,
+                })
             }
+            // Nothing ran, and the result says why.
+            Err(error) => AgentReport::failed(format!("Could not pass on an answer: {error}")),
         };
-        let turn = report
-            .turn
-            .clone()
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let turn = uuid::Uuid::new_v4();
         let receipt = format!(
             "{}:{}:{}:{turn}",
             task.provider,

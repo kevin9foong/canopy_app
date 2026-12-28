@@ -32,6 +32,25 @@ const root = {
 };
 if (location.hash === "#overnight") {
   root.render(<Workspace manager={overnight(client)} />);
+} else if (location.hash === "#shared") {
+  // Terminals and tasks in one window: the desk, with the simulated agents.
+  let first: ReturnType<typeof createFixture> | undefined = {
+    client,
+    sleep,
+    controls,
+  };
+  const desk = createDesk(() => {
+    const next = first ?? createFixture();
+    first = undefined;
+    return next;
+  });
+  const { board, control, queue, progress } = overnight(client, desk.controls);
+  Object.assign(window, { canopyDesk: desk.controls });
+  root.render(
+    <Workspace
+      manager={{ ...desk.manager, board, control, queue, progress }}
+    />,
+  );
 } else if (location.hash === "#splits") {
   const fixtures = [{ client }];
   let active = 1;
@@ -67,7 +86,10 @@ if (location.hash === "#overnight") {
   Object.assign(window, { canopyDesk: desk.controls });
   // With ?agents, the window with tabs also has the simulated tasks.
   const agents = new URLSearchParams(location.search).has("agents");
-  const manager = { ...(agents && overnight(client)), ...desk.manager };
+  const manager = {
+    ...(agents && overnight(client, desk.controls, true)),
+    ...desk.manager,
+  };
   root.render(<Workspace manager={manager} />);
 } else if (location.hash === "#reopen") {
   const second = createFixture();

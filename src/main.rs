@@ -32,6 +32,8 @@ mod storage;
 #[cfg(target_os = "macos")]
 mod suggest;
 mod task_images;
+#[cfg(target_os = "macos")]
+mod task_terminal;
 mod titles;
 mod update;
 mod usage;
@@ -101,11 +103,11 @@ async fn progress_action(
 async fn queue_action(
     window: tauri::WebviewWindow,
     action: queue::QueueActionV1,
-) -> Result<(), String> {
-    authorize(&window)?;
+) -> Result<Option<u32>, String> {
+    let owner = authorize(&window)?;
     let path = window.state::<PathBuf>().join("tasks.sqlite");
     tauri::async_runtime::spawn_blocking(move || {
-        window.state::<queue::Runner>().request(path, action)
+        window.state::<queue::Runner>().request(path, owner, action)
     })
     .await
     .map_err(|_| "Queue unavailable".to_owned())?
@@ -1021,8 +1023,14 @@ fn run() -> anyhow::Result<()> {
     launch::install_zsh_marks(&profile);
     let (recovery, registry) = Recovery::load(&profile)?;
     let registry = Arc::new(registry);
+    let runner = queue::Runner::default();
+    #[cfg(target_os = "macos")]
+    runner.use_terminals(task_terminal::Terminals::new(
+        registry.clone(),
+        usage::Sources::from_env(&profile),
+    ));
     tauri::Builder::default()
-        .manage(queue::Runner::default())
+        .manage(runner)
         .manage(drops::Drops::default())
         .manage(menu::Pages::<tauri::ipc::Channel<String>>::default())
         .manage(profile)

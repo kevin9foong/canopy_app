@@ -83,7 +83,9 @@ export type QueueActionV1 =
     }
   | { kind: "stop"; ids: Array<number> }
   | { kind: "turns"; ids: Array<number>; turns: boolean }
-  | { kind: "putBack"; at: string | null };
+  | { kind: "putBack"; at: string | null }
+  | { kind: "join"; terminal: number; title: string; project: string }
+  | { kind: "open"; id: number };
 export type ProgressActionV1 =
   { kind: "list" } | { kind: "details"; id: number };
 export type OutputV1 = { name: string; text: string };
@@ -113,6 +115,7 @@ export type ActivityV1 = {
   turn?: number;
   started: string;
   finished: string;
+  terminal?: number;
 };
 export type ProgressV1 = {
   activity: Array<ActivityV1>;

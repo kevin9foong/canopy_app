@@ -54,6 +54,10 @@ pub struct ActivityV1 {
     /// When it started, or when it may start. Milliseconds since 1970.
     started: String,
     finished: String,
+    /// The open terminal that it runs in.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal: Option<u32>,
 }
 #[derive(Serialize, TS)]
 pub struct ProgressV1 {
@@ -91,6 +95,16 @@ fn managed_receipt(receipt: &str) -> Option<(&str, &str)> {
     let (size, tail) = rest.split_once(':')?;
     let (session, turn) = tail.split_at_checked(size.parse().ok()?)?;
     Some((session, turn.strip_prefix(':')?))
+}
+/// The session of an attempt that can go on, and its agent.
+#[cfg(target_os = "macos")]
+pub fn session(db: &Store, id: Id) -> Result<Option<(String, String)>> {
+    let Dispatch::Acknowledged(receipt) = db.dispatch(id)? else {
+        return Ok(None);
+    };
+    let session = managed_receipt(&receipt).map(|(session, _)| session.to_owned());
+    let provider = db.task(db.attempt(id)?.key)?.provider;
+    Ok(session.filter(|s| !s.is_empty()).map(|s| (s, provider)))
 }
 fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
     let attempt = db.attempt(id)?;
@@ -153,12 +167,6 @@ fn details(db: &Store, id: Id, active: bool) -> Result<AttemptV1> {
     }
     Ok(row)
 }
-#[cfg(target_os = "macos")]
-use crate::agents::doing;
-#[cfg(not(target_os = "macos"))]
-fn doing(_: Id) -> Option<String> {
-    None
-}
 
 pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Result<ProgressV1> {
     let mut history = vec![];
@@ -196,7 +204,14 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
         }
         let mut state = status(db, item.attempt, item.status.as_ref(), live)?;
         // Nothing runs it again by itself, so the chain waits for the person.
-        if held.remove(&task) {
+        let waits = held.remove(&task);
+        let doing = now
+            .doing
+            .remove(&item.attempt)
+            .filter(|_| state == "running");
+        if let Some((now, _)) = doing {
+            state = now;
+        } else if waits {
             state = match state {
                 "stale" => "changed",
                 "cancelled" => "stopped",
@@ -204,6 +219,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             };
         }
         let mut summary = match state {
+            _ if doing.is_some() => doing.unwrap_or_default().1,
             // A change to this task, or something new in one before it.
             "stale" | "changed" => {
                 let same = board.contains(&db.attempt(item.attempt)?.key);
@@ -215,7 +231,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
                 .into()
             }
             "stopped" => "Stopped".into(),
-            "running" => doing(item.attempt).unwrap_or_default(),
+            "running" => String::new(),
             "waiting" => "Wants to run a command".into(),
             "review" => "Canopy closed while this ran".into(),
             _ => first_line(&item.summary),
@@ -243,6 +259,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             turn: turns.get(&task).copied(),
             started: started.to_string(),
             finished: item.finished_ms.map_or(String::new(), |ms| ms.to_string()),
+            terminal: now.terminals.get(&task).copied(),
         });
     }
     // Tasks that never ran. One that others wait for, and that is not in the
@@ -287,6 +304,7 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             turn: turns.get(&id).copied(),
             started: at.to_string(),
             finished: String::new(),
+            terminal: now.terminals.get(&id).copied(),
         });
     }
     Ok(ProgressV1 { activity, history })

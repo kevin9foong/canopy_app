@@ -14,11 +14,15 @@ use std::{
 };
 use ts_rs::TS;
 
+#[cfg(target_os = "macos")]
+use crate::task_terminal::Terminals;
+
 /// How many tasks run at the same time.
 const PLACES: usize = 4;
 
 #[derive(Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub enum QueueActionV1 {
     /// Each task starts when the tasks before it are done, and not before
     /// `at`, in milliseconds since 1970. With `turns`, their chains go in line,
@@ -32,6 +36,15 @@ pub enum QueueActionV1 {
     },
     /// Take tasks out of the queue and stop the ones that run.
     Stop { ids: Vec<u32> },
+    /// Make a task of the work in an open terminal, so that others can
+    /// start after it.
+    Join {
+        terminal: u32,
+        title: String,
+        project: String,
+    },
+    /// Go on with the session of a task in a new terminal.
+    Open { id: u32 },
     /// The chains of these tasks take turns, in the order of `ids`, or each
     /// starts at its own time. It holds for tasks that still wait, and starts
     /// none.
@@ -44,8 +57,9 @@ pub enum QueueActionV1 {
 struct Live {
     run: Option<Id>,
     stop: Arc<AtomicBool>,
-    folder: PathBuf,
+    folder: Option<PathBuf>,
     agent: bool,
+    followed: bool,
 }
 /// Tasks that wait for each other, near or far, as the page shows them.
 #[derive(Clone, PartialEq, serde::Serialize, Deserialize)]
@@ -71,7 +85,85 @@ struct Work {
     driver: Option<JoinHandle<()>>,
     driving: bool,
     stopped: bool,
+    /// A thread looks for more work in the terminals of tasks.
+    #[cfg(target_os = "macos")]
+    following: bool,
 }
+#[derive(Default)]
+struct Shared {
+    work: Mutex<Work>,
+    changed: Condvar,
+    #[cfg(target_os = "macos")]
+    terminals: std::sync::OnceLock<Terminals>,
+}
+impl Shared {
+    /// The prerequisites of a task that starts keep the result that it got.
+    fn use_results(&self, _sources: impl Iterator<Item = Id>) {
+        #[cfg(target_os = "macos")]
+        if let Some(terminals) = self.terminals.get() {
+            let mut all = terminals.bound();
+            for source in _sources {
+                if let Some(bound) = all.get_mut(&source) {
+                    bound.used = true;
+                }
+            }
+        }
+    }
+
+    /// The person goes on in the terminal of this task, and no other task
+    /// has its result yet.
+    fn changes(&self, _task: Id) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(terminals) = self.terminals.get() {
+            let bound = terminals.bound().get(&_task).copied();
+            return bound.is_some_and(|b| !b.used && terminals.news(b) == Some(true));
+        }
+        false
+    }
+
+    /// Nothing goes on in the terminal where this task waits for work.
+    fn rests(&self, _task: Id, _live: &Live) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(terminals) = self.terminals.get() {
+            return _live.followed && terminals.rests(_task);
+        }
+        false
+    }
+
+    /// Tasks run or wait for their time. A terminal where nothing goes on can
+    /// stay so for days.
+    fn busy(&self, work: &Work) -> bool {
+        let time = now();
+        work.waiting.iter().any(|(_, at)| *at > time)
+            || work.live.iter().any(|(id, live)| !self.rests(*id, live))
+            || work.driving && work.live.is_empty()
+    }
+
+    fn joined(&self, _task: Id) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(terminals) = self.terminals.get() {
+            return terminals.bound().contains_key(&_task);
+        }
+        false
+    }
+
+    fn terminals_of_tasks(&self) -> BTreeMap<Id, u32> {
+        #[cfg(target_os = "macos")]
+        if let Some(terminals) = self.terminals.get() {
+            let mut all: BTreeMap<_, _> = terminals
+                .bound()
+                .iter()
+                .map(|(id, b)| (*id, b.pane))
+                .collect();
+            all.retain(|_, pane| terminals.registry.work(*pane).is_some());
+            return all;
+        }
+        BTreeMap::new()
+    }
+}
+/// The status and the words of an attempt that runs now.
+pub type Doing = (&'static str, String);
+
 impl Work {
     /// Keep what has not run yet, for when Canopy ends before it does. Quit
     /// empties the queue, and that is no change of plan.
@@ -108,6 +200,9 @@ pub struct Now {
     pub live: BTreeSet<Id>,
     pub runs: BTreeSet<Id>,
     pub problems: BTreeMap<Id, String>,
+    pub terminals: BTreeMap<Id, u32>,
+    /// What each agent does, by attempt.
+    pub doing: BTreeMap<Id, Doing>,
 }
 
 /// Runs each task by itself, in a run of one. A chain is only the rule that a
@@ -117,7 +212,7 @@ pub struct Now {
 pub struct Runner {
     pub(crate) owners: Mutex<BTreeMap<String, u32>>,
     initialized: Mutex<bool>,
-    work: Arc<(Mutex<Work>, Condvar)>,
+    shared: Arc<Shared>,
 }
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -127,7 +222,11 @@ pub(crate) fn now() -> i64 {
 }
 const PREFIX: &str = "stdout contains:";
 /// Refuse a task that could never run, before it waits in the queue.
-fn validate(task: &canopy_scheduler::Task) -> Result<()> {
+fn validate(task: &canopy_scheduler::Task, joined: bool) -> Result<()> {
+    if matches!(task.target, Target::Existing(_)) {
+        ensure!(joined, "Its terminal was closed");
+        return Ok(());
+    }
     if canopy_orchestration::workspace_identity(&task.cwd).is_err() {
         // The form takes a folder that a link goes to, and a run does not.
         ensure!(
@@ -180,18 +279,32 @@ fn validate(task: &canopy_scheduler::Task) -> Result<()> {
     Ok(())
 }
 
-/// The pins for a task whose earlier tasks are all done, and its folder once no
-/// task that runs uses it. Nothing for a task that waits for another task or
+/// Where a task can start.
+#[derive(PartialEq)]
+enum Place {
+    Folder(PathBuf),
+    /// A task that runs uses its folder.
+    Taken,
+    /// The terminal of a person holds no folder.
+    Terminal,
+}
+
+/// The pins for a task whose earlier tasks are all done, and where it can start.
+/// Nothing for a task that waits for another task or
 /// for the person.
 fn ready(
     db: &Store,
     key: Key,
     task: &canopy_scheduler::Task,
     work: &Work,
-) -> Result<Option<(Selection, Option<PathBuf>)>> {
+    shared: &Shared,
+) -> Result<Option<(Selection, Place)>> {
     let mut selection = Selection::new(vec![key]);
     for source in task.prerequisites() {
-        if work.live.contains_key(&source) || work.waiting.iter().any(|(id, _)| *id == source) {
+        if work.live.contains_key(&source)
+            || work.waiting.iter().any(|(id, _)| *id == source)
+            || shared.changes(source)
+        {
             return Ok(None);
         }
         let latest = db.attempt_ids(source)?.first().copied();
@@ -208,24 +321,29 @@ fn ready(
             }
         }
     }
+    if matches!(task.target, Target::Existing(_)) {
+        return Ok(Some((selection, Place::Terminal)));
+    }
     let folder = canopy_orchestration::workspace_identity(&task.cwd)?;
     // A task that just started has not claimed its folder in the store yet.
     let (path, agent) = (Path::new(&folder), task.provider != "shell");
     if work.live.values().any(|live| {
-        !(agent && live.agent) && (path.starts_with(&live.folder) || live.folder.starts_with(path))
+        let held = |other: &PathBuf| path.starts_with(other) || other.starts_with(path);
+        !(agent && live.agent) && live.folder.as_ref().is_some_and(held)
     }) {
-        return Ok(Some((selection, None)));
+        return Ok(Some((selection, Place::Taken)));
     }
+    // A task with no result can hold it too, until the person settles that task.
     Ok(db
         .folder_free(&folder, agent)?
-        .then_some((selection, Some(folder.into()))))
+        .then_some((selection, Place::Folder(folder.into()))))
 }
 /// The tasks that could start but for the turn of another chain, each with a
 /// task of the chain before theirs. In each project, the chain with the turn
 /// keeps it until it cannot go on by itself. Then come the tasks that a person
 /// started outside the line. They wait for nobody, but the line waits for them.
 /// The first chain in line that can go on is next.
-fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
+fn behind(db: &Store, work: &Work, shared: &Shared, time: i64) -> BTreeMap<Id, Id> {
     let mut found = BTreeMap::new();
     if work.line.is_empty() {
         return found;
@@ -234,7 +352,9 @@ fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
     let keys: BTreeMap<_, _> = keys.map(|key| (key.task, key)).collect();
     let waiting: BTreeMap<_, _> = work.waiting.iter().copied().collect();
     let lined = |id: &Id| work.line.iter().any(|chain| chain.tasks.contains(id));
-    let outside = work.live.keys().chain(waiting.keys());
+    // The work that a person does in a terminal takes no turn.
+    let started = work.live.iter().filter(|(_, live)| !live.followed);
+    let outside = started.map(|(id, _)| id).chain(waiting.keys());
     let outside: Vec<_> = outside
         .filter(|id| !lined(id))
         .filter_map(|id| {
@@ -253,12 +373,19 @@ fn behind(db: &Store, work: &Work, time: i64) -> BTreeMap<Id, Id> {
         let mut next = None;
         for &id in &chain.tasks {
             let mut start = 0;
-            if !work.live.contains_key(&id) {
+            if let Some(live) = work.live.get(&id) {
+                // Only the person starts work in a terminal where none goes on.
+                if shared.rests(id, live) {
+                    continue;
+                }
+            } else {
                 let (Some(at), Some(&key)) = (waiting.get(&id), keys.get(&id)) else {
                     continue;
                 };
-                let can = db.task(key).and_then(|task| ready(db, key, &task, work));
-                if !matches!(can, Ok(Some(_))) {
+                let can = db
+                    .task(key)
+                    .and_then(|task| ready(db, key, &task, work, shared));
+                if !matches!(can, Ok(Some((_, place))) if place != Place::Terminal) {
                     continue;
                 }
                 start = time.max(*at);
@@ -349,13 +476,17 @@ fn leave(work: &mut Work, ids: &[u32]) {
 }
 /// Put the chains of these tasks in this order, in the places that they have in
 /// line. A chain that has started keeps its place.
-fn change_turns(work: &mut Work, ids: &[u32], time: i64) {
+fn change_turns(work: &mut Work, shared: &Shared, ids: &[u32], time: i64) {
+    let works = |id: &Id| {
+        work.live
+            .get(id)
+            .is_some_and(|live| !shared.rests(*id, live))
+    };
     let mut line = vec![];
     let (mut places, mut moved) = (vec![], vec![]);
     for (place, chain) in std::mem::take(&mut work.line).into_iter().enumerate() {
         let due = |(id, at): &(Id, i64)| *at <= time && chain.tasks.contains(id);
-        let started = chain.tasks.iter().any(|id| work.live.contains_key(id))
-            || (chain.turn && work.waiting.iter().any(due));
+        let started = chain.tasks.iter().any(works) || (chain.turn && work.waiting.iter().any(due));
         let asked = |id: &u32| chain.tasks.contains(&Id::from(*id));
         match ids.iter().position(asked) {
             Some(order) if !started => {
@@ -418,7 +549,7 @@ fn head(db: &Store, task: Id) -> Result<Key> {
     key.context("The task is no longer here")
 }
 
-fn execute(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
+fn execute(path: &Path, id: Id, cancel: &AtomicBool, shared: &Shared) -> Result<()> {
     let mut db = Store::open(path)?;
     let run = db.attempt(id)?.run;
     loop {
@@ -431,7 +562,7 @@ fn execute(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
             thread::sleep(std::time::Duration::from_millis(75));
             continue;
         }
-        let result = execute_once(path, id, cancel);
+        let result = execute_once(path, id, cancel, shared);
         if result.is_err() && db.dispatch(id)? == canopy_scheduler::Dispatch::Reserved {
             if db.run_state(run)? == canopy_scheduler::RunState::Paused {
                 continue;
@@ -441,7 +572,7 @@ fn execute(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
         return result;
     }
 }
-fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
+fn execute_once(path: &Path, id: Id, cancel: &AtomicBool, _shared: &Shared) -> Result<()> {
     let mut db = Store::open(path)?;
     let task = db.task(db.attempt(id)?.key)?;
     #[cfg(windows)]
@@ -450,7 +581,7 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     }
     #[cfg(target_os = "macos")]
     if task.provider != "shell" {
-        return execute_agent(&mut db, id, cancel, &task.provider);
+        return execute_agent(&mut db, id, cancel, &task, _shared);
     }
     let dispatcher = Dispatcher::with_clock(now);
     #[cfg(target_os = "macos")]
@@ -483,13 +614,25 @@ fn execute_once(path: &Path, id: Id, cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 #[cfg(target_os = "macos")]
-fn execute_agent(db: &mut Store, id: Id, cancel: &AtomicBool, provider: &str) -> Result<()> {
-    let agent = crate::agents::find(provider);
-    let report = Dispatcher::with_clock(now).run_agent(db, id, now(), cancel, agent, |step| {
-        crate::agents::set_doing(id, Some(step))
-    });
-    crate::agents::set_doing(id, None);
-    let report = report?.context("Agent not started")?;
+fn execute_agent(
+    db: &mut Store,
+    id: Id,
+    cancel: &AtomicBool,
+    task: &canopy_scheduler::Task,
+    shared: &Shared,
+) -> Result<()> {
+    let terminals = shared.terminals.get().context("No terminals")?;
+    let owner = db.attempt(id)?.key.task;
+    let bound = terminals.bound().get(&owner).copied();
+    let followed = bound.is_some_and(|bound| bound.follow);
+    let earlier = db.attempt_ids(owner)?.get(1).copied();
+    let session = earlier.map(|id| crate::progress::session(db, id));
+    let session = session.transpose()?.flatten().unwrap_or_default().0;
+    let report = Dispatcher::with_clock(now)
+        .run_agent(db, id, now(), cancel, followed, |prompt| {
+            terminals.run(owner, id, task, prompt, session, cancel)
+        })?
+        .context("Agent not started")?;
     ensure!(
         matches!(
             canopy_orchestration::complete_agent(db, &report, now())?,
@@ -499,13 +642,23 @@ fn execute_agent(db: &mut Store, id: Id, cancel: &AtomicBool, provider: &str) ->
     );
     Ok(())
 }
-fn drive(db: &mut Store, path: &Path, run: Id, cancel: &AtomicBool) -> Result<()> {
+fn drive(
+    db: &mut Store,
+    path: &Path,
+    run: Id,
+    followed: bool,
+    cancel: &AtomicBool,
+    shared: &Shared,
+) -> Result<()> {
     thread::scope(|scope| -> Result<()> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let mut running = 0usize;
         let mut rechecked = false;
         let mut paths = std::collections::BTreeMap::new();
         for key in db.selection(run)?.ordered {
+            if followed {
+                break;
+            }
             paths.insert(
                 key,
                 canopy_orchestration::workspace_identity(&db.task(key)?.cwd)?,
@@ -525,13 +678,19 @@ fn drive(db: &mut Store, path: &Path, run: Id, cancel: &AtomicBool) -> Result<()
                 thread::sleep(std::time::Duration::from_millis(120));
                 continue;
             }
-            while let Some(id) = db.claim_workspace(run, now(), &paths)? {
+            while let Some(id) = if followed {
+                db.claim_next(run, now())?.map(|(id, _)| id)
+            } else {
+                db.claim_workspace(run, now(), &paths)?
+            } {
                 rechecked = false;
                 let done = sender.clone();
                 running += 1;
                 scope.spawn(move || {
-                    let result = std::panic::catch_unwind(|| execute(path, id, cancel))
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Worker failed")));
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        execute(path, id, cancel, shared)
+                    }))
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("Worker failed")));
                     let _ = done.send(result);
                 });
             }
@@ -558,22 +717,28 @@ fn drive(db: &mut Store, path: &Path, run: Id, cancel: &AtomicBool) -> Result<()
         }
     })
 }
-type Shared = Arc<(Mutex<Work>, Condvar)>;
 
 /// Run one task, then make room for the next.
-fn work_on(shared: Shared, path: PathBuf, task: Id, selection: Selection, stop: Arc<AtomicBool>) {
+fn work_on(
+    shared: Arc<Shared>,
+    path: PathBuf,
+    task: Id,
+    selection: Selection,
+    followed: bool,
+    stop: Arc<AtomicBool>,
+) {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
         let mut db = Store::open(&path)?;
         let run = db.start_selected(selection)?;
         shared
-            .0
+            .work
             .lock()
             .unwrap()
             .live
             .get_mut(&task)
             .context("Task not listed")?
             .run = Some(run);
-        let outcome = drive(&mut db, &path, run, &stop);
+        let outcome = drive(&mut db, &path, run, followed, &stop, &shared);
         if stop.load(Ordering::Acquire) {
             let _ = db.cancel(run, now());
             return Ok(());
@@ -584,20 +749,152 @@ fn work_on(shared: Shared, path: PathBuf, task: Id, selection: Selection, stop: 
         outcome
     }))
     .unwrap_or_else(|_| Err(anyhow::anyhow!("The task stopped without a result")));
-    let mut work = shared.0.lock().unwrap();
+    let mut work = shared.work.lock().unwrap();
     work.live.remove(&task);
     if let Err(error) = result {
         work.problems.insert(task, format!("{error:#}"));
+        #[cfg(target_os = "macos")]
+        if let Some(terminals) = shared.terminals.get().filter(|_| followed) {
+            // Its terminal would start this again.
+            terminals.bound().remove(&task);
+        }
     }
-    shared.1.notify_all();
+    // Work in a terminal goes on without the thread that starts tasks.
+    wake(&shared, &path, &mut work);
+    drop(work);
+    shared.changed.notify_all();
+    #[cfg(target_os = "macos")]
+    follow(&shared, &path);
+}
+
+/// The next task, with the results that it gets.
+struct Start {
+    task: Id,
+    selection: Selection,
+    /// Where no command can start until this ends.
+    folder: Option<PathBuf>,
+    agent: bool,
+    /// The person started this work, so it takes no place in the queue.
+    followed: bool,
+}
+
+fn begin(shared: &Arc<Shared>, path: &Path, work: &mut Work, start: Start) {
+    let stop = Arc::new(AtomicBool::new(false));
+    shared.use_results(start.selection.reuse.keys().copied());
+    work.live.insert(
+        start.task,
+        Live {
+            run: None,
+            stop: stop.clone(),
+            folder: start.folder,
+            agent: start.agent,
+            followed: start.followed,
+        },
+    );
+    let (shared, path) = (shared.clone(), path.to_owned());
+    thread::spawn(move || {
+        work_on(
+            shared,
+            path,
+            start.task,
+            start.selection,
+            start.followed,
+            stop,
+        )
+    });
+}
+
+/// Looks at the terminals of tasks that ended. When the person goes on there,
+/// the task takes the new result, until another task has the first one.
+#[cfg(target_os = "macos")]
+fn follow(shared: &Arc<Shared>, path: &Path) {
+    {
+        let mut work = shared.work.lock().unwrap();
+        if work.following || work.stopped {
+            return;
+        }
+        work.following = true;
+    }
+    let (shared, path) = (shared.clone(), path.to_owned());
+    thread::spawn(move || loop {
+        thread::sleep(std::time::Duration::from_millis(500));
+        let mut work = shared.work.lock().unwrap();
+        let terminals = shared.terminals.get();
+        let all = terminals.map(|t| t.bound().clone()).unwrap_or_default();
+        if all.is_empty() || work.stopped {
+            work.following = false;
+            return;
+        }
+        let terminals = terminals.unwrap();
+        for (task, bound) in all {
+            if work.live.contains_key(&task) || work.waiting.iter().any(|(id, _)| *id == task) {
+                continue;
+            }
+            let start = match terminals.news(bound) {
+                Some(false) => continue,
+                Some(true) if !bound.used => next_result(&path, task).ok(),
+                _ => None,
+            };
+            let mut all = terminals.bound();
+            if start.is_some() {
+                all.entry(task).and_modify(|bound| bound.follow = true);
+            } else {
+                all.remove(&task);
+            }
+            drop(all);
+            match start {
+                Some(start) => begin(&shared, &path, &mut work, start),
+                // A task can wait for the end of this.
+                None => wake(&shared, &path, &mut work),
+            }
+        }
+    });
+}
+
+/// A new result of a task, with the inputs of its last one. An error when
+/// what the terminal did is not the task as it is now.
+#[cfg(target_os = "macos")]
+fn next_result(path: &Path, task: Id) -> Result<Start> {
+    let db = Store::open(path)?;
+    let key = head(&db, task)?;
+    let body = db.task(key)?;
+    let last = db.attempt_ids(task)?.first().copied();
+    ensure!(!db.is_stale(last.context("No run")?)?, "Out of date");
+    let mut selection = Selection::new(vec![key]);
+    for source in body.prerequisites() {
+        let pin = db.latest_success(source)?;
+        selection.reuse.insert(source, pin.context("Out of date")?);
+    }
+    let folder = match body.target {
+        Target::Existing(_) => None,
+        _ => Some(canopy_orchestration::workspace_identity(&body.cwd)?.into()),
+    };
+    Ok(Start {
+        task,
+        selection,
+        folder,
+        agent: true,
+        followed: true,
+    })
+}
+
+fn wake(shared: &Arc<Shared>, path: &Path, work: &mut Work) {
+    if work.stopped || work.waiting.is_empty() {
+        return;
+    }
+    if !work.driving {
+        work.driving = true;
+        let (shared, path) = (shared.clone(), path.to_owned());
+        work.driver = Some(thread::spawn(move || dispatch(shared, path)));
+    }
+    shared.changed.notify_all();
 }
 
 /// Starts waiting tasks until none can start by itself. A task that waits for
 /// one that failed stays in the queue, and the next request looks again.
-fn dispatch(shared: Shared, path: PathBuf) {
-    let mut work = shared.0.lock().unwrap();
-    // The computer stays awake while tasks run or wait for their time.
-    let _awake = crate::power::acquire(true);
+fn dispatch(shared: Arc<Shared>, path: PathBuf) {
+    let mut work = shared.work.lock().unwrap();
+    let mut awake = None;
     'pass: loop {
         if work.stopped {
             work.waiting.clear();
@@ -607,33 +904,50 @@ fn dispatch(shared: Shared, path: PathBuf) {
             if work.live.is_empty() {
                 break;
             }
-            work = shared.1.wait(work).unwrap();
+            work = shared.changed.wait(work).unwrap();
             continue;
+        }
+        let busy = shared.busy(&work);
+        if busy != awake.is_some() {
+            awake = busy.then(|| crate::power::acquire(true));
         }
         // One time for the whole pass, so a task cannot become due unseen.
         let time = now();
         match Store::open(&path) {
             Ok(db) => {
-                let behind = behind(&db, &work, time);
+                let behind = behind(&db, &work, &shared, time);
                 for (task, at) in work.waiting.clone() {
-                    if work.live.len() >= PLACES {
-                        break;
-                    }
                     let ends = work.live.contains_key(&task);
                     if at > time || ends || behind.contains_key(&task) {
                         continue;
                     }
+                    let running = work.live.values().filter(|live| !live.followed).count();
                     let next = head(&db, task).and_then(|key| {
                         let body = db.task(key)?;
-                        validate(&body)?;
-                        let next = ready(&db, key, &body, &work)?;
-                        Ok(next.map(|(selection, folder)| (selection, folder, body.provider)))
-                    });
-                    let (selection, folder, provider) = match next {
-                        Ok(Some((selection, Some(folder), provider))) => {
-                            (selection, folder, provider)
+                        validate(&body, shared.joined(task))?;
+                        let followed = matches!(body.target, Target::Existing(_));
+                        if running >= PLACES && !followed {
+                            return Ok(None);
                         }
-                        Ok(_) => continue,
+                        let next = ready(&db, key, &body, &work, &shared)?;
+                        let Some((selection, place)) = next else {
+                            return Ok(None);
+                        };
+                        Ok(Some(Start {
+                            task,
+                            selection,
+                            folder: match place {
+                                Place::Folder(folder) => Some(folder),
+                                Place::Taken => return Ok(None),
+                                Place::Terminal => None,
+                            },
+                            agent: body.provider != "shell",
+                            followed,
+                        }))
+                    });
+                    let start = match next {
+                        Ok(None) => continue,
+                        Ok(Some(next)) => next,
                         Err(error) => {
                             work.waiting.retain(|(id, _)| *id != task);
                             work.problems.insert(task, format!("{error:#}"));
@@ -643,23 +957,13 @@ fn dispatch(shared: Shared, path: PathBuf) {
                     };
                     work.waiting.retain(|(id, _)| *id != task);
                     let mine = |chain: &&Chain| chain.tasks.contains(&task);
-                    if let Some(project) = work.line.iter().find(mine).map(|c| c.project.clone()) {
+                    let line = work.line.iter().find(mine).filter(|_| !start.followed);
+                    if let Some(project) = line.map(|chain| chain.project.clone()) {
                         for chain in work.line.iter_mut().filter(|c| c.project == project) {
                             chain.turn = chain.tasks.contains(&task);
                         }
                     }
-                    let stop = Arc::new(AtomicBool::new(false));
-                    work.live.insert(
-                        task,
-                        Live {
-                            run: None,
-                            stop: stop.clone(),
-                            folder,
-                            agent: provider != "shell",
-                        },
-                    );
-                    let (shared, path) = (shared.clone(), path.clone());
-                    thread::spawn(move || work_on(shared, path, task, selection, stop));
+                    begin(&shared, &path, &mut work, start);
                 }
                 work.save(&db, &path);
             }
@@ -675,7 +979,7 @@ fn dispatch(shared: Shared, path: PathBuf) {
             break;
         }
         work = shared
-            .1
+            .changed
             .wait_timeout(work, std::time::Duration::from_secs(1))
             .unwrap()
             .0;
@@ -691,7 +995,7 @@ impl Runner {
             db.recover(now())?;
             *init = true;
             let (missed, line) = crate::saved_queue::load(path, &db);
-            let mut work = self.work.0.lock().unwrap();
+            let mut work = self.shared.work.lock().unwrap();
             work.saved = (missed.clone(), line.clone());
             work.missed = missed;
             work.line = line;
@@ -705,7 +1009,15 @@ impl Runner {
     }
     /// Take a task out of the queue, before it is removed.
     pub(crate) fn idle(&self, task: Id) -> Result<()> {
-        let mut work = self.work.0.lock().unwrap();
+        let mut work = self.shared.work.lock().unwrap();
+        if let Some(live) = work.live.get(&task) {
+            ensure!(self.shared.rests(task, live), "Stop the task first");
+            live.stop.store(true, Ordering::Release);
+            let wait = std::time::Duration::from_secs(5);
+            let runs = |work: &mut Work| work.live.contains_key(&task);
+            let changed = &self.shared.changed;
+            work = changed.wait_timeout_while(work, wait, runs).unwrap().0;
+        }
         ensure!(!work.live.contains_key(&task), "Stop the task first");
         work.waiting.retain(|(id, _)| *id != task);
         work.missed.retain(|(id, _)| *id != task);
@@ -713,7 +1025,7 @@ impl Runner {
         Ok(())
     }
     pub(crate) fn now(&self, db: &Store) -> Now {
-        let work = self.work.0.lock().unwrap();
+        let work = self.shared.work.lock().unwrap();
         let (turn, rest): (Vec<_>, Vec<_>) = work.line.iter().partition(|chain| chain.turn);
         let line = (0..).zip(turn.into_iter().chain(rest));
         let mut turns: BTreeMap<_, _> = line
@@ -723,7 +1035,7 @@ impl Runner {
             work.live.contains_key(id) || work.waiting.iter().any(|(task, _)| task == id)
         });
         Now {
-            behind: behind(db, &work, now()),
+            behind: behind(db, &work, &self.shared, now()),
             turns,
             waiting: work.waiting.iter().copied().collect(),
             missed: work.missed.iter().copied().collect(),
@@ -735,6 +1047,16 @@ impl Runner {
                 .collect(),
             runs: work.live.values().filter_map(|live| live.run).collect(),
             problems: work.problems.clone(),
+            terminals: self.shared.terminals_of_tasks(),
+            #[cfg(target_os = "macos")]
+            doing: self
+                .shared
+                .terminals
+                .get()
+                .map(Terminals::doing)
+                .unwrap_or_default(),
+            #[cfg(not(target_os = "macos"))]
+            doing: BTreeMap::new(),
         }
     }
     pub fn progress(
@@ -748,33 +1070,37 @@ impl Runner {
 
     /// True while tasks run or wait for their time. Quit asks then.
     pub fn active(&self) -> bool {
-        self.work.0.lock().unwrap().driving
+        self.shared.busy(&self.shared.work.lock().unwrap())
     }
 
     pub fn shutdown(&self) {
         let driver = {
-            let mut work = self.work.0.lock().unwrap();
+            let mut work = self.shared.work.lock().unwrap();
             work.stopped = true;
-            self.work.1.notify_all();
+            #[cfg(target_os = "macos")]
+            if let Some(terminals) = self.shared.terminals.get() {
+                // Every terminal ends with Canopy.
+                terminals.closing.store(true, Ordering::Release);
+            }
+            for live in work.live.values() {
+                live.stop.store(true, Ordering::Release);
+            }
+            self.shared.changed.notify_all();
             work.driver.take()
         };
         if let Some(driver) = driver {
             let _ = driver.join();
         }
+        // Work that the person started has no driver.
+        let mut work = self.shared.work.lock().unwrap();
+        while !work.live.is_empty() {
+            work = self.shared.changed.wait(work).unwrap();
+        }
     }
 
     /// Look at the queue again, also after a person settled a task.
     pub(crate) fn wake(&self, path: &Path) {
-        let mut work = self.work.0.lock().unwrap();
-        if work.stopped || work.waiting.is_empty() {
-            return;
-        }
-        if !work.driving {
-            work.driving = true;
-            let (shared, path) = (self.work.clone(), path.to_owned());
-            work.driver = Some(thread::spawn(move || dispatch(shared, path)));
-        }
-        self.work.1.notify_all();
+        wake(&self.shared, path, &mut self.shared.work.lock().unwrap());
     }
 
     /// A saved or removed task can free the tasks that wait for it.
@@ -789,7 +1115,7 @@ impl Runner {
         }
         let cards = if let crate::board::BoardActionV1::Swap { task, with } = action {
             // No task may start while its place changes.
-            let work = self.work.0.lock().unwrap();
+            let work = self.shared.work.lock().unwrap();
             crate::board::swap(&mut store, task, with, |id| work.live.contains_key(&id))?
         } else {
             crate::board::apply(&mut store, action)?
@@ -798,16 +1124,24 @@ impl Runner {
         Ok(cards)
     }
 
-    pub fn request(&self, path: PathBuf, action: QueueActionV1) -> Result<()> {
+    /// Returns the task or the terminal that the action made. A terminal opens
+    /// in the window that asks.
+    pub fn request(
+        &self,
+        path: PathBuf,
+        _window: u32,
+        action: QueueActionV1,
+    ) -> Result<Option<u32>> {
         let db = self.open(&path)?;
         match action {
             QueueActionV1::Run { ids, at, turns } => {
                 let at = at.map_or(Ok(0), |at| at.parse())?;
                 for &id in &ids {
                     let task = db.task(head(&db, id.into())?)?;
-                    validate(&task).with_context(|| format!("“{}” cannot run", task.title))?;
+                    validate(&task, self.shared.joined(id.into()))
+                        .with_context(|| format!("“{}” cannot run", task.title))?;
                 }
-                let mut work = self.work.0.lock().unwrap();
+                let mut work = self.shared.work.lock().unwrap();
                 ensure!(!work.stopped, "Canopy is closing");
                 for id in ids.iter().map(|id| Id::from(*id)) {
                     // It still holds its folder, so the person decides first.
@@ -854,7 +1188,7 @@ impl Runner {
                 self.wake(&path);
             }
             QueueActionV1::Stop { ids } => {
-                let mut work = self.work.0.lock().unwrap();
+                let mut work = self.shared.work.lock().unwrap();
                 for id in ids.into_iter().map(Id::from) {
                     work.waiting.retain(|(task, _)| *task != id);
                     work.missed.retain(|(task, _)| *task != id);
@@ -863,25 +1197,25 @@ impl Runner {
                     }
                 }
                 work.save(&db, &path);
-                self.work.1.notify_all();
+                self.shared.changed.notify_all();
             }
             QueueActionV1::Turns { mut ids, turns } => {
-                let mut work = self.work.0.lock().unwrap();
+                let mut work = self.shared.work.lock().unwrap();
                 ids.retain(|id| work.waiting.iter().any(|(task, _)| *task == Id::from(*id)));
                 if turns {
                     line_up(&db, &mut work, &ids, false)?;
-                    change_turns(&mut work, &ids, now());
+                    change_turns(&mut work, &self.shared, &ids, now());
                 } else {
                     leave(&mut work, &ids);
                 }
                 work.save(&db, &path);
-                self.work.1.notify_all();
+                self.shared.changed.notify_all();
             }
             // A task that cannot run any more says so by itself, and does not
             // hold back the others.
             QueueActionV1::PutBack { at } => {
                 let at = at.map_or(Ok(0), |at| at.parse())?;
-                let mut work = self.work.0.lock().unwrap();
+                let mut work = self.shared.work.lock().unwrap();
                 ensure!(!work.stopped, "Canopy is closing");
                 let missed = std::mem::take(&mut work.missed);
                 let missed = missed.into_iter().map(|(id, own)| (id, own.max(at)));
@@ -890,15 +1224,104 @@ impl Runner {
                 drop(work);
                 self.wake(&path);
             }
+            #[cfg(target_os = "macos")]
+            QueueActionV1::Join {
+                terminal,
+                title,
+                project,
+            } => return self.join(db, &path, terminal, title, project).map(Some),
+            #[cfg(target_os = "macos")]
+            QueueActionV1::Open { id } => {
+                return self.reopen(&db, &path, _window, id.into()).map(Some)
+            }
+            #[cfg(not(target_os = "macos"))]
+            _ => anyhow::bail!("Only Canopy on macOS can do this"),
         }
-        Ok(())
+        Ok(None)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn use_terminals(&self, terminals: Terminals) {
+        let _ = self.shared.terminals.set(terminals);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn join(
+        &self,
+        mut db: Store,
+        path: &Path,
+        pane: u32,
+        title: String,
+        project: String,
+    ) -> Result<u32> {
+        use crate::session::Now as State;
+        let terminals = self.shared.terminals.get().context("No terminals")?;
+        let closed = "This terminal was closed";
+        let now = terminals.registry.work(pane).context(closed)?;
+        let (_, cwd) = terminals.registry.screen(pane).context(closed)?;
+        let cwd = cwd.context("Canopy does not know the folder of this terminal")?;
+        // Held to the end, so nobody finds the task half made.
+        let mut work = self.shared.work.lock().unwrap();
+        let mut all = terminals.bound();
+        // Two tasks after one terminal wait for the same work.
+        let known = all.iter().find(|(_, bound)| bound.pane == pane);
+        if let Some(task) = known.map(|(task, _)| *task) {
+            if head(&db, task).is_ok() {
+                return Ok(task.try_into()?);
+            }
+            // The person removed that task, and kept its terminal.
+            all.remove(&task);
+        }
+        let mut task = canopy_scheduler::Task::new(&title, &title);
+        task.project = project;
+        task.cwd = cwd.to_string_lossy().into_owned();
+        let agent = now
+            .agent
+            .as_deref()
+            .and_then(crate::task_terminal::agent_of);
+        task.provider = agent.unwrap_or("terminal").into();
+        task.target = Target::Existing(format!("terminal/{}", uuid::Uuid::new_v4()));
+        let id = db.create(task)?.task;
+        // What an agent there did last is the work of this task. So is a
+        // command that ended, while its tab still says so.
+        let rests = now.now == State::Rest && now.fresh;
+        let bound = crate::task_terminal::Bound {
+            pane,
+            turns: now.turns - u32::from(rests),
+            agent,
+            own: false,
+            follow: true,
+            used: false,
+        };
+        all.insert(id, bound);
+        drop(all);
+        work.waiting.push((id, 0));
+        drop(work);
+        self.wake(path);
+        Ok(id.try_into()?)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reopen(&self, db: &Store, path: &Path, window: u32, task: Id) -> Result<u32> {
+        let terminals = self.shared.terminals.get().context("No terminals")?;
+        let last = db.attempt_ids(task)?.first().copied();
+        let last = last.context("The task did not run yet")?;
+        let (session, provider) = crate::progress::session(db, last)?
+            .context("Canopy does not know the session of this task")?;
+        let mut body = db.task(head(db, task)?)?;
+        body.provider = provider;
+        body.cwd = db.task(db.attempt(last)?.key)?.cwd;
+        let used = db.latest_success(task)? == Some(last);
+        let pane = terminals.reopen(task, &body, window, &session, used)?;
+        follow(&self.shared, path);
+        Ok(pane)
     }
 
     /// The person finished the work, or accepts it as it is. The tasks after
     /// this one can start, also those that Canopy closed before.
     pub(crate) fn accept(&self, path: &Path, task: Id) -> Result<()> {
         let mut db = self.open(path)?;
-        let mut work = self.work.0.lock().unwrap();
+        let mut work = self.shared.work.lock().unwrap();
         ensure!(!work.live.contains_key(&task), "The task still runs");
         let key = head(&db, task)?;
         let body = db.task(key)?;
@@ -975,7 +1398,14 @@ fn writers_keep_order_and_quit_retires_unsent_intents() -> Result<()> {
     let mut selection = Selection::new(ordered);
     selection.concurrency = 2;
     let run = db.start_selected(selection.clone())?;
-    drive(&mut db, &path, run, &AtomicBool::new(false))?;
+    drive(
+        &mut db,
+        &path,
+        run,
+        false,
+        &AtomicBool::new(false),
+        &Shared::default(),
+    )?;
     assert_eq!(
         std::fs::read_to_string(dir.join("trace"))?
             .lines()
@@ -984,160 +1414,16 @@ fn writers_keep_order_and_quit_retires_unsent_intents() -> Result<()> {
     );
     let later = db.start_selected(selection)?;
     let (id, _) = db.claim_next(later, now())?.unwrap();
-    drive(&mut db, &path, later, &AtomicBool::new(true))?;
+    drive(
+        &mut db,
+        &path,
+        later,
+        false,
+        &AtomicBool::new(true),
+        &Shared::default(),
+    )?;
     assert_eq!(db.run_state(later)?, RunState::Cancelled);
     assert!(db.outcome(id)?.is_some());
-    drop(db);
-    std::fs::remove_dir_all(dir)?;
-    Ok(())
-}
-
-// Two agents wait for each other's file, so they pass only side by side. The
-// shell command after them has the folder to itself and gets both files.
-#[cfg(target_os = "macos")]
-#[test]
-fn agents_share_a_folder_and_pass_their_answers_on() -> Result<()> {
-    use canopy_scheduler::{Input, Task};
-    use std::os::unix::fs::PermissionsExt;
-    let dir = queue_workspace("agents")?;
-    let path = dir.join("tasks.sqlite");
-    let bin = dir.join("bin");
-    std::fs::create_dir(&bin)?;
-    let exe = bin.join("codex");
-    std::fs::write(
-        &exe,
-        r#"#!/bin/sh
-prompt=$(cat)
-case $prompt in
-one|two)
-  touch "$prompt"; n=0
-  until [ -e one ] && [ -e two ]; do n=$((n+1)); [ $n -gt 200 ] && exit 9; sleep 0.05; done
-  answer="$prompt ready";;
-*'"01":"one ready"'*) answer="got it";;
-*) answer="$prompt"; exit 8;;
-esac
-printf '{"type":"thread.started","thread_id":"t-%s"}\n' "$$"
-printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$answer"
-"#,
-    )?;
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))?;
-    let agent = canopy_orchestration::Agent {
-        exe,
-        path: "/usr/bin:/bin".into(),
-    };
-    let mut db = Store::open(&path)?;
-    let mut add = |provider: &str, prompt: &str, after: &[Id], input: bool| -> Result<Key> {
-        let mut task = Task::new(prompt, prompt);
-        task.provider = provider.into();
-        task.cwd = dir.to_string_lossy().into_owned();
-        task.dependencies = after.to_vec();
-        if input {
-            let output = "output".into();
-            task.inputs.insert(
-                "01".into(),
-                Input {
-                    source: after[0],
-                    output,
-                },
-            );
-        }
-        db.create(task)
-    };
-    let one = add("codex", "one", &[], false)?;
-    let two = add("codex", "two", &[], false)?;
-    let check = add("shell", "ls one two", &[one.task, two.task], false)?;
-    let last = add("codex", "Review {{01}}", &[one.task, check.task], true)?;
-    let mut selection = Selection::new(vec![one, two, check, last]);
-    selection.concurrency = 4;
-    let run = db.start_selected(selection)?;
-    let paths = [one, two, check, last]
-        .into_iter()
-        .map(|key| {
-            Ok((
-                key,
-                canopy_orchestration::workspace_identity(&db.task(key)?.cwd)?,
-            ))
-        })
-        .collect::<Result<_>>()?;
-    let never = AtomicBool::new(false);
-    let finish = |id: Id| -> Result<()> {
-        let mut db = Store::open(&path)?;
-        let dispatcher = Dispatcher::with_clock(now);
-        let report = dispatcher
-            .run_agent(&mut db, id, now(), &never, Ok(agent.clone()), |_| {})?
-            .context("Not started")?;
-        canopy_orchestration::complete_agent(&mut db, &report, now())?;
-        Ok(())
-    };
-    let first = db.claim_workspace(run, now(), &paths)?.context("one")?;
-    let second = db.claim_workspace(run, now(), &paths)?.context("two")?;
-    thread::scope(|s| -> Result<()> {
-        let other = s.spawn(|| finish(second));
-        finish(first)?;
-        other.join().unwrap()
-    })?;
-    let shell = db.claim_workspace(run, now(), &paths)?.context("check")?;
-    assert!(db.claim_workspace(run, now(), &paths)?.is_none());
-    execute(&path, shell, &never)?;
-    let review = db.claim_workspace(run, now(), &paths)?.context("review")?;
-    finish(review)?;
-    let answer = db.outcome(review)?.context("No result")?;
-    drop(db);
-    std::fs::remove_dir_all(dir)?;
-    assert_eq!(answer.outputs["output"], "got it", "{answer:?}");
-    Ok(())
-}
-
-// Uses the accounts of the person who runs it, so it is not part of the suite:
-// cargo test installed_agents -- --ignored
-#[cfg(target_os = "macos")]
-#[test]
-#[ignore]
-fn installed_agents_edit_their_folder_and_answer() -> Result<()> {
-    let dir = queue_workspace("installed")?;
-    let path = dir.join("tasks.sqlite");
-    let mut db = Store::open(&path)?;
-    let mut keys = vec![];
-    // As after the person removed the first image.
-    let red = include_bytes!("../tests/fixtures/red.png").as_slice();
-    let blue = include_bytes!("../tests/fixtures/blue.png").as_slice();
-    let mut images = vec![];
-    for (number, bytes) in [(2, red), (3, blue)] {
-        let path = crate::task_images::save(&dir, bytes)?;
-        images.push(canopy_scheduler::Image { number, path });
-    }
-    for provider in ["claude", "codex"] {
-        let mut task = canopy_scheduler::Task::new(
-            provider,
-            &format!(
-                "Create {provider}.txt with two lowercase English words and one space: the \
-                 colour of [Image #3], then the colour of [Image #2]. Then reply with only DONE."
-            ),
-        );
-        task.images = images.clone();
-        task.provider = provider.into();
-        task.cwd = dir.to_string_lossy().into_owned();
-        keys.push(db.create(task)?);
-    }
-    let mut selection = Selection::new(keys);
-    selection.concurrency = 2;
-    for key in &selection.ordered {
-        validate(&db.task(*key)?)?;
-    }
-    let run = db.start_selected(selection)?;
-    drive(&mut db, &path, run, &AtomicBool::new(false))?;
-    for id in [1, 2] {
-        let outcome = db.outcome(id)?.context("No result")?;
-        assert_eq!(
-            outcome.status,
-            canopy_scheduler::Status::Succeeded,
-            "{outcome:?}"
-        );
-        assert_eq!(outcome.outputs["output"].trim(), "DONE");
-    }
-    for file in ["claude.txt", "codex.txt"] {
-        assert_eq!(std::fs::read_to_string(dir.join(file))?.trim(), "blue red");
-    }
     drop(db);
     std::fs::remove_dir_all(dir)?;
     Ok(())
@@ -1156,10 +1442,17 @@ fn a_command_opens_a_pasted_image_by_its_path() -> Result<()> {
         number: 1,
         path: image.clone(),
     }];
-    validate(&task)?;
+    validate(&task, false)?;
     let key = db.create(task)?;
     let run = db.start_selected(Selection::new(vec![key]))?;
-    drive(&mut db, &path, run, &AtomicBool::new(false))?;
+    drive(
+        &mut db,
+        &path,
+        run,
+        false,
+        &AtomicBool::new(false),
+        &Shared::default(),
+    )?;
     let outcome = db.outcome(1)?.context("No result")?;
     assert_eq!(outcome.status, canopy_scheduler::Status::Succeeded);
     let name = Path::new(&image).file_name().unwrap().to_str().unwrap();
@@ -1184,7 +1477,7 @@ fn pause_after_claim_retains_single_unsent_attempt() -> Result<()> {
     let (id, _) = store.claim_next(run, now())?.unwrap();
     store.pause(run, now())?;
     thread::scope(|s| -> Result<()> {
-        let worker = s.spawn(|| execute(&path, id, &AtomicBool::new(false)));
+        let worker = s.spawn(|| execute(&path, id, &AtomicBool::new(false), &Shared::default()));
         thread::sleep(std::time::Duration::from_millis(150));
         let waiting = store.dispatch(id)?;
         let no_marker = !dir.join("marker").exists();
@@ -1296,13 +1589,15 @@ impl Page {
         let ids = ids.iter().map(|id| *id as u32).collect();
         let at = at.map(|at| at.to_string());
         self.runner
-            .request(self.path.clone(), QueueActionV1::Run { ids, at, turns })
+            .request(self.path.clone(), 1, QueueActionV1::Run { ids, at, turns })?;
+        Ok(())
     }
     #[cfg(unix)]
     fn turns(&self, ids: &[Id], turns: bool) -> Result<()> {
         let ids = ids.iter().map(|id| *id as u32).collect();
         self.runner
-            .request(self.path.clone(), QueueActionV1::Turns { ids, turns })
+            .request(self.path.clone(), 1, QueueActionV1::Turns { ids, turns })?;
+        Ok(())
     }
     /// The first tasks of the chains that take turns, in the order of the page.
     #[cfg(unix)]
@@ -1328,7 +1623,7 @@ impl Page {
     /// The status of each task, once nothing runs.
     fn settle(&self) -> Result<BTreeMap<u64, String>> {
         for _ in 0..200 {
-            if !self.runner.work.0.lock().unwrap().driving {
+            if !self.runner.shared.work.lock().unwrap().driving {
                 break;
             }
             thread::sleep(std::time::Duration::from_millis(50));
@@ -1425,7 +1720,7 @@ fn a_person_can_accept_a_task_that_they_stopped() -> Result<()> {
     assert!(page.runner.accept(&page.path, first).is_err());
     let ids = vec![first as u32];
     page.runner
-        .request(page.path.clone(), QueueActionV1::Stop { ids })?;
+        .request(page.path.clone(), 1, QueueActionV1::Stop { ids })?;
     let left = page.settle()?;
     assert_eq!([&left[&2], &left[&3]], ["queued", "queued"]);
     page.runner.accept(&page.path, first)?;
@@ -1452,7 +1747,7 @@ fn a_start_time_holds_a_task_until_it_is_stopped_or_due() -> Result<()> {
     assert_eq!(page.states()?, states(&[(1, "queued"), (2, "done")]));
     let ids = vec![later as u32];
     page.runner
-        .request(page.path.clone(), QueueActionV1::Stop { ids })?;
+        .request(page.path.clone(), 1, QueueActionV1::Stop { ids })?;
     assert_eq!(page.settle()?, states(&[(2, "done")]));
     // A person can choose another time while it waits.
     page.run(&[later], Some(now() + 3_600_000))?;
@@ -1482,7 +1777,15 @@ fn tasks_in_the_queue_run_in_their_new_order() -> Result<()> {
     page.run(&[a, b, c], None)?;
     // The first one is in use from here on, also before its command starts.
     for _ in 0..100 {
-        if page.runner.work.0.lock().unwrap().live.contains_key(&a) {
+        if page
+            .runner
+            .shared
+            .work
+            .lock()
+            .unwrap()
+            .live
+            .contains_key(&a)
+        {
             break;
         }
         thread::sleep(std::time::Duration::from_millis(5));
@@ -1516,7 +1819,7 @@ fn one_task_can_stop_while_another_runs_on() -> Result<()> {
     assert!(page.runner.idle(slow).is_err());
     let ids = vec![slow as u32];
     page.runner
-        .request(page.path.clone(), QueueActionV1::Stop { ids })?;
+        .request(page.path.clone(), 1, QueueActionV1::Stop { ids })?;
     assert_eq!(page.settle()?, states(&[(1, "cancelled"), (2, "done")]));
     Ok(())
 }
@@ -1628,7 +1931,7 @@ fn a_task_that_nobody_runs_needs_the_person_while_another_one_waits_for_it() -> 
     let stop = |id: Id| {
         let ids = vec![id as u32];
         page.runner
-            .request(page.path.clone(), QueueActionV1::Stop { ids })
+            .request(page.path.clone(), 1, QueueActionV1::Stop { ids })
     };
     // It never ran, and the last one still waits for it.
     stop(middle)?;
@@ -1812,7 +2115,7 @@ fn a_chain_that_is_stopped_gives_its_turn_to_the_next_one() -> Result<()> {
     let stop = |ids: &[Id]| {
         let ids = ids.iter().map(|id| *id as u32).collect();
         let stop = QueueActionV1::Stop { ids };
-        page.runner.request(page.path.clone(), stop)
+        page.runner.request(page.path.clone(), 1, stop)
     };
     stop(&b)?;
     assert_eq!(page.behind()?, BTreeMap::from([(c[0], a[0])]));
@@ -1911,7 +2214,7 @@ fn a_chain_that_failed_or_was_stopped_or_cut_off_holds_nobody() -> Result<()> {
     assert_eq!(page.behind()?, BTreeMap::from([(c[0], b[0]), (d[0], c[0])]));
     let ids = b.iter().map(|id| *id as u32).collect();
     let stop = QueueActionV1::Stop { ids };
-    page.runner.request(page.path.clone(), stop)?;
+    page.runner.request(page.path.clone(), 1, stop)?;
     page.settle()?;
     assert_eq!(page.trace(), "c1 d1");
     // The one that failed has its turn when it can go on.
@@ -1986,15 +2289,16 @@ fn a_new_run_that_comes_as_the_last_one_ends_is_not_lost() -> Result<()> {
     let ending = Live {
         run: Some(run),
         stop: Arc::new(AtomicBool::new(false)),
-        folder: page.dir.clone(),
+        folder: None,
         agent: false,
+        followed: false,
     };
-    let (work, changed) = &*page.runner.work;
-    work.lock().unwrap().live.insert(id, ending);
+    let shared = &page.runner.shared;
+    shared.work.lock().unwrap().live.insert(id, ending);
     page.run(&[id], None)?;
     let (waits, before) = (page.states()?, runs()?);
-    work.lock().unwrap().live.remove(&id);
-    changed.notify_all();
+    shared.work.lock().unwrap().live.remove(&id);
+    shared.changed.notify_all();
     assert_eq!(waits, states(&[(1, "queued")]));
     assert_eq!(before, 1);
     assert_eq!(page.settle()?, states(&[(1, "done")]));
@@ -2015,7 +2319,7 @@ fn a_chain_keeps_its_turn_from_the_moment_of_its_time() {
             waiting: [1, 2, 3].map(|id: u32| (id.into(), 1000)).into(),
             ..Default::default()
         };
-        change_turns(&mut work, &[3, 2, 1], time);
+        change_turns(&mut work, &Shared::default(), &[3, 2, 1], time);
         let first = |chain: &Chain| *chain.tasks.iter().next().unwrap();
         work.line.iter().map(first).collect::<Vec<Id>>()
     };
@@ -2194,7 +2498,8 @@ impl Page {
     fn put_back(&self, at: Option<i64>) -> Result<()> {
         let at = at.map(|at| at.to_string());
         self.runner
-            .request(self.path.clone(), QueueActionV1::PutBack { at })
+            .request(self.path.clone(), 1, QueueActionV1::PutBack { at })?;
+        Ok(())
     }
 }
 
@@ -2277,7 +2582,7 @@ fn tasks_that_waited_when_canopy_was_killed_wait_for_the_person() -> Result<()> 
     page.restart();
     assert_eq!(page.states()?[&4], "missed");
     page.runner
-        .request(page.path.clone(), QueueActionV1::Stop { ids: vec![4] })?;
+        .request(page.path.clone(), 1, QueueActionV1::Stop { ids: vec![4] })?;
     page.restart();
     assert!(!page.states()?.contains_key(&4));
     Ok(())

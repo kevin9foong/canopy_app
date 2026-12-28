@@ -158,7 +158,7 @@ pub fn complete_agent(
         store.dispatch(id)? == Dispatch::Acknowledged(execution.receipt.clone()),
         "Unverified agent report"
     );
-    let outcome = execution.report.outcome(&task.provider, now);
+    let outcome = execution.report.outcome(now);
     finalize(store, id, &task, outcome, &[])
 }
 

@@ -62,6 +62,7 @@ type Edit = {
   after?: number;
 };
 
+const sharedHint = "Chains that run together can change the same files";
 const turnsKey = "canopy.tasks.turns";
 const turnsHint =
   "Each chain waits for the one before it, so that agents of two chains do not change the same files at once.";
@@ -391,10 +392,13 @@ export function Board({
       ? planned.every((flow) => placeOf(flow) < Infinity)
       : turns;
   const choice = (chains.length > 0 || planned.length > 1) && going.length > 1;
+  const firstTime = Math.min(...planned.map((flow) => timeOf(flow)!));
   /** The chains that start with this one, at its time or with Run, in the order
-   * of their turns. */
+   * of their turns. Only those that start first have turns to show, or else two
+   * chains would have the same number. */
   function lineOf(flow: Flow) {
     const time = timeOf(flow);
+    if (planned.length && time !== firstTime) return [];
     const starts = (other: Flow) =>
       timeOf(other) === time &&
       (!!time || idsOf(other).some((id) => all.get(id)!.phase === "idle"));
@@ -409,6 +413,7 @@ export function Board({
     ...new Set(idsOf(flow).map((id) => all.get(id)!.card.draft.cwd)),
   ]);
   const shared = new Set(used).size < used.length;
+  const risky = choice && !inTurn && shared;
   // The chains that nothing but their turn puts in a place of the page.
   const movable = open.filter((flow) =>
     idsOf(flow)
@@ -878,11 +883,7 @@ export function Board({
         )}
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space">
-          {choice && !inTurn && shared && (
-            <small aria-hidden="true">
-              Chains that run together can change the same files
-            </small>
-          )}
+          {risky && <small aria-hidden="true">{sharedHint}</small>}
         </span>
         {busy.length > 0 && (
           <button onClick={() => void stop(busy.map((s) => s.card.id))}>
@@ -980,6 +981,12 @@ export function Board({
                   >
                     Continue
                   </button>
+                </p>
+              )}
+              {/* A small window has no room for it in the header. */}
+              {risky && (
+                <p className="board-shared" aria-hidden="true">
+                  {sharedHint}.
                 </p>
               )}
               {open.map((flow) => {

@@ -215,6 +215,12 @@
   position: relative;
   display: flex;
 }
+.board-shared {
+  display: none;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .run-turns {
   display: flex;
   align-items: center;
@@ -961,6 +967,11 @@
 
 /* In a narrow window the flow becomes a list that says what follows what,
    and the panel takes the whole width. */
+@container (max-width: 1000px) {
+  .board-shared {
+    display: block;
+  }
+}
 @container (max-width: 760px) {
   .side {
     position: absolute;

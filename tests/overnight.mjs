@@ -397,6 +397,17 @@ export async function overnight(page, capture) {
   await editor.waitFor({ state: "detached" });
   assert.deepEqual(await order(), ["1:5", "2:1", ":7"]);
   assert(await turns.isChecked());
+  // Two new ones have no numbers either, so no number is there twice.
+  await button("New task").click();
+  await prompt.or(command).fill("Read the logs");
+  await button("Save task", editor).click();
+  await editor.waitFor({ state: "detached" });
+  assert.deepEqual(await order(), ["1:5", "2:1", ":7", ":8"]);
+  await capture("tasks-turns-new");
+  await button("Remove", panel("Read the logs")).click();
+  await button("Remove for good", panel("Read the logs")).click();
+  await panel("Read the logs").waitFor({ state: "detached" });
+  await open(7);
   await button("Run later").click();
   await tasks.getByLabel("Start at").fill("00:00");
   await button("Schedule").click();
@@ -422,17 +433,19 @@ export async function overnight(page, capture) {
   await page.reload();
   await terminal.waitFor({ state: "attached" });
   await footer.click();
-  const why = tasks.getByText(
-    "Chains that run together can change the same files",
-  );
+  const why = tasks.locator(".board-space").getByText(/^Chains that run/);
+  const below = tasks.locator(".board-body").getByText(/^Chains that run/);
   const header = tasks.locator(".board-tools");
   const said = async () =>
     (await why.boundingBox()).y < (await turns.boundingBox()).y + 10;
   const tall = async () => (await header.boundingBox()).height;
   await page.setViewportSize({ width: 1120, height: 720 });
   assert(await said(), "The header says why");
+  assert(!(await below.isVisible()), "It says so once");
   await page.setViewportSize({ width: 640, height: 480 });
   assert(!(await said()), "It has no room for that in a small window");
+  assert(await below.isVisible(), "The page says it there");
+  await capture("tasks-turns-why-640");
   const without = await tall();
   await turns.check();
   await why.waitFor({ state: "detached" });

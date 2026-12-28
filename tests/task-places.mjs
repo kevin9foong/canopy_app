@@ -112,7 +112,8 @@ export async function taskPlaces(page, origin, capture) {
   assert.deepEqual((await runs(7)).slice(3), ["failed"]);
 
   // The buttons have one order, also in the panel of a task that is done.
-  const actions = () => linter.locator(".panel-actions button").allInnerTexts();
+  const actions = () =>
+    linter.locator(".panel-actions button:not(.icon)").allInnerTexts();
   const failed = ["Run again", "Mark as done", "Edit", "Remove"];
   assert.deepEqual(await actions(), failed);
   await button("Mark as done", linter).click();
@@ -138,6 +139,31 @@ export async function taskPlaces(page, origin, capture) {
   // When all is done, that starts at the top of the page.
   await footer.click();
   await tasks.getByLabel("Project").selectOption("FormSG");
+  await button("Run 1 task").click();
+  await phase(6, "running");
+  // Stop all says that the agents end, however long that takes, and keeps the
+  // keyboard meanwhile. The same task that waits to start again does not stop.
+  await page.evaluate(() => {
+    window.agents.stop = new Promise((done) => (window.letGo = done));
+  });
+  const header = tasks.locator(".board-tools");
+  await button("Stop all", header).click();
+  const sure = header.getByRole("button", { name: /^Stop \d/ });
+  if (await sure.count()) await sure.click();
+  await button("Stopping…", header).and(page.locator(":focus")).waitFor();
+  await capture("tasks-stopping");
+  await page.evaluate(() => {
+    window.letGo();
+    delete window.agents.stop;
+  });
+  await phase(6, "idle");
+  await button("Run later", header).click();
+  await button("Schedule", header).click();
+  await phase(6, "next");
+  await button("Stop all", header).waitFor();
+  await card(6).click();
+  await button("Don’t run", panel("Draft the form")).click();
+  await phase(6, "idle");
   await button("Run 1 task").click();
   await phase(6, "running");
   await finish(6, "done", "The form works.");

@@ -333,6 +333,12 @@ export function Board({
   )?.card.draft.project;
   const idle = list.filter((step) => step.phase === "idle");
   const busy = list.filter((s) => s.phase === "running" || s.phase === "next");
+  // Each of them was asked to stop, and an agent can take a while to end.
+  const ending =
+    busy.length > 0 &&
+    busy.every(
+      (s) => s.phase === "running" && stopping.has(s.activity!.attempt!),
+    );
   const step = selected === undefined ? undefined : all.get(selected);
 
   const refresh = useCallback(async () => {
@@ -762,9 +768,12 @@ export function Board({
         {lost && <span role="alert">Live updates stopped</span>}
         <span className="board-space" />
         {busy.length > 0 && (
-          <button onClick={() => void stop(busy.map((s) => s.card.id))}>
-            Stop all
-          </button>
+          <ActionButton
+            waits={ending}
+            act={() => void stop(busy.map((s) => s.card.id))}
+          >
+            {ending ? "Stopping…" : "Stop all"}
+          </ActionButton>
         )}
         {idle.length > 0 && queue && (
           <div className="run-group">

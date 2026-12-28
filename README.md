@@ -4,12 +4,14 @@
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/hero-dark-still.webp">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-light-still.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img src="docs/images/hero-light.webp" width="100%" alt="Canopy. Five loose terminals drift under a canopy of leaves, then gather into one window. Codex needs an answer, a bell shows on its tab, and amber light spreads through the leaves. After the answer, the leaves turn green.">
+  <img src="docs/images/hero-light.webp" width="100%" alt="Canopy. Loose terminals with Claude Code, Codex, Gemini CLI and OpenCode drift under a canopy of leaves, then gather into one window. One prompt, Rate limit our API, plan it, build it, test it, review it, branches into four roles: planner, builder, tester and reviewer. Each role goes to one agent. When all four are done, the leaves turn green.">
 </picture>
 
 # One window for all your coding agents
 
-Run Claude Code, Codex and your dev servers side by side, grouped by project.<br>Canopy tells you which one is waiting for you.
+Run Claude Code, Codex, Gemini CLI, OpenCode and your dev servers side by side, grouped by project.<br>Canopy tells you which one is waiting for you.
+
+**Coming next:** write one prompt, and Canopy gives each agent its role. [See the roadmap](#roadmap)
 
 [![Download for macOS](https://img.shields.io/badge/Download_for_macOS-1f8a6b?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/kevin9foong/canopy_app/releases/latest) &nbsp; [![Download for Windows](https://img.shields.io/badge/Download_for_Windows-3a4454?style=for-the-badge)](https://github.com/kevin9foong/canopy_app/releases/latest)
 
@@ -95,7 +97,7 @@ Both of these are planned, and not in the app yet.
 
 **Agent orchestration with GitHub issues sync**
 
-Start a flow of agents from an issue, and see the issue update as they finish.
+Start a flow of agents from one prompt or from an issue, and see the issue update as they finish.
 
 </td>
 <td width="50%" valign="top">
@@ -104,7 +106,7 @@ Start a flow of agents from an issue, and see the issue update as they finish.
 
 **Agent personas**
 
-Describe a role once, such as planner or reviewer, then give it to any task.
+Start with a ready-made role, such as planner or reviewer, or describe your own. Then give it to any agent.
 
 </td>
 </tr>

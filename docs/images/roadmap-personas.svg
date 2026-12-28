@@ -5,7 +5,7 @@
   <g stroke="#393f4a" fill="#17191e"><rect x="28" y="28" width="158" height="156" rx="11"/><rect x="201" y="28" width="158" height="156" rx="11"/><rect x="374" y="28" width="158" height="156" rx="11" stroke="#efcb82"/></g>
   <!-- One face for each role: the mark of Canopy as a roof over two eyes. -->
   <g transform="translate(107 74)"><use href="#mark" stroke="#a6d4ff"/><g fill="#e6ebf2"><circle cx="-7" cy="16" r="3.500"/><circle cx="7" cy="16" r="3.500"/></g></g>
-  <g transform="translate(280 74)"><use href="#mark" stroke="#6fdcbc"/><g fill="#e6ebf2"><rect x="-11" y="13" width="8" height="6" rx="3"/><rect x="3" y="13" width="8" height="6" rx="3"/></g></g>
+  <g transform="translate(280 74)"><use href="#mark" stroke="#b79bff"/><g fill="#e6ebf2"><rect x="-11" y="13" width="8" height="6" rx="3"/><rect x="3" y="13" width="8" height="6" rx="3"/></g></g>
   <g transform="translate(453 74)"><use href="#mark" stroke="#efcb82"/><g fill="none" stroke="#e6ebf2" stroke-width="2.600"><circle cx="-8" cy="17" r="5.500"/><circle cx="8" cy="17" r="5.500"/><path d="M-2.500 16h5"/></g></g>
   <g text-anchor="middle"><g font-size="16" font-weight="650" fill="#f1f4f8"><text x="107" y="131">Planner</text><text x="280" y="131">Builder</text><text x="453" y="131">Reviewer</text></g>
   <g font-size="13.500" fill="#aab3c0"><text x="107" y="155">Asks before it writes</text><text x="280" y="155">Makes small changes</text><text x="453" y="155">Looks for mistakes</text></g></g>

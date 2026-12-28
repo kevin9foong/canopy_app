@@ -21,13 +21,13 @@ const files = new Map();
 let browser;
 
 // The demo in a window of this height, with the sidebar open.
-async function open(height, settings = {}, wide = width) {
+async function open(height, settings = {}, wide = width, crew = false) {
   const context = await browser.newContext({
     viewport: { width: wide, height },
     deviceScaleFactor: 2,
   });
   await context.route("**/*", (route) => {
-    const path = files.get(route.request().url());
+    const path = files.get(route.request().url().split("#")[0]);
     return path ? route.fulfill({ path }) : route.abort();
   });
   await context.addInitScript(
@@ -37,8 +37,12 @@ async function open(height, settings = {}, wide = width) {
   );
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  await page.goto(origin + "index.html");
-  await pane(page, 1).filter({ hasText: "/export" }).waitFor();
+  await page.goto(origin + "index.html" + (crew ? "#crew" : ""));
+  await (
+    crew
+      ? pane(page, 14).filter({ hasText: "OpenCode" })
+      : pane(page, 1).filter({ hasText: "/export" })
+  ).waitFor();
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await page.getByRole("navigation", { name: "Terminals" }).waitFor();
   await settle(page);
@@ -244,44 +248,33 @@ const print = async (page, text) => {
 const row = (page, name) =>
   page.getByRole("navigation", { name: "Terminals" }).getByText(name);
 
-// Loose terminals gather under the canopy, and Codex asks for a person.
+// Loose agents gather into one window. Then one prompt gives each its role.
 async function hero() {
-  const size = { width: 940, height: 540 };
+  const size = { width: 940, height: 506 };
   const fps = 20;
   const take = async (theme) => {
-    const app = await open(size.height, { theme }, size.width);
-    const shot = async () => inline(await app.screenshot());
-    const rect = (locator) => locator.boundingBox();
-    const host = (id) => app.locator(`[data-pane="${id}"]`);
+    const app = await open(size.height, { theme }, size.width, true);
     const shots = {};
-    const rects = {
-      claude: await rect(host(1)),
-      dev: await rect(host(2)),
-      test: await rect(host(3)),
-      codexRow: await rect(row(app, "Codex")),
-      buildRow: await rect(row(app, "npm run build")),
+    const rects = {};
+    const shoot = async (name) => {
+      await app.mouse.move(600, 2);
+      await settle(app);
+      shots[name] = inline(await app.screenshot());
     };
-    shots.calm = await shot();
-    await app.evaluate(() => window.demo.bell(4));
-    await app.locator("nav .tab-bell").waitFor();
-    await settle(app);
-    shots.bell = await shot();
-    await row(app, "Codex").click();
-    await pane(app, 4).filter({ hasText: "Would you like" }).waitFor();
-    await app.mouse.move(600, 2);
-    await settle(app);
-    rects.codex = await rect(host(4));
-    shots.question = await shot();
-    for (const text of answer) await print(app, text);
-    shots.approved = await shot();
-    await row(app, "npm run build").click();
-    await pane(app, 5).filter({ hasText: "pages built" }).waitFor();
-    await app.mouse.move(600, 2);
-    await settle(app);
-    shots.build = await shot();
+    for (const id of [11, 12, 13, 14])
+      rects[id] = await app.locator(`[data-pane="${id}"]`).boundingBox();
+    rects.row = await row(app, "npm run dev").boundingBox();
+    for (const [step, name] of ["waits", "works", "done"].entries()) {
+      await app.evaluate((step) => window.demo.crew(step), step);
+      await shoot(name);
+    }
+    await row(app, "npm run dev").click();
+    await pane(app, 2).filter({ hasText: "VITE" }).waitFor();
+    rects.dev = await app.locator('[data-pane="2"]').boundingBox();
+    await shoot("dev");
 
     const context = await browser.newContext({
-      viewport: { width: 1600, height: 1140 },
+      viewport: { width: 1600, height: 1270 },
     });
     await context.route("**/*", (route) => {
       const name = new URL(route.request().url()).pathname;
@@ -290,11 +283,11 @@ async function hero() {
     const page = await context.newPage();
     page.on("pageerror", (error) => console.error(error));
     await page.goto(origin + "hero.html");
-    const { seconds, rests } = await page.evaluate(
+    const { seconds, rests, still } = await page.evaluate(
       async (input) => {
         window.hero = await window.createHero(input);
-        const { seconds, rests } = window.hero;
-        return { seconds, rests };
+        const { seconds, rests, still } = window.hero;
+        return { seconds, rests, still };
       },
       { theme, shots, rects, size },
     );
@@ -308,9 +301,10 @@ async function hero() {
       frames.push([path, 1000 / fps, whole]);
     }
     await animate(frames, `hero-${theme}.webp`, 1600, 62);
-    // For a person who asks for less motion: the light of the bell spreads.
-    const still = [frames[Math.round(5 * fps)]];
-    await animate(still, `hero-${theme}-still.webp`, 1600, 80);
+    // For a person who asks for less motion: the prompt, the roles and the
+    // window in one picture.
+    const one = [frames[Math.round(still * fps)]];
+    await animate(one, `hero-${theme}-still.webp`, 1600, 80);
   };
   await Promise.all(["dark", "light"].map(take));
 }

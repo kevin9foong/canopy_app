@@ -625,7 +625,11 @@ export function App({
       }
       return "";
     };
-    const highlights = searchHighlights(term, field, setResult);
+    const highlights = searchHighlights(term, field, (text) => {
+      const way =
+        /^No matches( on this screen)?$/.test(text) && prompts.ownFind(mac);
+      setResult(way ? "No matches on this screen. " + way : text);
+    });
     const { navigate } = highlights;
     const search = () => navigate(0);
     findControl.current = (step) => {

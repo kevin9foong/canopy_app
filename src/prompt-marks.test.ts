@@ -396,12 +396,20 @@ test("a full-screen agent has its own way to a prompt, until it goes", async () 
   expect(prompts.jump(-1)).toBeUndefined();
   expect(prompts.ownWay(-1, true)).toContain("press Ctrl+O, then {");
   expect(prompts.ownWay(1, true)).toContain("press Ctrl+O, then }");
+  expect(prompts.ownFind(true)).toContain("press Ctrl+O, then /");
   await write(term, says("codex"));
   expect(prompts.ownWay(-1, true)).toContain("fn+F3");
   expect(prompts.ownWay(-1, false)).toContain("press F3");
+  expect(prompts.ownFind(true)).toContain("fn+F3");
+  expect(prompts.ownFind(false)).toContain("press F3");
   // The next program that fills the screen is an editor.
   await write(term, "\x1b[?1049l\x1b[?1049h");
   expect(prompts.ownWay(-1, true)).toBeUndefined();
+  expect(prompts.ownFind(true)).toBeUndefined();
   await write(term, says("codex") + says("other"));
   expect(prompts.ownWay(-1, true)).toBeUndefined();
+  // In its inline display the agent leaves its talk to the terminal, where
+  // Find sees all of it.
+  await write(term, "\x1b[?1049l" + says("codex"));
+  expect(prompts.ownFind(true)).toBeUndefined();
 });

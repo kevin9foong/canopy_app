@@ -280,6 +280,17 @@ async function scenario(browser, files) {
   await advance(25);
   assert.deepEqual(await inputs(), had);
   await capture("agent-full-screen");
+  // Find sees only that screen, and says how the agent finds the rest.
+  const find = page.locator(".terminal-find");
+  await page.keyboard.press("Control+Shift+f");
+  await find.getByLabel("Find terminal").fill("refund");
+  await find
+    .getByText(
+      "No matches on this screen. In Claude Code, press Ctrl+O, then /.",
+      { exact: true },
+    )
+    .waitFor();
+  await page.keyboard.press("Escape");
   await page.evaluate(() => window.canopyFixture.output("\x1b[?1049l"));
   await advance(25);
 

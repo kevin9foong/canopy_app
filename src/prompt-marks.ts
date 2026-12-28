@@ -15,6 +15,11 @@ const ownWay = (agent: Agent, back: boolean, mac: boolean) =>
     ? `In Claude Code, press Ctrl+O, then ${back ? "{ for the previous" : "} for the next"} prompt.`
     : `In Codex, scroll ${back ? "up" : "down"}, or press ${mac ? "fn+F3" : "F3"} to find a prompt.`;
 
+const ownFind = {
+  "claude-code": () => "In Claude Code, press Ctrl+O, then /.",
+  codex: (mac: boolean) => `In Codex, press ${mac ? "fn+F3" : "F3"}.`,
+};
+
 export function promptMarks(term: Terminal) {
   let marks: IMarker[] = [];
   // Above the first prompt of an agent, and above those of its later turns.
@@ -165,6 +170,13 @@ export function promptMarks(term: Terminal) {
      * nothing. Undefined: Canopy does not know the program. */
     ownWay(direction: -1 | 1, mac: boolean) {
       return agent && ownWay(agent, direction === -1, mac);
+    },
+    /** How a person finds a word in an agent that has the whole screen, where
+     * Find sees only that screen. Undefined in any other program. */
+    ownFind(mac: boolean) {
+      return agent && term.buffer.active.type === "alternate"
+        ? ownFind[agent](mac)
+        : undefined;
     },
     /** The buffer lines that the last finished command printed: from the
      * first line to the line of the prompt after it, which is not a part.

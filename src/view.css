@@ -68,7 +68,10 @@ main {
   border: 1px solid var(--box-line);
   border-radius: var(--r-pop);
   box-shadow: 0 6px 18px #0006;
-  white-space: nowrap;
+}
+.terminal-find span {
+  /* A sentence takes a second line before it leaves the pane. */
+  text-wrap: balance;
 }
 :root[data-palette="light"] .terminal-find:not([hidden]) {
   box-shadow: 0 6px 18px #0003;

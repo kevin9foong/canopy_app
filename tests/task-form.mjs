@@ -26,7 +26,7 @@ export async function taskForm(page, origin, capture) {
   await tasks.locator('[data-task="5"]').hover();
   await button("Add a task after Run the linter").click();
   const after = form.getByRole("group", { name: "Start after" });
-  const before = after.getByRole("checkbox");
+  const before = after.locator(".after-task label:first-child input");
   // The five tasks, and the open terminal.
   assert.equal(await before.count(), 6);
   assert(await before.first().isChecked());
@@ -39,10 +39,39 @@ export async function taskForm(page, origin, capture) {
   // The others are chain by chain, under the first task of the chain. It is
   // there once, also when it is the one that the form opened with.
   const group = after.getByRole("group", { name: "Chain of 4 tasks" });
-  const inChain = () => group.getByRole("checkbox").count();
+  const inChain = () => group.locator(".after-task").count();
   assert.equal(await inChain(), 4);
   await capture("task-start-after");
+  // The new task can wait for one task without its result, and use the result
+  // of another. Another choice for what runs it keeps that, and only an agent
+  // has something to choose here.
+  const uses = after.getByLabel("Use result", { exact: true });
+  const passes = form.getByLabel("What should the next task know?");
+  assert.equal(await uses.count(), 1);
+  assert(await uses.isChecked());
+  await before.nth(1).check();
+  assert.equal(await uses.count(), 2);
+  await uses.first().uncheck();
+  assert(await uses.last().isChecked());
+  await passes.fill("The rules that still fail");
+  await uses.first().scrollIntoViewIfNeeded();
+  await capture("task-use-result");
+  await form.getByText("Command", { exact: true }).click();
+  await uses.first().waitFor({ state: "detached" });
+  await passes.waitFor({ state: "hidden" });
+  await form.getByText("Claude Code", { exact: true }).click();
+  assert(!(await uses.first().isChecked()));
+  assert(await uses.last().isChecked());
+  assert.equal(await passes.inputValue(), "The rules that still fail");
+  // A first task has no result to use.
+  await before.nth(1).uncheck();
+  await before.first().uncheck();
+  assert.equal(await uses.count(), 0);
+  assert(await passes.isVisible());
+  await before.first().check();
+  assert(!(await uses.isChecked()));
   await button("Cancel", form).click();
+  await button("Discard", form).click();
   await tasks.locator('[data-task="1"]').hover();
   await button("Add a task after Research the schema").click();
   assert(await before.first().isChecked());
@@ -54,15 +83,23 @@ export async function taskForm(page, origin, capture) {
   await tasks.locator('[data-task="4"]').hover();
   await button("Add a task after Review both").click();
   assert.equal(await inChain(), 4);
-  assert(await group.getByRole("checkbox").last().isChecked());
+  assert(
+    await group
+      .locator(".after-task label:first-child input")
+      .last()
+      .isChecked(),
+  );
   assert(await group.getByLabel("Review both").isChecked());
   // The next check starts with a form of its own, so nothing is changed here.
   assert.equal(await group.getByLabel("Review both").count(), 1);
   await button("Cancel", form).click();
   await page.setViewportSize({ width: 1120, height: 860 });
+  // The first task of a chain.
   await button("New task").click();
+  assert.equal(await uses.count(), 0);
+  await capture("task-first");
 
-  const prompt = form.locator("textarea");
+  const prompt = form.locator('textarea[name="instruction"]');
   const folder = form.getByLabel("Folder");
   // A paste of `draw`, a picture of this size, beside these texts. Resolves
   // to true when the page left the paste to the browser.
@@ -188,7 +225,10 @@ export async function taskForm(page, origin, capture) {
   await paste(20, 20);
   await drawn(3);
   await page.waitForFunction(
-    (path) => document.querySelector(".side textarea").value.includes(path),
+    (path) =>
+      document
+        .querySelector(".side textarea[name=instruction]")
+        .value.includes(path),
     file(4),
   );
   await button("Remove image 4", form).click();
@@ -269,7 +309,9 @@ export async function taskForm(page, origin, capture) {
   await prompt.pressSequentially("s");
   await page.keyboard.press("Tab");
   await page.waitForFunction(() =>
-    document.querySelector(".side textarea").value.endsWith(" src/"),
+    document
+      .querySelector(".side textarea[name=instruction]")
+      .value.endsWith(" src/"),
   );
   // With nothing to complete, the next Tab leaves the field.
   const focused = () =>
@@ -369,7 +411,9 @@ export async function taskForm(page, origin, capture) {
     await button("Add a task after " + last).click();
     const [list, row] = await Promise.all([
       after.boundingBox(),
-      after.locator("label", { has: page.locator(":checked") }).boundingBox(),
+      after
+        .locator(".after-task", { has: page.locator(":checked") })
+        .boundingBox(),
     ]);
     assert(row.y >= list.y && row.y + row.height <= list.y + list.height);
     if (at < 7) await prompt.fill(`Step ${at + 1}`);
@@ -391,7 +435,7 @@ export async function taskForm(page, origin, capture) {
   await whole.waitFor();
   // In a small window, Tab shows the note with the field.
   await page.setViewportSize({ width: 640, height: 480 });
-  await form.locator("textarea").first().focus();
+  await form.locator('textarea[name="instruction"]').first().focus();
   while (!(await folder.evaluate((node) => node.matches(":focus"))))
     await page.keyboard.press("Tab");
   const [note, bar] = await Promise.all(
@@ -506,5 +550,53 @@ export async function taskForm(page, origin, capture) {
   await button("git status, up next").waitFor();
   await empty();
   assert(await form.getByRole("radio", { name: "Codex" }).isChecked());
+
+  {
+    // Nobody asks what the next task should know when that task does not use it.
+    await page.reload();
+    await page.getByRole("button", { name: /^Tasks/ }).click();
+    await tasks.locator('[data-task="4"]').hover();
+    await button("Add a task after Review both").click();
+    await prompt.fill("Tidy up");
+    await uses.uncheck();
+    await button("Save task", form).click();
+    await tasks.locator('[data-task="4"]').click();
+    await button("Edit").click();
+    const saved = panel("Edit task");
+    const asks = saved.getByLabel("What should the next task know?");
+    await saved.waitFor();
+    await asks.waitFor({ state: "hidden" });
+    await button("Cancel", saved).click();
+    await tasks.locator('[data-task="1"]').click();
+    await button("Edit").click();
+    await asks.waitFor();
+    await button("Cancel", saved).click();
+    // Undo gives the task its place back, and the choice about its result.
+    await tasks.locator('[data-task="4"]').click();
+    await button("Remove", panel("Review both")).click();
+    await tasks.getByText("Removed “Review both”").waitFor();
+    await button("Undo").click();
+    await button("Undo").waitFor({ state: "detached" });
+    await tasks.locator(".step-card", { hasText: "Tidy up" }).click();
+    await button("Edit", panel("Tidy up")).click();
+    await saved.waitFor();
+    assert(await saved.getByLabel("Review both", { exact: true }).isChecked());
+    const kept = saved.getByLabel("Use result", { exact: true });
+    assert.equal(await kept.count(), 1);
+    assert(!(await kept.isChecked()));
+    // So does a task that goes between the two.
+    await button("Cancel", saved).click();
+    await button("Add a task between “Review both” and “Tidy up”").focus();
+    await page.keyboard.press("Enter");
+    await prompt.fill("Check the links");
+    await button("Save task", form).click();
+    await form.waitFor({ state: "detached" });
+    await tasks.locator(".step-card", { hasText: "Tidy up" }).click();
+    await button("Edit", panel("Tidy up")).click();
+    await saved.waitFor();
+    assert(await saved.getByLabel("Check the links").isChecked());
+    assert.equal(await kept.count(), 1);
+    assert(!(await kept.isChecked()));
+  }
   console.log("Browser passed the task form: images, the folder, suggestions");
 }

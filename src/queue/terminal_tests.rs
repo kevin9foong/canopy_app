@@ -16,6 +16,9 @@ done
 state() { printf '\033]7501;state=%s:app=claude-code%s\007' "$1" "$2"; }
 turn() {
   state working :msg=TG9va2luZw==
+  # The words of the person, without what Canopy asks for after them.
+  said=${1%%??Your final message is passed on to*}
+  case $said in one|two) set -- "$said";; esac
   case $1 in
   one|two)
     touch "$1"; n=0
@@ -29,7 +32,7 @@ turn() {
   Link*) answer='See the pull request (https://example.com/a/long/address/12)'; shown='See the pull request';;
   Leave*) sleep 1; state idle; sleep 1; exit 0;;
   *BRAVO*) answer="after BRAVO";;
-  *) answer="$1";;
+  *) answer="$said";;
   esac
   printf '{"type":"assistant","cwd":"%s","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$PWD" "$answer" >>"$logs/$session.jsonl"
   printf '%s\n' "${shown:-$answer}"; shown=

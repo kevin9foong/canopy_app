@@ -80,7 +80,9 @@ export async function taskUndo(page, origin, capture) {
   await button("Remove chain (4)").click();
   await tasks.getByText("Removed 4 tasks").waitFor();
   await button("New task").click();
-  await panel("New task").locator("textarea").fill("Write the notes");
+  await panel("New task")
+    .locator('textarea[name="instruction"]')
+    .fill("Write the notes");
   await page.keyboard.press("Meta+Enter");
   await card("Write the notes").waitFor();
   await button("Terminal").click();

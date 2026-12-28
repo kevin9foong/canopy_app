@@ -47,7 +47,7 @@ export async function taskMove(page, origin, capture) {
     ["Task three", "Task four"],
   ]) {
     await button("Add a task after " + after).click();
-    await editor.locator("textarea").fill(name);
+    await editor.locator('textarea[name="instruction"]').fill(name);
     await page.keyboard.press("Meta+Enter");
     await panel(name).waitFor();
   }

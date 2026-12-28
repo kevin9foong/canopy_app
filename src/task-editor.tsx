@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardV1, DraftV1, ImageV1 } from "./board-api";
 import { currentPlatform } from "./commands";
-import { before, flows, followers, named } from "./flow";
+import { before, flows, followers, named, onlyWaits } from "./flow";
 import { pathWord } from "./drop-paths";
 import { FolderField, type ListFolders } from "./folder-field";
 import { AgentMark } from "./flow-chart";
@@ -106,11 +106,18 @@ export function draftFrom(
     provider: string;
     cwd: string;
     after: number[];
+    /** The tasks before it whose result it does not need. */
+    ignored: number[];
+    /** What the next tasks need from it. */
+    passOn: string;
   },
   project: string,
   old?: DraftV1,
 ): DraftV1 {
   const agent = form.provider !== "shell";
+  const ignores = agent
+    ? form.ignored.filter((id) => form.after.includes(id))
+    : [];
   return {
     title: form.title.trim() || nameFrom(form),
     instruction: form.instruction,
@@ -122,8 +129,13 @@ export function draftFrom(
     session: "",
     dependencies: form.after,
     inputs: agent
-      ? (old?.inputs ?? []).filter((i) => form.after.includes(i.source))
+      ? (old?.inputs ?? []).filter(
+          ({ source }) =>
+            form.after.includes(source) && !ignores.includes(source),
+        )
       : [],
+    passOn: (agent && form.passOn.trim()) || undefined,
+    ignores: ignores.length ? ignores : undefined,
     workspace: null,
     checks: agent ? [] : (old?.checks ?? []),
     // An agent that fails again is for the person to look at.
@@ -140,6 +152,9 @@ export const isSaved = (draft: DraftV1, old: DraftV1) =>
     (key) =>
       JSON.stringify(draft[key] ?? []) === JSON.stringify(old[key] ?? []),
   );
+
+/** What a person just chose, before the next render. */
+type Choice = { provider?: string; picked?: number[]; ignored?: number[] };
 
 /** Run the task, or open the form for the one after it. */
 export type Then = "run" | "next";
@@ -244,6 +259,9 @@ export function TaskEditor({
         : [after],
   );
   const picked = picks.map(idOf);
+  // It keeps what the person chose while a task or an agent is not chosen.
+  const [unused, setUnused] = useState(old?.ignores ?? []);
+  const ignored = unused.map(idOf);
   // The run can end while a person types, and it still had the old task.
   const [missed, setMissed] = useState(live);
   if (live && !missed) setMissed(true);
@@ -292,22 +310,41 @@ export function TaskEditor({
     (c) => kept.includes(c.id) && !mine.includes(c),
   );
   const choice = ({ id, draft }: CardV1) => (
-    <label key={id}>
-      <input
-        type="checkbox"
-        checked={picked.includes(id)}
-        onChange={(event) => {
-          const next = event.target.checked
-            ? [...picked, id]
-            : picked.filter((other) => other !== id);
-          setPicked(next);
-          touch({ provider, picked: next });
-        }}
-      />
-      <span dir="auto" title={draft.title}>
-        {draft.title}
-      </span>
-    </label>
+    <div className="after-task" key={id}>
+      <label>
+        <input
+          type="checkbox"
+          checked={picked.includes(id)}
+          onChange={(event) => {
+            const next = event.target.checked
+              ? [...picked, id]
+              : picked.filter((other) => other !== id);
+            setPicked(next);
+            touch({ picked: next });
+          }}
+        />
+        <span id={`after-${id}`} dir="auto" title={draft.title}>
+          {draft.title}
+        </span>
+      </label>
+      {agent && picked.includes(id) && (
+        <label className="use-result">
+          <input
+            type="checkbox"
+            aria-describedby={`after-${id}`}
+            checked={!ignored.includes(id)}
+            onChange={(event) => {
+              const next = event.target.checked
+                ? ignored.filter((other) => other !== id)
+                : [...ignored, id];
+              setUnused(next);
+              touch({ ignored: next });
+            }}
+          />
+          Use result
+        </label>
+      )}
+    </div>
   );
   const places = [
     ...new Set([...folders, ...mine.map((c) => c.draft.cwd)]),
@@ -352,7 +389,7 @@ export function TaskEditor({
     return () => void checked.current++;
   }, []);
 
-  function read(next = { provider, picked }) {
+  function read(next: Choice = {}) {
     const data = new FormData(form.current!);
     const get = (name: string) => String(data.get(name) ?? "");
     return draftFrom(
@@ -360,9 +397,11 @@ export function TaskEditor({
         title: get("title"),
         instruction: get("instruction"),
         images: pasted.current,
-        provider: next.provider,
+        provider: next.provider ?? provider,
         cwd: get("cwd"),
-        after: next.picked,
+        after: next.picked ?? picked,
+        ignored: next.ignored ?? ignored,
+        passOn: get("passOn"),
       },
       project,
       old,
@@ -371,7 +410,7 @@ export function TaskEditor({
   // Text from the terminal stays out of the backup until the person edits it.
   const edited = useRef(!initialText);
   const touched = useRef(!!restored);
-  function touch(next?: { provider: string; picked: number[] }) {
+  function touch(next?: Choice) {
     touched.current = true;
     changed(true);
     const draft = read(next);
@@ -427,7 +466,7 @@ export function TaskEditor({
       );
     chosen.current = name;
     setProvider(name);
-    touch({ provider: name, picked });
+    touch({ provider: name });
   }
   function setFolder(path: string) {
     cwd.current!.value = path;
@@ -515,6 +554,23 @@ export function TaskEditor({
   const follows = named(
     cards.filter((c) => picked.includes(c.id)).map((c) => c.draft.title),
   );
+  // Nobody knows yet what comes after the last task, so that one can say.
+  const later = next
+    ? [next]
+    : cards.filter((c) => card && before(c.draft).includes(card.id));
+  const unread =
+    later.length > 0 &&
+    later.every(
+      ({ draft }) =>
+        draft.provider === "shell" ||
+        onlyWaits(
+          draft,
+          // The new task takes the place of these.
+          card
+            ? [card.id]
+            : draft.dependencies.filter((id) => picked.includes(id)),
+        ),
+    );
   return (
     <aside
       className="side"
@@ -749,6 +805,17 @@ export function TaskEditor({
             of them, edit that task first.
           </p>
         )}
+        <label hidden={!agent || unread}>
+          What should the next task know?
+          <textarea
+            name="passOn"
+            className="one-line"
+            rows={1}
+            placeholder="Outcome, files changed, decisions, open problems"
+            defaultValue={old?.passOn}
+            onChange={() => touch()}
+          />
+        </label>
         <label>
           Name
           <input
@@ -760,12 +827,6 @@ export function TaskEditor({
             onChange={() => touch()}
           />
         </label>
-        {agent && picked.length > 0 && (
-          <p className="panel-quiet">
-            It starts with a fresh context and gets the results of the tasks
-            before it.
-          </p>
-        )}
         <div className="editor-bar">
           {(error || stays) && <p role="alert">{error || stays}</p>}
           <button

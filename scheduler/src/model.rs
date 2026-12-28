@@ -48,6 +48,14 @@ pub struct Task {
     pub target: Target,
     pub dependencies: Vec<Id>,
     pub inputs: BTreeMap<String, Input>,
+    /// What the last message of the agent must hold for the tasks after it.
+    /// Empty for the usual summary.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pass_on: String,
+    /// The tasks before this one that only set its turn. It does not get what
+    /// they answered. An ID that it does not wait for changes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignores: Vec<Id>,
     pub workspace: Option<Id>,
     pub checks: Vec<String>,
     pub retries: u8,
@@ -65,6 +73,8 @@ impl Task {
             target: Target::New,
             dependencies: vec![],
             inputs: BTreeMap::new(),
+            pass_on: String::new(),
+            ignores: vec![],
             workspace: None,
             checks: vec![],
             retries: 0,
@@ -82,6 +92,12 @@ impl Task {
                 _ => None,
             })
             .collect()
+    }
+    /// A command gets no text from the tasks before it.
+    pub fn takes_result_of(&self, source: Id) -> bool {
+        self.provider != "shell"
+            && (self.inputs.values().any(|input| input.source == source)
+                || (self.dependencies.contains(&source) && !self.ignores.contains(&source)))
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(

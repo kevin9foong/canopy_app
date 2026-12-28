@@ -63,7 +63,7 @@ export async function taskTurns(page, origin, capture) {
   ]) {
     if (after) await step(after).locator(".step-add").click();
     else await button("New task").click();
-    await editor.locator("textarea").fill(name);
+    await editor.locator('textarea[name="instruction"]').fill(name);
     await editor.getByLabel("Name").fill(name);
     await page.keyboard.press("Meta+Enter");
     await editor.waitFor({ state: "detached" });

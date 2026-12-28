@@ -40,7 +40,7 @@ export async function taskMessages(page, origin, capture) {
   for (const name of ["One", "Two", "Three", word]) {
     await button("New task").click();
     await form.getByLabel("Name").fill(name);
-    await form.locator("textarea").fill("Say hello");
+    await form.locator('textarea[name="instruction"]').fill("Say hello");
     if (name === word) {
       // A folder that does not exist is refused here, also with the keys.
       const folder = form.getByLabel("Folder", { exact: true });
@@ -98,14 +98,14 @@ export async function taskMessages(page, origin, capture) {
 
   // The same place says why a form that has text stays open.
   await button("New task").click();
-  await form.locator("textarea").fill("Half a thought");
+  await form.locator('textarea[name="instruction"]').fill("Half a thought");
   const { y } = await card(1).boundingBox();
   await button("New task").click();
   await inView("Save or cancel this task first.");
   // It is beside the buttons that it names, so the tasks do not move, and it
   // goes away as the person types on.
   assert.equal((await card(1).boundingBox()).y, y);
-  await form.locator("textarea").pressSequentially(" more");
+  await form.locator('textarea[name="instruction"]').pressSequentially(" more");
   await tasks.getByRole("alert").waitFor({ state: "detached" });
   await button("New task").click();
   await inView("Save or cancel this task first.");
@@ -115,7 +115,7 @@ export async function taskMessages(page, origin, capture) {
 
   // A task that starts after the one with the long name says so in the list.
   await button("Add a task after " + word).click();
-  await form.locator("textarea").fill("Say goodbye");
+  await form.locator('textarea[name="instruction"]').fill("Say goodbye");
   await button("Save task", form).click();
   await button("Close task").click();
   await tasks.getByText("After " + word).waitFor();
@@ -192,7 +192,9 @@ export async function taskMessages(page, origin, capture) {
     await button("Save task", form).click();
     await inView("Say what the agent should do.");
     await page.evaluate(() => (window.agents.locked = true));
-    await form.locator("textarea").pressSequentially("Not lost");
+    await form
+      .locator('textarea[name="instruction"]')
+      .pressSequentially("Not lost");
     await tasks.getByRole("alert").waitFor({ state: "detached" });
     await button("Save task", form).click();
     await inView(
@@ -200,7 +202,10 @@ export async function taskMessages(page, origin, capture) {
     );
     await capture("task-not-saved-" + size.width);
     await page.evaluate(() => (window.agents.locked = false));
-    assert.equal(await form.locator("textarea").inputValue(), "Not lost");
+    assert.equal(
+      await form.locator('textarea[name="instruction"]').inputValue(),
+      "Not lost",
+    );
     await button("Save task", form).click();
     await button("Remove").click();
     await form.waitFor({ state: "detached" });

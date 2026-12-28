@@ -13,7 +13,7 @@ export async function taskNames(page, origin, capture) {
   await button("Run the linter, not started").waitFor();
   const add = async (name) => {
     await button("New task").click();
-    await form.locator("textarea").fill("git status");
+    await form.locator('textarea[name="instruction"]').fill("git status");
     await form.getByLabel("Name").fill(name);
     await button("Save task").click();
     await form.waitFor({ state: "detached" });

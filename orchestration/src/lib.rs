@@ -430,9 +430,8 @@ impl Dispatcher {
         let prompt = if goes_on {
             Ok(task.instruction.clone())
         } else {
-            transfer::render(store, id, true).and_then(|transfer| {
-                Ok(transfer.instruction + &transfer::earlier_results(store, id)?)
-            })
+            transfer::render(store, id, true)
+                .and_then(|transfer| Ok(transfer.instruction + &transfer::additions(store, id)?))
         };
         let Some(_permit) = self.permit(store, id, &session, now)? else {
             return Ok(None);

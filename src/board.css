@@ -1272,6 +1272,24 @@
   overflow-wrap: anywhere;
   line-height: 1.35;
 }
+.side form label[hidden] {
+  display: none;
+}
+/* The choice about a result is beside its task. */
+.after-task {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.after .use-result {
+  flex: none;
+  color: var(--muted);
+}
+/* It grows with its text. */
+.side .one-line {
+  field-sizing: content;
+  max-height: 12em;
+}
 .task-board .after input {
   flex: none;
   width: 15px;

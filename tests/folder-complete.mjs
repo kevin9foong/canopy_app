@@ -209,7 +209,7 @@ export async function folderComplete(page, origin, capture) {
   await tasks.getByRole("button", { name: "New task", exact: true }).click();
   const form = tasks.getByRole("complementary", { name: "New task" });
   const folder = form.getByLabel("Folder");
-  await form.locator("textarea").fill("Fix it");
+  await form.locator('textarea[name="instruction"]').fill("Fix it");
   await folder.fill("/work/can");
   await options("canopy", "canopy-docs");
   await placed(folder);

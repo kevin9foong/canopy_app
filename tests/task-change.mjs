@@ -39,7 +39,7 @@ export async function taskChange(page, origin, capture) {
   };
   const change = async (text) => {
     await button("Edit").click();
-    await form.locator("textarea").fill(text);
+    await form.locator('textarea[name="instruction"]').fill(text);
   };
 
   await page.getByRole("button", { name: /^Tasks/ }).click();
@@ -67,7 +67,7 @@ export async function taskChange(page, origin, capture) {
   await now.waitFor();
   // The question leaves the prompt where the person reads it.
   await page.setViewportSize({ width: 1120, height: 480 });
-  await form.locator("textarea").focus();
+  await form.locator('textarea[name="instruction"]').focus();
   const body = form.locator(".side-body");
   await body.evaluate((node) => (node.scrollTop = 0));
   const { x, y } = await now.boundingBox();
@@ -84,7 +84,7 @@ export async function taskChange(page, origin, capture) {
   await page.setViewportSize({ width: 1120, height: 720 });
   // The key of this button, when it has one, asks as well.
   if (await now.getAttribute("aria-keyshortcuts")) {
-    await form.locator("textarea").focus();
+    await form.locator('textarea[name="instruction"]').focus();
     await page.keyboard.press("Control+Shift+Enter");
     await sure.waitFor();
     await page.keyboard.press("Escape");
@@ -326,7 +326,7 @@ export async function taskChange(page, origin, capture) {
   const fresh = panel("New task");
   await fresh.getByText("“Review both” is done. It must run again").waitFor();
   await capture("task-between-done");
-  await fresh.locator("textarea").fill("Check the client");
+  await fresh.locator('textarea[name="instruction"]').fill("Check the client");
   await fresh.getByRole("button", { name: /^Save task/ }).click();
   await panel("Check the client").waitFor();
   await phase(4, "idle");

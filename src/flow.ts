@@ -137,6 +137,10 @@ export function before(draft: DraftV1): number[] {
   return [...new Set(ids)];
 }
 
+/** It waits for all of these tasks, and uses the result of none. */
+export const onlyWaits = ({ ignores = [] }: DraftV1, ids: number[]) =>
+  ids.length > 0 && ids.every((id) => ignores.includes(id));
+
 /** The names for the cards. When two begin alike for so long that a card would
  * cut the part that differs, that part follows on the first words. */
 export function cardNames(titles: string[]): Map<string, string> {

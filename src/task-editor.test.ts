@@ -20,6 +20,8 @@ const form = {
   provider: "claude",
   cwd: " /work ",
   after: [2],
+  ignored: [],
+  passOn: " ",
 };
 
 test("a task takes its name from the first line of the prompt", () => {
@@ -95,6 +97,31 @@ test("saving an old task keeps its inputs and gives it a fresh session", () => {
   expect(agent.timeoutSeconds).toBe(14400);
   const command = draftFrom({ ...form, provider: "shell" }, "Canopy", old);
   expect(command).toMatchObject({ checks: old.checks, inputs: [], retries: 2 });
+});
+
+test("a task says what it takes and what it passes on", () => {
+  const usual = draftFrom(form, "Canopy");
+  expect(usual.passOn).toBeUndefined();
+  expect(usual.ignores).toBeUndefined();
+  const own = { ...form, ignored: [2, 9], passOn: " The failing tests\n" };
+  const old = {
+    ...usual,
+    inputs: [{ name: "01", source: 2, output: "output" }],
+  };
+  expect(draftFrom(own, "Canopy", old)).toMatchObject({
+    dependencies: [2],
+    inputs: [],
+    passOn: "The failing tests",
+    ignores: [2],
+  });
+  const both = draftFrom({ ...own, after: [2, 3] }, "Canopy");
+  expect(both.ignores).toEqual([2]);
+  // There is nothing to leave out, and a later chain starts as usual.
+  const first = draftFrom({ ...own, after: [] }, "Canopy");
+  expect(first.ignores).toBeUndefined();
+  const command = draftFrom({ ...own, provider: "shell" }, "Canopy");
+  expect(command.passOn).toBeUndefined();
+  expect(command.ignores).toBeUndefined();
 });
 
 test("a form knows whether it has what is saved", () => {

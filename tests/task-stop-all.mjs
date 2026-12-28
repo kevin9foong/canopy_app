@@ -208,6 +208,30 @@ export async function taskStopAll(page, origin, capture) {
   await button("Remove for good").click();
   await phase(2, "running");
   await phase(3, "running");
+
+  // Mark as done passes a failed run on to the next task, so it asks as well.
+  await finish(2, "failed", "No connection");
+  await button("Build the client, needs you").click();
+  const client = panel("Build the client");
+  await button("Mark as done", client).dblclick();
+  await client
+    .getByText(
+      "This run failed. Press again to let “Review both” go on with what it left.",
+    )
+    .waitFor();
+  await capture("task-mark-failed-asks");
+  await phase(2, "needs");
+  await page.keyboard.press("Escape");
+  await button("Mark as done", client).click();
+  await button("Mark as done, though it failed", client).click();
+  await phase(2, "done");
+  await finish(3, "done", "It works.");
+  await phase(4, "running");
+  // Nothing goes on after this one.
+  await finish(4, "failed", "No connection");
+  await button("Review both, needs you").click();
+  await button("Mark as done", panel("Review both")).click();
+  await phase(4, "done");
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
   console.log(

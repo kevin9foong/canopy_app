@@ -226,12 +226,14 @@ function RemoveButton({
   );
 }
 
+/** Tasks in a sentence. Three or more names are too long for that. */
+const titlesOf = (steps: Step[]) =>
+  steps.length > 2
+    ? `${steps.length} tasks`
+    : steps.map((s) => `“${s.card.draft.title}”`).join(" and ");
+
 /** What the second press of Remove does, also to the tasks after this one. */
 function removal(id: number, all: Map<number, Step>) {
-  const names = (steps: Step[]) =>
-    steps.length > 2
-      ? `${steps.length} tasks`
-      : steps.map((s) => `“${s.card.draft.title}”`).join(" and ");
   const gone = all.get(id)!;
   const start = freed(id, all);
   // The tasks after it then wait for those that it waits for.
@@ -245,9 +247,9 @@ function removal(id: number, all: Map<number, Step>) {
     "Press again to remove this task" +
     (gone.activity?.attempt ? " and its results" : "") +
     " for good." +
-    (start.length ? ` ${names(start)} can then start without it.` : "") +
+    (start.length ? ` ${titlesOf(start)} can then start without it.` : "") +
     (open.length && later.length
-      ? ` ${names(later)} then ${later.length > 1 ? "wait" : "waits"} for ${names(open)} instead.`
+      ? ` ${titlesOf(later)} then ${later.length > 1 ? "wait" : "waits"} for ${titlesOf(open)} instead.`
       : "")
   );
 }
@@ -560,6 +562,12 @@ export function Board({
   function actionsFor({ card, phase, activity: item }: Step): ReactNode {
     const { id } = card;
     const attemptId = item?.attempt;
+    // They go on as soon as this one is done.
+    const later = [...all.values()].filter(
+      (s) =>
+        ["queued", "missed"].includes(s.activity?.status ?? "") &&
+        before(s.card.draft).includes(id),
+    );
     const again = (label: string) => (
       <button
         className="primary"
@@ -591,14 +599,18 @@ export function Board({
           <>
             {again("Run again")}
             {attemptId && item?.status !== "review" && (
-              <button
+              <SureButton
+                label="Mark as done"
+                sureLabel="Mark as done, though it failed"
                 title="Go on with the next tasks"
-                onClick={() =>
+                note={`This run failed. Press again to let ${titlesOf(later)} go on with what it left.`}
+                // What starts next can change files at once, so an undo would
+                // come too late.
+                loses={() => item!.status === "failed" && later.length > 0}
+                act={() =>
                   void act(() => control?.({ kind: "accept", task: id }))
                 }
-              >
-                Mark as done
-              </button>
+              />
             )}
           </>
         )}

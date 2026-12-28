@@ -294,7 +294,6 @@ async function exercise(root, scale) {
       for (const [name, key] of [
         ["Split right", split],
         ["Split down", "E"],
-        ["Zoom pane", "Z"],
       ]) {
         const item = menu.getByRole("menuitem", { name, exact: true });
         assert.equal(

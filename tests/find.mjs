@@ -600,6 +600,46 @@ export async function find(page, origin, capture = async () => {}) {
         .getByText("No matches on this screen", { exact: true })
         .waitFor();
     },
+    async "the pane menu offers only what the tab can do, and shows when it goes on"() {
+      await open();
+      const size = page.viewportSize();
+      const menu = page.getByRole("menu", { name: "Pane actions" });
+      const actions = page.locator("footer").getByLabel("Pane actions");
+      const items = menu.getByRole("menuitem", {
+        name: /^(Zoom pane|Move to new tab)$/,
+      });
+      await actions.click();
+      await menu.waitFor();
+      assert.equal(await items.count(), 0);
+      await press("Escape");
+      await press("Meta+d");
+      await focused(2);
+      await actions.click();
+      await menu.waitFor();
+      assert.equal(await items.count(), 2);
+      await press("Escape");
+      // In the smallest window the last items are under the edge, which has a
+      // shade until they come into view.
+      await page.setViewportSize({ width: 450, height: 320 });
+      await actions.click();
+      await menu.waitFor();
+      const shade = async () => {
+        const { x, y, height } = await menu.boundingBox();
+        const at = (y) =>
+          page.screenshot({ clip: { x: x + 2, y, width: 2, height: 2 } });
+        const [middle, end] = [
+          await at(y + height / 2),
+          await at(y + height - 12),
+        ];
+        return !middle.equals(end);
+      };
+      assert.equal(await shade(), true);
+      await menu.getByRole("menuitem", { name: "Close pane" }).focus();
+      await menu.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+      assert.equal(await shade(), false);
+      await press("Escape");
+      await page.setViewportSize(size);
+    },
     async "with many tabs, the pane menu lists them under one item"() {
       await open();
       const size = page.viewportSize();

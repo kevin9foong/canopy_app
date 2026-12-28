@@ -2176,7 +2176,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           keys={keys}
           position={menu}
           zoom={zoom}
-          canZoom={multiple}
+          several={multiple}
           selection={() => view(menu.id).selection.current?.() ?? ""}
           hasMouse={() => !!view(menu.id).menu.current?.hasMouse()}
           rename={!!manager.rename}

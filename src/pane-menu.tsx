@@ -298,7 +298,7 @@ export function PaneMenu({
   keys,
   position,
   zoom,
-  canZoom,
+  several,
   selection,
   hasMouse,
   rename,
@@ -309,7 +309,9 @@ export function PaneMenu({
   keys: Keymap;
   position: MenuPosition;
   zoom: boolean;
-  canZoom: boolean;
+  /** The tab has other panes. Without them there is nothing to zoom, or to
+   * move to a tab of its own, so the menu does not offer it. */
+  several: boolean;
   /** The text that is selected in the pane. */
   selection: () => string;
   /** The program in the pane gets the mouse, so a drag selects no text. */
@@ -402,15 +404,16 @@ export function PaneMenu({
       >
         Split down <kbd>{hint("pane.split-down")}</kbd>
       </button>
-      <button
-        role="menuitem"
-        aria-label={zoom ? "Restore panes" : "Zoom pane"}
-        aria-keyshortcuts={aria("pane.zoom")}
-        disabled={!canZoom}
-        onClick={() => choose("zoom")}
-      >
-        {zoom ? "Restore panes" : "Zoom pane"} <kbd>{hint("pane.zoom")}</kbd>
-      </button>
+      {several && (
+        <button
+          role="menuitem"
+          aria-label={zoom ? "Restore panes" : "Zoom pane"}
+          aria-keyshortcuts={aria("pane.zoom")}
+          onClick={() => choose("zoom")}
+        >
+          {zoom ? "Restore panes" : "Zoom pane"} <kbd>{hint("pane.zoom")}</kbd>
+        </button>
+      )}
       {rename && (
         <button role="menuitem" onClick={() => choose("rename")}>
           Rename tab…
@@ -444,15 +447,16 @@ export function PaneMenu({
       {destinations && (
         <>
           <hr />
-          <button
-            role="menuitem"
-            disabled={!canZoom}
-            onClick={() =>
-              choose({ window: destinations.current, target: null })
-            }
-          >
-            Move to new tab
-          </button>
+          {several && (
+            <button
+              role="menuitem"
+              onClick={() =>
+                choose({ window: destinations.current, target: null })
+              }
+            >
+              Move to new tab
+            </button>
+          )}
           {listed && (
             <button
               role="menuitem"

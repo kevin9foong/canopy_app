@@ -80,7 +80,7 @@
   .shortcut-help,
   .terminal-find:not([hidden]) {
     color-scheme: light;
-    background: #fff;
+    background-color: #fff;
     color: var(--ink);
     border-color: var(--edge);
   }

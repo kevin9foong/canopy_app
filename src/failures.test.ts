@@ -19,8 +19,14 @@ test("a failure says what failed, why, and what to do", () => {
       "Could not start /bin/fish in /code/app.",
     ],
     ["Project folder changed: /code/app", "Project folder changed: /code/app."],
+    ["unknown pane", "It is closed."],
+    ["Unknown project folder", "The project no longer has that folder."],
+    [
+      "session launch busy",
+      "Another terminal is still starting. Try again in a moment.",
+    ],
     // The words of the code say nothing to a person.
-    ["unknown pane", "Try again."],
+    ["invalid split layout", "Try again."],
     [Error("Permission denied (os error 13)"), "Permission denied."],
     [undefined, "Try again."],
   ] as const)

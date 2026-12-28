@@ -103,7 +103,7 @@ export async function messages(page, origin, capture = async () => {}) {
   await says("Could not split the pane. Try again.");
   assert.equal(await stands(), false);
   await refused("select", () => press("Meta+1"), "unknown pane");
-  await says("Could not go to that tab. Try again.");
+  await says("Could not go to that tab. It is closed.");
   // It goes away by itself, but not while the pointer rests on it.
   await later(7);
   assert.equal(await alert.count(), 1);
@@ -141,7 +141,7 @@ export async function messages(page, origin, capture = async () => {}) {
   await desk("letGo", "rename", "unknown pane");
   await naming
     .getByRole("alert")
-    .filter({ hasText: /^Could not rename the tab\. Try again\.$/ })
+    .filter({ hasText: /^Could not rename the tab\. It is closed\.$/ })
     .waitFor();
   await press("Escape");
   await naming.waitFor({ state: "detached" });
@@ -402,6 +402,26 @@ export async function messages(page, origin, capture = async () => {}) {
       count,
     );
   const before = await tabs.count();
+  // A new tab whose shell takes a moment to start says so, for as long as it
+  // takes.
+  await holdWaits();
+  await desk("holdStep", "create");
+  await press("Meta+t");
+  await says("Opening a terminal…");
+  await later(60);
+  await says("Opening a terminal…");
+  await desk("letGo", "create");
+  await tabsOpen(before + 1);
+  await footer.getByText("Opening a terminal…").waitFor({ state: "detached" });
+  // One tab that closes can come back too.
+  const last = await page.evaluate(() => window.canopyDesk.state().active);
+  await focused(last);
+  await desk("title", last, "npm run dev", "/code/app");
+  await tabs.filter({ hasText: "npm run dev" }).waitFor();
+  await desk("idle", last);
+  await press("Meta+w");
+  await says("Closed “npm run dev”. ⇧⌘T reopens it.");
+  await tabsOpen(before);
   await others();
   const question = page.getByRole("dialog", {
     name: `Close ${before - 1} tabs, also in other projects?`,
@@ -445,4 +465,13 @@ export async function messages(page, origin, capture = async () => {}) {
   await press("Meta+Shift+t");
   await says("No closed tab to reopen. A closed pane does not come back.");
   assert.deepEqual((await desk("state")).groups, [1]);
+
+  // Windows has no key for it. The menu of a tab has it.
+  await page.goto(origin + "/index.html?platform=other#tabs");
+  await focused(1);
+  await press("Control+Shift+t");
+  await focused(2);
+  await desk("idle", 2);
+  await press("Control+Shift+w");
+  await says("Closed “Terminal 2”. Right-click a tab to reopen it.");
 }

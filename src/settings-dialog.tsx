@@ -233,8 +233,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <h3>Accessibility</h3>
           {toggle("screenReader", "Screen reader mode")}
           <p>
-            The active pane gives its rows and its new output to assistive
-            technology.
+            A screen reader can read the rows and the new output of the active
+            pane.
           </p>
         </section>
         {failed && (

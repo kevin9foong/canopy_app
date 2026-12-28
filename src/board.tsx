@@ -245,14 +245,15 @@ const untouched = ({ card, phase, activity }: Step) =>
   !activity?.attempt &&
   before(card.draft).length === card.draft.dependencies.length;
 
-/** What a person removed last, until they change another task. */
+/** What a person removed with one press. */
 type Removed = {
+  at: number;
   project: string;
   /** In the order of the chain. */
   cards: CardV1[];
-  /** The tasks that waited for one of them, as they were, with the revision
-   * that they have since. */
-  later: { card: CardV1; revision: number }[];
+  /** The tasks that waited for one of them: what they waited for before, and
+   * what they waited for after that. */
+  later: { id: number; was: number[]; is: number[] }[];
 };
 
 export function Board({
@@ -292,7 +293,15 @@ export function Board({
   const side = useSide(taskSide);
   const dirty = useRef(false);
   const [seen, setSeen] = useState<Set<number>>();
-  const [removed, setRemoved] = useState<Removed>();
+  /** The last one is the first to come back. They stay until a run starts. */
+  const [removed, setRemoved] = useState<Removed[]>([]);
+  const undone = useRef(Promise.resolve());
+  /** The new ID of each task that came back. */
+  const renamed = useRef(new Map<number, number>());
+  function idNow(id: number): number {
+    const next = renamed.current.get(id);
+    return next === undefined ? id : idNow(next);
+  }
   const position = useRef(0);
 
   // The names of the projects, and of the tasks whose project has gone.
@@ -437,7 +446,6 @@ export function Board({
     );
     return () => {
       live = false;
-      setRemoved(undefined);
     };
   }, [request, control, managed, initialText, attempt, visibleBoard]);
 
@@ -521,18 +529,22 @@ export function Board({
     [edit],
   );
 
-  async function act(work: () => Promise<unknown> | undefined) {
+  async function act(
+    work: () => Promise<unknown> | undefined,
+    failure?: string,
+  ) {
     setWarning("");
-    setRemoved(undefined);
     try {
       await work();
       await refresh();
     } catch (reason) {
-      setWarning(String(reason));
+      setWarning([failure, reason].filter(Boolean).join(". "));
     }
   }
-  const run = (ids: number[], at?: number) =>
-    act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  function run(ids: number[], at?: number) {
+    setRemoved([]);
+    return act(() => queue?.({ kind: "run", ids, at: at ? String(at) : null }));
+  }
   const stop = (ids: number[]) => act(() => queue?.({ kind: "stop", ids }));
   const joins = (after: number[]) =>
     after.some((id) =>
@@ -541,7 +553,6 @@ export function Board({
 
   async function save(draft: DraftV1) {
     const card = edit?.card;
-    setRemoved(undefined);
     const known = new Set(cards?.map((c) => c.id));
     const result = await request({
       kind: "save",
@@ -632,56 +643,101 @@ export function Board({
     );
   function takeOff(ids: number[]) {
     const later = waitFor(ids);
-    void act(async () => {
-      let left: CardV1[] = [];
-      try {
-        // From the end, so that nothing can start before it goes.
-        for (const id of [...ids].reverse())
-          left = await request({ kind: "remove", id });
-      } catch (reason) {
-        setCards(await request({ kind: "list" }));
-        throw reason;
-      }
-      setCards(left);
-      setSelected(undefined);
-      setRemoved({
-        project,
-        cards: ids.map((id) => all.get(id)!.card),
-        later: later.map((card) => ({
-          card,
-          revision: left.find((c) => c.id === card.id)!.revision,
-        })),
-      });
-    });
-  }
-  /** Each task comes back as a new one, so what waits for it gets its new ID. */
-  function undo({ cards, later }: Removed) {
-    const now = new Map<number, number>();
-    const again = (draft: DraftV1) => ({
-      ...draft,
-      dependencies: draft.dependencies.map((id) => now.get(id) ?? id),
-    });
-    void act(async () => {
-      let all = await request({ kind: "list" });
-      try {
-        for (const { id, draft } of cards) {
-          const known = new Set(all.map((c) => c.id));
-          all = await request({ kind: "restore", id, draft: again(draft) });
-          now.set(id, all.find((c) => !known.has(c.id))!.id);
+    void act(
+      async () => {
+        let left = cards!;
+        const gone: CardV1[] = [];
+        try {
+          // From the end, so that nothing can start before it goes.
+          for (const id of [...ids].reverse()) {
+            left = await request({ kind: "remove", id });
+            gone.unshift(all.get(id)!.card);
+          }
+          setSelected(undefined);
+        } catch (reason) {
+          left = await request({ kind: "list" }).catch(() => left);
+          throw reason;
+        } finally {
+          setCards(left);
+          // Those that went before a failure can come back too.
+          if (gone.length)
+            setRemoved((old) => [
+              ...old,
+              {
+                at: Date.now(),
+                project,
+                cards: gone,
+                later: later.map(({ id, draft }) => ({
+                  id,
+                  was: draft.dependencies,
+                  is:
+                    left.find((c) => c.id === id)?.draft.dependencies ??
+                    draft.dependencies,
+                })),
+              },
+            ]);
         }
-        for (const { card, revision } of later)
+      },
+      ids.length > 1
+        ? "Could not remove all of the tasks"
+        : "Could not remove the task",
+    );
+  }
+  /** Each task comes back as a new one, so what waits for it gets its new ID.
+   * After a failure, a second try goes on where the first one stopped. */
+  function undo(entry: Removed) {
+    if (held()) return;
+    closeEditor();
+    // A second press is for the removal before this one, and waits its turn.
+    setRemoved((list) => list.filter((other) => other !== entry));
+    const bringBack = async () => {
+      let all: CardV1[] = [];
+      const here = (id: number) => all.some((c) => c.id === id);
+      try {
+        all = await request({ kind: "list" });
+        for (const { id, draft } of entry.cards) {
+          if (renamed.current.has(id)) continue;
+          const known = new Set(all.map((c) => c.id));
+          const dependencies = draft.dependencies.map(idNow).filter(here);
+          all = await request({
+            kind: "restore",
+            id,
+            draft: { ...draft, dependencies },
+          });
+          renamed.current.set(id, all.find((c) => !known.has(c.id))!.id);
+        }
+        for (const { id, was, is } of entry.later) {
+          const card = all.find((c) => c.id === idNow(id));
+          if (!card) continue;
+          // A person can have changed it since, so only this change goes back.
+          const has = card.draft.dependencies;
+          const own = was.filter(
+            (id) => !is.includes(id) || has.includes(idNow(id)),
+          );
+          const old = [...was, ...is].map(idNow);
+          const dependencies = [
+            ...own.map(idNow).filter(here),
+            ...has.filter((id) => !old.includes(id)),
+          ];
           all = await request({
             kind: "save",
             id: card.id,
-            revision,
-            draft: again(card.draft),
+            revision: card.revision,
+            draft: { ...card.draft, dependencies },
           });
+        }
+      } catch (reason) {
+        setRemoved((list) => [...list, entry].sort((a, b) => a.at - b.at));
+        throw reason;
       } finally {
-        flushSync(() => setCards(all));
-        const card = `[data-task="${now.get(cards[0].id)}"] .step-card`;
+        if (all.length) flushSync(() => setCards(all));
+        const card = `[data-task="${idNow(entry.cards[0].id)}"] .step-card`;
         dialog.current!.querySelector<HTMLElement>(card)?.focus();
       }
-    });
+    };
+    undone.current = undone.current.then(() =>
+      act(bringBack, "Could not bring the tasks back"),
+    );
   }
   function removeAll(ids: number[]) {
     if (held()) return;
@@ -718,7 +774,17 @@ export function Board({
     />
   );
   const backup = backups[0];
-  const offered = removed?.project === project ? removed : undefined;
+  // A task that has started since does not wait for one that comes back.
+  const offered = removed
+    .filter(
+      (entry) =>
+        entry.project === project &&
+        entry.later.every(({ id }) => {
+          const step = all.get(idNow(id));
+          return !step || untouched(step);
+        }),
+    )
+    .at(-1);
   // A chain that nobody wants any more goes with one press.
   const ofChain =
     (step &&

@@ -60,11 +60,62 @@ export async function taskUndo(page, origin, capture) {
   await card("Research the schema").and(page.locator(":focus")).waitFor();
   assert.deepEqual(await saved(), before);
 
-  // Another change ends the offer.
+  // Several come back in order, also when the presses are fast, and when the
+  // first task that went waits for one that went after it.
+  await card("Review both").click();
+  await button("Remove", panel("Review both")).click();
+  await tasks.getByText("Removed “Review both”").waitFor();
+  await card("Research the schema").click();
+  await button("Remove", panel("Research the schema")).click();
+  await tasks.getByText("Removed “Research the schema”").waitFor();
+  await card("Build the page").click();
+  await button("Remove", panel("Build the page")).click();
+  await tasks.getByText("Removed “Build the page”").waitFor();
+  assert.deepEqual(await saved(), ["Build the client", ...others]);
+  for (let press = 0; press < 3; press++) await page.keyboard.press("Meta+z");
+  await card("Review both").waitFor();
+  assert.deepEqual(await saved(), before);
+  await button("Undo").waitFor({ state: "detached" });
+
+  // The offer stays while the person plans on, and while the page is closed.
+  await card("Build the page").click();
+  await button("Remove chain (4)").click();
+  await tasks.getByText("Removed 4 tasks").waitFor();
+  await button("New task").click();
+  await panel("New task").locator("textarea").fill("Write the notes");
+  await page.keyboard.press("Meta+Enter");
+  await card("Write the notes").waitFor();
+  await button("Terminal").click();
+  await tasks.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  // Nothing comes back while another program holds the tasks, and the message
+  // says so. The next try brings back all of them.
+  const says = (what) => tasks.getByRole("alert").getByText(what).waitFor();
+  const lock = (on) => page.evaluate((on) => (window.agents.locked = on), on);
+  await tasks.getByText("Removed 4 tasks").waitFor();
+  await lock(true);
+  await button("Undo").click();
+  await says(/^Could not bring the tasks back\./);
+  await lock(false);
+  await button("Undo").click();
+  await card("Research the schema").and(page.locator(":focus")).waitFor();
+  assert.deepEqual(await saved(), [...before, "Write the notes"]);
+
+  // A removal that fails says that, and offers nothing. The new task is still
+  // in the panel.
+  await lock(true);
+  await button("Remove", panel("Write the notes")).click();
+  await says(/^Could not remove the task\./);
+  await lock(false);
+  assert.equal(await button("Undo").count(), 0);
+  await button("Remove", panel("Write the notes")).click();
+  await button("Undo").waitFor();
+
+  // A run ends the offer.
   await card("Run the linter").click();
   assert.equal(await tasks.getByText(/^Remove chain/).count(), 0);
   await button("Remove", panel("Run the linter")).click();
-  await button("Undo").waitFor();
+  await tasks.getByText("Removed “Run the linter”").waitFor();
   await button("Run 4 tasks").click();
   await button("Undo").waitFor({ state: "detached" });
 

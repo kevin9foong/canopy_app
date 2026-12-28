@@ -396,5 +396,13 @@ fn tasks_cannot_wait_for_each_other_and_a_removed_one_leaves() -> Result<()> {
     assert_eq!(titles, ["First", "Second"]);
     assert!(apply(&mut db, restore(2)).is_err());
     assert_eq!(cards(&db)?.len(), 2);
+    // Two that went one after the other come back in their places too.
+    apply(&mut db, BoardActionV1::Remove { id: 3 })?;
+    apply(&mut db, BoardActionV1::Remove { id: 2 })?;
+    db.create(Task::new("Third", "c"))?;
+    apply(&mut db, restore(2))?;
+    let back = apply(&mut db, restore(3))?;
+    let ids: Vec<_> = back.iter().map(|card| card.id).collect();
+    assert_eq!(ids, [6, 5, 4]);
     Ok(())
 }

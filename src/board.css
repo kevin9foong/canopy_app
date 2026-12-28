@@ -297,6 +297,10 @@
   padding: 24px;
   overscroll-behavior: contain;
 }
+/* The last chain can scroll clear of the offer to undo. */
+.board-main:has(.board-undo p) .board-body {
+  padding-bottom: 76px;
+}
 .board-main .board-warning {
   margin-bottom: 16px;
 }

@@ -166,7 +166,7 @@ You don't need to watch. The footer shows how many tasks run and how many need y
 
 To clear those tasks, choose **Remove all** beside **Done**, then **Remove all … for good**. This also removes results that you have not opened, and cannot be undone. All other tasks stay.
 
-To take out a task that has not run, select it and choose **Remove**. **Remove chain** takes out its whole chain. **Undo** at the bottom of the page brings them back, and so does ⌘Z on macOS or Ctrl+Z on Windows. The offer ends when you change another task or close the page. A task that ran, or that waits in a run, takes a second press and does not come back.
+To take out a task that has not run, select it and choose **Remove**. **Remove chain** takes out its whole chain. **Undo** at the bottom of the page brings them back, and so does ⌘Z on macOS or Ctrl+Z on Windows. Undo again to bring back what you removed before that. The offer ends when you run tasks or quit Canopy. A task that ran, or that waits in a run, takes a second press and does not come back.
 
 **When a task needs you**, the tasks after it wait and the others go on. Choose **needs you** at the top to go to it. The panel says what went wrong. Then:
 

@@ -11,6 +11,8 @@ export type Agents = {
   tasks(): number[];
   /** Hold each save until it is let go. */
   save?: Promise<void>;
+  /** Refuse to give the tasks, as while another program holds the database. */
+  locked?: boolean;
   /** What the folder picker answers next. */
   picks: string[];
   /** The instruction and images of a saved task. */
@@ -53,6 +55,8 @@ export function overnight(client: Client): SessionManager {
     draft("Run the linter", "shell"),
     draft("Draft the form", "claude", [], "FormSG"),
   ].map((draft, index) => ({ id: index + 1, revision: 1, draft }));
+  /** A removed task keeps its ID, so no other one gets it. */
+  let newest = cards.length;
   /** The task that was after each removed one. */
   const nextOf = new Map<number, number | undefined>();
   const attempts: (AttemptV1 & { task: number })[] = [];
@@ -122,6 +126,8 @@ export function overnight(client: Client): SessionManager {
       throw Error("Single terminal fixture");
     },
     async board(action) {
+      // The words of SQLite.
+      if (agents.locked) throw Error("database is locked");
       if (action.kind === "remove") {
         const { id } = action;
         const card = cards.find((c) => c.id === id)!;
@@ -145,7 +151,7 @@ export function overnight(client: Client): SessionManager {
           });
       }
       if (action.kind === "restore") {
-        const id = Math.max(...cards.map((c) => c.id)) + 1;
+        const id = ++newest;
         const next = cards.findIndex((c) => c.id === nextOf.get(action.id));
         const at = next < 0 ? cards.length : next;
         const card = { id, revision: 1, draft: action.draft };
@@ -161,11 +167,7 @@ export function overnight(client: Client): SessionManager {
           cards = cards.map((c) =>
             c === old ? { ...c, revision: c.revision + 1, draft } : c,
           );
-        else
-          cards = [
-            ...cards,
-            { id: Math.max(...cards.map((c) => c.id)) + 1, revision: 1, draft },
-          ];
+        else cards = [...cards, { id: ++newest, revision: 1, draft }];
       }
       return cards;
     },

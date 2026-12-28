@@ -17,7 +17,8 @@ const reading = (body: HTMLElement, headings: HTMLElement[]) => {
     .at(-1);
 };
 
-/** The headings of a long document as a menu, which goes to each. */
+/** The headings of a long document as a menu, which goes to each. The key C
+ * opens it from anywhere in the document. */
 export function Contents({
   body,
   of,
@@ -38,10 +39,39 @@ export function Contents({
     setLong(headingsIn(body.current).length >= least);
     setMenu(undefined);
   }, [of]);
+  // What had the keyboard, and has it again when no heading is chosen.
+  const before = useRef<HTMLElement>(null);
+  const open = (from: HTMLElement) => {
+    before.current = from;
+    const box = button.current!.getBoundingClientRect();
+    const headings = headingsIn(body.current);
+    setMenu({
+      id: 0,
+      x: box.right,
+      y: box.bottom + 4,
+      end: true,
+      headings,
+      now: reading(body.current!, headings),
+    });
+  };
   const close = (focus: boolean) => {
     setMenu(undefined);
-    if (focus) button.current?.focus();
+    if (focus) before.current?.focus({ preventScroll: true });
   };
+  useEffect(() => {
+    const dialog = button.current?.closest("dialog");
+    if (!dialog) return;
+    const press = (event: KeyboardEvent) => {
+      const { key, ctrlKey, metaKey, altKey, target } = event;
+      if (key.toLowerCase() !== "c" || ctrlKey || metaKey || altKey) return;
+      // A field has its letters, and an open menu is open already.
+      if ((target as Element).closest("input, [role=menu]")) return;
+      event.preventDefault();
+      open(document.activeElement as HTMLElement);
+    };
+    dialog.addEventListener("keydown", press);
+    return () => dialog.removeEventListener("keydown", press);
+  }, [long]);
   if (!long) return null;
   const highest = Math.min(
     ...(menu?.headings ?? []).map((heading) => Number(heading.dataset.depth)),
@@ -54,19 +84,9 @@ export function Contents({
         className="copy-button"
         aria-haspopup="menu"
         aria-expanded={!!menu}
-        onClick={(event) => {
-          if (menu) return close(true);
-          const box = event.currentTarget.getBoundingClientRect();
-          const headings = headingsIn(body.current);
-          setMenu({
-            id: 0,
-            x: box.right,
-            y: box.bottom + 4,
-            end: true,
-            headings,
-            now: reading(body.current!, headings),
-          });
-        }}
+        aria-keyshortcuts="C"
+        title="Contents (C)"
+        onClick={(event) => (menu ? close(true) : open(event.currentTarget))}
       >
         Contents
       </button>

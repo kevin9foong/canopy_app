@@ -32,6 +32,8 @@ export async function contents(page, origin, capture) {
   // Few headings need no list of them.
   await show(["# One", "", "## Two", "", "## Three", "", "A short document."]);
   assert.equal(await button.count(), 0);
+  await page.keyboard.press("c");
+  assert.equal(await menu.count(), 0);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
 
@@ -122,6 +124,18 @@ export async function contents(page, origin, capture) {
     await menu.waitFor({ state: "detached" });
     assert.ok(await focused(button));
     assert.equal(await dialog.count(), 1);
+    // One key opens it from the document, which has the keys again after Esc.
+    await heading("Part 11").evaluate((node) => node.scrollIntoView());
+    await body.focus();
+    await page.keyboard.press("c");
+    await menu.waitFor();
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    assert.ok(await focused(body));
+    await page.keyboard.press("c");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await atTop(long);
   }
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });

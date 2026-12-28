@@ -55,4 +55,5 @@ export const rows: Record<string, Row[]> = {
     { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
     { label: "Delete to start of line", mac: "⌘⌫", other: "" },
   ],
+  Preview: [{ label: "Contents of a document", mac: "C", other: "C" }],
 };

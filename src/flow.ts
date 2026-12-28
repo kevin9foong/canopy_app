@@ -162,6 +162,9 @@ export function flows(cards: CardV1[]): Flow[] {
     columns.set(id, found);
     return found;
   }
+  /** The oldest task from here on. A new task that goes before another one is
+   * younger, and takes its row. */
+  const oldest = (id: number) => Math.min(id, ...followers(id, cards));
   const result: Flow[] = [];
   const taken = new Set<number>();
   for (const { id: first } of cards) {
@@ -187,7 +190,9 @@ export function flows(cards: CardV1[]): Flow[] {
     const width = column(ids[ids.length - 1], new Set()) + 1;
     for (let at = 0; at < width; at++) {
       const inColumn = ids.filter((id) => columns.get(id) === at);
-      inColumn.sort((a, b) => pull(a) - pull(b) || a - b);
+      inColumn.sort(
+        (a, b) => pull(a) - pull(b) || oldest(a) - oldest(b) || a - b,
+      );
       inColumn.forEach((id, row) => rows.set(id, row));
       heights[at] = inColumn.length;
     }

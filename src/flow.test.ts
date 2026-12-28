@@ -54,6 +54,16 @@ test("tasks in one column can run together, and a join is centred", () => {
   expect(single.places).toEqual([{ id: 9, column: 0, row: 0 }]);
 });
 
+test("a task that goes into the upper branch leaves that branch on top", () => {
+  const row = (cards: CardV1[], id: number) =>
+    flows(cards)[0].places.find((place) => place.id === id)!.row;
+  const [first, lower, last] = [card(1), card(3, [1]), card(4, [2, 3])];
+  const cards = [first, card(2, [5]), lower, last, card(5, [1])];
+  expect(row(cards, 5)).toBeLessThan(row(cards, 3));
+  const below = [first, card(2, [1]), card(3, [5]), last, card(5, [1])];
+  expect(row(below, 2)).toBeLessThan(row(below, 5));
+});
+
 test("a task sits after the last task that it waits for", () => {
   const [flow] = flows([card(1), card(2, [1]), card(3, [1, 2])]);
   expect(flow.places.map((p) => p.column)).toEqual([0, 1, 2]);

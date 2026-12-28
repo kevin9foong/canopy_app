@@ -1,17 +1,18 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/hero-dark-still.webp">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-light-still.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img src="docs/images/hero-light.webp" width="100%" alt="Canopy. Loose terminals with Claude Code, Codex, Gemini CLI and OpenCode drift under a canopy of leaves, then gather into one window. One prompt, Rate limit our API, plan it, build it, test it, review it, branches into four roles: planner, builder, tester and reviewer. Each role goes to one agent. When all four are done, the leaves turn green.">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.webp">
+  <!-- Only Safari takes video/mp4 here. Other browsers go to the next line. -->
+  <source type="video/mp4" srcset="docs/images/hero-safari.avif">
+  <source type="image/avif" srcset="docs/images/hero.avif">
+  <img src="docs/images/hero-still.webp" width="100%" alt="Canopy. Loose terminals with Claude Code, Codex, Gemini CLI and OpenCode gather into one window. A prompt, Rate limit our API, plan it, build it, test it, review it, sends light into the leaves above. The leaves split into four colours, and branches bring down a planner, a builder, a tester and a reviewer, one for each agent. The terminals become tasks in the same window. The plan runs first, then the build and the tests side by side, then the review. The leaves turn green as each one is done.">
 </picture>
 
 # One window for all your coding agents
 
-Run Claude Code, Codex, Gemini CLI, OpenCode and your dev servers side by side, grouped by project.<br>Canopy tells you which one is waiting for you.
+Run Claude Code, Codex, Gemini CLI, OpenCode and your dev servers side by side.<br>Turn work into tasks that agents hand to each other. Canopy tells you which one is waiting for you.
 
-**Coming next:** write one prompt, and Canopy gives each agent its role. [See the roadmap](#roadmap)
+**Coming next:** one prompt that makes the tasks and gives each agent its role. [See the roadmap](#roadmap)
 
 [![Download for macOS](https://img.shields.io/badge/Download_for_macOS-1f8a6b?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/kevin9foong/canopy_app/releases/latest) &nbsp; [![Download for Windows](https://img.shields.io/badge/Download_for_Windows-3a4454?style=for-the-badge)](https://github.com/kevin9foong/canopy_app/releases/latest)
 
@@ -95,9 +96,9 @@ Both of these are planned, and not in the app yet.
 
 <img src="docs/images/roadmap-issues.svg" width="100%" alt="A sketch. Issues on GitHub start work for agents in Canopy, which plan, build and review. The results go back to the issues.">
 
-**Agent orchestration with GitHub issues sync**
+**Tasks from one prompt or a GitHub issue**
 
-Start a flow of agents from one prompt or from an issue, and see the issue update as they finish.
+Canopy makes the tasks for you, runs them, and updates the issue as they finish.
 
 </td>
 <td width="50%" valign="top">
@@ -106,7 +107,7 @@ Start a flow of agents from one prompt or from an issue, and see the issue updat
 
 **Agent personas**
 
-Start with a ready-made role, such as planner or reviewer, or describe your own. Then give it to any agent.
+Start with a ready-made role, such as planner or reviewer, or describe your own. Then give it to any task.
 
 </td>
 </tr>

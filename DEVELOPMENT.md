@@ -139,7 +139,7 @@ Run `node tools/package.mjs` on Windows. Only the release workspace has the priv
 
 Show a feature with a picture and one or two sentences. Details go in [GUIDE.md](GUIDE.md).
 
-**Pictures.** Run `node tools/readme-images/shoot.mjs` on a Mac after a change to the interface that the README shows. It opens the real interface with sample data in Chrome and writes the pictures to `docs/images`. It needs Python 3 with Pillow (`pip install pillow`) for the animations. To take only some pictures, name them: `hero`, `preview`, `tasks`, `themes` or `agent`. Look at the pictures, and commit only those that changed: two runs can differ in pixels that you cannot see. Each animation has a still picture for people who ask for less motion. The SVG files are drawn by hand.
+**Pictures.** Run `node tools/readme-images/shoot.mjs` on a Mac after a change to the interface that the README shows. It opens the real interface with sample data in Chrome and writes the pictures to `docs/images`. For the animations it needs Python 3 with Pillow (`pip install pillow`), and `ffmpeg` with SVT-AV1 (`brew install ffmpeg`) for the header. To take only some pictures, name them: `hero`, `preview`, `tasks`, `themes` or `agent`. Look at the pictures, and commit only those that changed: two runs can differ in pixels that you cannot see. Each animation has a still picture for people who ask for less motion. The SVG files are drawn by hand.
 
 ### Installed Windows search and paste
 

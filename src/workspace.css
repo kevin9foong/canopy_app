@@ -119,7 +119,9 @@
 .workspace footer .bell .tab-bell {
   width: 14px;
   height: 14px;
-  fill: currentColor;
+}
+.workspace footer .bell[data-why="failed"] span {
+  color: var(--danger);
 }
 .workspace footer .bell span {
   max-width: 24ch;
@@ -194,19 +196,40 @@
   outline: 2px solid var(--warning);
   outline-offset: -2px;
 }
-/* Work in the pane is done and waits to be seen: the dot of a tab, in the
-   margin above the text. */
-[data-pane][data-done] {
+[data-pane][data-waiting="failed"] {
+  outline-color: var(--danger);
+}
+/* The name of a pane that has others beside it, and the sign of its tab. It
+   is in the margin above the text, and takes no row from the terminal. */
+[data-pane] {
   position: relative;
 }
-[data-pane][data-done]::after {
-  content: "";
+.pane-name {
+  --tab-bell: var(--warning);
+  --tab-done: var(--success);
   position: absolute;
-  top: 4px;
-  right: 6px;
-  /* All border, which forced colours keep. */
-  border: 4px solid var(--success);
-  border-radius: 50%;
+  /* The tail of a letter goes a little past the margin. */
+  z-index: 1;
+  top: 0;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  user-select: none;
+  cursor: default;
+}
+.pane-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace .pane-name svg {
+  width: 10px;
+  height: 10px;
 }
 @media (prefers-reduced-motion: reduce) {
   [data-multiple="true"] [data-pane] {

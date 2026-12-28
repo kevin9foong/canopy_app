@@ -143,7 +143,7 @@
 /* The circle turns a quarter, rests, and turns again. A tab can work for
    hours, so the turn is eased and not in steps: WebKit gives an eased turn to
    the compositor, and draws each step itself. */
-:is(.tab-strip, .workspace nav) .tab-circle {
+:is(.tab-strip, .workspace nav, .pane-name) .tab-circle {
   flex: none;
   width: 13px;
   height: 13px;
@@ -181,7 +181,7 @@
 /* The work is done: the circle stops where it is, its open half closes, and it
    settles into a dot of 7px. A tab that shows its dot from the start does not
    play this, because nothing changes in it. */
-:is(.tab-strip, .workspace nav) .tab-done {
+:is(.tab-strip, .workspace nav, .pane-name) .tab-done {
   color: var(--tab-done);
   scale: 0.7;
   animation-play-state: paused;
@@ -193,13 +193,19 @@
   rotate: 180deg;
   transition: rotate 0.3s cubic-bezier(0.33, 1, 0.68, 1);
 }
-.tab-strip .tab-bell,
-.workspace nav .tab-bell {
+:is(.tab-strip, .workspace nav, .pane-name) .tab-bell {
   flex: none;
   width: 13px;
   height: 13px;
   color: var(--tab-bell);
+}
+/* A bell that only rang is an outline. */
+.workspace .tab-bell:not([data-why="rang"]) {
   fill: currentColor;
+}
+.workspace .tab-bell[data-why="failed"] {
+  color: var(--danger);
+  stroke: none;
 }
 .tab-panes {
   flex: none;
@@ -298,7 +304,7 @@
   .tab-strip .tab {
     transition: none;
   }
-  :is(.tab-strip, .workspace nav) .tab-circle {
+  :is(.tab-strip, .workspace nav, .pane-name) .tab-circle {
     animation: none;
     transition: color 0.2s ease-out;
   }
@@ -307,7 +313,7 @@
   }
 }
 @media (forced-colors: active) {
-  :is(.tab-strip, .workspace nav) .tab-done {
+  :is(.tab-strip, .workspace nav, .pane-name) .tab-done {
     forced-color-adjust: none;
     color: Highlight;
   }

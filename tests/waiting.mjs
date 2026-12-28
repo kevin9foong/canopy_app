@@ -177,13 +177,13 @@ export async function waiting(page, origin) {
     await focused(id);
   }
 
-  // Agents side by side: each one that is done has a dot in its pane, and the
-  // footer counts them. A visit takes the dot away. One that waits says that
-  // alone.
+  // Agents side by side: each one that is done has a dot beside the name of
+  // its pane, and the footer counts them. A visit takes the dot away. One that
+  // waits says that alone.
   const dot = (id) =>
     pane(id).evaluate((node) => {
-      const { content, borderColor } = getComputedStyle(node, "::after");
-      return content === "none" ? "none" : borderColor;
+      const sign = node.querySelector(".pane-name .tab-done");
+      return sign ? getComputedStyle(sign).color : "none";
     });
   await start("?platform=mac&titlebar#tabs");
   for (const [id, keys] of [
@@ -197,6 +197,8 @@ export async function waiting(page, origin) {
   assert.equal(await dot(1), "none");
   await desk("done", 1);
   await done.getByText("Done (1)", { exact: true }).waitFor();
+  await pane(1).locator(".pane-name .tab-done").waitFor();
+  await page.waitForTimeout(500);
   assert.equal(await dot(1), "rgb(131, 212, 172)");
   assert.equal(await dot(2), "none");
   assert.equal(await pane(1).getAttribute("aria-description"), "Done");
@@ -210,16 +212,77 @@ export async function waiting(page, origin) {
   await done.waitFor({ state: "detached" });
   assert.equal(await dot(1), "none");
 
-  // The words of a bell say why: a question, an error, or only a bell. The
-  // footer shows the word for an error, and a question comes before it.
+  // Each pane of a split says which one it is and what goes on in it, in the
+  // margin above its text, and takes no row from the terminal. The name of the
+  // tab, which all of them have, does not tell them apart.
+  const label = (id) => pane(id).locator(".pane-name");
+  const rows = () =>
+    pane(1).evaluate(
+      (node) => node.querySelector(".xterm-rows").children.length,
+    );
+  await start("?platform=mac&titlebar#tabs");
+  await desk("title", 1, "codex: tests");
+  const before = await rows();
+  assert.equal(await label(1).count(), 0);
+  await press("Meta+d");
+  await focused(2);
+  await desk("title", 2, "claude: docs");
+  await label(2).getByText("claude: docs", { exact: true }).waitFor();
+  assert.equal(await label(1).innerText(), "codex: tests");
+  assert.equal(await rows(), before);
+  await desk("working", 1);
+  await label(1).locator(".tab-working").waitFor();
+  assert.equal(await label(2).locator("svg").count(), 0);
+  await desk("asks", 1);
+  await label(1).locator('.tab-bell[data-why="asks"]').waitFor();
+  // The name stays clear of the text below it.
+  const { bottom } = await label(1)
+    .locator("span")
+    .boundingBox()
+    .then(({ y, height }) => ({ bottom: y + height }));
+  const text = await pane(1).locator(".xterm-rows > div").first().boundingBox();
+  assert.ok(
+    bottom <= text.y + 3,
+    `the name ends at ${bottom}, text at ${text.y}`,
+  );
+  // A pane that hides the others says so, and how to get them back.
+  await press("Meta+Shift+Enter");
+  await label(2)
+    .getByText("1 pane hidden. ⇧⌘↩ restores it.", { exact: true })
+    .waitFor();
+  await press("Meta+Shift+Enter");
+  await label(2).getByText("claude: docs", { exact: true }).waitFor();
+
+  // A question comes before an error, and both before a plain bell, in any
+  // order of the tabs. From an agent that gets no answer the key goes on.
+  await start("?platform=mac&titlebar#tabs");
+  for (const id of [2, 3, 4, 5]) {
+    await press("Meta+t");
+    await focused(id);
+  }
+  await desk("bell", 1);
+  await desk("bell", 2, "failed");
+  await desk("asks", 3);
+  await desk("asks", 4);
+  await bell.getByText("+3").waitFor();
+  assert.match(await bell.getAttribute("title"), /^Waits for your answer: /);
+  // A look at the error takes its bell away, and the questions come again.
+  for (const id of [3, 4, 2, 3, 4, 1, 3]) {
+    await press("Meta+Shift+u");
+    await focused(id);
+  }
+
+  // The words of a bell say why: a question, an error, or only a bell, and
+  // each has its own sign. The footer shows the word for the first two.
   await start("?platform=mac&titlebar#tabs");
   await press("Meta+t");
   await focused(2);
   await desk("title", 1, "Fix the refund webhook");
   const about = () =>
     strip.getByRole("tab").first().getAttribute("aria-description");
+  const drawn = new Set();
   for (const [why, words, shown] of [
-    ["asks", "Waits for your answer", "Fix the refund webhook"],
+    ["asks", "Waits for your answer", "Waits: Fix the refund webhook"],
     ["failed", "Stopped with an error", "Error: Fix the refund webhook"],
     ["rang", "Needs attention", "Fix the refund webhook"],
   ]) {
@@ -228,8 +291,16 @@ export async function waiting(page, origin) {
     await page.locator(`footer button.bell[title="${all} (⇧⌘U)"]`).waitFor();
     assert.equal(await bell.innerText(), shown);
     assert.equal(await about(), words);
+    drawn.add(
+      await strip.locator(".tab-bell").evaluate((sign) => {
+        const { fill, color } = getComputedStyle(sign);
+        return [sign.innerHTML, fill, color].join();
+      }),
+    );
     assert.equal(await said.textContent(), all);
   }
+
+  assert.equal(drawn.size, 3);
 
   // A screen reader hears a pane by the name that the footer uses.
   await start("?platform=mac&titlebar#tabs");
@@ -264,13 +335,21 @@ export async function waiting(page, origin) {
 
   // With no agent that waits, the footer says so for a moment. The key never
   // reaches the shell, where Ctrl+U deletes the line that the person typed.
-  const nothing = footer.getByText("Nothing else needs attention here.", {
+  const nothing = footer.getByText("Nothing needs attention.", {
     exact: true,
   });
   await start("#tabs");
   await press("Control+Shift+u");
   await nothing.waitFor();
   await nothing.waitFor({ state: "detached" });
+  // From a pane that waits itself, only the others are done.
+  await desk("asks", 1);
+  await page.waitForTimeout(1200);
+  await press("Control+Shift+u");
+  await footer
+    .getByText("Nothing else needs attention.", { exact: true })
+    .waitFor();
+  await start("#tabs");
   // It goes at once when an agent starts to wait.
   await press("Control+Shift+t");
   await focused(2);

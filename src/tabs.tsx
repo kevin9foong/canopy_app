@@ -31,11 +31,28 @@ export const bellWords: Record<BellV1, string> = {
   rang: "Needs attention",
 };
 
-/** The sign of a tab that needs attention. */
-export function TabBell() {
+/** The reasons of a bell, the most urgent first. */
+export const urgency = ["asks", "failed", "rang"] as const;
+
+/** The sign of a tab that needs attention: a full bell when a program waits
+ * for an answer, a warning when it stopped with an error, and the outline of a
+ * bell when it only rang. */
+export function TabBell({ why }: { why: BellV1 }) {
   return (
-    <svg className="tab-bell" aria-hidden="true" viewBox="0 0 16 16">
-      <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
+    <svg
+      className="tab-bell"
+      data-why={why}
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+    >
+      {why === "failed" ? (
+        <path
+          fillRule="evenodd"
+          d="M6.6 2.2a1.6 1.6 0 0 1 2.8 0l5.4 9.9a1.6 1.6 0 0 1-1.4 2.4H2.6a1.6 1.6 0 0 1-1.4-2.4ZM7.1 5.5v4.4h1.8V5.5ZM7.1 11v1.8h1.8V11Z"
+        />
+      ) : (
+        <path d="M8 2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.5V6a4 4 0 0 0-4-4ZM6.5 13a1.5 1.5 0 0 0 3 0" />
+      )}
     </svg>
   );
 }
@@ -78,7 +95,7 @@ export function TabSign({
       for (const animation of circle.current!.getAnimations())
         if (animation instanceof CSSAnimation) animation.startTime = 0;
   }, [turns]);
-  if (bell) return <TabBell />;
+  if (bell) return <TabBell why={bell} />;
   return (
     (done || working) && (
       <svg

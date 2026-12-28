@@ -40,6 +40,7 @@ import {
 import { hasPendingInput } from "./input";
 import {
   bellWords,
+  urgency,
   TabBell,
   tabDescription,
   tabHint,
@@ -90,7 +91,11 @@ const CHECK_WAIT = 2000;
 // screen by then.
 const REPLY_WAIT = 1000;
 
-const noneWaits = "Nothing else needs attention here.";
+const noneWaits = {
+  any: "Nothing needs attention.",
+  // The pane with the keyboard waits itself.
+  other: "Nothing else needs attention.",
+};
 
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
@@ -316,24 +321,33 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   const bellOf = (id: number) =>
     catalog?.sessions.find((s) => s.id === id && !s.ended)?.bell;
   const waiting = order.filter((id) => id !== active && bellOf(id));
-  // One in view comes first. From a pane that waits itself, the next one is
-  // the first after it, so that a person who gives no answer reaches them all.
-  const nextWaiting = [
-    ...(bellOf(active!) ? [] : inView),
-    ...order.slice(order.indexOf(active!) + 1),
-    ...order,
-  ].find((id) => waiting.includes(id!));
+  // The panes of a list that have a bell, the most urgent reason first.
+  const urgent = (ids: number[]) =>
+    urgency.flatMap((why) => ids.filter((id) => bellOf(id) === why));
+  // From a pane that waits itself, the next one is the one after it, so that a
+  // person who gives no answer reaches them all. Or else it is the most urgent
+  // one, and of those the one in view.
+  const ranked = urgent(order);
+  const nextWaiting = (
+    bellOf(active!)
+      ? [...ranked.slice(ranked.indexOf(active!) + 1), ...ranked]
+      : urgent([
+          ...order.filter((id) => inView.includes(id)),
+          ...order.slice(order.indexOf(active!) + 1),
+          ...order,
+        ])
+  ).find((id) => id !== active);
   // A pane that needs attention says that alone.
   const onlyDone = finished.filter((id) => !waiting.includes(id));
   const nextDone = onlyDone[0];
   // An agent can start to wait while the footer says that none does.
   useLayoutEffect(() => {
     if (nextWaiting || nextDone)
-      setSaid((old) => (old === noneWaits ? "" : old));
+      setSaid((old) => (Object.values(noneWaits).includes(old) ? "" : old));
   }, [nextWaiting, nextDone]);
   const bells = [...new Set([...waiting, ...rang])];
   // The panes with a bell for each reason, the most urgent reason first.
-  const reasons = (["asks", "failed", "rang"] as const).map((why) => ({
+  const reasons = urgency.map((why) => ({
     why,
     panes: bells.filter((id) => (bellOf(id) ?? "rang") === why),
   }));
@@ -1007,20 +1021,25 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       (ran) => ran && done(),
     );
   }, [exited, switching]);
-  // The pane a group last had in focus speaks for the whole group. In a tab
-  // that is not in view, a pane that needs attention comes before it.
-  const reportOf = (
-    g: { id: number; ids: number[] },
-    pane = g.ids.find((id) => id === active) ??
-      g.ids.find((id) => waiting.includes(id)) ??
-      lastOf(g.ids) ??
-      g.id,
-  ) => {
+  // What the shell or the program of a pane reports.
+  const titleOf = (pane: number) => {
     const report = titles.find((t) => t.id === pane);
     return report?.title && atWork.has(pane)
       ? { ...report, title: withoutSpinner(report.title) }
       : report;
   };
+  // The pane a group last had in focus speaks for the whole group. In a tab
+  // that is not in view, a pane that needs attention comes before it.
+  const reportOf = (
+    g: { id: number; ids: number[] },
+    pane = g.ids.find((id) => id === active) ??
+      urgent(g.ids)[0] ??
+      lastOf(g.ids) ??
+      g.id,
+  ) => titleOf(pane);
+  // What tells a pane from the others of its tab, which have one name.
+  const paneTitle = (pane: number) =>
+    tabLabel(titleOf(pane), "Terminal " + pane).label;
   // Every pane of a named tab holds the name.
   const nameOf = (g: { ids: number[] }) =>
     titles.find((t) => t.name && g.ids.includes(t.id))?.name;
@@ -1165,7 +1184,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (id === group?.id) return focus();
     const panes = groups.find((g) => g.id === id)?.ids ?? [id];
     void change(
-      panes.find((pane) => waiting.includes(pane)) ??
+      urgent(panes)[0] ??
         panes.find((pane) => finished.includes(pane)) ??
         lastOf(panes) ??
         id,
@@ -1290,7 +1309,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         return () => {
           const next = nextWaiting ?? nextDone;
           if (next) return void change(next);
-          const none = () => setSaid(noneWaits);
+          const none = () =>
+            setSaid(bellOf(active) ? noneWaits.other : noneWaits.any);
           if (!manager.progress) return none();
           void manager.progress({ kind: "list" }).then(
             ({ activity }) => {
@@ -1797,6 +1817,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   if (!catalog || !active || !group)
     return error ? <p role="alert">{error}</p> : null;
   const multiple = group.ids.length > 1;
+  // How many panes a zoomed one hides.
+  const behind = group.ids.length - 1;
   // A pane keeps its terminal after its first time in view, until its
   // session goes away: its scroll position, selection and pictures stay
   // when the person visits another tab or zooms another pane.
@@ -1928,7 +1950,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
               <section
                 data-pane={id}
                 data-focused={id === active}
-                data-waiting={waiting.includes(id) || undefined}
+                data-waiting={waiting.includes(id) ? bellOf(id) : undefined}
                 data-done={onlyDone.includes(id) || undefined}
                 aria-label={paneNameOf(id)}
                 aria-description={
@@ -1951,6 +1973,23 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   setMenu({ id, x: event.clientX, y: event.clientY });
                 }}
               >
+                {/* A screen reader has the name of the section. */}
+                {multiple && inView.includes(id) && (
+                  <span className="pane-name" aria-hidden="true">
+                    {zoom ? (
+                      `${behind} ${behind > 1 ? "panes" : "pane"} hidden. ${hint("pane.zoom")} restores ${behind > 1 ? "them" : "it"}.`
+                    ) : (
+                      <>
+                        <TabSign
+                          bell={(id !== active && bellOf(id)) || false}
+                          done={onlyDone.includes(id)}
+                          working={atWork.has(id)}
+                        />
+                        <span title={paneTitle(id)}>{paneTitle(id)}</span>
+                      </>
+                    )}
+                  </span>
+                )}
                 <App
                   client={view(id).client}
                   focused={id === active}
@@ -2120,14 +2159,16 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       {nextWaiting && (
                         <button
                           className="tab-news bell"
+                          data-why={why}
                           aria-label={waits}
                           aria-keyshortcuts={aria("pane.attention")}
                           title={`${waits} (${hint("pane.attention")})`}
                           disabled={switching}
                           onClick={() => void change(nextWaiting)}
                         >
-                          <TabBell />
+                          <TabBell why={why!} />
                           <span>
+                            {why === "asks" && "Waits: "}
                             {why === "failed" && "Error: "}
                             {tabNameOf(nextWaiting)}
                           </span>

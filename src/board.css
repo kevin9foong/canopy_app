@@ -930,6 +930,13 @@
   .side-edge {
     display: none;
   }
+  /* Over a task that is open, but not over the buttons of a form. */
+  .board-main:has(.side-body:not(form)) .board-undo {
+    z-index: 3;
+  }
+  .board-main:has(.board-undo p) .side-body:not(form) {
+    padding-bottom: 76px;
+  }
   .board-body {
     padding: 16px;
   }

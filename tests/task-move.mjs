@@ -96,6 +96,11 @@ export async function taskMove(page, origin, capture) {
     `schema < client, client, page < client, both < page < schema, ${line}`,
   );
   await capture("tasks-moved-fork");
+  // The panel takes a small window, and Undo is in view there too.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await button("Undo").click({ trial: true });
+  await capture("tasks-moved-640");
+  await page.setViewportSize({ width: 1120, height: 720 });
   await button("Undo").click();
   await becomes(planned);
   await card(4).click();

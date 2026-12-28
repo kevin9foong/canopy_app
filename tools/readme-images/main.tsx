@@ -126,52 +126,15 @@ const screens: Record<number, string> = {
   6: `${c(36, "~")} ${c(32, "❯")} `,
 };
 
-// Four agents, each with its role, for the picture at the top of the README.
-// Each one waits, then works, then is done. The last rows stay empty: the
-// picture puts the name of the role there.
-const agent = (command: string, name: string, sign: string) => {
-  const head = `${prompt("web", "rate-limit")}${command}${NL}${NL}`;
-  return (ask: string, work: string[], result: string) => [
-    `${head}${name}${NL}${NL}${sign} `,
-    `${head}${D}${sign}${R} ${ask}${NL}${NL}${work.join(NL)}${NL}`,
-    `${head}${D}${sign}${R} ${ask}${NL}${NL}${work.join(NL)}${NL}${result}${NL}`,
-  ];
-};
-const crew: Record<number, string[]> = {
-  11: agent("claude", `${c(33, "✻")} ${B}Claude Code${R}`, ">")(
-    "Plan first. Write no code.",
-    [
-      `${c(32, "⏺")} ${B}Read${R}(src/server/routes.ts)`,
-      `${c(32, "⏺")} ${B}Read${R}(src/server/auth.ts)`,
-    ],
-    `${c(37, "⏺")} Three routes need a limit.`,
-  ),
-  12: agent("codex", `${B}>_ OpenAI Codex${R}`, "›")(
-    "Build it in small changes.",
-    [
-      `${c(32, "•")} ${B}Added${R} limiter.ts ${c(32, "+48")}`,
-      `${c(32, "•")} ${B}Edited${R} routes.ts ${c(32, "+6")} ${c(31, "-2")}`,
-    ],
-    `${c(32, "•")} The limiter is in place.`,
-  ),
-  13: agent("gemini", `${c(34, "✦")} ${B}Gemini CLI${R}`, ">")(
-    "Test the edge cases.",
-    [
-      `${c(32, "✓")} ${B}WriteFile${R} limiter.test.ts`,
-      `${c(32, "✓")} ${B}Shell${R} npm test`,
-    ],
-    `${c(34, "✦")} All 26 tests pass.`,
-  ),
-  14: agent("opencode", `${c(35, "▣")} ${B}OpenCode${R}`, ">")(
-    "Look for mistakes.",
-    [
-      `${c(35, "→")} ${B}Read${R} limiter.ts`,
-      `${c(35, "→")} ${B}Read${R} limiter.test.ts`,
-    ],
-    `${c(35, "▣")} No problems found.`,
-  ),
-};
-for (const [id, [waits]] of Object.entries(crew)) screens[Number(id)] = waits;
+// Four agents that wait, for the picture at the top of the README.
+const agent = (command: string, name: string, sign: string) =>
+  `${prompt("web", "rate-limit")}${command}${NL}${NL}${name}${NL}${NL}${sign} `;
+Object.assign(screens, {
+  11: agent("claude", `${c(33, "✻")} ${B}Claude Code${R}`, ">"),
+  12: agent("codex", `${B}>_ OpenAI Codex${R}`, "›"),
+  13: agent("gemini", `${c(34, "✦")} ${B}Gemini CLI${R}`, ">"),
+  14: agent("opencode", `${c(35, "▣")} ${B}OpenCode${R}`, ">"),
+});
 
 const shells = new Map(
   Object.entries(screens).map(([id, screen]) => {
@@ -252,9 +215,27 @@ const card = (
 });
 const cards = [
   card(1, "Plan the limiter", "claude", "Plan a rate limiter for the API."),
-  card(2, "Build it", "claude", "Build the limiter from the plan.", [1]),
-  card(3, "Write the tests", "codex", "Test each limit in the plan.", [1]),
-  card(4, "Review both", "codex", "Review the code and the tests.", [2, 3]),
+  card(
+    2,
+    "Build it",
+    withCrew ? "codex" : "claude",
+    "Build the limiter from the plan.",
+    [1],
+  ),
+  card(
+    3,
+    "Write the tests",
+    withCrew ? "shell" : "codex",
+    "Test each limit in the plan.",
+    [1],
+  ),
+  card(
+    4,
+    "Review both",
+    withCrew ? "shell" : "codex",
+    "Review the code and the tests.",
+    [2, 3],
+  ),
 ];
 let activity: ActivityV1[] = [];
 
@@ -318,11 +299,6 @@ const demo = {
   bell: (id: number) => void (shell(id).bell = true),
   done: (id: number) => void (shell(id).done = true),
   print: (id: number, text: string) => shell(id).controls.output(text),
-  /** Moves the four agents on: 0 waits, 1 works, 2 is done. */
-  crew: (step: number) => {
-    for (const [id, steps] of Object.entries(crew))
-      shell(Number(id)).controls.output(`\x1b[2J\x1b[H${steps[step]}`);
-  },
   /** Where each task is: its status and its line, in the order of the tasks. */
   tasks: (states: [status: string, summary: string][]) => {
     activity = states.flatMap(([status, summary], i) =>

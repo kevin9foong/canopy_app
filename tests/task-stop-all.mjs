@@ -110,7 +110,7 @@ export async function taskStopAll(page, origin, capture) {
   await button("Run again").click();
   await phase(1, "running");
 
-  // What the agent does now has one line. The whole text is in the tooltip.
+  // What the agent does now is under the buttons, and nothing of it is cut.
   const stop = button("Stop", panel("Research the schema"));
   const place = () => stop.boundingBox();
   const before = await place();
@@ -118,9 +118,17 @@ export async function taskStopAll(page, origin, capture) {
     "Reading every migration in the folder of the service to find the one " +
     "that added the column for the address of the person";
   await page.evaluate((text) => window.agents.doing(1, text), long);
-  await panel("Research the schema").getByText(long).waitFor();
+  const doing = panel("Research the schema").getByText(long);
+  await doing.waitFor();
   assert.deepEqual(await place(), before, "Stop stays in its place");
-  await panel("Research the schema").getByTitle(long).waitFor();
+  assert(
+    await doing.evaluate((node) => {
+      const { clientWidth, scrollWidth, clientHeight } = node;
+      const row = parseFloat(getComputedStyle(node).lineHeight);
+      return scrollWidth <= clientWidth && clientHeight > 1.5 * row;
+    }),
+    "The whole line is in view",
+  );
   await capture("task-long-progress");
 
   // A project with no task has its next step in the middle of the page.

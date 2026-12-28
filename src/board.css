@@ -579,13 +579,6 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-/* What an agent does now changes all the time. It has one line, so the
-   buttons under it stay where they are. */
-.panel-state[data-phase="running"] > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .panel-state .phase {
   margin-top: 1px;
 }
@@ -628,6 +621,12 @@
     12px/1.5 ui-monospace,
     monospace;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Most lines need one or two rows, so the prompt under them stays in place. */
+.panel-now p {
+  min-height: 2lh;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .side pre + pre {

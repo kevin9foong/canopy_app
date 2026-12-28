@@ -125,11 +125,11 @@ export function TaskPanel({
       <div className="side-body">
         <p className="panel-state" data-phase={phase} role="status">
           <PhaseIcon phase={phase} stopped={step.stopped} />
-          <span title={phase === "running" ? line : undefined}>
+          <span>
             <strong>{stateWord(step)}</strong>
-            {phase === "next" || phase === "running"
-              ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
-              : null}
+            {phase === "next" && line !== phaseWord.next && (
+              <span dir="auto"> · {line}</span>
+            )}
             {latest && phase !== "next" && <small>{when(latest, now)}</small>}
           </span>
         </p>
@@ -139,6 +139,13 @@ export function TaskPanel({
             <button onClick={() => resume(latest)}>Open in terminal</button>
           )}
         </div>
+        {/* It changes all the time, so it is not above the buttons. */}
+        {phase === "running" && (
+          <section className="panel-now">
+            <h3>Now</h3>
+            <p dir="auto">{line}</p>
+          </section>
+        )}
         {lost && <p role="alert">Could not load the result.</p>}
         {latest?.finished && phase !== "next" && (
           <section

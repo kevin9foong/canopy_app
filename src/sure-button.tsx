@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from "react";
 
 /** What it does cannot be undone, so it takes two presses. With nothing to
  * lose, one is enough. With a `note` it keeps its label, and so its size and
@@ -8,17 +15,19 @@ export function SureButton({
   label,
   sureLabel,
   note,
-  disabled,
   loses = () => true,
   act,
+  ...rest
 }: {
-  label: string;
+  label: ReactNode;
   sureLabel: string;
   note?: string;
-  disabled?: boolean;
   loses?: () => boolean;
   act: () => void;
-}) {
+} & Pick<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "disabled" | "title" | "aria-disabled" | "aria-keyshortcuts"
+>) {
   const [sure, setSure] = useState(false);
   const id = useId();
   const told = sure && !!note;
@@ -33,10 +42,10 @@ export function SureButton({
   }, [sure]);
   const button = (
     <button
+      {...rest}
       ref={node}
       type="button"
       className={sure ? "danger" : undefined}
-      disabled={disabled}
       aria-label={told ? sureLabel : undefined}
       aria-describedby={told ? id : undefined}
       onBlur={() => setSure(false)}
@@ -52,8 +61,11 @@ export function SureButton({
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
         // A double-click is one press.
-        if (event.detail > 1) return;
-        if (sure || !loses()) return act();
+        if (event.detail > 1 || rest["aria-disabled"]) return;
+        if (sure || !loses()) {
+          setSure(false);
+          return act();
+        }
         event.currentTarget.focus();
         setSure(true);
       }}

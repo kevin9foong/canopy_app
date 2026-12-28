@@ -76,6 +76,7 @@ function StepCard({
   step,
   name,
   folder,
+  follows,
   selected,
   select,
   add,
@@ -83,6 +84,8 @@ function StepCard({
   step: Step;
   name: string;
   folder?: string;
+  /** What the narrow layout says above the card. */
+  follows: string;
   selected: boolean;
   select: (id: number) => void;
   add: (after: number) => void;
@@ -101,9 +104,19 @@ function StepCard({
       >
         <PhaseIcon phase={phase} fresh={fresh} stopped={stopped} />
         <strong dir="auto">{name}</strong>
+        {/* The list of a narrow window has room for all of it. */}
+        {name !== title && (
+          <strong className="step-full" dir="auto">
+            {title}
+          </strong>
+        )}
         <AgentMark provider={provider} />
         <span className="step-foot">
-          <span className="step-line" dir="auto">
+          <span
+            className="step-line"
+            dir="auto"
+            data-repeats={line === follows || undefined}
+          >
             {fresh && <b>New</b>}
             {fresh && line !== phaseWord.done && " · "}
             {!(fresh && line === phaseWord.done) && line}
@@ -219,6 +232,7 @@ export const FlowChart = memo(function FlowChart({
                 step={step}
                 name={names.get(step.card.draft.title)!}
                 folder={folders.get(id)}
+                follows={`After “${after.join(" and ")}”`}
                 selected={selected === id}
                 select={select}
                 add={add}

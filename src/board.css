@@ -456,6 +456,9 @@
   overflow-wrap: anywhere;
   line-height: 1.25;
 }
+.step-card .step-full {
+  display: none;
+}
 .step-card :is(.step-line, .step-folder) {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -471,6 +474,7 @@
 }
 .step-folder {
   flex: none;
+  margin-left: auto;
   max-width: 45%;
 }
 .step[data-phase="running"] .step-card {
@@ -940,8 +944,18 @@
     height: auto !important;
   }
   .step-card {
-    height: 60px;
+    height: auto;
+    min-height: 60px;
+    padding-block: 8px;
     padding-right: 48px;
+  }
+  .step-card strong:has(+ .step-full),
+  .step-line[data-repeats] {
+    display: none;
+  }
+  .step-card .step-full {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
   }
   .step-after {
     display: block;

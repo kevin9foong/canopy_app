@@ -74,6 +74,30 @@ export async function taskNames(page, origin, capture) {
     "Migrate the … form 2 … part 2",
   ]);
   await capture("tasks-names-chains");
+
+  // The list of a narrow window has room for the whole name. What a task waits
+  // for is there once, above its card.
+  await page.setViewportSize({ width: 640, height: 480 });
+  await button("Close task").click();
+  for (const name of steps) {
+    const card = button(name + ", not started");
+    await card.scrollIntoViewIfNeeded();
+    const shown = card.locator("strong:visible");
+    assert.deepEqual(await shown.allTextContents(), [name]);
+    assert(
+      await shown.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+      "The card shows all of: " + name,
+    );
+  }
+  await capture("tasks-names-list");
+  const follows = tasks.getByText(/^After “?Research the schema”?$/);
+  await button("Run 12 tasks").click();
+  await button("Build the client, up next").waitFor();
+  assert.equal(await follows.filter({ visible: true }).count(), 2);
+  await button("Build the client, up next").scrollIntoViewIfNeeded();
+  await capture("tasks-names-follows");
+  await page.setViewportSize({ width: 1120, height: 720 });
+  assert.equal(await follows.filter({ visible: true }).count(), 2);
   await button("Terminal").click();
   await tasks.waitFor({ state: "hidden" });
   console.log("Browser passed names that tell the tasks apart");

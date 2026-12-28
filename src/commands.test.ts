@@ -392,7 +392,11 @@ test("each item of the macOS menu bar has the key of its command", () => {
   ].flatMap(([, id, key]) => (id in commands ? [[id, key]] : []));
   expect(items.map(([id]) => id).sort()).toEqual([
     "board.open",
+    "group.close",
+    "group.reopen",
     "help.shortcuts",
+    "pane.split-down",
+    "pane.split-right",
     "settings.open",
     "tabs.focus",
     "terminal.new",

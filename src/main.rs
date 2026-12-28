@@ -732,6 +732,11 @@ fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<()> {
                 &item("window.new", "New Window", Some("Cmd+N"))?,
                 &item("project.new", "New Project…", None)?,
                 &line()?,
+                &item("pane.split-right", "Split Right", Some("Cmd+D"))?,
+                &item("pane.split-down", "Split Down", Some("Cmd+Shift+D"))?,
+                &line()?,
+                &item("group.reopen", "Reopen Closed Tab", Some("Cmd+Shift+T"))?,
+                &item("group.close", "Close Tab", Some("Cmd+Alt+W"))?,
                 &item("close-window", "Close Window", Some("Cmd+Shift+W"))?,
             ])?;
         }

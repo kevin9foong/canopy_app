@@ -41,6 +41,36 @@ export async function menuBar(page, origin) {
   await page.keyboard.press("Escape");
   await focused(2);
 
+  // The splits and the tabs have items, and each one runs once. A closed tab
+  // comes back with its panes.
+  const count = async () => {
+    const { groups, sessions } = await page.evaluate(() =>
+      window.canopyDesk.state(),
+    );
+    return [groups.length, sessions.length];
+  };
+  await choose("terminal.new");
+  await focused(3);
+  await choose("pane.split-right");
+  await focused(4);
+  await choose("pane.split-down");
+  await focused(5);
+  assert.deepEqual(await count(), [3, 5]);
+  const close = async (...ids) => {
+    await page.evaluate(
+      (ids) => ids.forEach((id) => window.canopyDesk.idle(id)),
+      ids,
+    );
+    await choose("group.close");
+    await focused(2);
+    assert.deepEqual(await count(), [2, 2]);
+  };
+  await close(3, 4, 5);
+  await choose("group.reopen");
+  await focused(8);
+  assert.deepEqual(await count(), [3, 5]);
+  await close(6, 7, 8);
+
   // The prompts have items too. With no mark to go to, an item types nothing
   // into the program, as its key would.
   await choose("terminal.prompt-previous");

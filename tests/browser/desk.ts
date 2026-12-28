@@ -83,7 +83,7 @@ export function createDesk(shell: () => Fixture) {
   let quits = 0;
   // The shells that wait at a prompt. Each other shell runs a program.
   const idle = new Set<number>();
-  let moveFails = false;
+  let moveFails: boolean | "after" = false;
   let gate: Promise<void> | undefined;
   let ungate = () => {};
   let waits = 0;
@@ -302,6 +302,7 @@ export function createDesk(shell: () => Fixture) {
       return state();
     },
     async rename(id, name) {
+      await pass("rename");
       const at = index(id);
       if (at < 0) throw Error("unknown pane");
       const clean = [...name.replace(/\p{Cc}/gu, "").trim()]
@@ -400,10 +401,11 @@ export function createDesk(shell: () => Fixture) {
           const here = action.window === 1;
           if (!here && action.window !== 0)
             throw Error("unsupported fixture move");
-          if (!here && moveFails) throw Error("window unavailable");
+          if (!here && moveFails === true) throw Error("cannot move");
           leave(action.id);
           if (!here) {
             away.push(action.id);
+            if (moveFails) throw Error("window unavailable");
             break;
           }
           if (action.target === null) groups.push(action.id);
@@ -494,8 +496,9 @@ export function createDesk(shell: () => Fixture) {
     opened: () => [...opened],
     moves: () => [...moves],
     away: () => [...away],
-    /** The next moves fail, as when a window cannot open. */
-    failMoves(fail: boolean) {
+    /** The next moves to a new window fail. With "after", the pane went and
+     * its window did not open, as in main.rs. */
+    failMoves(fail: boolean | "after") {
       moveFails = fail;
     },
     /** Give the fixture a file. The content is text, or base64 with a flag. */

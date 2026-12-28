@@ -1,3 +1,4 @@
+import { currentPlatform, type Platform } from "./commands";
 import { fileName } from "./file-links";
 
 // The limits of the runtime, and what a person does about each.
@@ -19,8 +20,17 @@ function why(reason: unknown): string | undefined {
   if (/^\p{Lu}/u.test(text)) return /[.!?]$/.test(text) ? text : text + ".";
 }
 
+/** A terminal moved to a window that did not open. The shell runs on, but Quit
+ * would end it, so this says how to get the window. */
+export const windowLost = (platform: Platform) =>
+  "The window did not open. Its terminal still runs: " +
+  (platform === "mac" ? "click Canopy in the Dock" : "start Canopy again") +
+  " to open the window.";
+
 /** What failed, why, and what a person can do next. */
 export function failed(what: string, reason?: unknown): string {
+  if (String(reason).includes("window unavailable"))
+    return windowLost(currentPlatform());
   const [, most] = full.exec(String(reason)) ?? [];
   return most
     ? `${most} terminals are open, which is the most Canopy can run. Close one, then try again.`

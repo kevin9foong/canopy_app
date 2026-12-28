@@ -113,7 +113,48 @@ export async function messages(page, origin, capture = async () => {}) {
   await says(
     "Could not open a new window, so its terminal is a tab here. Try again.",
   );
+  // A pane that went to a window that did not open still runs, and the
+  // message says how to get it back.
+  const kept = await page.getByRole("tab").count();
+  await desk("failMoves", "after");
+  await press("Meta+n");
+  await says(
+    "The window did not open. Its terminal still runs: click Canopy in the Dock to open the window.",
+  );
   await desk("failMoves", false);
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('[role="tab"]').length === count,
+    kept,
+  );
+  // The dialog for a name says why, or what to do.
+  await desk("holdStep", "rename");
+  await page.getByRole("tab", { selected: true }).dblclick();
+  const naming = page.getByRole("dialog", { name: "Rename tab" });
+  await naming.getByLabel("Tab name").fill("review");
+  await press("Enter");
+  await desk("letGo", "rename", "unknown pane");
+  await naming
+    .getByRole("alert")
+    .filter({ hasText: /^Could not rename the tab\. Try again\.$/ })
+    .waitFor();
+  await press("Escape");
+  await naming.waitFor({ state: "detached" });
+
+  // A first project leaves the keyboard where it was, so the footer says how
+  // to open a terminal in it. A sentence stays longer than "Moved to Atlas".
+  await press("Meta+b");
+  await page.getByRole("button", { name: "New project…" }).click();
+  const project = page.getByRole("dialog", { name: "New project" });
+  await project.getByLabel("Name", { exact: true }).fill("Beacon");
+  await project.getByLabel("Folders").fill("/code/beacon");
+  await project.getByRole("button", { name: "Create" }).click();
+  const next = "Select “beacon” in the list to open a terminal there.";
+  await says(next);
+  await later(3);
+  await says(next);
+  await later(6);
+  await footer.getByText(next).waitFor({ state: "detached" });
+  await press("Meta+b");
 
   // The strip does not show the project of a tab, so the footer says where a
   // tab went.
@@ -311,7 +352,8 @@ export async function messages(page, origin, capture = async () => {}) {
   const question = page.getByRole("dialog", {
     name: `Close ${before - 1} tabs, also in other projects?`,
   });
-  await question.getByRole("button", { name: "End sessions" }).click();
+  await question.waitFor();
+  await press("Enter");
   await says(`Closed ${before - 1} tabs. ⇧⌘T reopens one at a time.`);
   assert.equal(await tabs.count(), 1);
   for (let count = 2; count <= before; count++) {
@@ -327,8 +369,8 @@ export async function messages(page, origin, capture = async () => {}) {
   await others();
   await page
     .getByRole("dialog", { name: "Close 12 tabs, also in other projects?" })
-    .getByRole("button", { name: "End sessions" })
-    .click();
+    .waitFor();
+  await press("Enter");
   await says("Closed 12 tabs. ⇧⌘T reopens the last 10, one at a time.");
   for (let count = 2; count <= 11; count++) {
     await press("Meta+Shift+t");

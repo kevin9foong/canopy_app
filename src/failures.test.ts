@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { failed, fileFailed, imageFailed, projectFailed } from "./failures";
+import {
+  failed,
+  fileFailed,
+  imageFailed,
+  projectFailed,
+  windowLost,
+} from "./failures";
 
 test("a failure says what failed, why, and what to do", () => {
   const what = "Could not open a new tab";
@@ -22,6 +28,16 @@ test("a failure says what failed, why, and what to do", () => {
   expect(failed(what, "session limit reached (32)")).toBe(
     "32 terminals are open, which is the most Canopy can run. Close one, then try again.",
   );
+});
+
+test("a terminal whose window did not open says how to get it back", () => {
+  for (const [platform, way] of [
+    ["mac", "click Canopy in the Dock"],
+    ["other", "start Canopy again"],
+  ] as const)
+    expect(windowLost(platform)).toBe(
+      `The window did not open. Its terminal still runs: ${way} to open the window.`,
+    );
 });
 
 test("a project that has the name of another one asks for a new name", () => {

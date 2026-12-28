@@ -28,7 +28,7 @@ import { Preview, type PreviewSource } from "./preview";
 import { replyOnScreen, type ScreenText } from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
 import { failed, fileFailed, imageFailed, projectFailed } from "./failures";
-import { fileKind } from "./file-links";
+import { fileKind, fileName } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
   ariaShortcut,
@@ -675,11 +675,21 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       // A pane that moves to another tab shows with the panes of that tab.
       if (action.kind === "move")
         setZoomed((old) => old.filter((id) => id !== action.id));
+      // A first project leaves the keyboard in the terminal that was open.
+      if (
+        action.kind === "add" &&
+        action.folders.length &&
+        !projects.projects.length
+      )
+        setSaid(
+          `Select “${fileName(action.folders[0])}” in the list to open a terminal there.`,
+        );
       if (action.kind === "assign")
         setSaid(
-          "Moved to " +
-            (projects.projects.find((p) => p.id === action.project)?.name ??
-              "Scratch"),
+          action.project === null
+            ? "Moved out of its project"
+            : "Moved to " +
+                projects.projects.find((p) => p.id === action.project)?.name,
         );
       setCatalog(next);
       // The keys after "exit" were for the shell that went, not for the pane
@@ -691,16 +701,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       setError(
         action.kind === "add" || action.kind === "edit"
           ? projectFailed(reason, action.name)
-          : String(reason).includes("window unavailable")
-            ? "Pane moved. Reopen Canopy to recover its window."
-            : failed(
-                action.kind === "create" && action.target
-                  ? "Could not split the pane"
-                  : action.kind === "select" && group?.ids.includes(action.id)
-                    ? "Could not go to that pane"
-                    : tried[action.kind],
-                reason,
-              ),
+          : failed(
+              action.kind === "create" && action.target
+                ? "Could not split the pane"
+                : action.kind === "select" && group?.ids.includes(action.id)
+                  ? "Could not go to that pane"
+                  : tried[action.kind],
+              reason,
+            ),
       );
     } finally {
       busy.current = false;
@@ -2198,8 +2206,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 setRenaming(undefined);
                 void refreshTitles();
               },
-              () =>
-                setRenaming({ ...renaming, error: "Could not rename the tab" }),
+              (reason) =>
+                setRenaming({
+                  ...renaming,
+                  error: failed("Could not rename the tab", reason),
+                }),
             );
           }}
         />

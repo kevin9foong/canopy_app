@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-// How long a message stays: long enough to read what failed and what to do.
-const life = { alert: 8000, status: 3000 };
+// How long a message stays: long enough to read what failed and what to do. A
+// status is as short as "Moved to Atlas", or says what to do next.
+const life = (role: "alert" | "status", text: string) =>
+  role === "alert" ? 8000 : Math.max(3000, text.length * 100);
 
 /** A message in the footer. One that does not fit on its line stands above the
  * footer with all of its words, and stays twice as long. It goes away by
@@ -43,7 +45,7 @@ export function Message({
     if (stays) return;
     const timer = setTimeout(
       () => end.current?.(),
-      life[role] * (whole ? 2 : 1),
+      life(role, text) * (whole ? 2 : 1),
     );
     return () => clearTimeout(timer);
   }, [text, role, stays, whole]);

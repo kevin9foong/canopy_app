@@ -95,6 +95,7 @@ To install the app, see [Install](README.md#install). Canopy starts your login s
 | Next tab | ⇧⌘] |
 | Move tab back | ⌃⇧Page Up |
 | Move tab forward | ⌃⇧Page Down |
+| Rename tab | Double-click |
 | Go to tab 1 to 8 | ⌘1 – ⌘8 |
 | Last tab | ⌘9 |
 | Show or hide sidebar | ⌘B |

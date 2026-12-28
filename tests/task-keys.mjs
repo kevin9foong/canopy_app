@@ -137,6 +137,15 @@ export async function taskKeys(page, origin, capture) {
   await tasks.locator(".board-body").focus();
   await press("ArrowDown");
   await at(card(2), "in the chart from the page");
+  // A chain that is wider than the window is not one more stop.
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width: 800, height });
+  await card(5).focus();
+  do await press("Shift+Tab");
+  while (await tasks.locator(".board-body :is(button, summary):focus").count());
+  assert.equal(await tasks.locator(".board-body :focus").count(), 0);
+  await card(2).focus();
+  await page.setViewportSize({ width, height });
   // In a small window, one card is under the other.
   await page.setViewportSize({ width: 640, height: 480 });
   await press("ArrowDown", "ArrowDown", "ArrowDown");

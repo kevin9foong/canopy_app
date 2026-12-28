@@ -135,7 +135,8 @@ export const FlowChart = memo(function FlowChart({
   const top = (row: number) => row * (HEIGHT + DOWN);
   const sources = new Set(flow.edges.map(([from]) => from));
   return (
-    <div className="flow-scroll">
+    // Chrome gives Tab a place that scrolls, when it has no other Tab stop.
+    <div className="flow-scroll" tabIndex={-1}>
       <ol
         className="flow"
         style={{

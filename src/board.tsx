@@ -721,7 +721,7 @@ export function Board({
         if (
           /^Arrow(Up|Down|Left|Right)$/.test(event.key) &&
           !(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) &&
-          (task || target.matches(".task-board, .board-body"))
+          (task || target.matches(".task-board, .board-body, .flow-scroll"))
         ) {
           const body = event.currentTarget.querySelector(".board-body")!;
           const cards = [...body.querySelectorAll<HTMLElement>(".step-card")];

@@ -12,6 +12,7 @@ import type { SessionManager } from "./client";
 import type { BackupV1 } from "./control-api";
 import {
   flows,
+  before,
   freed,
   phaseWord,
   steps,
@@ -223,12 +224,27 @@ function RemoveButton({
 
 /** What the second press of Remove does, also to the tasks after this one. */
 function removal(id: number, all: Map<number, Step>) {
-  const names = freed(id, all).map((s) => `“${s.card.draft.title}”`);
-  const which =
-    names.length > 2 ? `${names.length} tasks` : names.join(" and ");
+  const names = (steps: Step[]) =>
+    steps.length > 2
+      ? `${steps.length} tasks`
+      : steps.map((s) => `“${s.card.draft.title}”`).join(" and ");
+  const gone = all.get(id)!;
+  const start = freed(id, all);
+  // The tasks after it then wait for those that it waits for.
+  const open = before(gone.card.draft)
+    .flatMap((source) => all.get(source) ?? [])
+    .filter((s) => s.phase !== "done");
+  const later = [...all.values()].filter(
+    (s) => gone.phase !== "done" && before(s.card.draft).includes(id),
+  );
   return (
-    "Press again to remove this task and its results for good." +
-    (which && ` ${which} can then start without it.`)
+    "Press again to remove this task" +
+    (gone.activity?.attempt ? " and its results" : "") +
+    " for good." +
+    (start.length ? ` ${names(start)} can then start without it.` : "") +
+    (open.length && later.length
+      ? ` ${names(later)} then ${later.length > 1 ? "wait" : "waits"} for ${names(open)} instead.`
+      : "")
   );
 }
 

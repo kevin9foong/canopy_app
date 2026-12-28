@@ -148,9 +148,20 @@ export async function taskStopAll(page, origin, capture) {
   await remove("Run the linter").click();
   const note = tasks.getByText("Press again to remove this task");
   await note.waitFor();
-  assert.doesNotMatch(await note.innerText(), /can then start/);
+  assert.equal(
+    await note.innerText(),
+    "Press again to remove this task and its results for good.",
+  );
   await finish(1, "failed", "No connection");
   await phase(1, "needs");
+  // It has no results yet, and the next task gets something else to wait for.
+  await button("Build the client, up next").click();
+  await remove("Build the client").click();
+  assert.equal(
+    await note.innerText(),
+    "Press again to remove this task for good. “Review both” then waits for “Research the schema” instead.",
+  );
+  await capture("task-remove-between");
   await button("Research the schema, needs you").click();
   assert.equal(await note.count(), 0);
   const first = await remove("Research the schema").boundingBox();

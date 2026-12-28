@@ -90,6 +90,14 @@
 .workspace footer > button:not(.quit):hover {
   background: #343b46;
 }
+/* The row keeps its height. */
+.workspace footer .copy-elsewhere .copy-button {
+  padding: 0 10px;
+  border-color: var(--control);
+}
+.workspace footer .copy-label {
+  margin: 0;
+}
 .workspace nav button:hover {
   background: var(--tab-hover);
 }

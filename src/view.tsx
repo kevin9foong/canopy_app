@@ -33,6 +33,7 @@ import { freshLinks } from "./fresh-links";
 import {
   fileKind,
   linkedFile,
+  linkedPath,
   markerRanges,
   otherFiles,
   pathRanges,
@@ -217,7 +218,8 @@ export function App({
         const path = linkedFile(uri);
         if (path) show.current?.(path);
         // It says that Preview does not open this type.
-        else if (/^file:/i.test(uri) && !fileKind(uri)) show.current?.(uri);
+        else if (/^file:/i.test(uri) && !fileKind(uri))
+          show.current?.(linkedPath(uri));
       }
     };
     const hint = (shown: boolean) => {

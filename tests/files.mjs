@@ -213,9 +213,9 @@ export async function files(page, origin, capture) {
       window.canopyFixture.advance(25);
     });
     await page.locator(".xterm-rows").filter({ hasText: "Runner" }).waitFor();
-    for (const [needle, type, cursor] of [
-      ["src/reader.ts", ".ts", 0],
-      ["[Runner]", ".py", 1],
+    for (const [needle, type, cursor, path] of [
+      ["src/reader.ts", ".ts", 0, "src/reader.ts"],
+      ["[Runner]", ".py", 1, "/code/app/run.py"],
     ]) {
       const { x, y } = await centre(needle);
       await page.mouse.move(x - 4, y);
@@ -231,6 +231,15 @@ export async function files(page, origin, capture) {
         .waitFor();
       assert.equal(await page.locator(".xterm-cursor-pointer").count(), cursor);
       assert.equal(await dialog.count(), 0);
+      // The message has the button that it asks for.
+      await page
+        .locator("footer")
+        .getByRole("button", { name: "Copy path", exact: true })
+        .click();
+      await page.waitForFunction((path) => window.copied === path, path);
+      await page
+        .locator(".xterm textarea:focus")
+        .waitFor({ state: "attached" });
     }
 
     // A path that folds over two rows is one link, from either row.

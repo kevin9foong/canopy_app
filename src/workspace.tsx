@@ -32,6 +32,7 @@ import {
   type ScreenText,
 } from "./preview-text";
 import { diagramsIn, restoreDiagrams } from "./diagram-rows";
+import { CopyButton } from "./copy-button";
 import { fileKind, fileName, openElsewhere } from "./file-links";
 import { loadKeymap, storageKey } from "./keymap";
 import {
@@ -137,6 +138,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
   };
   const [error, setError] = useState("");
+  // The file that Preview does not open, which `error` is then about.
+  const [elsewhere, setElsewhere] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!manager.notice) return;
@@ -1434,6 +1437,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     );
   });
 
+  // The terminal has the keyboard again after the press.
+  const copyElsewhere = elsewhere && error === openElsewhere(elsewhere) && (
+    <span className="copy-elsewhere" onClick={focus}>
+      <CopyButton label="Copy path" text={elsewhere} />
+    </span>
+  );
   const recovery = notice && (
     <span role="alert">
       {notice}
@@ -1943,12 +1952,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   }
                   openFile={
                     manager.readFile &&
-                    ((path) =>
-                      fileKind(path)
-                        ? void showFile(id, path).catch(() =>
-                            setError("Could not open " + fileName(path)),
-                          )
-                        : setError(openElsewhere(path)))
+                    ((path) => {
+                      if (fileKind(path))
+                        return void showFile(id, path).catch(() =>
+                          setError("Could not open " + fileName(path)),
+                        );
+                      setElsewhere(path);
+                      setError(openElsewhere(path));
+                    })
                   }
                   openPasted={
                     manager.pastedImage && currentPlatform() === "mac"
@@ -2114,6 +2125,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       {error && !projectDialog && (
                         <span role="alert">{error}</span>
                       )}
+                      {error && !projectDialog && copyElsewhere}
                       {recovery}
                     </>
                   }

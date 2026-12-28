@@ -233,10 +233,24 @@ export function fileBeside(
   return document.slice(0, document.search(/[^\\/]*$/)) + path;
 }
 
+// "/C:/a.png" is the path of a file on a Windows drive.
+const local = (uri: string) =>
+  /^file:\/\/(?:localhost)?(\/.*)$/i
+    .exec(uri)?.[1]
+    .replace(/^\/(?=[a-z]:\/)/i, "");
+
 /** The file of this computer that a link in terminal text names, if Preview
  * shows that kind of file. */
 export function linkedFile(uri: string): string | undefined {
-  const path = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(uri)?.[1];
-  // "/C:/a.png" is the path of a file on a Windows drive.
-  return path && fileBeside(undefined, path.replace(/^\/(?=[a-z]:\/)/i, ""));
+  const path = local(uri);
+  return path && fileBeside(undefined, path);
+}
+
+/** The path of any file that a link names, to copy it. */
+export function linkedPath(uri: string): string {
+  try {
+    return decodeURIComponent(local(uri) ?? uri);
+  } catch {
+    return uri;
+  }
 }

@@ -569,6 +569,19 @@ fn a_task_that_opens_again_keeps_its_terminal_and_result() -> Result<()> {
     let row = page.shows(id, "done", "Hello")?;
     registry.close(pane(&row))?;
     let opened = page.ask(QueueActionV1::Open { id: id as u32 })?;
+    // A second request can arrive before Tasks sees the tab from the first.
+    let again = page.ask(QueueActionV1::Open { id: id as u32 })?;
+    assert_eq!(opened, again);
+    registry.apply(
+        1,
+        crate::layout::ActionV1::Move {
+            id: opened,
+            window: 0,
+            target: None,
+        },
+    )?;
+    let error = page.ask(QueueActionV1::Open { id: id as u32 }).unwrap_err();
+    assert_eq!(error.to_string(), "Its terminal is in another window.");
     // The agent starts for a second, which is not new work.
     stays(&page, id, |row| {
         row["status"] == "done" && row["terminal"] == opened

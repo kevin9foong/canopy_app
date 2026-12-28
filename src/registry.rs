@@ -1018,6 +1018,16 @@ impl Registry {
         entry.session.as_ref().filter(|s| !s.ended()).map(look)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn owns(&self, window: u32, pane: u32) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .windows
+            .get(&window)
+            .is_some_and(|w| w.owns(pane))
+    }
+
     /// What a live terminal of any window does.
     #[cfg(target_os = "macos")]
     pub fn work(&self, id: u32) -> Option<crate::session::Work> {

@@ -243,6 +243,18 @@ impl Terminals {
 
     /// Goes on with the session of a task in a new terminal.
     pub fn reopen(&self, id: Id, task: &Task, window: u32, session: &str) -> anyhow::Result<u32> {
+        // Two windows can both still show Continue in terminal. Keep the
+        // check and the new binding together so only one resumes the session.
+        let mut all = self.bound();
+        if let Some(bound) = all.get(&id) {
+            if self.registry.work(bound.pane).is_some() {
+                anyhow::ensure!(
+                    self.registry.owns(window, bound.pane),
+                    "Its terminal is in another window."
+                );
+                return Ok(bound.pane);
+            }
+        }
         let args = match task.provider.as_str() {
             "claude" => ["--resume", session],
             _ => ["resume", session],
@@ -255,7 +267,7 @@ impl Terminals {
             own: true,
             follow: false,
         };
-        self.bound().insert(id, bound);
+        all.insert(id, bound);
         Ok(pane)
     }
 

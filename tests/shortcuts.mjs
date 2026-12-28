@@ -90,6 +90,7 @@ export async function shortcuts(page, origin) {
       ["maximize", /^Zoom or restore$/],
       ["theme", /^Settings$/],
       ["search", /^Find$/],
+      ["image", /^Open a link or a file$/],
       ...(platform === "mac" ? [["sidebar", /^Show or hide /]] : []),
     ]) {
       await find.fill(typed);
@@ -105,11 +106,16 @@ export async function shortcuts(page, origin) {
     const opens = platform === "mac" ? "⌘," : "Ctrl+,";
     await help
       .getByText(
-        `No shortcut has “Split panex”. Settings (${opens}) has the theme and the font. For more actions, right-click a tab or a pane.`,
+        `No shortcut has “Split panex”. Settings (${opens}) has the theme and the font. For more actions, right-click a tab or a pane. The guide has the rest.`,
         { exact: true },
       )
       .waitFor();
     assert.equal(await help.locator("dt").count(), 0);
+    // Windows has no Help menu, so the way to the guide is here.
+    await help.getByRole("button", { name: "Canopy Guide" }).click();
+    assert.deepEqual(await page.evaluate(() => window.canopyDesk.opened()), [
+      "https://github.com/kevin9foong/canopy_app/blob/main/GUIDE.md",
+    ]);
     await press("Escape");
     await focused(1);
   }

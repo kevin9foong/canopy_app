@@ -9,12 +9,15 @@ export function ShortcutHelp({
   keys,
   about = "",
   onChange,
+  onGuide,
   onClose,
 }: {
   keys: Keymap;
   /** The words that the list starts with: what the person has open. */
   about?: string;
   onChange: (next: Keymap) => void;
+  /** Opens the guide in the browser. */
+  onGuide?: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -98,7 +101,7 @@ export function ShortcutHelp({
         )}
         <p role="status" className="shortcut-none">
           {!found.length &&
-            `No shortcut has “${query.trim()}”. Settings (${shortcutLabel("settings.open", platform, keys)}) has the theme and the font. For more actions, right-click a tab or a pane.`}
+            `No shortcut has “${query.trim()}”. Settings (${shortcutLabel("settings.open", platform, keys)}) has the theme and the font. For more actions, right-click a tab or a pane.${onGuide ? " The guide has the rest." : ""}`}
         </p>
         <div className="shortcut-groups">
           {found.map(({ group, shown }) => (
@@ -146,15 +149,19 @@ export function ShortcutHelp({
             </section>
           ))}
         </div>
-        {/* The keys of macOS are not chosen here. The button is at the end,
-            where Settings has its own. */}
-        {platform === "other" && (
-          <div className="shortcut-options">
+        <div className="shortcut-options">
+          {onGuide && (
+            <button type="button" onClick={onGuide}>
+              Canopy Guide
+            </button>
+          )}
+          {/* The keys of macOS are not chosen here. */}
+          {platform === "other" && (
             <button type="button" onClick={() => apply(defaults)}>
               Reset shortcuts
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </dialog>
   );

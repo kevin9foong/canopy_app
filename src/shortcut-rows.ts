@@ -60,7 +60,12 @@ export const rows: Record<string, Row[]> = {
     "terminal.font-reset",
     { label: "Start or end of line", mac: "⌘← / ⌘→", other: "" },
     { label: "Delete to start of line", mac: "⌘⌫", other: "" },
-    { label: "Open a link or a file", mac: "⌘-click", other: "Ctrl+click" },
+    {
+      label: "Open a link or a file",
+      mac: "⌘-click",
+      other: "Ctrl+click",
+      words: "image picture",
+    },
   ],
 };
 
@@ -86,6 +91,7 @@ export const otherWords: Partial<Record<CommandId, string>> = {
   "pane.equalize": "balance even",
   "terminal.find": "search preview document",
   "terminal.preview": "markdown",
+  "terminal.paste": "image picture file",
   "terminal.clear": "screen history",
   "terminal.font-bigger": "text zoom in larger",
   "terminal.font-smaller": "text zoom out",

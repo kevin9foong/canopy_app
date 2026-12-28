@@ -60,6 +60,8 @@ import "./workspace.css";
 import "./dialog.css";
 import "./colours.css";
 
+// The Help menu of macOS opens it too. Keep in step with GUIDE in main.rs.
+const guide = "https://github.com/kevin9foong/canopy_app/blob/main/GUIDE.md";
 const refreshError = "Could not refresh projects. Retrying…";
 
 // The dialog about a project that is open. It holds the project as it was
@@ -1672,6 +1674,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             keys={keys}
             about={preview && "Preview"}
             onChange={setKeys}
+            onGuide={manager.open && (() => void manager.open!(guide))}
             onClose={() => setHelp(false)}
           />,
           document.body,

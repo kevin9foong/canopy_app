@@ -8,6 +8,7 @@ import {
   followers,
   freed,
   fromHere,
+  inProgress,
   limitEnds,
   missedWords,
   plain,
@@ -578,4 +579,18 @@ test("a terminal that no task has never goes to the tasks that are done", () => 
   const { open, settled } = arrange(found, all, new Map());
   const ids = (list: typeof found) => list.map((flow) => flow.places[0].id);
   expect([ids(open), ids(settled)]).toEqual([[-7], [1]]);
+});
+
+test("a task that asks for an answer still has a run to stop", () => {
+  const states = ["running", "waiting", "queued", "failed", "done", "open"];
+  const all = steps(
+    states.map((_, id) => card(id + 1)),
+    states.map((status, id) => did(id + 1, status)),
+    new Set(),
+    0,
+  );
+  expect(all.get(2)?.phase).toBe("needs");
+  expect([...all.values()].filter(inProgress).map((s) => s.card.id)).toEqual([
+    1, 2,
+  ]);
 });

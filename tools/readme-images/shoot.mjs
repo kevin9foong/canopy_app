@@ -1,8 +1,8 @@
 // Takes the pictures of the README from the real interface with sample data.
 //   node tools/readme-images/shoot.mjs                 all pictures
 //   node tools/readme-images/shoot.mjs preview tasks   only these
-// Needs Chrome, macOS for its system font, and Python with Pillow for the
-// animations.
+// Needs Chrome, macOS for its system font, and for the animations Python with
+// Pillow, and ffmpeg with SVT-AV1.
 import { execFile } from "node:child_process";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,13 +21,13 @@ const files = new Map();
 let browser;
 
 // The demo in a window of this height, with the sidebar open.
-async function open(height, settings = {}, wide = width) {
+async function open(height, settings = {}, wide = width, crew = false) {
   const context = await browser.newContext({
     viewport: { width: wide, height },
     deviceScaleFactor: 2,
   });
   await context.route("**/*", (route) => {
-    const path = files.get(route.request().url());
+    const path = files.get(route.request().url().split("#")[0]);
     return path ? route.fulfill({ path }) : route.abort();
   });
   await context.addInitScript(
@@ -37,8 +37,12 @@ async function open(height, settings = {}, wide = width) {
   );
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  await page.goto(origin + "index.html");
-  await pane(page, 1).filter({ hasText: "/export" }).waitFor();
+  await page.goto(origin + "index.html" + (crew ? "#crew" : ""));
+  await (
+    crew
+      ? pane(page, 14).filter({ hasText: "OpenCode" })
+      : pane(page, 1).filter({ hasText: "/export" })
+  ).waitFor();
   await page.getByRole("button", { name: "Toggle sidebar" }).click();
   await page.getByRole("navigation", { name: "Terminals" }).waitFor();
   await settle(page);
@@ -49,6 +53,14 @@ const pane = (page, id) => page.locator(`[data-pane="${id}"] .xterm-rows`);
 const settle = (page, ms = 500) => page.waitForTimeout(ms);
 const press = (page, name) =>
   page.getByRole("button", { name, exact: true }).click();
+// The page turns its own signs. This sets how far they are.
+const stepAnimations = (page, time) =>
+  page.evaluate((time) => {
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = time;
+    }
+  }, time);
 async function markTabs(page) {
   await page.evaluate(() => {
     window.demo.bell(4);
@@ -86,7 +98,7 @@ async function frame(content, height, path, wide = width) {
   await page.evaluate(() =>
     Promise.all([...document.images].map((image) => image.decode())),
   );
-  await page.screenshot({ path, omitBackground: true });
+  await page.screenshot({ path });
   await context.close();
 }
 const save = async (page, height, path) =>
@@ -155,16 +167,7 @@ async function tasks() {
         if (line) await page.getByText(line).first().waitFor();
     await settle(page);
     for (let i = 0; i < seconds * fps; i++) {
-      // The page turns its own signs. Each frame sets how far they are.
-      await page.evaluate(
-        (time) => {
-          for (const animation of document.getAnimations()) {
-            animation.pause();
-            animation.currentTime = time;
-          }
-        },
-        (frames.length * 1000) / fps,
-      );
+      await stepAnimations(page, (frames.length * 1000) / fps);
       const path = join(folder, `${frames.length}.png`);
       await save(page, height, path);
       frames.push([path, 1000 / fps, i === 0]);
@@ -244,76 +247,149 @@ const print = async (page, text) => {
 const row = (page, name) =>
   page.getByRole("navigation", { name: "Terminals" }).getByText(name);
 
-// Loose terminals gather under the canopy, and Codex asks for a person.
+// Loose agents gather into one window. One prompt gives each its role, and
+// their panes become tasks that run.
 async function hero() {
-  const size = { width: 940, height: 540 };
-  const fps = 20;
-  const take = async (theme) => {
-    const app = await open(size.height, { theme }, size.width);
-    const shot = async () => inline(await app.screenshot());
-    const rect = (locator) => locator.boundingBox();
-    const host = (id) => app.locator(`[data-pane="${id}"]`);
-    const shots = {};
-    const rects = {
-      claude: await rect(host(1)),
-      dev: await rect(host(2)),
-      test: await rect(host(3)),
-      codexRow: await rect(row(app, "Codex")),
-      buildRow: await rect(row(app, "npm run build")),
-    };
-    shots.calm = await shot();
-    await app.evaluate(() => window.demo.bell(4));
-    await app.locator("nav .tab-bell").waitFor();
-    await settle(app);
-    shots.bell = await shot();
-    await row(app, "Codex").click();
-    await pane(app, 4).filter({ hasText: "Would you like" }).waitFor();
+  const size = { width: 940, height: 500 };
+  const fps = 60;
+  const app = await open(size.height, {}, size.width, true);
+  const shots = {};
+  const rects = {};
+  const take = async () => inline(await app.screenshot());
+  const rest = async () => {
     await app.mouse.move(600, 2);
     await settle(app);
-    rects.codex = await rect(host(4));
-    shots.question = await shot();
-    for (const text of answer) await print(app, text);
-    shots.approved = await shot();
-    await row(app, "npm run build").click();
-    await pane(app, 5).filter({ hasText: "pages built" }).waitFor();
-    await app.mouse.move(600, 2);
-    await settle(app);
-    shots.build = await shot();
-
-    const context = await browser.newContext({
-      viewport: { width: 1600, height: 1140 },
-    });
-    await context.route("**/*", (route) => {
-      const name = new URL(route.request().url()).pathname;
-      return route.fulfill({ path: join(here, name) });
-    });
-    const page = await context.newPage();
-    page.on("pageerror", (error) => console.error(error));
-    await page.goto(origin + "hero.html");
-    const { seconds, rests } = await page.evaluate(
-      async (input) => {
-        window.hero = await window.createHero(input);
-        const { seconds, rests } = window.hero;
-        return { seconds, rests };
-      },
-      { theme, shots, rects, size },
-    );
-    const folder = await mkdtemp(join(temp, "hero-"));
-    const frames = [];
-    for (let i = 0; i < seconds * fps; i++) {
-      await page.evaluate((time) => window.hero.draw(time), i / fps);
-      const path = join(folder, `${i}.png`);
-      await page.screenshot({ path });
-      const whole = rests.some((rest) => Math.round(rest * fps) === i);
-      frames.push([path, 1000 / fps, whole]);
-    }
-    await animate(frames, `hero-${theme}.webp`, 1600, 62);
-    // For a person who asks for less motion: the light of the bell spreads.
-    const still = [frames[Math.round(5 * fps)]];
-    await animate(still, `hero-${theme}-still.webp`, 1600, 80);
   };
-  await Promise.all(["dark", "light"].map(take));
+  const rect = (selector) => app.locator(selector).boundingBox();
+  for (const id of [11, 12, 13, 14])
+    rects[id] = await rect(`[data-pane="${id}"]`);
+  rects.row = await row(app, "npm run dev").boundingBox();
+  await rest();
+  shots.waits = await take();
+  await row(app, "npm run dev").click();
+  await pane(app, 2).filter({ hasText: "VITE" }).waitFor();
+  rects.dev = await rect('[data-pane="2"]');
+  await rest();
+  shots.dev = await take();
+
+  await press(app, "Tasks");
+  await app.getByText("Review both").waitFor();
+  await rest();
+  for (const id of [1, 2, 3, 4])
+    rects["task" + id] = await rect(`[data-task="${id}"]`);
+  rects.flow = await rect(".flow");
+  shots.ready = await take();
+  // The page without its tasks. The picture moves them by itself.
+  const hide = (hidden) =>
+    app.evaluate((hidden) => {
+      const { style } = document.querySelector(".flow");
+      style.visibility = hidden ? "hidden" : "";
+    }, hidden);
+  await hide(true);
+  shots.page = await take();
+  await hide(false);
+
+  const queued = ["queued", ""];
+  const plan = ["done", "Three routes"];
+  const build = ["running", "Editing limiter.ts"];
+  const tests = ["done", "26 tests pass"];
+  const built = ["done", "Added limiter.ts"];
+  // Where each task is, and how long it stays there in seconds.
+  const story = [
+    [[["running", "Reading routes.ts"], queued, queued, queued], 1.1],
+    [[plan, build, ["running", "Running npm test"], queued], 1.5],
+    [[plan, build, tests, queued], 0.4],
+    [[plan, built, tests, ["running", "Reading the diff"]], 1.2],
+  ];
+  const ends = [1.1, 3, 2.6, 4.2];
+  const rate = 30;
+  const run = [];
+  const tell = async (states) => {
+    await app.evaluate((states) => window.demo.tasks(states), states);
+    for (const [, line] of states)
+      if (line) await app.getByText(line).first().waitFor();
+    await settle(app);
+  };
+  for (const [states, seconds] of story) {
+    await tell(states);
+    for (let i = 0; i < Math.round(seconds * rate); i++) {
+      await stepAnimations(app, (run.length * 1000) / rate);
+      run.push(await take());
+    }
+  }
+  await tell([plan, built, tests, ["done", "No problems found"]]);
+  // Without this, the last count breaks into two lines.
+  await app.addStyleTag({
+    content: ".board-summary button { white-space: nowrap }",
+  });
+  await settle(app);
+  rects.flowDone = await rect(".flow");
+  shots.done = await take();
+  await hide(true);
+  shots.finished = await take();
+
+  const context = await browser.newContext({
+    viewport: { width: 1600, height: 1040 },
+  });
+  await context.route("**/*", (route) => {
+    const name = new URL(route.request().url()).pathname;
+    return route.fulfill({ path: join(here, name) });
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(origin + "hero.html");
+  const seconds = await page.evaluate(
+    async (input) => {
+      window.hero = await window.createHero(input);
+      return window.hero.seconds;
+    },
+    { shots, rects, run, rate, ends, size },
+  );
+  const folder = await mkdtemp(join(temp, "hero-"));
+  const draw = async (name) => {
+    const path = join(folder, name + ".png");
+    await page.screenshot({ path });
+    return path;
+  };
+  for (let i = 0; i < seconds * fps; i++) {
+    await page.evaluate((time) => window.hero.draw(time), i / fps);
+    await draw(i);
+  }
+  await film(folder, fps, "hero.avif", { crf: 36, keyframes: 300 });
+  // Safari decodes each frame again from the last key frame, so it plays a
+  // file with few of them many times too slowly.
+  await film(folder, fps, "hero-safari.avif", {
+    ...{ width: 1080, rate: 30, crf: 42, keyframes: 8 },
+  });
+  // For a person who asks for less motion, or whose browser cannot show AVIF:
+  // the terminals and the tasks in one picture.
+  await page.evaluate(() => window.hero.drawStill());
+  await animate(
+    [[await draw("still"), 1000, true]],
+    "hero-still.webp",
+    1600,
+    82,
+  );
 }
+
+// Joins the numbered frames of a folder into an animated AVIF. It holds more
+// movement in less space than WebP, so it can show 60 frames a second.
+// SVT-AV1 4.1 can hang on these frames with a preset below 8.
+const film = (folder, fps, name, options) => {
+  const { width = 1600, rate = fps, crf, keyframes } = options;
+  return promisify(execFile)("ffmpeg", [
+    ...["-loglevel", "error", "-y", "-framerate", String(fps)],
+    ...["-i", join(folder, "%d.png"), "-vf"],
+    `fps=${rate},format=gbrp,scale=${width}:-2:out_color_matrix=bt709:` +
+      "out_range=pc:flags=lanczos+accurate_rnd+full_chroma_int," +
+      "format=yuv420p10le",
+    ...["-c:v", "libsvtav1", "-preset", "8", "-crf", String(crf)],
+    ...["-g", String(keyframes), "-loop", "0"],
+    ...["-color_primaries", "bt709", "-color_trc", "iec61966-2-1"],
+    ...["-colorspace", "bt709", "-color_range", "pc"],
+    join(images, name),
+  ]);
+};
 
 // Codex rings the bell, a click opens its tab, and it gets its approval.
 async function agent() {

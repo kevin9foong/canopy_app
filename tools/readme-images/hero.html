@@ -10,7 +10,7 @@
   #stage {
     position: relative;
     width: 1600px;
-    height: 1140px;
+    height: 1040px;
     overflow: hidden;
     background: var(--ground);
     font: 600 17px system-ui;
@@ -27,8 +27,8 @@
   }
   #name {
     left: 50%;
-    top: 196px;
-    width: 640px;
+    top: 92px;
+    width: 560px;
     translate: -50% 0;
     fill: none;
     stroke: var(--ink);
@@ -54,6 +54,137 @@
     box-shadow:
       0 0 0 1.5px var(--edge),
       0 18px 34px -16px var(--shadow);
+  }
+  /* The branches, then the prompt and the roles, in front of the window. */
+  #limbs {
+    inset: 0;
+    z-index: 32;
+  }
+  #room,
+  #crew {
+    transform-origin: 0 0;
+  }
+  #crew {
+    inset: 0;
+    perspective: 1700px;
+    perspective-origin: 50% 40%;
+    z-index: 35;
+    color: var(--ink);
+  }
+  #crew > div {
+    position: absolute;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: var(--bar);
+    border: 2px solid var(--edge);
+    box-shadow: 0 20px 34px -14px var(--shadow);
+  }
+  #crew svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #crew .prompt {
+    height: 72px;
+    border-radius: 20px;
+    font: 500 31px/68px system-ui;
+    white-space: pre;
+  }
+  .prompt > * {
+    position: absolute;
+  }
+  .prompt .sign {
+    left: 24px;
+    top: 21px;
+    width: 26px;
+    color: var(--mark);
+    stroke-width: 4.5;
+  }
+  .prompt .text {
+    left: 66px;
+    top: 0;
+  }
+  .prompt .text i {
+    display: inline-block;
+    width: 14px;
+    height: 32px;
+    margin-left: 4px;
+    vertical-align: -6px;
+    border-radius: 2px;
+    background: var(--mark);
+  }
+  .prompt .enter {
+    right: 10px;
+    top: 10px;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: var(--mark);
+    color: var(--ground);
+  }
+  .enter svg {
+    position: absolute;
+    inset: 11px;
+    stroke-width: 3;
+  }
+  #crew .role {
+    border-color: var(--hue);
+    border-radius: 18px;
+  }
+  .role > * {
+    position: absolute;
+    white-space: nowrap;
+  }
+  .role .face {
+    left: 16px;
+    top: 11px;
+    width: 58px;
+    color: var(--ink);
+  }
+  .role .face .roof {
+    stroke: var(--hue);
+  }
+  .role .name {
+    left: 90px;
+    top: 9px;
+    font: 650 28px/32px system-ui;
+  }
+  .role .agent {
+    left: 90px;
+    top: 41px;
+    font: 500 21px/26px system-ui;
+    color: var(--label);
+  }
+  .role .rule {
+    left: 18px;
+    top: 82px;
+    font: 500 22px/28px system-ui;
+  }
+  /* A role on its task. */
+  #crew .tag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px 0 10px;
+    border-color: var(--hue);
+    border-radius: 20px;
+    font: 650 20px system-ui;
+    white-space: nowrap;
+  }
+  .tag svg {
+    width: 30px;
+  }
+  .tag .roof {
+    stroke: var(--hue);
+  }
+  .tag span {
+    font-weight: 500;
+    font-size: 18px;
+    color: var(--label);
   }
   .shot {
     position: absolute;
@@ -96,9 +227,11 @@
   }
 </style>
 <div id="stage">
-  <canvas id="leaves" width="1600" height="1140"></canvas>
+  <canvas id="leaves" width="1600" height="1040"></canvas>
   <div id="room"></div>
-  <canvas id="front" width="1600" height="1140"></canvas>
+  <canvas id="front" width="1600" height="1040"></canvas>
+  <canvas id="limbs" width="1600" height="1040"></canvas>
+  <div id="crew"></div>
   <!-- One stroke draws the name. Its A is the mark of icons/icon.svg. -->
   <svg id="name" viewBox="0 0 613 102" overflow="visible">
     <path d="M79 21.4a40.500 40.500 0 1 0 0 57.200" />

@@ -14,6 +14,11 @@ function lastSegment(path: string) {
   return trimmed.split(/[\\/]/).pop() || path;
 }
 
+/** The title without the spinner that some agents, such as Codex, draw at its
+ * start. The sign of the tab turns already. */
+export const withoutSpinner = (title: string) =>
+  title.replace(/^[\u2801-\u28ff]\s+/, "");
+
 // Shells report a title such as "me@host:~/code/app" when idle and the
 // command line while a program runs. A tab has room for a few words, so show
 // the folder name for the first form and the command for the second.

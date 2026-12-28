@@ -530,6 +530,9 @@ impl Grid {
             self.tail.shrink_to(2 * LIMIT);
         }
     }
+    fn has_working(&self) -> bool {
+        self.control.status.working() && !self.ended
+    }
     fn has_done(&self) -> bool {
         self.control.status.done() && !self.ended
     }
@@ -920,6 +923,41 @@ impl Session {
         &self.started
     }
 
+    /// Work goes on in this live session, in view or not: a program says so,
+    /// or the shell runs a command that is not a quick one.
+    pub fn has_working(&self) -> bool {
+        #[cfg(unix)]
+        let command = self.runs_a_command();
+        #[cfg(not(unix))]
+        let command = false;
+        command || self.grid.lock().unwrap().has_working()
+    }
+
+    /// The shell has run a command for a second, and the command leaves the
+    /// keyboard to the terminal. A program that a person works in, such as an
+    /// agent, an editor or a pager, reads each key itself, and a question for
+    /// a password hides what is typed. Neither is work that goes on. Windows
+    /// does not say how a program reads its keys.
+    #[cfg(unix)]
+    fn runs_a_command(&self) -> bool {
+        let long = {
+            let grid = self.grid.lock().unwrap();
+            !grid.ended
+                && grid
+                    .control
+                    .status
+                    .command()
+                    .is_some_and(|time| time >= Duration::from_secs(1))
+        };
+        let typed = libc::ICANON | libc::ECHO;
+        long && self
+            .master
+            .lock()
+            .unwrap()
+            .get_termios()
+            .is_some_and(|mode| mode.local_flags.bits() & typed == typed)
+    }
+
     /// Work in this live session ended and no view has shown it since. Output
     /// alone is not news: a program prints all the time while it works.
     pub fn has_done(&self) -> bool {
@@ -1105,13 +1143,16 @@ fn output_alone_is_not_done() {
     let mut g = Grid::new(10, 40);
     // An agent draws its spinner and changes its title while it works.
     g.push(b"\x1b]7501;state=working\x1b\\prompt % \x1b]0;\xe2\x97\x90 agent\x07");
-    assert!(!g.has_done() && !g.has_bell());
+    assert!(g.has_working() && !g.has_done() && !g.has_bell());
+    // A look at the terminal does not end the work.
+    g.read(None);
+    assert!(g.has_working());
     // A report can arrive in pieces.
     for chunk in [&b"\x1b]7501;state=do"[..], b"ne\x1b", b"\\"] {
         assert!(!g.has_done());
         g.push(chunk);
     }
-    assert!(g.has_done() && !g.has_bell());
+    assert!(g.has_done() && !g.has_bell() && !g.has_working());
 }
 
 #[test]
@@ -1202,6 +1243,50 @@ fn a_command_of_a_shell_is_done_at_the_next_prompt() -> Result<()> {
         data: "exit\n".into(),
     })?;
     wait("the shell did not end", &|| session.ended());
+    Ok(())
+}
+
+// A real shell: a command counts as work after a second, and a program that
+// reads each key itself or asks for a password does not.
+#[cfg(unix)]
+#[test]
+fn a_command_works_until_it_takes_the_keyboard() -> Result<()> {
+    let session = Session::start(&crate::launch::Launch {
+        shell: "/bin/sh".into(),
+        cwd: std::env::temp_dir(),
+    })?;
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(start.elapsed().as_secs() < 10, "{what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let ran = || session.grid.lock().unwrap().control.status.command();
+    let send = |data: &str| session.handle(RequestV1::Input { data: data.into() });
+    // The marks that Canopy adds to zsh, sent by hand.
+    send(
+        "printf '\\033]133;C\\007'; read a; stty -icanon; read b; stty icanon -echo; \
+         read c; stty echo; read d; printf '\\033]133;A\\007'\n",
+    )?;
+    wait("the command did not start", &|| ran().is_some());
+    if ran().is_some_and(|time| time < Duration::from_millis(500)) {
+        assert!(!session.has_working(), "a quick command counts");
+    }
+    wait("a command did not count", &|| session.has_working());
+    assert!(!session.has_done());
+    send("\n")?;
+    wait("a program that reads keys counts", &|| {
+        !session.has_working()
+    });
+    send("\n")?;
+    thread::sleep(Duration::from_millis(300));
+    assert!(!session.has_working(), "a question for a password counts");
+    send("\n")?;
+    wait("the command did not go on", &|| session.has_working());
+    send("\n")?;
+    wait("the command did not end", &|| session.has_done());
+    assert!(!session.has_working());
     Ok(())
 }
 

@@ -126,6 +126,16 @@ const screens: Record<number, string> = {
   6: `${c(36, "~")} ${c(32, "❯")} `,
 };
 
+// Four agents that wait, for the picture at the top of the README.
+const agent = (command: string, name: string, sign: string) =>
+  `${prompt("web", "rate-limit")}${command}${NL}${NL}${name}${NL}${NL}${sign} `;
+Object.assign(screens, {
+  11: agent("claude", `${c(33, "✻")} ${B}Claude Code${R}`, ">"),
+  12: agent("codex", `${B}>_ OpenAI Codex${R}`, "›"),
+  13: agent("gemini", `${c(34, "✦")} ${B}Gemini CLI${R}`, ">"),
+  14: agent("opencode", `${c(35, "▣")} ${B}OpenCode${R}`, ">"),
+});
+
 const shells = new Map(
   Object.entries(screens).map(([id, screen]) => {
     const fixture = createFixture();
@@ -135,29 +145,41 @@ const shells = new Map(
 );
 const shell = (id: number) => shells.get(id)!;
 
-const groups: Tree[] = [
-  6,
-  {
-    axis: "x",
-    ratio: 0.56,
-    first: 1,
-    second: { axis: "y", ratio: 0.48, first: 2, second: 3 },
-  },
-  4,
-  5,
-];
-let active = 1;
+const withCrew = location.hash === "#crew";
+const groups: Tree[] = withCrew
+  ? [
+      6,
+      {
+        axis: "x",
+        ratio: 0.5,
+        first: { axis: "y", ratio: 0.5, first: 11, second: 12 },
+        second: { axis: "y", ratio: 0.5, first: 13, second: 14 },
+      },
+      2,
+      5,
+    ]
+  : [
+      6,
+      {
+        axis: "x",
+        ratio: 0.56,
+        first: 1,
+        second: { axis: "y", ratio: 0.48, first: 2, second: 3 },
+      },
+      4,
+      5,
+    ];
+const shown = withCrew ? [6, 11, 12, 13, 14, 2, 5] : [6, 1, 2, 3, 4, 5];
+let active = withCrew ? 11 : 1;
 const state = (): WindowStateV1 => ({
   window: 1,
   active,
   windows: [1],
   groups,
-  sessions: [...shells].map(([id, { done, bell }]) => ({
-    id,
-    ended: false,
-    ...(done && { done }),
-    ...(bell && { bell }),
-  })),
+  sessions: shown.map((id) => {
+    const { done, bell } = shell(id);
+    return { id, ended: false, ...(done && { done }), ...(bell && { bell }) };
+  }),
 });
 const select = (id: number) => {
   active = id;
@@ -193,9 +215,27 @@ const card = (
 });
 const cards = [
   card(1, "Plan the limiter", "claude", "Plan a rate limiter for the API."),
-  card(2, "Build it", "claude", "Build the limiter from the plan.", [1]),
-  card(3, "Write the tests", "codex", "Test each limit in the plan.", [1]),
-  card(4, "Review both", "codex", "Review the code and the tests.", [2, 3]),
+  card(
+    2,
+    "Build it",
+    withCrew ? "codex" : "claude",
+    "Build the limiter from the plan.",
+    [1],
+  ),
+  card(
+    3,
+    "Write the tests",
+    withCrew ? "shell" : "codex",
+    "Test each limit in the plan.",
+    [1],
+  ),
+  card(
+    4,
+    "Review both",
+    withCrew ? "shell" : "codex",
+    "Review the code and the tests.",
+    [2, 3],
+  ),
 ];
 let activity: ActivityV1[] = [];
 
@@ -213,7 +253,11 @@ const manager: SessionManager = {
     action.kind === "select" ? select(action.id) : state(),
   client: (id) => shell(id).client,
   titles: async () => [
-    ...[1, 2, 3].map((id) => ({ id, title: "Claude Code" })),
+    ...[1, 3, 11].map((id) => ({ id, title: "Claude Code" })),
+    { id: 2, title: withCrew ? "npm run dev" : "Claude Code" },
+    { id: 12, title: "Codex" },
+    { id: 13, title: "Gemini CLI" },
+    { id: 14, title: "OpenCode" },
     { id: 4, title: "Codex" },
     { id: 5, title: "npm run build" },
     { id: 6, title: "~" },
@@ -228,10 +272,14 @@ const manager: SessionManager = {
       { id: 2, name: "Beacon", folders: [code + "beacon/docs"] },
     ],
     bindings: [
-      ...[1, 2, 3].map((id) => ({ id, project: 1, folder: 0 })),
+      ...[1, 2, 3, 11, 12, 13, 14].map((id) => ({
+        id,
+        project: 1,
+        folder: 0,
+      })),
       { id: 4, project: 1, folder: 1 },
       { id: 5, project: 2, folder: 0 },
-    ],
+    ].filter(({ id }) => shown.includes(id)),
   }),
   project: async () => state(),
   usage: async () => ({

@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [2.1.0](https://github.com/kevin9foong/canopy_app/compare/v2.0.0...v2.1.0) (2026-12-28)
+
+### Features
+
+* **folders:** complete a folder path while you type ([#194](https://github.com/kevin9foong/canopy_app/issues/194)) ([629e036](https://github.com/kevin9foong/canopy_app/commit/629e0368a3e18f36f72eac2b9dd3fb2c3abd25e2))
+* **preview:** copy a document for Slack or Notion ([#170](https://github.com/kevin9foong/canopy_app/issues/170)) ([8557c37](https://github.com/kevin9foong/canopy_app/commit/8557c37b5e32ea374798520e2a2b8f290d4c854b))
+* **sidebar:** resize the sidebar and the task panel ([#177](https://github.com/kevin9foong/canopy_app/issues/177)) ([72b3b90](https://github.com/kevin9foong/canopy_app/commit/72b3b90c317e5c8cc291b81d948848d0b24108a3))
+* **tabs:** show a sign while work goes on in a tab ([#214](https://github.com/kevin9foong/canopy_app/issues/214)) ([50aa4b3](https://github.com/kevin9foong/canopy_app/commit/50aa4b39518b42c3da6ccd203b6b201d87bf8f50)), references [#171](https://github.com/kevin9foong/canopy_app/issues/171)
+* **tasks:** mark new results, and remove all done tasks at once ([#184](https://github.com/kevin9foong/canopy_app/issues/184)) ([339faef](https://github.com/kevin9foong/canopy_app/commit/339faefa602c298a992a110cbc8f7102e1a5beb3))
+* **tasks:** paste images into a task and choose its folder ([#180](https://github.com/kevin9foong/canopy_app/issues/180)) ([fa24c1a](https://github.com/kevin9foong/canopy_app/commit/fa24c1a7920d2e790afee1c9d3ddf10c170004f6)), references [#186](https://github.com/kevin9foong/canopy_app/issues/186)
+* **terminal:** draw an agent's diagrams in place ([#191](https://github.com/kevin9foong/canopy_app/issues/191)) ([a9cb7b0](https://github.com/kevin9foong/canopy_app/commit/a9cb7b0ceb446c6822f11f4d8636afa013718d42))
+* **terminal:** open a link to a file in Preview ([#172](https://github.com/kevin9foong/canopy_app/issues/172)) ([af2b901](https://github.com/kevin9foong/canopy_app/commit/af2b901a84ef67ba7f4c25bcd2fb26484e1c2760))
+* **terminal:** open a pasted image from its marker ([#188](https://github.com/kevin9foong/canopy_app/issues/188)) ([1de80b4](https://github.com/kevin9foong/canopy_app/commit/1de80b4afefb3378302af142809037ca3612be7c)), references [#1](https://github.com/kevin9foong/canopy_app/issues/1)
+* **usage:** show the limits of single Claude and Codex models ([#211](https://github.com/kevin9foong/canopy_app/issues/211)) ([3858ac1](https://github.com/kevin9foong/canopy_app/commit/3858ac13cf59fae33b91ce8fc912e1ad80b33805))
+
+### Bug Fixes
+
+* **tabs:** mark a tab only when it is done or needs attention ([#171](https://github.com/kevin9foong/canopy_app/issues/171)) ([4bffa4c](https://github.com/kevin9foong/canopy_app/commit/4bffa4c06fd061e4c01d6ab22e8d0c6b9f9942d2))
+* **tabs:** open a new tab in the project of the current tab ([#176](https://github.com/kevin9foong/canopy_app/issues/176)) ([066101b](https://github.com/kevin9foong/canopy_app/commit/066101b51298e0798cbadcece705248660746dbb))
+* **tasks:** complete the prompt without a usable folder ([#192](https://github.com/kevin9foong/canopy_app/issues/192)) ([b5f1c9d](https://github.com/kevin9foong/canopy_app/commit/b5f1c9d86bc6914c8b3e325c82fc4f25b6ee6aa5))
+* **tasks:** fill in the folder of a new task and name one that is missing ([#189](https://github.com/kevin9foong/canopy_app/issues/189)) ([4b79e52](https://github.com/kevin9foong/canopy_app/commit/4b79e5222c231265dc88edafd904907a87d1fb61))
+* **tasks:** open the page without focus on the Terminal button ([#181](https://github.com/kevin9foong/canopy_app/issues/181)) ([e6e335e](https://github.com/kevin9foong/canopy_app/commit/e6e335e10d8bfa4a95b2d708a42f01ccffa39895))
+* **tasks:** run Claude Code tasks in auto mode ([#179](https://github.com/kevin9foong/canopy_app/issues/179)) ([3d87000](https://github.com/kevin9foong/canopy_app/commit/3d87000e17d52fbec8199f1c1013963a2b754b47))
+* **tasks:** stack tasks with no dependencies in one column ([#178](https://github.com/kevin9foong/canopy_app/issues/178)) ([41f0235](https://github.com/kevin9foong/canopy_app/commit/41f02357a4de4f7e7724fdaef66798e5adcf91f6))
+* **terminal:** keep repeated characters when a terminal is reopened ([#182](https://github.com/kevin9foong/canopy_app/issues/182)) ([4179334](https://github.com/kevin9foong/canopy_app/commit/4179334d20836b5753e6b35ba5ed02665550c857))
+* **terminal:** keep the screen of a program right when its pane changes size for a moment ([#174](https://github.com/kevin9foong/canopy_app/issues/174)) ([a141e29](https://github.com/kevin9foong/canopy_app/commit/a141e29c599efde5b9060c749f4d58dd49f31632))
+* **terminal:** open a link that appears under or beside a resting pointer ([#193](https://github.com/kevin9foong/canopy_app/issues/193)) ([ad9151f](https://github.com/kevin9foong/canopy_app/commit/ad9151fb64fb05026d136bff5a46c3da7ef4555b))
+* **terminal:** wait for the file of a pasted image ([#212](https://github.com/kevin9foong/canopy_app/issues/212)) ([1457ba4](https://github.com/kevin9foong/canopy_app/commit/1457ba4104543fbaa4296536badcffc6cef394a3))
+
 ## [2.0.0](https://github.com/kevin9foong/canopy_app/compare/v1.2.0...v2.0.0) (2026-12-27)
 
 ### ⚠ BREAKING CHANGES

@@ -481,7 +481,7 @@
   box-shadow: 0 6px 18px #0006;
   pointer-events: none;
 }
-/* The bell or the dot of a tab. Its place is under the icon of the folder, and
+/* The sign of a tab. Its place is under the icon of the folder, and
    is kept, so no name moves when a sign shows. */
 .tab-sign {
   flex: none;

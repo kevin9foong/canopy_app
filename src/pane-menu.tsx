@@ -58,6 +58,8 @@ export function Menu({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The keys of Windows are longer. The same widths are in workspace.css.
+  const width = currentPlatform() === "mac" ? 212 : 236;
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -85,7 +87,10 @@ export function Menu({
       style={{
         left: Math.max(
           4,
-          Math.min(position.x - (position.end ? 212 : 0), innerWidth - 216),
+          Math.min(
+            position.x - (position.end ? width : 0),
+            innerWidth - width - 4,
+          ),
         ),
       }}
       // One item is lit: the one under the pointer takes the keys.

@@ -416,6 +416,25 @@ export async function tabNames(page, origin) {
   assert.match(await words("claude: fix login redirect"), /login/);
   assert.match(await words("claude: fix flaky test"), /flaky/);
   await page.evaluate((key) => localStorage.removeItem(key), key);
+  // The names in the menu stay clear of their keys, which are long on Windows.
+  await page.goto(origin + "/index.html?platform=other&projects#tabs");
+  await focused(1);
+  await press("Control+Shift+t");
+  await focused(2);
+  await nav.locator('[data-tab="1"]').click({ button: "right" });
+  const gaps = await menu.locator("button:has(kbd)").evaluateAll((items) =>
+    items.map((item) => {
+      const name = document.createRange();
+      name.selectNode(item.firstChild);
+      const key = item.querySelector("kbd").getBoundingClientRect();
+      return (
+        key.left - name.getBoundingClientRect().right > 8 &&
+        key.right <= item.getBoundingClientRect().right - 8
+      );
+    }),
+  );
+  assert.ok(gaps.length > 1 && gaps.every(Boolean), String(gaps));
+  await press("Escape");
   await page.setViewportSize(size);
   console.log(
     "Browser passed tabs by their letters, and names that tell apart",

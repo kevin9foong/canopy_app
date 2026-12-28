@@ -246,6 +246,9 @@
   width: min(212px, calc(100vw - 8px));
   padding: 5px;
 }
+:where(:root:not([data-platform="mac"])) .pane-menu {
+  width: min(236px, calc(100vw - 8px));
+}
 :root[data-palette="light"] .pane-menu {
   box-shadow: 0 6px 18px #0003;
 }

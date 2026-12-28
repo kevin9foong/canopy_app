@@ -270,10 +270,8 @@ export function overnight(client: Client): SessionManager {
             finished: "",
           };
         // A task in the queue waits for this one, and nothing runs it.
-        const held = waiting.some((w) => {
-          const { dependencies } = cards.find((c) => c.id === w.id)!.draft;
-          return dependencies.includes(id);
-        })
+        const queue = cards.filter((c) => waiting.some((w) => w.id === c.id));
+        const held = queue.some((c) => c.draft.dependencies.includes(id))
           ? {
               stale: ["changed", "Changed since it ran"],
               cancelled: ["stopped", "Stopped"],

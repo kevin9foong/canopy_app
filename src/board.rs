@@ -485,7 +485,10 @@ fn a_swap_changes_every_task_or_none() -> Result<()> {
     assert_eq!(refused.to_string(), "“C” has started");
     // Another window saved B.
     let refused = swap(&mut db, key(1, 1), key(2, 9), |_| false).unwrap_err();
-    assert_eq!(refused.to_string(), "These tasks changed in another window. Look at them and try again");
+    assert_eq!(
+        refused.to_string(),
+        "These tasks changed in another window. Look at them and try again"
+    );
     // A task of an earlier version names the result that it uses.
     let mut task = Task::new("D", "Read {{x}}");
     task.dependencies = vec![3];

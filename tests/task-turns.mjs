@@ -75,6 +75,13 @@ export async function taskTurns(page, origin, capture) {
   const started = await runs();
   assert.equal(await turns.isChecked(), false);
   await capture("tasks-turns-forgot");
+  // With the choice, the header of a small window has two rows. The last button
+  // stays at the right.
+  await page.setViewportSize({ width: 640, height: 480 });
+  const last = await button("New task").boundingBox();
+  assert.equal(last.x + last.width, 640 - 16);
+  await capture("tasks-turns-forgot-640");
+  await page.setViewportSize({ width: 1120, height: 720 });
 
   // The tasks that run go on, and the others wait for their turn.
   await turns.check();

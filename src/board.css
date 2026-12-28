@@ -970,6 +970,7 @@
     left: auto !important;
     right: 12px;
     margin: 0;
+    border-color: var(--line) !important;
   }
   .line-add:has(+ .line-add),
   .line-add + .line-add {

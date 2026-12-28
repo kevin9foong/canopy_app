@@ -405,6 +405,65 @@ export async function find(page, origin, capture = async () => {}) {
       await print("\r\nIt comes later\r\nCANOPY> ");
       await at("1 of 1", "It comes later");
     },
+    async "the keys for the next match work with Find closed"() {
+      await open();
+      await print(needles(3));
+      // With no word yet, Find opens for one.
+      await press("Meta+g");
+      await field.and(page.locator(":focus")).waitFor();
+      assert.equal(await field.inputValue(), "");
+      await press("Escape");
+      await focused(1);
+      await search();
+      await at("3 of 3", "Needle 2.");
+      // The search goes on from the match that is still selected.
+      await press("Escape");
+      await focused(1);
+      await press("Meta+Shift+g");
+      await at("2 of 3", "Needle 1.");
+      await press("Escape");
+      await focused(1);
+      await press("Meta+g");
+      await at("3 of 3", "Needle 2.");
+      await press("Meta+Shift+g");
+      await at("2 of 3", "Needle 1.");
+      // A click takes the selection away, and the search starts at the newest
+      // match again.
+      await press("Escape");
+      await page.locator('[data-pane="1"] .xterm-screen').click();
+      await focused(1);
+      await press("Meta+Shift+g");
+      await at("3 of 3", "Needle 2.");
+      await press("Escape");
+      await focused(1);
+      assert.equal(await page.evaluate(() => window.canopyDesk.typed(1)), "");
+    },
+    async "a capital letter that hides every match is named"() {
+      await open();
+      await print("\r\nan error\r\nCANOPY> ");
+      await press("Meta+f");
+      await field.fill("Error");
+      const bar = page.locator('[data-pane="1"] .terminal-find');
+      const says = bar.getByText("No matches. Try small letters.");
+      await says.waitFor();
+      await field.fill("error");
+      await at("1 of 1", "an error");
+      // In a narrow pane the sentence takes at most two lines.
+      const wide = page.viewportSize();
+      await page.setViewportSize({ width: 360, height: 480 });
+      await press("Escape");
+      await press("Meta+d");
+      await focused(2);
+      await page.evaluate(() => window.canopyDesk.output(2, "an error\r\n"));
+      await press("Meta+f");
+      const narrow = page.locator('[data-pane="2"] .terminal-find');
+      await narrow.getByLabel("Find terminal").fill("Error");
+      const words = narrow.getByText("No matches. Try small letters.");
+      await words.waitFor();
+      const { height } = await words.boundingBox();
+      assert.ok(height < 40, `the sentence is ${height} px high`);
+      await page.setViewportSize(wide);
+    },
     async "Find opened again searches for its last word"() {
       await open();
       await print(needles(3));

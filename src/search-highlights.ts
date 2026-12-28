@@ -111,7 +111,10 @@ export function searchHighlights(
     window.clearTimeout(recount);
     recount = undefined;
     dirty = false;
-    report(findTerminal(term, field.value, step, skipped));
+    const result = findTerminal(term, field.value, step, skipped);
+    report(result);
+    // In a narrow pane a sentence gets a row of its own, and a count does not.
+    field.parentElement!.toggleAttribute("data-long", result.length > 16);
     if (!field.value || document.activeElement !== field) clear();
     else {
       render ??= term.onRender(paint);

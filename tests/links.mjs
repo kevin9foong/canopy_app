@@ -53,6 +53,15 @@ export async function links(page, origin) {
     await page.mouse.click(x, y);
     await page.keyboard.up(other);
     assert.deepEqual(await opened(), []);
+    // On a Mac, a click with Control opens the pane menu, over the link.
+    const menu = page.getByRole("menu");
+    if (await menu.count()) {
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      await page.mouse.move(x - 4, y);
+      await page.mouse.move(x, y);
+      await page.locator(".xterm-cursor-pointer").waitFor();
+    }
 
     await page.keyboard.down(modifier);
     await page.mouse.click(x, y);

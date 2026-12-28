@@ -183,11 +183,8 @@ impl Terminals {
         let old = self.bound().get(&id).copied();
         let (bound, session) = match old {
             Some(bound) if bound.follow => (bound, earlier),
-            old => {
-                self.bound().remove(&id);
-                if let Some(old) = old {
-                    self.put_away(old.pane);
-                }
+            _ => {
+                let in_view = self.replace(id);
                 // Only Claude Code takes an ID from Canopy.
                 let session = match task.provider.as_str() {
                     "claude" => uuid::Uuid::new_v4().to_string(),
@@ -199,6 +196,9 @@ impl Terminals {
                     Ok(pane) => pane,
                     Err(error) => return AgentReport::failed(format!("{error:#}")),
                 };
+                if in_view {
+                    self.registry.show(pane);
+                }
                 let bound = Bound {
                     pane,
                     turns: 0,
@@ -261,13 +261,19 @@ impl Terminals {
         report
     }
 
-    /// A new run has a new terminal. The old one goes when only its agent is
-    /// there, at rest. Its session stays in the history of the agent.
-    fn put_away(&self, pane: u32) {
-        let rests = |work: &Work| work.now == Now::Rest && work.agent.is_some();
-        if self.registry.work(pane).as_ref().is_some_and(rests) {
-            self.close(pane);
+    /// A new run has a new terminal, and the old one goes when it is free. The
+    /// session of an agent stays in its history. True when the person looked at the one that went, so
+    /// that they get the new one and not the tab beside it.
+    fn replace(&self, id: Id) -> bool {
+        let Some(old) = self.bound().remove(&id) else {
+            return false;
+        };
+        let goes = self.free(old);
+        let in_view = goes && self.registry.in_use(old.pane);
+        if goes {
+            self.close(old.pane);
         }
+        in_view
     }
 
     fn close(&self, pane: u32) {
@@ -275,19 +281,21 @@ impl Terminals {
         let _ = self.registry.close(pane);
     }
 
+    /// The task has nothing left to do in its terminal, and the person started
+    /// nothing else there.
+    fn free(&self, bound: Bound) -> bool {
+        self.registry.work(bound.pane).is_some_and(|work| {
+            let agent = work.agent.is_some();
+            work.now == Now::Rest && (agent || !self.registry.runs(bound.pane))
+        })
+    }
+
     /// The task is removed. Its terminal goes too when nothing runs there. One
     /// that the person opened stays.
     pub fn forget(&self, id: Id) {
         let bound = self.bound().remove(&id);
-        let Some(Bound { pane, .. }) = bound.filter(|bound| bound.own) else {
-            return;
-        };
-        let rests = |work: Work| {
-            // An agent that left gave its place to a shell.
-            work.now == Now::Rest && (work.agent.is_some() || !self.registry.runs(pane))
-        };
-        if self.registry.work(pane).is_some_and(rests) {
-            self.close(pane);
+        if let Some(bound) = bound.filter(|bound| bound.own && self.free(*bound)) {
+            self.close(bound.pane);
         }
     }
 

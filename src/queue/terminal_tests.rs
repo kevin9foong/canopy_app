@@ -385,6 +385,8 @@ fn a_task_opens_again_and_a_new_run_puts_the_old_terminal_away() -> Result<()> {
     let id = page.agent("Hello", &[])?;
     page.run(&[id], None)?;
     let first = pane(&page.shows(id, "done", "Hello")?);
+    // The person looks at it, and does not end up in another tab.
+    registry.show(first);
     page.run(&[id], None)?;
     for _ in 0..200 {
         if registry.work(first).is_none() {
@@ -394,6 +396,7 @@ fn a_task_opens_again_and_a_new_run_puts_the_old_terminal_away() -> Result<()> {
     }
     assert!(registry.work(first).is_none());
     let row = page.shows(id, "done", "Hello")?;
+    assert_eq!(registry.list(1)?.active, pane(&row));
     registry.close(pane(&row))?;
     assert!(page.row(id)?["terminal"].is_null());
 

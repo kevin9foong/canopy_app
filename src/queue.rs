@@ -1640,6 +1640,16 @@ impl Page {
     }
     fn remove(&self, id: Id) -> Result<()> {
         let id = id as u32;
+        // A task shows its result a moment before its run is over.
+        for _ in 0..100 {
+            if self
+                .board(crate::board::BoardActionV1::Remove { id })
+                .is_ok()
+            {
+                return Ok(());
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
         self.board(crate::board::BoardActionV1::Remove { id })?;
         Ok(())
     }

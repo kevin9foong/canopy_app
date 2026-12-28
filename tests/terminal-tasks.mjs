@@ -254,6 +254,18 @@ export async function terminalTasks(page, origin, capture) {
   await back();
   await row("Run the linter, needs you").waitFor({ state: "detached" });
 
+  const here = await page.evaluate(() => window.canopyDesk.state().active);
+  // A tab that opens behind leaves an open menu alone.
+  await tab(here).click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Tab actions" });
+  await menu.waitFor();
+  const behind = await page.evaluate(() =>
+    window.canopyDesk.openBehind("Behind", "canopy"),
+  );
+  await tab(behind).waitFor();
+  assert.ok(await menu.isVisible(), "The menu closed");
+  await press("Escape");
+
   await page.setViewportSize(size);
   console.log("Browser passed terminals and tasks as one kind of step");
 }

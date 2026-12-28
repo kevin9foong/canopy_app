@@ -1024,6 +1024,23 @@ impl Registry {
         self.session(id, Session::work)
     }
 
+    /// The tab of this pane is the one in use in its window.
+    #[cfg(target_os = "macos")]
+    pub fn in_use(&self, id: u32) -> bool {
+        let state = self.state.lock().unwrap();
+        let mut windows = state.windows.values();
+        windows.any(|w| w.tab(id).is_ok_and(|tab| tab.contains(w.active)))
+    }
+
+    /// Shows this pane in its window.
+    #[cfg(target_os = "macos")]
+    pub fn show(&self, id: u32) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(window) = state.windows.values_mut().find(|w| w.owns(id)) {
+            window.focus(id);
+        }
+    }
+
     /// Whether a program runs in the shell of a live terminal.
     #[cfg(target_os = "macos")]
     pub fn runs(&self, id: u32) -> bool {

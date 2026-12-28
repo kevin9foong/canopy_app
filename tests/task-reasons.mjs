@@ -69,16 +69,6 @@ export async function taskReasons(page, origin, capture) {
   await says("Research the schema", "Not allowed · Running npm test");
   await says("Research the schema", "To allow it, type /permissions in Claude");
 
-  // The list in the form says the same about a task, and is quiet about one
-  // that did not start.
-  await button("New task").click();
-  const list = panel("New task").getByRole("group", { name: "Start after" });
-  const states = list.getByRole("img", { name: "Needs you", exact: true });
-  assert.equal(await states.count(), 1);
-  assert(await states.locator("svg").isVisible());
-  assert.equal(await list.locator("svg").count(), 1);
-  await button("Cancel", panel("New task")).click();
-
   // A command that failed or took too long.
   const record = (exit, late) =>
     `shell exit=${exit} status=Failed cancelled=false timed_out=${late} truncated=false invalid_stream=false`;

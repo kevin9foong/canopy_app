@@ -2421,7 +2421,6 @@ export function Board({
             beside={beside}
             idOf={(id) => (id < 0 && stepIn(-id)?.card.id) || id}
             cards={nodes.filter(({ id }) => canFollow(id))}
-            steps={all}
             project={project}
             folders={folders}
             here={project === current ? folder : undefined}

@@ -1333,8 +1333,7 @@
 .side form label[hidden] {
   display: none;
 }
-/* The choice about a result is beside its task, and the state of the task is
-   at the end, one under the other. */
+/* The choice about a result is beside its task. */
 .after-task {
   display: flex;
   gap: 12px;
@@ -1377,15 +1376,6 @@
     opacity: 0;
     transform: translateX(-6px);
   }
-}
-.after-state {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 4px;
-}
-.after:not(:has(.phase)) .after-state {
-  display: none;
 }
 /* It grows with its text. */
 .side .one-line {
@@ -1609,11 +1599,6 @@
   }
   .after-task {
     border-color: Canvas;
-  }
-  .after-state .phase[data-phase] {
-    --on-done: Canvas;
-    --on-needs: Canvas;
-    color: CanvasText;
   }
 }
 /* The button that opens this page, in the footer of the window. */

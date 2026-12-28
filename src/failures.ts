@@ -1,12 +1,19 @@
 import { currentPlatform, type Platform } from "./commands";
 import { fileName } from "./file-links";
 
-// The limits of the runtime, and what a person does about each.
-const limits: Record<string, string> = {
+// The usual reasons of the runtime in plain words, with what a person can do.
+// Each one follows a sentence that names the tab, the pane or the project.
+const reasons: Record<string, string> = {
   "window limit reached":
     "Canopy cannot open more windows. Close one, then try again.",
   "project limit reached":
     "Canopy cannot keep more projects. Delete one, then try again.",
+  "unknown pane": "It is closed.",
+  "pane is not in this window": "It is in another window now.",
+  "unknown project": "That project was deleted.",
+  "Unknown project folder": "The project no longer has that folder.",
+  "session launch busy":
+    "Another terminal is still starting. Try again in a moment.",
 };
 const full = /^session limit reached \((\d+)\)$/;
 
@@ -16,7 +23,7 @@ function why(reason: unknown): string | undefined {
   const text = (reason instanceof Error ? reason.message : String(reason))
     .replace(/ \(os error \d+\)$/, "")
     .trim();
-  if (limits[text]) return limits[text];
+  if (reasons[text]) return reasons[text];
   if (/^\p{Lu}/u.test(text)) return /[.!?]$/.test(text) ? text : text + ".";
 }
 

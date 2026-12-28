@@ -63,6 +63,7 @@ import "./dialog.css";
 import "./colours.css";
 
 const refreshError = "Could not refresh projects. Retrying…";
+const starting = "Opening a terminal…";
 
 // What each action does, in the words of the person who asked for it.
 const tried = {
@@ -616,6 +617,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     if (busy.current) return false;
     busy.current = true;
     let settle = () => {};
+    // A shell can take a moment to start, and the keyboard waits for it.
+    const slow =
+      !quiet && ["create", "open", "reopen"].includes(action.kind)
+        ? setTimeout(() => setSaid(starting), 500)
+        : undefined;
     if (quiet)
       background.current = new Promise<void>((done) => (settle = done));
     else {
@@ -628,7 +634,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     try {
       await writes.current;
       if (action.kind === "move" && hasPendingInput(view(action.id).client)) {
-        setError("Input in progress. Retry the move once it finishes.");
+        setError(
+          "Canopy is still sending your text to this pane. Move it again in a moment.",
+        );
         return true;
       }
       version.current++;
@@ -732,6 +740,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
     } finally {
       busy.current = false;
+      clearTimeout(slow);
+      setSaid((old) => (old === starting ? "" : old));
       if (quiet) {
         background.current = undefined;
         settle();
@@ -935,19 +945,22 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       }
       const rest = ids.filter((id) => !whole.some((g) => g.ids.includes(id)));
       for (const id of rest) await shut(id);
-      if (whole.length < 2) return;
+      if (!whole.length) return;
       // A close can fail, so this counts the tabs that went.
       const now = await manager.list().catch(() => undefined);
       if (!now) return;
       const left = now.sessions.map((s) => s.id);
       const gone = whole.filter((g) => !g.ids.some((id) => left.includes(id)));
+      if (!gone.length) return;
+      const what =
+        gone.length > 1 ? `${gone.length} tabs` : `“${labelOf(gone[0]).label}”`;
       const key = shortcutLabel("group.reopen", currentPlatform(), keys);
-      const back = kept < gone.length ? `the last ${kept}, ` : "";
-      if (gone.length > 1)
-        setSaid(
-          `Closed ${gone.length} tabs` +
-            (key && kept ? `. ${key} reopens ${back}one at a time.` : ""),
-        );
+      const way = key ? `${key} reopens` : "Right-click a tab to reopen";
+      const back =
+        gone.length === 1
+          ? "it"
+          : (kept < gone.length ? `the last ${kept}, ` : "") + "one at a time";
+      setSaid(`Closed ${what}` + (kept ? `. ${way} ${back}.` : ""));
     });
   // The panes of a question can go while it is open: their shells can
   // exit. The question is then about the panes that are left.
@@ -1633,11 +1646,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
             data-drop={(over && over.project === undefined) || undefined}
           >
             <h2>
-              {metadataMissing
-                ? "Unverified terminals"
-                : manager.project
-                  ? "Scratch"
-                  : "Terminals"}
+              {manager.project && !metadataMissing ? "Scratch" : "Terminals"}
             </h2>
             {scratch.map(terminalRow)}
           </div>
@@ -2184,7 +2193,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                         <Message
                           role="status"
                           text={said}
-                          over={() => setSaid("")}
+                          over={
+                            said === starting ? undefined : () => setSaid("")
+                          }
                           back={focus}
                         />
                       )}

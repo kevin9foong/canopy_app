@@ -951,7 +951,12 @@ export function TasksButton({
 }: Pick<SessionManager, "progress"> & {
   watching: boolean;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const [counts, setCounts] = useState({ needs: 0, fresh: 0, running: 0 });
+  const [counts, setCounts] = useState<{
+    needs: number;
+    fresh: number;
+    running: number;
+  }>();
+  const [lost, setLost] = useState(false);
   useLayoutEffect(() => {
     if (!progress || !watching) return;
     let stop = false;
@@ -959,6 +964,7 @@ export function TasksButton({
     async function look() {
       const next = await progress!({ kind: "list" }).catch(() => undefined);
       if (stop) return;
+      setLost(!next);
       if (next) {
         const seen = loadSeen(next.activity);
         const count = (test: (item: ActivityV1) => boolean) =>
@@ -977,7 +983,7 @@ export function TasksButton({
       window.clearTimeout(timer);
     };
   }, [progress, watching]);
-  const { needs, fresh, running } = counts;
+  const { needs = 0, fresh = 0, running = 0 } = counts ?? {};
   const notes: [Phase, string][] = [];
   if (needs)
     notes.push(["needs", `${needs} ${needs > 1 ? "need" : "needs"} you`]);
@@ -993,6 +999,8 @@ export function TasksButton({
             {words}
           </span>
         ))}
+        {/* With no counts at all, the button would look as if all is calm. */}
+        {lost && !counts && " · could not load"}
       </span>
     </button>
   );

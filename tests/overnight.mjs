@@ -250,6 +250,25 @@ export async function overnight(page, capture) {
   assert.deepEqual(await page.evaluate(() => window.agents.tasks()), [6, 8]);
   await page.keyboard.press("Control+Shift+b");
   await tasks.waitFor({ state: "hidden" });
+
+  // A footer that cannot look at the tasks does not look calm. It goes on
+  // trying.
+  await page.addInitScript(() => {
+    if (!sessionStorage.blind) return;
+    delete sessionStorage.blind;
+    let agents;
+    Object.defineProperty(window, "agents", {
+      get: () => agents,
+      set: (made) => (agents = Object.assign(made, { blind: true })),
+    });
+  });
+  await page.evaluate(() => (sessionStorage.blind = "yes"));
+  await page.reload();
+  await footer.getByText("could not load").waitFor();
+  assert.equal(await footer.innerText(), "Tasks · could not load");
+  await capture("tasks-footer-lost");
+  await page.evaluate(() => (window.agents.blind = false));
+  await footer.getByText("could not load").waitFor({ state: "detached" });
   console.log(
     "Browser passed the tasks page: flow, run, join, stop, schedule, results, remove",
   );

@@ -165,8 +165,8 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
     let mut now = now();
     // What the tasks in the queue wait for.
     let mut held = std::collections::BTreeSet::new();
+    let board = db.board()?;
     if !now.waiting.is_empty() {
-        let board = db.board()?;
         for key in &board {
             if now.waiting.contains_key(&key.task) {
                 held.extend(db.task(*key)?.prerequisites());
@@ -191,7 +191,16 @@ pub fn read(db: &Store, action: ProgressActionV1, now: impl Fn() -> Now) -> Resu
             };
         }
         let mut summary = match state {
-            "changed" => "Changed since it ran".into(),
+            // A change to this task, or something new in one before it.
+            "stale" | "changed" => {
+                let same = board.contains(&db.attempt(item.attempt)?.key);
+                if same {
+                    "Out of date"
+                } else {
+                    "Changed since it ran"
+                }
+                .into()
+            }
             "stopped" => "Stopped".into(),
             "running" => doing(item.attempt).unwrap_or_default(),
             "waiting" => "Wants to run a command".into(),

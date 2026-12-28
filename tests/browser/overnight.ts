@@ -76,6 +76,11 @@ export function overnight(client: Client): SessionManager {
       ? "stale"
       : attempt?.status;
   }
+  /** Why a result is out of date: a change to the task, or to one before it. */
+  const oldWords = (id: number) =>
+    (last(id)?.revision ?? 0) < cards.find((c) => c.id === id)!.revision
+      ? "Changed since it ran"
+      : "Out of date";
   function start() {
     for (const { id, at } of [...waiting]) {
       const { draft } = cards.find((c) => c.id === id)!;
@@ -273,7 +278,7 @@ export function overnight(client: Client): SessionManager {
         const queue = cards.filter((c) => waiting.some((w) => w.id === c.id));
         const held = queue.some((c) => c.draft.dependencies.includes(id))
           ? {
-              stale: ["changed", "Changed since it ran"],
+              stale: ["changed", oldWords(id)],
               cancelled: ["stopped", "Stopped"],
               never: ["unstarted", "Not started"],
             }[status(id) ?? "never"]
@@ -295,7 +300,9 @@ export function overnight(client: Client): SessionManager {
             ? "Editing client.ts"
             : held
               ? held[1]
-              : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
+              : attempt.status === "done" && status(id) === "stale"
+                ? oldWords(id)
+                : (attempt.evidence[0] ?? attempt.outputs[0]?.text ?? "");
         return {
           id,
           status: held ? held[0] : status(id)!,

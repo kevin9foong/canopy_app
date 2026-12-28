@@ -896,6 +896,14 @@ impl Page {
         self.runner
             .request(self.path.clone(), QueueActionV1::Run { ids, at })
     }
+    /// The line of a task on the page.
+    fn summary(&self, id: Id) -> Result<String> {
+        let list = crate::progress::ProgressActionV1::List;
+        let list = serde_json::to_value(self.runner.progress(self.path.clone(), list)?)?;
+        let rows = list["activity"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["id"] == id).context("No row")?;
+        Ok(row["summary"].as_str().unwrap().to_owned())
+    }
     /// The status of each task, once nothing runs.
     fn settle(&self) -> Result<BTreeMap<u64, String>> {
         for _ in 0..200 {
@@ -1090,10 +1098,19 @@ fn a_changed_task_needs_the_person_while_another_one_waits_for_it() -> Result<()
     assert_eq!(page.settle()?, done);
     // The person can also keep the result that it has.
     save(2)?;
+    // Only the one that changed says so.
+    let both = states(&[(1, "stale"), (2, "stale")]);
+    assert_eq!(page.settle()?, both);
+    assert_eq!(page.summary(first)?, "Changed since it ran");
+    assert_eq!(page.summary(next)?, "Out of date");
     page.run(&[next], None)?;
     assert_eq!(page.settle()?, states(&[(1, "changed"), (2, "queued")]));
     page.runner.accept(&page.path, first)?;
     assert_eq!(page.settle()?, done);
+    // Another run of the first one makes the result after it old as well.
+    page.run(&[first], None)?;
+    assert_eq!(page.settle()?, states(&[(1, "done"), (2, "stale")]));
+    assert_eq!(page.summary(next)?, "Out of date");
     Ok(())
 }
 

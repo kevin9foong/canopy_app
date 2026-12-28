@@ -148,6 +148,9 @@ export function TaskPanel({
               ? line !== phaseWord[phase] && <span dir="auto"> · {line}</span>
               : null}
             {latest && phase !== "next" && <small>{when(latest, now)}</small>}
+            {step.line === "Out of date" && (
+              <small>A task before it changed or ran again.</small>
+            )}
             {holds(step) && (
               <small>
                 Later tasks wait until you run it

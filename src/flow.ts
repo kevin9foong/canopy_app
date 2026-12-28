@@ -109,7 +109,7 @@ export function steps(
               ? item?.status === "cancelled"
                 ? "Stopped"
                 : item?.status === "stale"
-                  ? "Changed since it ran"
+                  ? item.summary
                   : phaseWord.idle
               : [item!.status === "failed" && "Failed", plain(item!.summary)]
                   .filter(Boolean)

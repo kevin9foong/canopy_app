@@ -224,6 +224,17 @@ export async function taskChange(page, origin, capture) {
   await change("Research one schema.");
   await save.click();
   for (const id of [1, 2, 3, 4]) await phase(id, "idle");
+  // Only the task that the person changed says so.
+  const says = (id, words) =>
+    tasks.locator(`[data-task="${id}"]`).getByText(words).waitFor();
+  await says(1, "Changed since it ran");
+  for (const id of [2, 3, 4]) await says(id, "Out of date");
+  await capture("task-out-of-date");
+  await open(4);
+  await panel("Review both")
+    .getByText("A task before it changed or ran again.")
+    .waitFor();
+  await open(1);
   // One press also runs a task that is done, with its change.
   await change("Research this schema.");
   await button("Save and run", form).click();

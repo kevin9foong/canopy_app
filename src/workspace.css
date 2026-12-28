@@ -472,9 +472,10 @@
   border: 1px solid var(--box-line);
   border-radius: var(--r-control);
   font:
-    12px/1.5 ui-monospace,
-    Consolas,
+    12px/1.5 "JetBrains Mono",
     monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .pane-confirm p {
   margin: 0 0 16px;

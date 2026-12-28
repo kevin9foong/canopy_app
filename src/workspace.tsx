@@ -89,6 +89,8 @@ const CHECK_WAIT = 2000;
 // screen by then.
 const REPLY_WAIT = 1000;
 
+const noneWaits = "Nothing else needs attention here.";
+
 export function Workspace({ manager }: { manager: SessionManager }) {
   const [catalog, setCatalog] = useState<CatalogV1 | WindowStateV1>();
   const native = catalog && "groups" in catalog ? catalog : undefined;
@@ -133,6 +135,12 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       );
   };
   const [error, setError] = useState("");
+  // What a key did, when the window does not show it. It goes away by itself.
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSaid(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [said]);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!manager.notice) return;
@@ -301,17 +309,20 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     setRang((current) => new Set(current).add(id));
     attention();
   };
-  const waiting = order.filter(
-    (id) =>
-      id !== active &&
-      catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended),
-  );
-  // The first one after the pane in use, so that a person who goes from one
-  // to the next reaches them all.
-  const nextWaiting =
-    order
-      .slice(order.indexOf(active!) + 1)
-      .find((id) => waiting.includes(id)) ?? waiting[0];
+  const asks = (id: number) =>
+    !!catalog?.sessions.some((s) => s.id === id && s.bell && !s.ended);
+  const waiting = order.filter((id) => id !== active && asks(id));
+  // One in view comes first. From a pane that waits itself, the next one is
+  // the first after it, so that a person who gives no answer reaches them all.
+  const nextWaiting = [
+    ...(asks(active!) ? [] : inView),
+    ...order.slice(order.indexOf(active!) + 1),
+    ...order,
+  ].find((id) => waiting.includes(id!));
+  // An agent can start to wait while the footer says that none does.
+  useLayoutEffect(() => {
+    if (nextWaiting) setSaid((old) => (old === noneWaits ? "" : old));
+  }, [nextWaiting]);
   const bells = [...new Set([...waiting, ...rang])];
   // A pane that needs attention says that alone.
   const onlyDone = finished.filter((id) => !waiting.includes(id));
@@ -1006,6 +1017,14 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       ? labelOf(tab, tab === group ? pane : undefined).label
       : "Terminal " + pane;
   };
+  // A screen reader says the name when the keyboard comes to the pane.
+  const paneNameOf = (pane: number) => {
+    const ids = groups.find((g) => g.ids.includes(pane))?.ids ?? [pane];
+    return (
+      tabNameOf(pane) +
+      (ids.length > 1 ? `, pane ${ids.indexOf(pane) + 1} of ${ids.length}` : "")
+    );
+  };
   // How many more need attention than the one that the footer names.
   const others = count(waiting) - 1;
   const more = others > 0 ? ` and ${others} more` : "";
@@ -1244,10 +1263,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       case "pane.attention":
         return () => {
           if (nextWaiting) return void change(nextWaiting);
-          void manager.progress?.({ kind: "list" }).then(
+          const none = () => setSaid(noneWaits);
+          if (!manager.progress) return none();
+          void manager.progress({ kind: "list" }).then(
             ({ activity }) => {
               if (activity.some(({ status }) => phases[status] === "needs"))
                 setBoard({});
+              else none();
             },
             () => {},
           );
@@ -1878,7 +1900,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                 data-focused={id === active}
                 data-waiting={waiting.includes(id) || undefined}
                 data-done={onlyDone.includes(id) || undefined}
-                aria-label={"Pane " + id}
+                aria-label={paneNameOf(id)}
                 aria-description={
                   waiting.includes(id)
                     ? "Needs attention"
@@ -2106,6 +2128,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                       {error && !projectDialog && (
                         <span role="alert">{error}</span>
                       )}
+                      {said && <span role="status">{said}</span>}
                       {recovery}
                     </>
                   }

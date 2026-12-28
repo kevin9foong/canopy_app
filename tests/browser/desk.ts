@@ -82,6 +82,7 @@ export function createDesk(shell: () => Fixture) {
   let quitAsked: (() => void) | undefined;
   let quits = 0;
   // The shells that wait at a prompt. Each other shell runs a program.
+  const asking = new Set<number>();
   const idle = new Set<number>();
   let moveFails = false;
   let gate: Promise<void> | undefined;
@@ -205,7 +206,7 @@ export function createDesk(shell: () => Fixture) {
         id,
         ended,
         ...(done && { done }),
-        ...(bell && { bell }),
+        ...((bell || asking.has(id)) && { bell: true }),
       })),
   });
   const manager: SessionManager = {
@@ -580,6 +581,10 @@ export function createDesk(shell: () => Fixture) {
     /** A program in a pane that is not in view needs attention. */
     bell(id: number) {
       shells.get(id)!.bell = true;
+    },
+    /** An agent asks a question. It waits also after a person looked at it. */
+    asks(id: number) {
+      asking.add(id);
     },
     /** The shell waits at its prompt, or runs a program again. */
     idle(id: number, yes = true) {

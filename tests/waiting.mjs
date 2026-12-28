@@ -197,10 +197,55 @@ export async function waiting(page, origin) {
   await done.waitFor({ state: "detached" });
   assert.equal(await dot(1), "none");
 
-  // With no agent that waits, the key does nothing. It never reaches the
-  // shell, where Ctrl+U deletes the line that the person typed.
+  // A screen reader hears a pane by the name that the footer uses.
+  await start("?platform=mac&titlebar#tabs");
+  await desk("title", 1, "Fix the refund webhook");
+  const region = (name) => page.getByRole("region", { name, exact: true });
+  await region("Fix the refund webhook").waitFor();
+  await press("Meta+d");
+  await focused(2);
+  await desk("title", 2, "Add idempotency keys");
+  await region("Fix the refund webhook, pane 1 of 2").waitFor();
+  await region("Add idempotency keys, pane 2 of 2").waitFor();
+
+  // A pane beside the keyboard that waits comes before one in another tab,
+  // also when it is the one before.
+  await press("Meta+t");
+  await focused(3);
+  await press("Meta+1");
+  await focused(2);
+  await desk("asks", 1);
+  await desk("asks", 3);
+  await bell.getByText("+1").waitFor();
+  await press("Meta+Shift+u");
+  await focused(1);
+  // Two panes side by side that get no answer do not hold the key: it goes on
+  // to the other tab.
+  await desk("asks", 2);
+  await bell.getByText("+1").waitFor();
+  for (const id of [2, 3, 1]) {
+    await press("Meta+Shift+u");
+    await focused(id);
+  }
+
+  // With no agent that waits, the footer says so for a moment. The key never
+  // reaches the shell, where Ctrl+U deletes the line that the person typed.
+  const nothing = footer.getByText("Nothing else needs attention here.", {
+    exact: true,
+  });
   await start("#tabs");
   await press("Control+Shift+u");
+  await nothing.waitFor();
+  await nothing.waitFor({ state: "detached" });
+  // It goes at once when an agent starts to wait.
+  await press("Control+Shift+t");
+  await focused(2);
+  await press("Control+Shift+u");
+  await nothing.waitFor();
+  await desk("asks", 1);
+  await bell.waitFor();
+  assert.equal(await nothing.count(), 0);
+  await start("#tabs");
   await page.keyboard.type("x");
   await page.waitForFunction(() => window.canopyDesk.typed(1).endsWith("x"));
   assert.equal(await desk("typed", 1), "x");

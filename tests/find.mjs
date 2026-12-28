@@ -556,6 +556,31 @@ export async function find(page, origin, capture = async () => {}) {
       await rows.filter({ hasText: "$ first build" }).waitFor();
       await focused(1);
     },
+    async "each name and key fits in the pane menu, also on Windows"() {
+      for (const mac of [true, false]) {
+        await open(mac);
+        await page.locator("footer").getByLabel("Pane actions").click();
+        const items = page.getByRole("menu").getByRole("menuitem");
+        await items.first().waitFor();
+        // Those with less than 8 pixels between the name and the key.
+        const tight = await items.evaluateAll((nodes) =>
+          nodes
+            .filter((node) => {
+              const key = node.querySelector("kbd");
+              const name = document.createRange();
+              name.selectNodeContents(node.firstChild);
+              return (
+                key &&
+                key.getBoundingClientRect().left -
+                  name.getBoundingClientRect().right <
+                  8
+              );
+            })
+            .map((node) => node.innerText),
+        );
+        assert.deepEqual(tight, []);
+      }
+    },
     async "Find says that it sees one screen of a program that fills it"() {
       await open();
       await press("Meta+f");

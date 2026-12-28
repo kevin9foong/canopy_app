@@ -69,10 +69,13 @@ export function Menu({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const width = wide ? 340 : 212;
+  // The keys of Windows are written in words, which take more room.
+  const width = wide ? 340 : currentPlatform() === "mac" ? 212 : 264;
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
+    // A second press on its button must not land on an item.
+    if (position.above) menu.style.maxHeight = position.y - 4 + "px";
     const top = position.above ? position.y - menu.offsetHeight : position.y;
     menu.style.top =
       Math.max(4, Math.min(top, innerHeight - menu.offsetHeight - 4)) + "px";
@@ -95,7 +98,7 @@ export function Menu({
       className="pane-menu"
       ref={ref}
       style={{
-        width: wide ? `min(${width}px, calc(100vw - 8px))` : undefined,
+        width: `min(${width}px, calc(100vw - 8px))`,
         left: Math.max(
           4,
           Math.min(

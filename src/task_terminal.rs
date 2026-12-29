@@ -114,6 +114,20 @@ impl Terminals {
         Some(!rests || !same)
     }
 
+    /// Only a terminal still waiting for its turn can let the Mac sleep.
+    /// Once the turn ends, watch waits for SETTLE and run collects the result.
+    /// Keep the request through both, until the queue removes the live task.
+    pub fn waiting_for_turn(&self, id: Id) -> bool {
+        let bound = self.bound().get(&id).copied();
+        bound.is_some_and(|bound| {
+            bound.follow
+                && self
+                    .registry
+                    .work(bound.pane)
+                    .is_some_and(|work| work.now == Now::Rest && work.turns == bound.turns)
+        })
+    }
+
     /// Nothing goes on in the terminal of this task.
     pub fn rests(&self, id: Id) -> bool {
         let bound = self.bound().get(&id).copied();

@@ -84,6 +84,8 @@ struct Work {
     problems: BTreeMap<Id, String>,
     driver: Option<JoinHandle<()>>,
     driving: bool,
+    /// A scheduled start remains pending until dispatch checks its deadline.
+    checked_at: i64,
     // A task just finished. Its successor may start on the next pass,
     // even if all other live tasks are idle terminals.
     handoff: bool,
@@ -122,10 +124,15 @@ impl Shared {
     /// Tasks run or wait for their time. A terminal where nothing goes on can
     /// stay so for days.
     fn busy(&self, work: &Work) -> bool {
-        let time = now();
         work.handoff
-            || work.waiting.iter().any(|(_, at)| *at > time)
-            || work.live.iter().any(|(id, live)| !self.rests(*id, live))
+            || work.waiting.iter().any(|(_, at)| *at > work.checked_at)
+            || work.live.iter().any(|(_id, _live)| {
+                #[cfg(target_os = "macos")]
+                if let Some(terminals) = self.terminals.get() {
+                    return !_live.followed || !terminals.waiting_for_turn(*_id);
+                }
+                true
+            })
             || work.driving && work.live.is_empty()
     }
 
@@ -929,6 +936,7 @@ fn dispatch(shared: Arc<Shared>, path: PathBuf) {
         crate::power::update(&mut awake, shared.busy(&work));
         // One time for the whole pass, so a task cannot become due unseen.
         let time = now();
+        work.checked_at = time;
         match Store::open(&path) {
             Ok(db) => {
                 let behind = behind(&db, &work, &shared, time);

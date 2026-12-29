@@ -70,6 +70,31 @@ impl Job {
             }
     }
 
+    /// A shell with job control puts each job in its own process group.
+    /// Inspect only direct children so the agent's helpers do not count.
+    pub(super) fn has_background_job(&self, foreground: libc::pid_t) -> bool {
+        let Some(pid) = self.pid() else {
+            return false;
+        };
+        let mut children = [0 as libc::pid_t; 64];
+        // SAFETY: the buffer holds the byte count passed to libproc.
+        let count = unsafe {
+            libc::proc_listchildpids(
+                pid,
+                children.as_mut_ptr().cast(),
+                size_of_val(&children) as i32,
+            )
+        };
+        children
+            .into_iter()
+            .take(count.max(0) as usize)
+            .any(|child| {
+                // SAFETY: getpgid only reads the process group.
+                let group = unsafe { libc::getpgid(child) };
+                group > 0 && group != foreground
+            })
+    }
+
     fn running(slot: &mut Option<Shell>) -> bool {
         let Some(child) = slot.as_mut() else {
             return false;

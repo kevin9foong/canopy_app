@@ -1144,11 +1144,23 @@ impl Session {
     /// available, and count foreground and background jobs in other shells.
     #[cfg(target_os = "macos")]
     pub fn keeps_awake(&self) -> bool {
-        let work = self.work();
-        if work.agent.is_some() {
-            work.now == Now::Working && !self.ended()
+        let grid = self.grid.lock().unwrap();
+        if grid.ended {
+            return false;
+        }
+        // A permission prompt takes precedence in the UI, even while a
+        // child is working. Check all reports before considering the shell.
+        if grid.has_working() {
+            return true;
+        }
+        let agent = grid.control.status.has_agent();
+        drop(grid);
+        if agent {
+            // The agent can be idle while another shell job still runs.
+            self.foreground()
+                .is_some_and(|group| self.job.has_background_job(group))
         } else {
-            self.has_working() || self.busy()
+            self.runs_a_command() || self.busy()
         }
     }
 

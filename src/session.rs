@@ -485,6 +485,8 @@ impl Printed {
 struct Grid {
     // What the program of a task had printed when it ended.
     printed: Option<Printed>,
+    #[cfg(target_os = "macos")]
+    images: crate::codex_images::Images,
     parser: vt100::Parser<History>,
     control: control::Control,
     breaks: WrapBreaks,
@@ -507,6 +509,8 @@ impl Grid {
     fn new(rows: u16, cols: u16) -> Self {
         Self {
             printed: None,
+            #[cfg(target_os = "macos")]
+            images: Default::default(),
             parser: vt100::Parser::new_with_callbacks(rows, cols, HISTORY_ROWS, History::default()),
             control: control::Control::default(),
             breaks: WrapBreaks::default(),
@@ -570,6 +574,8 @@ impl Grid {
                 }
             }
         });
+        #[cfg(target_os = "macos")]
+        self.images.observe(parser.screen());
         self.bell |= std::mem::take(&mut self.control.rang);
         // A pane that is already too far behind gets a snapshot anyway,
         // and so does the first pane to read.
@@ -1070,6 +1076,11 @@ impl Session {
         self.master.lock().unwrap().process_group_leader()
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn codex_paste(&self, group: i32, number: u32) -> Option<crate::codex_images::Paste> {
+        self.grid.lock().unwrap().images.get(group, number)
+    }
+
     /// The folder that the shell started in.
     pub fn started(&self) -> &std::path::Path {
         &self.started
@@ -1146,6 +1157,17 @@ impl Session {
             RequestV1::Read { after } => return Ok(self.grid.lock().unwrap().read(after)),
             RequestV1::Input { data } if data.len() <= LIMIT => {
                 let mut w = self.writer.lock().unwrap();
+                #[cfg(target_os = "macos")]
+                if matches!(data.as_str(), "\x16" | "\x1b[118;5u" | "\x1b[200~\x1b[201~") {
+                    if let Some(group) = self
+                        .foreground()
+                        .filter(|&g| crate::codex_images::is_codex(g))
+                    {
+                        let mut grid = self.grid.lock().unwrap();
+                        let screen = grid.parser.screen().contents();
+                        grid.images.begin(group, &screen);
+                    }
+                }
                 w.write_all(data.as_bytes())?;
                 w.flush()?;
             }

@@ -69,8 +69,8 @@ export interface SessionManager {
   menu?(chosen: (item: string) => void): void;
   /** A document or image at a path, as a pane of the terminal sees it. */
   readFile?(id: number, path: string): Promise<ArrayBuffer>;
-  /** The path of the image that `[Image #number]` stands for in the Claude
-   * Code that runs in a pane. */
+  /** The path of the image that `[Image #number]` stands for in the agent
+   * running in a pane. */
   pastedImage?(id: number, number: number): Promise<string>;
   projects?(): Promise<ProjectsV1>;
   project?(action: ProjectActionV1): Promise<WindowStateV1>;

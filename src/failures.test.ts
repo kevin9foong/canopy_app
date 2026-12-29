@@ -123,16 +123,22 @@ test("a file that does not open says where Canopy looked", () => {
     );
 });
 
-test("an image that is not found says if its Claude Code is gone", () => {
+test("missing images only name an agent when it is known", () => {
   for (const gone of [
     "Claude Code does not run in this pane",
     "no program runs in this pane",
   ])
     expect(imageFailed(2, gone)).toBe(
-      "Could not find image 2. Resume its Claude Code session in this pane first.",
+      "Could not find image 2 in this pane. Paste it again in the original session.",
     );
   expect(imageFailed(2, "image 2 not found")).toBe(
-    "Could not find image 2 in this Claude Code session. Paste it again.",
+    "Could not find image 2 in this pane. Paste it again in the original session.",
+  );
+  expect(imageFailed(2, "Codex image not found")).toBe(
+    "Could not find image 2 in this Codex prompt. Paste it again.",
+  );
+  expect(imageFailed(2, "ambiguous Codex image")).toBe(
+    "More than one image could match image 2. Paste it again in Codex.",
   );
   expect(imageFailed(2, "Command pasted_image not found")).toBe(
     "Restart Canopy to open pasted images.",

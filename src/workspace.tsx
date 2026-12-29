@@ -1093,6 +1093,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       },
     );
   };
+  // Tasks can close a pane in a background tab. Find its own group
+  // without switching tabs or giving the terminal the keyboard.
+  const closeTerminal = (target: number) => {
+    const group = groups.find((g) => g.ids.includes(target));
+    if (!group || switching) return;
+    // Nothing is running in an ended session, so there is nothing to confirm.
+    if (catalog?.sessions.find((s) => s.id === target)?.ended)
+      void apply({ kind: "close", id: target });
+    // The only pane of a tab takes the tab with it.
+    else
+      close(
+        [target],
+        group.ids.length === 1 ? quoted(group) : undefined,
+        // A tab of several panes has one name, so the question takes what
+        // this pane reports.
+        tabLabel(
+          titles.find((title) => title.id === target),
+          "",
+        ).label,
+      );
+  };
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) {
@@ -1112,23 +1133,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     else if (action === "paste") view(target).menu.current?.paste();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);
-    else if (action === "close") {
-      // Nothing is running in an ended session, so there is nothing to confirm.
-      if (catalog?.sessions.find((s) => s.id === target)?.ended)
-        void apply({ kind: "close", id: target });
-      // The only pane of a tab takes the tab with it.
-      else
-        close(
-          [target],
-          group.ids.length === 1 ? quoted(group) : undefined,
-          // A tab of several panes has one name, so the question takes what
-          // this pane reports.
-          tabLabel(
-            titles.find((title) => title.id === target),
-            "",
-          ).label,
-        );
-    } else if (action === "zoom") {
+    else if (action === "close") closeTerminal(target);
+    else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
         void change(target, undefined, active, true);
@@ -2260,6 +2266,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         folder={at && here?.folders[at.folder]}
         at={board.at}
         terminals={openTerminals.current}
+        closeTerminal={closeTerminal}
         watchTerminal={setWatching}
         readTurn={readTerminalTurn}
         showTerminal={(id) => {

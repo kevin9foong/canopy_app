@@ -110,14 +110,14 @@ export async function terminalTasks(
     .waitFor();
   await capture("detail-running");
   await button("Remove", login).click();
-  await login.waitFor({ state: "hidden" });
-  assert.equal(await terminals.count(), 1);
-  await back();
-  await tab(3).waitFor();
-  await footer.click();
-  await capture("detail-removed");
-  await card("Restore terminals (1)").click();
-  await card("Fix the login page, running").click();
+  const question = page.getByRole("dialog", {
+    name: "Close “Fix the login page”?",
+  });
+  await question.waitFor();
+  await capture("detail-close-tab");
+  await button("Cancel", question).click();
+  await login.waitFor();
+  assert.equal(await terminals.count(), 2);
   await desk(
     "output",
     3,
@@ -345,6 +345,54 @@ export async function terminalTasks(
   await tab(behind).waitFor();
   assert.ok(await menu.isVisible(), "The menu closed");
   await press("Escape");
+
+  // A background terminal closes without switching away from Tasks.
+  const running = await desk("openBehind", "Build release", "Canopy");
+  await desk("work", running, { working: true });
+  await footer.click();
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await card("Build release, running").click();
+  await button("Remove", panel("Build release")).click();
+  await button(
+    "Close tab",
+    page.getByRole("dialog", { name: "Close “Build release”?" }),
+  ).click();
+  await tasks
+    .locator(`[data-step="-${running}"]`)
+    .waitFor({ state: "detached" });
+  assert.ok(!(await desk("state")).sessions.some((s) => s.id === running));
+  assert.equal(await active(), here);
+  await back();
+
+  // As in the tab strip, an idle shell closes without a question.
+  const idle = await desk("openBehind", "Idle shell", "Canopy");
+  await desk("idle", idle);
+  await footer.click();
+  await card("Idle shell, ready").click();
+  await button("Remove", panel("Idle shell")).click();
+  await panel("Idle shell").waitFor({ state: "detached" });
+  assert.ok(!(await desk("state")).sessions.some((s) => s.id === idle));
+  await back();
+
+  // A split loses only the selected pane.
+  const sibling = await desk("restoreBeside");
+  await desk("title", sibling, "Split build");
+  await footer.click();
+  await card("Split build, ready").click();
+  await button("Remove", panel("Split build")).click();
+  const paneQuestion = page.getByRole("dialog", {
+    name: "Close the pane “Split build”?",
+  });
+  await paneQuestion.waitFor();
+  await capture("detail-close-pane");
+  await button("Close pane", paneQuestion).click();
+  await tasks
+    .locator(`[data-step="-${sibling}"]`)
+    .waitFor({ state: "detached" });
+  assert.ok(!(await desk("state")).sessions.some((s) => s.id === sibling));
+  assert.equal(await active(), here);
+  await back();
+  await focused(here);
 
   await page.setViewportSize(size!);
   console.log("Browser passed terminals and tasks as one kind of step");

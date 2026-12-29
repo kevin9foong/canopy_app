@@ -83,6 +83,7 @@ type BoardProps = Pick<
   /** Open the page at this task. A new object asks again. */
   at?: { project: string; task: number };
   terminals: OpenTerminal[];
+  closeTerminal: (id: number) => void;
   watchTerminal: (id?: number) => void;
   readTurn: (id: number) => ReadTurn;
   showTerminal: (id: number) => void;
@@ -623,6 +624,7 @@ export function Board({
   initialText,
   at,
   terminals,
+  closeTerminal,
   watchTerminal,
   readTurn,
   showTerminal,
@@ -699,18 +701,12 @@ export function Board({
   const project =
     chosen ?? (names.includes(current) ? current : (names[0] ?? ""));
   const folders = projects.find((p) => p.name === project)?.folders ?? [];
-  // Standalone terminals have no saved task to delete. Hide only their
-  // cards for this window, so running programs and split panes stay intact.
-  const [hidden, setHidden] = useState<number[]>([]);
-  const hiddenHere = terminals.filter(
-    (t) => t.project === project && hidden.includes(t.id),
-  );
   const all = useMemo(() => {
     const all = steps(cards ?? [], activity, seen ?? new Set(), now, stopping);
     for (const step of terminalSteps(terminals, activity))
-      if (!hidden.includes(-step.card.id)) all.set(step.card.id, step);
+      all.set(step.card.id, step);
     return all;
-  }, [cards, activity, now, seen, stopping, terminals, hidden]);
+  }, [cards, activity, now, seen, stopping, terminals]);
   const nodes = useMemo(() => [...all.values()].map((s) => s.card), [all]);
   const mine = useMemo(
     () => nodes.filter((c) => c.draft.project === project),
@@ -2096,17 +2092,6 @@ export function Board({
         ) : (
           <h1>{names[0] || "Tasks"}</h1>
         )}
-        {hiddenHere.length > 0 && (
-          <button
-            onClick={() =>
-              setHidden(
-                hidden.filter((id) => !hiddenHere.some((t) => t.id === id)),
-              )
-            }
-          >
-            Restore terminals ({hiddenHere.length})
-          </button>
-        )}
         <Summary all={list} selected={selected} show={show} />
         {elsewhere !== undefined && (
           <button
@@ -2498,11 +2483,8 @@ export function Board({
               actions={(resume) =>
                 step.card.id < 0 ? (
                   <button
-                    title="Remove from Tasks and keep the terminal open"
-                    onClick={() => {
-                      setHidden([...hidden, -step.card.id]);
-                      setSelected(undefined);
-                    }}
+                    title="Close this terminal and remove it from Tasks"
+                    onClick={() => closeTerminal(-step.card.id)}
                   >
                     Remove
                   </button>

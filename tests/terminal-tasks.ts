@@ -80,8 +80,20 @@ export async function terminalTasks(
   await tasks.getByText("No tasks in Atlas yet").waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
 
+  await desk(
+    "output",
+    2,
+    "\r\n\x1b]133;A\x07% npm test\r\n\x1b]133;C\x0712 passed\r\n\x1b]133;A\x07% ",
+  );
+  await card("server logs, ready").click();
+  const logs = panel("server logs");
+  await logs.getByText("% npm test").waitFor();
+  await logs.getByText("12 passed").waitFor();
+  await capture("detail-shell");
+
   // A terminal has the states and the panel of a task, and a press on its
   // button lands in it. The terminal in view gets the keyboard too.
+  await desk("output", 3, "\r\n❯ Keep the session cookie after login.\r\n");
   await desk("work", 3, {
     working: true,
     agent: "claude",
@@ -92,6 +104,32 @@ export async function terminalTasks(
   await login.getByText("Editing login.tsx").waitFor();
   await login.getByText("The agent ends its turn").waitFor();
   assert.equal(await button("Edit", login).count(), 0);
+  await login
+    .locator("pre")
+    .filter({ hasText: "Keep the session cookie after login." })
+    .waitFor();
+  await capture("detail-running");
+  await button("Remove", login).click();
+  await login.waitFor({ state: "hidden" });
+  assert.equal(await terminals.count(), 1);
+  await back();
+  await tab(3).waitFor();
+  await footer.click();
+  await capture("detail-removed");
+  await card("Restore terminals (1)").click();
+  await card("Fix the login page, running").click();
+  await desk(
+    "output",
+    3,
+    "⏺ Fixed the session cookie. All 12 login tests pass.\r\n\r\n❯ ",
+  );
+  await desk("done", 3);
+  await login.locator(".panel-state[data-phase=done]").waitFor();
+  await login
+    .getByText("Fixed the session cookie. All 12 login tests pass.")
+    .waitFor();
+  await capture("detail-done");
+  await desk("work", 3, { working: true });
   await desk("bell", 3, "asks");
   await login.getByText("Waits for your answer").waitFor();
   await button("Show terminal", login).click();

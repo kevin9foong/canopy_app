@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { ReadTurn } from "./terminal-details";
 import { flushSync } from "react-dom";
 import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
@@ -82,6 +83,8 @@ type BoardProps = Pick<
   /** Open the page at this task. A new object asks again. */
   at?: { project: string; task: number };
   terminals: OpenTerminal[];
+  watchTerminal: (id?: number) => void;
+  readTurn: (id: number) => ReadTurn;
   showTerminal: (id: number) => void;
   /** Read the terminals again now. */
   lookAtTerminals: () => Promise<void>;
@@ -620,6 +623,8 @@ export function Board({
   initialText,
   at,
   terminals,
+  watchTerminal,
+  readTurn,
   showTerminal,
   lookAtTerminals,
   openLink,
@@ -694,12 +699,18 @@ export function Board({
   const project =
     chosen ?? (names.includes(current) ? current : (names[0] ?? ""));
   const folders = projects.find((p) => p.name === project)?.folders ?? [];
+  // Standalone terminals have no saved task to delete. Hide only their
+  // cards for this window, so running programs and split panes stay intact.
+  const [hidden, setHidden] = useState<number[]>([]);
+  const hiddenHere = terminals.filter(
+    (t) => t.project === project && hidden.includes(t.id),
+  );
   const all = useMemo(() => {
     const all = steps(cards ?? [], activity, seen ?? new Set(), now, stopping);
     for (const step of terminalSteps(terminals, activity))
-      all.set(step.card.id, step);
+      if (!hidden.includes(-step.card.id)) all.set(step.card.id, step);
     return all;
-  }, [cards, activity, now, seen, stopping, terminals]);
+  }, [cards, activity, now, seen, stopping, terminals, hidden]);
   const nodes = useMemo(() => [...all.values()].map((s) => s.card), [all]);
   const mine = useMemo(
     () => nodes.filter((c) => c.draft.project === project),
@@ -867,6 +878,18 @@ export function Board({
     (s) => s.activity?.status === "missed",
   );
   const step = selected === undefined ? undefined : all.get(selected);
+  const watched =
+    visibleBoard && !edit && step && isTerminal(step.card.draft)
+      ? step.terminal
+      : undefined;
+  useLayoutEffect(() => {
+    watchTerminal(watched);
+    return () => watchTerminal(undefined);
+  }, [watched, watchTerminal]);
+  const turn = useMemo(
+    () => (watched === undefined ? undefined : readTurn(watched)),
+    [readTurn, watched],
+  );
   // One button is filled, and it is the next step. A task that you stopped, or
   // did not start yet, is not that while another one needs you or runs. A form,
   // and the panel of a task that can run, have a filled button of their own.
@@ -2073,6 +2096,17 @@ export function Board({
         ) : (
           <h1>{names[0] || "Tasks"}</h1>
         )}
+        {hiddenHere.length > 0 && (
+          <button
+            onClick={() =>
+              setHidden(
+                hidden.filter((id) => !hiddenHere.some((t) => t.id === id)),
+              )
+            }
+          >
+            Restore terminals ({hiddenHere.length})
+          </button>
+        )}
         <Summary all={list} selected={selected} show={show} />
         {elsewhere !== undefined && (
           <button
@@ -2451,6 +2485,7 @@ export function Board({
               restarts={restarting.has(step.card.id)}
               request={progress}
               readImage={taskImages?.read}
+              readTurn={turn}
               openTerminal={
                 queue && currentPlatform() === "mac"
                   ? () => void openTerminal(step)
@@ -2461,7 +2496,17 @@ export function Board({
               openLink={openLink}
               close={() => setSelected(undefined)}
               actions={(resume) =>
-                step.card.id > 0 && (
+                step.card.id < 0 ? (
+                  <button
+                    title="Remove from Tasks and keep the terminal open"
+                    onClick={() => {
+                      setHidden([...hidden, -step.card.id]);
+                      setSelected(undefined);
+                    }}
+                  >
+                    Remove
+                  </button>
+                ) : (
                   <>
                     {actionsFor(step)}
                     {step.phase === "done" && !isTerminal(step.card.draft) && (

@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { ReadTurn, TerminalDetails } from "./terminal-details";
 import type { ProgressActionV1, ProgressV1, AttemptV1 } from "./progress-api";
 import { hasLogo } from "./agent-logos";
 import {
@@ -173,6 +174,7 @@ export function TaskPanel({
   now,
   restarts,
   request,
+  readTurn,
   readImage,
   actions,
   openTerminal,
@@ -187,6 +189,7 @@ export function TaskPanel({
   /** It stops now, and then runs again with the last change. */
   restarts: boolean;
   request?: (action: ProgressActionV1) => Promise<ProgressV1>;
+  readTurn?: ReadTurn;
   readImage?: TaskImages["read"];
   /** The buttons, with the one for a terminal in its place. */
   actions: (terminal: ReactNode) => ReactNode;
@@ -198,6 +201,20 @@ export function TaskPanel({
   const { card, phase, activity } = step;
   const open = step.terminal !== undefined;
   const { draft, id } = card;
+  const agent = draft.provider === "claude" || draft.provider === "codex";
+  const [turn, setTurn] = useState<TerminalDetails>();
+  useLayoutEffect(() => {
+    if (!readTurn) {
+      setTurn(undefined);
+      return;
+    }
+    const update = () => {
+      setTurn(readTurn(agent));
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [readTurn, agent, phase]);
   const [loaded, setLoaded] = useState<{ id: number; history: AttemptV1[] }>();
   const [lost, setLost] = useState<string>();
   const [tries, setTries] = useState(0);
@@ -365,6 +382,25 @@ export function TaskPanel({
             cut={long}
             open={openLink}
           />
+        )}
+        {turn?.result && !latest?.finished && (
+          <section>
+            <h3>
+              {agent ? (phase === "running" ? "Progress" : "Result") : "Output"}
+            </h3>
+            {turn.cut && <p>The start of the output is no longer available.</p>}
+            <pre className="panel-prompt" dir="auto">
+              {turn.result}
+            </pre>
+          </section>
+        )}
+        {turn?.prompt && (
+          <section>
+            <h3>{agent ? "Prompt" : "Command"}</h3>
+            <pre className="panel-prompt" dir="auto">
+              {turn.prompt}
+            </pre>
+          </section>
         )}
         {!isTerminal(draft) && (
           <section>

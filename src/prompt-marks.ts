@@ -1,3 +1,4 @@
+import { terminalDetails } from "./terminal-details";
 import type { IMarker, Terminal } from "@xterm/xterm";
 
 const limit = 1000;
@@ -259,6 +260,22 @@ export function promptMarks(term: Terminal) {
       return agent && term.buffer.active.type === "alternate"
         ? ownFind[agent](mac)
         : undefined;
+    },
+    details(isAgent: boolean) {
+      const start = output?.line;
+      return terminalDetails(
+        term,
+        isAgent,
+        start === undefined
+          ? undefined
+          : {
+              prompt: live(marks)
+                .reverse()
+                .find((line) => line < start),
+              start,
+              end: ended && !ended.isDisposed ? ended.line : undefined,
+            },
+      );
     },
     /** The buffer lines that the last finished command printed: from the
      * first line to the line of the prompt after it, which is not a part.

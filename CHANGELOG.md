@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [3.1.0](https://github.com/kevin9foong/canopy_app/compare/v3.0.2...v3.1.0) (2026-12-29)
+
+### Features
+
+* **tasks:** choose the model and effort of a task ([#279](https://github.com/kevin9foong/canopy_app/issues/279)) ([6b80e62](https://github.com/kevin9foong/canopy_app/commit/6b80e62f834b732c2723490f13a9700d88013e2b))
+* **terminal:** show and go to your previous prompt from the pane ([#280](https://github.com/kevin9foong/canopy_app/issues/280)) ([e2eafed](https://github.com/kevin9foong/canopy_app/commit/e2eafedbb1542f1d7883a0e34bb4a71d6e99ff40))
+
+### Bug Fixes
+
+* **tasks:** resume completed agent conversations in their original panes after restart ([#283](https://github.com/kevin9foong/canopy_app/issues/283)) ([0fa2e17](https://github.com/kevin9foong/canopy_app/commit/0fa2e174acbb8537bea09b2c4c9e7ccd4f6bb6cf))
+* **terminal:** preview images pasted into Codex on macOS ([#282](https://github.com/kevin9foong/canopy_app/issues/282)) ([0c2b7a6](https://github.com/kevin9foong/canopy_app/commit/0c2b7a64c0c17c9b9e39ec5d7c714529980b05c6))
+
 ## [3.0.2](https://github.com/kevin9foong/canopy_app/compare/v3.0.1...v3.0.2) (2026-12-28)
 
 ### Bug Fixes

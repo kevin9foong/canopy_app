@@ -1140,6 +1140,18 @@ impl Session {
         grid.has_bell().then(|| grid.why())
     }
 
+    /// Agents can sit at a prompt for days. Use their reported state when
+    /// available, and count foreground and background jobs in other shells.
+    #[cfg(target_os = "macos")]
+    pub fn keeps_awake(&self) -> bool {
+        let work = self.work();
+        if work.agent.is_some() {
+            work.now == Now::Working && !self.ended()
+        } else {
+            self.has_working() || self.busy()
+        }
+    }
+
     /// True when the end of this session can lose work. On macOS that is a
     /// shell that runs a program. Elsewhere Canopy cannot tell a shell that
     /// waits at its prompt from one that runs a program, so each live shell

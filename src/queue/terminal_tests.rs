@@ -535,6 +535,7 @@ fn a_terminal_with_no_work_holds_nothing_back() -> Result<()> {
         thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(registry.work(mine).unwrap().turns, 1);
+    assert!(!registry.has_work());
     let work = page.join(mine)?;
     page.shows(work, "open", "")?;
     stays(&page, work, |row| row["status"] == "open")?;
@@ -1319,5 +1320,44 @@ fn installed_agents_end_their_command_when_stopped() -> Result<()> {
         // Codex drops what it left behind after a minute, so this is short.
         wait(sleep, false, 40)?;
     }
+    page.end(&registry)
+}
+
+#[test]
+fn keep_awake_follows_work_across_the_whole_chain() -> Result<()> {
+    let (page, registry) = page("power")?;
+    let runner = &page.runner;
+    let needed = || runner.needs_power(&registry);
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    until("first shell prompt", || !needed())?;
+
+    let pane = registry.list(1)?.active;
+    registry.press(pane, "sleep 30\r");
+    until("terminal command", needed)?;
+    runner.keep_awake.store(false, Ordering::Relaxed);
+    assert!(!needed());
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    assert!(needed());
+    registry.press(pane, "\x03");
+    until("idle shell", || !needed())?;
+
+    let first = page.add("until [ -e go ]; do sleep 0.05; done", &[])?;
+    let next = page.add("until [ -e end ]; do sleep 0.05; done", &[first])?;
+    page.run(&[first, next], Some(now() + 1000))?;
+    assert!(needed());
+    page.becomes(first, "running")?;
+    assert!(needed());
+    std::fs::write(page.dir.join("go"), "")?;
+    until("next task", || {
+        assert!(needed());
+        page.row(next).is_ok_and(|row| row["status"] == "running")
+    })?;
+    runner.keep_awake.store(false, Ordering::Relaxed);
+    assert!(!needed());
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    assert!(needed());
+    std::fs::write(page.dir.join("end"), "")?;
+    page.becomes(next, "done")?;
+    until("finished chain", || !needed())?;
     page.end(&registry)
 }

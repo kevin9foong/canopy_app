@@ -439,7 +439,11 @@ function RunLater({
           </label>
           <span>{at > 0 && (today ? "Today" : "Tomorrow")}</span>
           <button type="submit">{set ? "Change" : "Schedule"}</button>
-          <small>Canopy must stay open. It keeps the computer awake.</small>
+          <small>
+            {currentPlatform() === "mac"
+              ? "Keep Canopy open and your Mac awake until the tasks finish."
+              : "Canopy must stay open. It keeps the computer awake."}
+          </small>
           {set && (
             <div className="run-instead">
               <button

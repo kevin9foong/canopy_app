@@ -18,6 +18,7 @@ export interface Settings {
   fontSize: number;
   cursor: (typeof cursors)[number];
   cursorBlink: boolean;
+  keepAwake: boolean;
   /** macOS: Option sends Meta (Esc before the key) and types no symbols. */
   optionIsMeta: boolean;
   /** The active pane gives its rows and new output to assistive technology. */
@@ -32,6 +33,7 @@ export const defaultSettings: Settings = {
   fontSize: defaultFontSize,
   cursor: "block",
   cursorBlink: false,
+  keepAwake: true,
   optionIsMeta: false,
   screenReader: false,
 };
@@ -74,6 +76,7 @@ export function parseSettings(raw: string | null): Settings {
         ? Math.min(fontSizes.max, Math.max(fontSizes.min, Math.round(size)))
         : defaultSettings.fontSize,
     cursor: choice(cursors, stored.cursor) ?? defaultSettings.cursor,
+    keepAwake: flag(stored.keepAwake, defaultSettings.keepAwake),
     cursorBlink: flag(stored.cursorBlink, defaultSettings.cursorBlink),
     optionIsMeta: flag(stored.optionIsMeta, defaultSettings.optionIsMeta),
     screenReader: flag(stored.screenReader, defaultSettings.screenReader),

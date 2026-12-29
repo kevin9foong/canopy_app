@@ -843,6 +843,23 @@ impl Registry {
         }
     }
 
+    /// Include hidden panes. Process queries must not hold the registry lock.
+    #[cfg(target_os = "macos")]
+    pub fn has_work(&self) -> bool {
+        let entries: Vec<_> = self
+            .state
+            .lock()
+            .unwrap()
+            .sessions
+            .values()
+            .cloned()
+            .collect();
+        entries
+            .iter()
+            .filter_map(|entry| entry.session.as_ref())
+            .any(Session::keeps_awake)
+    }
+
     /// How many panes wait for a person, in all windows.
     #[cfg(target_os = "macos")]
     pub fn waiting(&self) -> usize {

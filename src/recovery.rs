@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
 };
 use tauri::{AppHandle, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -23,12 +23,37 @@ pub struct Recovery {
     notice: Option<String>,
     dirty: AtomicBool,
     failed: AtomicBool,
+    #[cfg(target_os = "macos")]
+    terminals: Option<Arc<crate::task_terminal::Terminals>>,
+    #[cfg(target_os = "macos")]
+    writer: Mutex<crate::saved_agents::Links>,
+    #[cfg(windows)]
     writer: Mutex<()>,
     sealed: AtomicBool,
 }
 
 impl Recovery {
-    pub fn load(profile: &Path) -> anyhow::Result<(Self, Registry)> {
+    pub fn load(
+        profile: &Path,
+        _runner: &crate::queue::Runner,
+    ) -> anyhow::Result<(Self, Arc<Registry>)> {
+        Self::load_with(
+            profile,
+            _runner,
+            crate::launch::Launch::from_env()?,
+            #[cfg(target_os = "macos")]
+            crate::usage::Sources::from_env(profile),
+        )
+    }
+
+    pub(crate) fn load_with(
+        profile: &Path,
+        _runner: &crate::queue::Runner,
+        launch: crate::launch::Launch,
+        #[cfg(target_os = "macos")] sources: Option<crate::usage::Sources>,
+    ) -> anyhow::Result<(Self, Arc<Registry>)> {
+        #[cfg(target_os = "macos")]
+        let mut bound = BTreeMap::new();
         let mut notice = None;
         let saved = match storage::load(profile) {
             Ok(s) => s,
@@ -53,8 +78,16 @@ impl Recovery {
                 notice =
                     Some("A project folder is missing. Its terminals remain ended.".to_owned());
             }
+            #[cfg(target_os = "macos")]
+            let registry = {
+                let restored = crate::saved_agents::restore(profile, &state, launch, _runner);
+                bound = restored.1;
+                restored.0
+            };
+            #[cfg(windows)]
+            let registry = Registry::restore(&state, launch, |_, _, _, _| None);
             (
-                Registry::restore(&state)?,
+                registry,
                 Desktop {
                     focused: state.focused,
                     bounds,
@@ -62,13 +95,24 @@ impl Recovery {
             )
         } else {
             (
-                Registry::start()?,
+                Registry::open(launch)?,
                 Desktop {
                     focused: 1,
                     bounds: BTreeMap::new(),
                 },
             )
         };
+        let registry = Arc::new(registry);
+        #[cfg(target_os = "macos")]
+        let terminals = Arc::new(crate::task_terminal::Terminals::new(
+            registry.clone(),
+            sources,
+        ));
+        #[cfg(target_os = "macos")]
+        {
+            *terminals.bound() = bound;
+            _runner.use_terminals(terminals.clone(), &profile.join("tasks.sqlite"));
+        }
         Ok((
             Self {
                 profile: profile.into(),
@@ -76,7 +120,9 @@ impl Recovery {
                 notice,
                 dirty: AtomicBool::new(true),
                 failed: AtomicBool::new(false),
-                writer: Mutex::new(()),
+                #[cfg(target_os = "macos")]
+                terminals: Some(terminals),
+                writer: Mutex::default(),
                 sealed: AtomicBool::new(false),
             },
             registry,
@@ -185,6 +231,14 @@ impl Recovery {
         if self.sealed.load(Ordering::Acquire) {
             return !self.failed();
         }
+        #[cfg(target_os = "macos")]
+        let links = self
+            .terminals
+            .as_deref()
+            .map(crate::saved_agents::links)
+            .unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        let force = force || *_guard != links;
         if !self.dirty.swap(false, Ordering::AcqRel) && !force {
             return !self.failed();
         }
@@ -202,6 +256,16 @@ impl Recovery {
                 .map_or(1, |w| w.id);
         }
         let failed = storage::save(&self.profile, &state).is_err();
+        #[cfg(target_os = "macos")]
+        let failed = failed || {
+            let mut saved = _guard;
+            if crate::saved_agents::save(&self.profile, &links).is_ok() {
+                *saved = links;
+                false
+            } else {
+                true
+            }
+        };
         self.failed.store(failed, Ordering::Release);
         if failed {
             eprintln!("Workspace save failed");
@@ -290,7 +354,9 @@ fn recovery(profile: &Path, focused: u32) -> Recovery {
         notice: None,
         dirty: AtomicBool::new(false),
         failed: AtomicBool::new(false),
-        writer: Mutex::new(()),
+        #[cfg(target_os = "macos")]
+        terminals: None,
+        writer: Mutex::default(),
         sealed: AtomicBool::new(false),
     }
 }

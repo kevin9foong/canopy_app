@@ -50,6 +50,11 @@ while read -r line; do turn "$line"; done
 
 const CODEX: &str = r#"#!/bin/sh
 [ "$1" = --help ] && exit 0
+if [ "$1" = resume ] && [ "$2" = 22222222-2222-2222-2222-222222222222 ]; then
+  printf '\033]7501;state=idle:app=codex\007'
+  read -r more
+  exit 0
+fi
 case $2 in *READY*) ;; *) exit 1;; esac
 stty -echo
 printf '\033]7501;state=blocked:app=codex:kind=permission\007'
@@ -91,8 +96,10 @@ fn with_terminals(page: &Page, sources: Option<Sources>) -> Result<Arc<Registry>
         shell: "/bin/bash".into(),
         cwd: page.dir.clone(),
     })?);
-    page.runner
-        .use_terminals(Terminals::new(registry.clone(), sources));
+    page.runner.use_terminals(
+        Arc::new(Terminals::new(registry.clone(), sources)),
+        &page.path,
+    );
     Ok(registry)
 }
 
@@ -669,6 +676,76 @@ fn stop_ends_an_agent_that_the_person_went_on_with() -> Result<()> {
     stays(&page, id, |row| row["status"] == "cancelled")?;
     assert!(registry.work(pane(&row)).is_none());
     page.end(&registry)
+}
+
+#[test]
+fn a_restart_resumes_the_done_task_in_its_original_pane() -> Result<()> {
+    crate::agents::use_path(agent_path());
+    let mut page = Page::new("restore-agent")?;
+    let load = |page: &Page| {
+        let launch = Launch {
+            shell: "/bin/bash".into(),
+            cwd: page.dir.clone(),
+        };
+        let sources = Sources {
+            codex: page.dir.join("codex"),
+            claude: page.dir.join("logs"),
+            profile: page.dir.join("profile"),
+        };
+        crate::recovery::Recovery::load_with(&page.dir, &page.runner, launch, Some(sources))
+    };
+    let (recovery, registry) = load(&page)?;
+    let shell = registry.list(1)?.sessions[0].id;
+    registry.rename(1, shell, "READY")?;
+    let id = page.agent("READY", &[])?;
+    let mut task = Task::new("Review", "Review");
+    task.provider = "codex".into();
+    task.cwd = page.dir.to_string_lossy().into_owned();
+    task.dependencies = vec![id];
+    let review = page.runner.open(&page.path)?.create(task)?.task;
+    page.run(&[id, review], None)?;
+    let original = pane(&page.shows(id, "done", "READY")?);
+    let second = pane(&page.shows(review, "waiting", "Waits for your answer")?);
+    let logs = page.dir.join("codex/sessions/2026/12/25");
+    std::fs::create_dir_all(&logs)?;
+    let place = serde_json::json!({"type":"session_meta","payload":{"cwd":page.dir}});
+    let reply = serde_json::json!({"type":"response_item","payload":{
+        "type":"message","role":"assistant","content":[{"type":"output_text","text":"BRAVO"}]
+    }});
+    std::fs::write(
+        logs.join("rollout-22222222-2222-2222-2222-222222222222.jsonl"),
+        format!("{place}\n{reply}\n"),
+    )?;
+    registry.press(second, "yes\r");
+    page.shows(review, "done", "BRAVO")?;
+    recovery.seal(&registry);
+    page.runner.shutdown();
+    registry.shutdown();
+
+    page.runner = Runner::default();
+    let (_recovery, restored) = load(&page)?;
+    assert_eq!(restored.list(1)?.sessions.len(), 3);
+    assert_eq!(restored.work(shell).unwrap().agent, None);
+    stays(&page, id, |row| {
+        row["status"] == "done" && row["terminal"] == original
+    })?;
+    assert_eq!(
+        restored.work(original).unwrap().agent.as_deref(),
+        Some("claude")
+    );
+    assert_eq!(
+        restored.work(second).unwrap().agent.as_deref(),
+        Some("codex")
+    );
+    assert_eq!(pane(&page.shows(review, "done", "BRAVO")?), second);
+    assert_eq!(page.runner.open(&page.path)?.attempt_ids(id)?.len(), 1);
+    restored.press(original, "BRAVO\r");
+    page.shows(id, "done", "after BRAVO")?;
+    assert_eq!(
+        std::fs::read_dir(page.dir.join("logs/projects/p"))?.count(),
+        1
+    );
+    page.end(&restored)
 }
 
 #[test]

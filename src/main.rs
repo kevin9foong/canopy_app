@@ -302,6 +302,22 @@ async fn suggest(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// The models that an agent can use for a task in this folder.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn agent_models(
+    window: tauri::WebviewWindow,
+    provider: String,
+    cwd: String,
+) -> Result<Vec<board::ModelV1>, String> {
+    authorize(&window)?;
+    let profile = window.state::<PathBuf>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || suggest::models(&profile, &provider, &cwd))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
 /// Keeps an image that the person pasted into a task. Returns its path.
 #[tauri::command]
 async fn save_task_image(
@@ -1073,6 +1089,8 @@ fn run() -> anyhow::Result<()> {
             list_folders,
             #[cfg(target_os = "macos")]
             suggest,
+            #[cfg(target_os = "macos")]
+            agent_models,
             save_task_image,
             read_task_image,
             board_action,

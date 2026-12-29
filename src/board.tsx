@@ -68,6 +68,7 @@ type BoardProps = Pick<
   | "chooseFolders"
   | "checkFolder"
   | "suggest"
+  | "listModels"
   | "listFolders"
 > & {
   request: (action: BoardActionV1) => Promise<CardV1[]>;
@@ -609,6 +610,7 @@ export function Board({
   chooseFolders,
   checkFolder,
   suggest,
+  listModels,
   listFolders,
   visibleBoard,
   request,
@@ -2423,6 +2425,7 @@ export function Board({
             choose={chooseFolders}
             check={checkFolder}
             suggest={suggest}
+            listModels={listModels}
             listFolders={listFolders}
             localCodex={localCodex}
             checkpoint={control ? checkpoint : undefined}

@@ -133,3 +133,16 @@ test("a form knows whether it has what is saved", () => {
   // The rules of a task from an earlier version change with a save.
   expect(isSaved(again, { ...saved, mode: "resume" })).toBe(false);
 });
+
+test("an agent gets the model and effort of its task, and a command gets none", () => {
+  const choice = { model: "sonnet", effort: "low" };
+  expect(draftFrom({ ...form, choice }, "Canopy")).toMatchObject(choice);
+  const command = draftFrom({ ...form, provider: "shell", choice }, "Canopy");
+  expect([command.model, command.effort]).toEqual([undefined, undefined]);
+  // A task of an earlier version has neither, and has no change.
+  const { model: _, effort: __, ...earlier } = draftFrom(form, "Canopy");
+  expect(isSaved(draftFrom(form, "Canopy"), earlier)).toBe(true);
+  expect(isSaved(draftFrom({ ...form, choice }, "Canopy"), earlier)).toBe(
+    false,
+  );
+});

@@ -8,6 +8,7 @@ use std::{os::unix::fs::PermissionsExt, sync::OnceLock};
 // types is a turn.
 const AGENT: &str = r#"#!/bin/sh
 logs=$PWD/logs/projects/p; mkdir -p "$logs"
+echo "$*" >>"$PWD/started"
 session=00000000-0000-0000-0000-000000000000
 for arg; do
   case $last in --session-id|--resume) session=$arg;; esac
@@ -697,6 +698,47 @@ fn a_task_that_opens_again_keeps_its_terminal_and_result() -> Result<()> {
     stays(&page, id, |row| {
         row["status"] == "done" && row["terminal"] == opened
     })?;
+    page.end(&registry)
+}
+
+#[test]
+fn an_agent_starts_with_the_model_and_effort_of_its_task() -> Result<()> {
+    let (page, registry) = page("model")?;
+    let id = page.agent("Ready", &[])?;
+    let change = |model: &str, effort: &str| -> Result<()> {
+        let mut db = page.runner.open(&page.path)?;
+        let key = head(&db, id)?;
+        let mut task = db.task(key)?;
+        (task.model, task.effort) = (model.into(), effort.into());
+        db.edit(key, task)?;
+        Ok(())
+    };
+    let started = || -> Result<Vec<String>> {
+        let text = std::fs::read_to_string(page.dir.join("started"))?;
+        Ok(text.lines().map(str::to_owned).collect())
+    };
+    page.run(&[id], None)?;
+    page.shows(id, "done", "Ready")?;
+    let first = started()?.remove(0);
+    assert!(!first.contains("--model") && !first.contains("--effort"));
+
+    change("haiku", "low")?;
+    page.run(&[id], None)?;
+    let row = page.shows(id, "done", "Ready")?;
+    assert!(started()?[1].contains(" --model=haiku --effort=low -- Ready"));
+
+    // The conversation goes on with what it had, and not with a later change.
+    registry.close(pane(&row))?;
+    change("opus", "")?;
+    page.ask(QueueActionV1::Open { id: id as u32 })?;
+    for _ in 0..200 {
+        if started()?.len() == 3 {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let last = started()?.pop().unwrap();
+    assert!(last.starts_with("--resume ") && last.ends_with(" --model=haiku --effort=low"));
     page.end(&registry)
 }
 

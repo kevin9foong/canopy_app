@@ -1325,7 +1325,9 @@ impl Runner {
             .context("Canopy does not know the session of this task")?;
         let mut body = db.task(head(db, task)?)?;
         body.provider = provider;
-        body.cwd = db.task(db.attempt(last)?.key)?.cwd;
+        // The task can have other settings since that run.
+        let ran = db.task(db.attempt(last)?.key)?;
+        (body.cwd, body.model, body.effort) = (ran.cwd, ran.model, ran.effort);
         let pane = terminals.reopen(task, &body, window, &session)?;
         follow(&self.shared, path);
         Ok(pane)

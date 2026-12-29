@@ -158,6 +158,18 @@ pub fn stay(provider: &str, agent: &Agent) -> Option<&'static str> {
         .then_some(ALONE)
 }
 
+/// The arguments for the model and the effort that a task has. Without one, the
+/// agent uses what the person set in it.
+pub fn choice(provider: &str, model: &str, effort: &str) -> Vec<String> {
+    let model = (!model.is_empty()).then(|| format!("--model={model}"));
+    // Only `codex exec` has an argument of its own for the effort.
+    let effort = (!effort.is_empty()).then(|| match provider {
+        "codex" => format!("--config=model_reasoning_effort=\"{effort}\""),
+        _ => format!("--effort={effort}"),
+    });
+    model.into_iter().chain(effort).collect()
+}
+
 /// Sends lines to an agent and waits for its answer.
 fn ask(provider: &str, agent: &Agent, cwd: &Path, args: &[&str], input: &[Value]) -> Result<Value> {
     let mut child = Command::new(&agent.exe)
@@ -266,6 +278,20 @@ mod tests {
         assert_eq!(stay("codex", &old), None);
         assert_eq!(stay("claude", &new), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_agent_gets_its_own_words_for_the_model_and_the_effort() {
+        assert!(choice("claude", "", "").is_empty());
+        assert_eq!(
+            choice("claude", "opus", "xhigh"),
+            ["--model=opus", "--effort=xhigh"]
+        );
+        assert_eq!(
+            choice("codex", "gpt-a", "high"),
+            ["--model=gpt-a", "--config=model_reasoning_effort=\"high\""]
+        );
+        assert_eq!(choice("claude", "", "max"), ["--effort=max"]);
     }
 
     #[test]

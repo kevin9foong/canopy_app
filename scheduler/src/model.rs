@@ -45,6 +45,12 @@ pub struct Task {
     pub project: String,
     pub cwd: String,
     pub provider: String,
+    /// The model and the effort of the agent, in the agent's own words. Empty
+    /// for what the person set in the agent.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub effort: String,
     pub target: Target,
     pub dependencies: Vec<Id>,
     pub inputs: BTreeMap<String, Input>,
@@ -70,6 +76,8 @@ impl Task {
             project: String::new(),
             cwd: String::new(),
             provider: "shell".into(),
+            model: String::new(),
+            effort: String::new(),
             target: Target::New,
             dependencies: vec![],
             inputs: BTreeMap::new(),

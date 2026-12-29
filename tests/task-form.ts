@@ -103,6 +103,83 @@ export async function taskForm(
   await button("New task").click();
   assert.equal(await uses.count(), 0);
   await capture("task-first");
+  {
+    // The agent says which models it has, and which efforts each of them has.
+    const model = form.getByLabel("Model", { exact: true });
+    const effort = form.getByLabel("Effort", { exact: true });
+    const names = (list: typeof model) =>
+      list.locator("option:not(:disabled)").allTextContents();
+    await model.getByText("Sonnet 5.6").waitFor({ state: "attached" });
+    assert.deepEqual(
+      [await model.inputValue(), await effort.inputValue()],
+      ["", ""],
+    );
+    assert.deepEqual(await model.locator("optgroup option").allTextContents(), [
+      "Opus 5.5",
+      "Haiku 4.5",
+    ]);
+    await model.selectOption("Sonnet 5.6");
+    await effort.selectOption("Extra high");
+    await capture("task-model");
+    // Each agent keeps its own choice, and a command has none.
+    await form.getByText("Codex", { exact: true }).click();
+    await model.getByText("GPT-6.2-Sol").waitFor({ state: "attached" });
+    assert.equal(await model.inputValue(), "");
+    await model.selectOption("GPT-6.2-Sol");
+    assert.equal(await effort.inputValue(), "medium");
+    await effort.selectOption("Ultra");
+    // The other model does not have this effort.
+    await model.selectOption("GPT-6-Luna");
+    assert.equal(await effort.inputValue(), "medium");
+    assert(!(await names(effort)).includes("Ultra"));
+    await form.getByText("Command", { exact: true }).click();
+    await model.waitFor({ state: "detached" });
+    await form.getByText("Claude Code", { exact: true }).click();
+    assert.deepEqual(
+      [await model.inputValue(), await effort.inputValue()],
+      ["sonnet", "xhigh"],
+    );
+    await form.locator('textarea[name="instruction"]').fill("Sort the icons");
+    await button("Save task", form).click();
+    await form.waitFor({ state: "detached" });
+    const saved = await page.evaluate(() =>
+      window.agents.saved(window.agents.newest()),
+    );
+    assert.deepEqual([saved.model, saved.effort], ["sonnet", "xhigh"]);
+    const task = panel("Sort the icons");
+    await task.getByText("Extra high").waitFor();
+    await capture("task-model-panel");
+    // The task keeps its choice when the agent does not say what it has.
+    await page.evaluate(() => void (window.agents.modelless = true));
+    await button("Edit", task).click();
+    const edit = panel("Edit task");
+    const kept = edit.getByLabel("Model", { exact: true });
+    await edit
+      .getByText("Could not load the models. Claude Code is not installed.")
+      .waitFor();
+    await capture("task-model-error");
+    assert.equal(await kept.inputValue(), "sonnet");
+    await kept.selectOption("Default");
+    assert.equal(
+      await edit.getByLabel("Effort", { exact: true }).inputValue(),
+      "xhigh",
+    );
+    await page.evaluate(() => void (window.agents.modelless = false));
+    await button("Cancel", edit).click();
+    await button("Discard", edit).click();
+    await button("Edit", task).click();
+    await kept.getByText("Haiku 4.5").waitFor({ state: "attached" });
+    // An older model has no efforts at all.
+    await kept.selectOption("Haiku 4.5");
+    assert(await edit.getByLabel("Effort", { exact: true }).isDisabled());
+    await capture("task-model-none");
+    await button("Cancel", edit).click();
+    await button("Discard", edit).click();
+    await button("Remove", task).click();
+    await page.reload();
+    await page.getByRole("button", { name: /^Tasks/ }).click();
+    await button("New task").click();
+  }
 
   const prompt = form.locator('textarea[name="instruction"]');
   const folder = form.getByLabel("Folder");

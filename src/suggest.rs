@@ -1,8 +1,9 @@
-//! What the prompt of a task can complete. Claude Code and Codex list their
-//! own skills, and zsh completes a command as it does in a terminal.
+//! What the prompt of a task can complete, and the models that can run it.
+//! Claude Code and Codex list their own skills and models, and zsh completes a
+//! command as it does in a terminal.
 use crate::{
     agents::{self, Agent},
-    board::{SuggestionV1, SuggestionsV1},
+    board::{ModelV1, SuggestionV1, SuggestionsV1},
     files::{folder_problem, typed_folder},
 };
 use anyhow::{bail, ensure, Result};
@@ -16,7 +17,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicU32, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -25,18 +26,22 @@ use std::{
 const LIMIT: usize = 50;
 const PATIENCE: Duration = Duration::from_secs(15);
 
+/// The folder where an agent or a shell answers. The form does not wait for a
+/// folder. Without one, a command and the person's own skills still complete,
+/// and no file does.
+fn place(profile: &Path, cwd: &str) -> Result<PathBuf> {
+    let cwd = typed_folder(cwd, env::home_dir().as_deref());
+    if folder_problem(&cwd).is_empty() {
+        return Ok(cwd);
+    }
+    let nowhere = profile.join("shell/nowhere");
+    fs::create_dir_all(&nowhere)?;
+    Ok(nowhere)
+}
+
 /// `text` is the prompt up to the cursor.
 pub fn suggest(profile: &Path, provider: &str, cwd: &str, text: &str) -> Result<SuggestionsV1> {
-    let cwd = &typed_folder(cwd, env::home_dir().as_deref());
-    // The prompt does not wait for a folder. Without one, a command and the
-    // person's own skills still complete, and no file does.
-    let nowhere = profile.join("shell/nowhere");
-    let cwd = if folder_problem(cwd).is_empty() {
-        cwd
-    } else {
-        fs::create_dir_all(&nowhere)?;
-        &nowhere
-    };
+    let cwd = &place(profile, cwd)?;
     ensure!(!text.contains('\0'), "Invalid text");
     if provider == "shell" {
         let shell = env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), PathBuf::from);
@@ -99,53 +104,151 @@ fn rank(all: &[(String, String)], typed: &str, text: impl Fn(&str) -> String) ->
         .collect()
 }
 
-type Skills = std::sync::Arc<Vec<(String, String)>>;
-
-/// The list of a folder is asked again after a minute, for a new skill.
-fn skills(provider: &str, cwd: &Path) -> Result<Skills> {
-    type Known = HashMap<(String, PathBuf), (Instant, Skills)>;
-    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-    // Held while the agent answers, so that fast typing asks once.
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let known = known.get_or_insert_default();
-    let key = (provider.to_owned(), cwd.to_owned());
-    if let Some((at, skills)) = known.get(&key) {
-        if at.elapsed() < Duration::from_secs(60) {
-            return Ok(skills.clone());
-        }
-    }
-    let skills = Skills::new(ask(provider, &agents::find(provider)?, cwd)?);
-    known.insert(key, (Instant::now(), skills.clone()));
-    Ok(skills)
+/// What an agent can list about itself.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum About {
+    Skills,
+    Models,
 }
 
-/// Asks the agent for its list. No model runs.
-fn ask(provider: &str, agent: &Agent, cwd: &Path) -> Result<Vec<(String, String)>> {
-    let answer = if provider == "claude" {
-        agents::ask_claude(agent, cwd, json!({"subtype": "initialize"}))?
-    } else {
-        agents::ask_codex(agent, cwd, "skills/list", json!({"cwds": [cwd]}))?
+/// Asks the agent. No model runs.
+fn ask(provider: &str, agent: &Agent, cwd: &Path, about: About) -> Result<Value> {
+    match (provider, about) {
+        ("claude", _) => agents::ask_claude(agent, cwd, json!({"subtype": "initialize"})),
+        (_, About::Skills) => agents::ask_codex(agent, cwd, "skills/list", json!({"cwds": [cwd]})),
+        (_, About::Models) => agents::ask_codex(agent, cwd, "model/list", json!({})),
+    }
+}
+
+/// The last answer in a folder. It is asked again after a minute, for a new
+/// skill.
+fn told(provider: &str, cwd: &Path, about: About) -> Result<Arc<Value>> {
+    type Answer = Arc<Mutex<Option<(Instant, Arc<Value>)>>>;
+    type Known = HashMap<(String, About, PathBuf), Answer>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    // Claude Code tells all of it at once.
+    let about = match provider {
+        "claude" => About::Skills,
+        _ => about,
     };
-    let list: Vec<&Value> = if provider == "claude" {
-        let list = answer["commands"].as_array();
-        list.into_iter().flatten().collect()
+    let key = (provider.to_owned(), about, cwd.to_owned());
+    let answer = {
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        known
+            .get_or_insert_default()
+            .entry(key)
+            .or_default()
+            .clone()
+    };
+    // Held while the agent answers, so that fast typing asks once. Another
+    // question does not wait for it.
+    let mut answer = answer.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, told)) = &*answer {
+        if at.elapsed() < Duration::from_secs(60) {
+            return Ok(told.clone());
+        }
+    }
+    let told = Arc::new(ask(provider, &agents::find(provider)?, cwd, about)?);
+    *answer = Some((Instant::now(), told.clone()));
+    Ok(told)
+}
+
+fn list(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn skills(provider: &str, cwd: &Path) -> Result<Vec<(String, String)>> {
+    skills_in(provider, &*told(provider, cwd, About::Skills)?)
+}
+
+fn skills_in(provider: &str, answer: &Value) -> Result<Vec<(String, String)>> {
+    let found: Vec<&Value> = if provider == "claude" {
+        list(&answer["commands"]).collect()
     } else {
-        let folders = answer["data"].as_array();
-        folders
-            .into_iter()
-            .flatten()
-            .flat_map(|folder| folder["skills"].as_array().into_iter().flatten())
+        list(&answer["data"])
+            .flat_map(|folder| list(&folder["skills"]))
             .filter(|skill| skill["enabled"] != false)
             .collect()
     };
-    ensure!(!list.is_empty(), "{} has no skills", agents::name(provider));
-    Ok(list
+    ensure!(
+        !found.is_empty(),
+        "{} has no skills",
+        agents::name(provider)
+    );
+    Ok(found
         .into_iter()
         .filter_map(|item| {
             let detail = item["description"].as_str().unwrap_or_default();
             Some((item["name"].as_str()?.to_owned(), detail.to_owned()))
         })
         .collect())
+}
+
+/// The models that an agent has for this person, in its own order. The first
+/// one stands for the settings of the agent.
+pub fn models(profile: &Path, provider: &str, cwd: &str) -> Result<Vec<ModelV1>> {
+    let cwd = place(profile, cwd)?;
+    models_in(provider, &*told(provider, &cwd, About::Models)?)
+}
+
+fn models_in(provider: &str, answer: &Value) -> Result<Vec<ModelV1>> {
+    let word = |value: &Value| value.as_str().map(str::to_owned);
+    let mut models: Vec<_> = if provider == "claude" {
+        list(&answer["models"])
+            .filter_map(|model| {
+                Some(ModelV1 {
+                    id: word(&model["value"])?,
+                    name: word(&model["displayName"])?,
+                    other: model["overflow"] == true,
+                    efforts: list(&model["supportedEffortLevels"])
+                        .filter_map(word)
+                        .collect(),
+                    effort: None,
+                })
+            })
+            .collect()
+    } else {
+        list(&answer["data"])
+            .filter(|model| model["hidden"] != true)
+            .filter_map(|model| {
+                Some(ModelV1 {
+                    id: word(&model["model"])?,
+                    name: word(&model["displayName"])?,
+                    other: false,
+                    efforts: list(&model["supportedReasoningEfforts"])
+                        .filter_map(|effort| word(&effort["reasoningEffort"]))
+                        .collect(),
+                    effort: word(&model["defaultReasoningEffort"]),
+                })
+            })
+            .collect()
+    };
+    ensure!(
+        !models.is_empty(),
+        "{} did not list its models",
+        agents::name(provider)
+    );
+    // Claude Code lowers an effort that the model does not have. Codex can
+    // refuse it, and the person can have any model there, so only the efforts
+    // of all its models are safe.
+    let own = models.iter().position(|model| model.id == "default");
+    let efforts = match own {
+        Some(at) => models.remove(at).efforts,
+        None => {
+            let mut common = models[0].efforts.clone();
+            common.retain(|effort| models.iter().all(|m| m.efforts.contains(effort)));
+            common
+        }
+    };
+    let default = ModelV1 {
+        id: String::new(),
+        name: "Default".into(),
+        other: false,
+        efforts,
+        effort: None,
+    };
+    models.insert(0, default);
+    Ok(models)
 }
 
 /// The files of a repository that Git does not ignore. In another folder,
@@ -296,6 +399,68 @@ mod tests {
     }
 
     #[test]
+    fn each_agent_lists_its_own_models_after_the_one_in_its_settings() {
+        let model = |id: &str, name: &str, other: bool, efforts: &[&str]| ModelV1 {
+            id: id.into(),
+            name: name.into(),
+            other,
+            efforts: efforts.iter().map(|e| (*e).to_owned()).collect(),
+            effort: None,
+        };
+        let claude = json!({"models": [
+            {"value": "default", "displayName": "Default (recommended)",
+                "supportedEffortLevels": ["low", "xhigh"]},
+            {"value": "opus", "displayName": "Opus 9", "supportedEffortLevels": ["low", "xhigh"]},
+            {"value": "claude-haiku-1", "displayName": "Haiku 1", "overflow": true},
+        ]});
+        assert_eq!(
+            models_in("claude", &claude).unwrap(),
+            [
+                model("", "Default", false, &["low", "xhigh"]),
+                model("opus", "Opus 9", false, &["low", "xhigh"]),
+                model("claude-haiku-1", "Haiku 1", true, &[]),
+            ]
+        );
+        let levels =
+            |all: &[&str]| -> Value { all.iter().map(|e| json!({"reasoningEffort": e})).collect() };
+        let codex = json!({"data": [
+            {"model": "gpt-a", "displayName": "GPT-A", "hidden": false,
+                "supportedReasoningEfforts": levels(&["low", "high", "ultra"])},
+            {"model": "gpt-b", "displayName": "GPT-B", "hidden": false,
+                "defaultReasoningEffort": "high",
+                "supportedReasoningEfforts": levels(&["low", "high"])},
+            {"model": "gpt-c", "displayName": "GPT-C", "hidden": true,
+                "supportedReasoningEfforts": []},
+        ]});
+        // The settings of Codex can have any model, so its default has only
+        // the efforts of all of them.
+        assert_eq!(
+            models_in("codex", &codex).unwrap(),
+            [
+                model("", "Default", false, &["low", "high"]),
+                model("gpt-a", "GPT-A", false, &["low", "high", "ultra"]),
+                ModelV1 {
+                    effort: Some("high".into()),
+                    ..model("gpt-b", "GPT-B", false, &["low", "high"])
+                },
+            ]
+        );
+        assert!(models_in("codex", &json!({"data": []})).is_err());
+    }
+
+    #[test]
+    #[ignore]
+    fn installed_agents_list_their_models() {
+        let dir = folder("installed");
+        for provider in ["claude", "codex"] {
+            let found = models(&dir, provider, dir.to_str().unwrap()).unwrap();
+            assert!(found.len() > 1 && found[0].id.is_empty(), "{found:?}");
+            assert!(found[0].efforts.contains(&"high".to_owned()), "{found:?}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn each_agent_lists_its_own_skills() {
         let dir = folder("agents");
         let exe = dir.join("agent");
@@ -315,14 +480,18 @@ mod tests {
             r#"{"type":"control_response","response":{"response":{"commands":[{"name":"fix","description":"Fixes."}]}}}"#,
         );
         assert_eq!(
-            ask("claude", &agent, &dir).unwrap(),
+            skills_in(
+                "claude",
+                &ask("claude", &agent, &dir, About::Skills).unwrap()
+            )
+            .unwrap(),
             [("fix".to_owned(), "Fixes.".to_owned())]
         );
         let agent = answer(
             r#"{"id":1,"result":{"data":[{"skills":[{"name":"a","enabled":false},{"name":"b","description":"B"}]}]}}"#,
         );
         assert_eq!(
-            ask("codex", &agent, &dir).unwrap(),
+            skills_in("codex", &ask("codex", &agent, &dir, About::Skills).unwrap()).unwrap(),
             [("b".to_owned(), "B".to_owned())]
         );
         fs::remove_dir_all(dir).unwrap();

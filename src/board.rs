@@ -31,6 +31,14 @@ pub struct DraftV1 {
     pub project: String,
     pub cwd: String,
     pub provider: String,
+    /// The model and the effort of the agent. Without them, the agent uses its
+    /// own settings.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub effort: String,
     pub mode: String,
     pub session: String,
     pub dependencies: Vec<u32>,
@@ -123,6 +131,26 @@ pub struct SuggestionsV1 {
     pub items: Vec<SuggestionV1>,
 }
 
+/// A model that an agent can use for a task.
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
+pub struct ModelV1 {
+    /// Empty for the model that the person set in the agent.
+    pub id: String,
+    pub name: String,
+    /// The agent lists it apart from the models that it recommends.
+    pub other: bool,
+    /// From the least to the most.
+    pub efforts: Vec<String>,
+    /// The effort to choose with this model. Without one, the agent itself
+    /// changes an effort in its settings that the model does not have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub effort: Option<String>,
+}
+
 impl From<ImageV1> for Image {
     fn from(ImageV1 { number, path }: ImageV1) -> Self {
         Self { number, path }
@@ -149,6 +177,15 @@ impl TryFrom<DraftV1> for Task {
                 && !d.pass_on.contains('\0'),
             "The text is too long, or has a character that cannot be saved"
         );
+        // They go to the command line of the agent.
+        let is_word = |text: &str, others: &str| {
+            text.len() <= 256
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || others.contains(c))
+        };
+        ensure!(is_word(&d.model, "-_.:/@[]"), "Choose another model");
+        ensure!(is_word(&d.effort, "-_"), "Choose another effort");
         ensure!(d.images.len() <= 20, "A task takes up to 20 images");
         let target = match d.mode.as_str() {
             "new" if d.session.is_empty() => Target::New,
@@ -182,6 +219,8 @@ impl TryFrom<DraftV1> for Task {
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("Invalid folder path"))?,
             provider: d.provider,
+            model: d.model,
+            effort: d.effort,
             target,
             dependencies: d.dependencies.into_iter().map(i64::from).collect(),
             inputs,
@@ -224,6 +263,8 @@ impl TryFrom<Task> for DraftV1 {
             project: t.project,
             cwd: t.cwd,
             provider: t.provider,
+            model: t.model,
+            effort: t.effort,
             mode: mode.into(),
             session,
             dependencies: t
@@ -377,6 +418,7 @@ fn board_bindings_match() {
         BoardActionV1::decl(),
         SuggestionV1::decl(),
         SuggestionsV1::decl(),
+        ModelV1::decl(),
     ] {
         source.push_str(&format!("export {decl}\n"));
     }
@@ -389,6 +431,24 @@ fn board_bindings_match() {
             .replace("\r\n", "\n"),
         source
     );
+}
+
+#[test]
+fn a_task_keeps_its_model_and_effort_and_takes_only_one_word() -> Result<()> {
+    let draft = |model: &str, effort: &str| {
+        let mut task = Task::new("a", "a");
+        task.provider = "claude".into();
+        (task.model, task.effort) = (model.into(), effort.into());
+        task.cwd = std::env::temp_dir().to_str().unwrap().into();
+        DraftV1::try_from(task)
+    };
+    let (model, effort) = ("us.anthropic.claude-opus-9:0[1m]", "xhigh");
+    let saved = Task::try_from(draft(model, effort)?)?;
+    assert_eq!((&*saved.model, &*saved.effort), (model, effort));
+    for (model, effort) in [("opus --bare", ""), ("opus\n", ""), ("", "low\" x")] {
+        assert!(Task::try_from(draft(model, effort)?).is_err());
+    }
+    Ok(())
 }
 
 #[test]

@@ -94,7 +94,7 @@ struct Shared {
     work: Mutex<Work>,
     changed: Condvar,
     #[cfg(target_os = "macos")]
-    terminals: std::sync::OnceLock<Terminals>,
+    terminals: std::sync::OnceLock<Arc<Terminals>>,
 }
 impl Shared {
     /// The person goes on in the terminal of this task.
@@ -1061,7 +1061,7 @@ impl Runner {
                 .shared
                 .terminals
                 .get()
-                .map(Terminals::doing)
+                .map(|terminals| terminals.doing())
                 .unwrap_or_default(),
             #[cfg(not(target_os = "macos"))]
             doing: BTreeMap::new(),
@@ -1257,8 +1257,12 @@ impl Runner {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn use_terminals(&self, terminals: Terminals) {
+    pub fn use_terminals(&self, terminals: Arc<Terminals>, path: &Path) {
+        let resumes = !terminals.bound().is_empty();
         let _ = self.shared.terminals.set(terminals);
+        if resumes {
+            follow(&self.shared, path);
+        }
     }
 
     #[cfg(target_os = "macos")]

@@ -591,8 +591,9 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn restore(saved: &Saved) -> Result<Self> {
-        Ok(Self::restore_with_launch(saved, Launch::from_env()?))
+    #[cfg(test)]
+    fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
+        Self::restore(saved, launch, |_, _, _, _| None)
     }
 
     // Storage has already checked tree membership, IDs and bindings.
@@ -603,8 +604,12 @@ impl Registry {
     //
     // A window with no tab does not come back. With no tab in any window,
     // the first window starts with a new shell, as at the first launch.
-    fn restore_with_launch(saved: &Saved, launch: Launch) -> Self {
-        let start = |repository: Option<Repository>, kept: Option<PathBuf>| {
+    pub fn restore(
+        saved: &Saved,
+        launch: Launch,
+        mut resume: impl FnMut(u32, &Launch, Option<&Path>, Option<&Path>) -> Option<Session>,
+    ) -> Self {
+        let mut start = |id, repository: Option<Repository>, kept: Option<PathBuf>| {
             let home = match repository {
                 Some((project, folder)) => {
                     let project = saved.projects.iter().find(|p| p.id == project)?;
@@ -612,7 +617,8 @@ impl Registry {
                 }
                 None => None,
             };
-            start_shell(&launch, home.as_deref(), kept, crate::session::START).ok()
+            resume(id, &launch, home.as_deref(), kept.as_deref())
+                .or_else(|| start_shell(&launch, home.as_deref(), kept, crate::session::START).ok())
         };
         let mut windows = BTreeMap::new();
         let mut sessions = BTreeMap::new();
@@ -651,7 +657,7 @@ impl Registry {
                     sessions.insert(
                         id,
                         Arc::new(Entry {
-                            session: start(repository, folder.clone()),
+                            session: start(id, repository, folder.clone()),
                             folder,
                             resizing: RwLock::new(()),
                         }),
@@ -799,10 +805,6 @@ impl Registry {
         let snapshot = state.clone();
         drop(state);
         snapshot.snapshot(window)
-    }
-
-    pub fn start() -> Result<Self> {
-        Self::open(Launch::from_env()?)
     }
 
     pub(crate) fn open(launch: Launch) -> Result<Self> {

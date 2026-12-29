@@ -50,6 +50,16 @@ pub struct Bound {
 }
 
 impl Bound {
+    pub fn resumed(pane: u32, provider: &str) -> Self {
+        Self {
+            pane,
+            turns: 0,
+            agent: agent_of(provider),
+            own: true,
+            follow: false,
+        }
+    }
+
     /// Canopy runs the command of the task here. What a person types after it
     /// is not of the task.
     pub fn command(&self) -> bool {
@@ -112,16 +122,31 @@ impl Terminals {
     }
 
     fn open(&self, task: &Task, window: Option<u32>, args: Vec<String>) -> anyhow::Result<u32> {
-        let agent = agents::find(&task.provider)?;
-        let stay = agents::stay(&task.provider, &agent);
-        let program = Program {
+        self.start(task, window, &Self::program(&task.provider, args)?)
+    }
+
+    fn program(provider: &str, args: Vec<String>) -> anyhow::Result<Program> {
+        let agent = agents::find(provider)?;
+        let stay = agents::stay(provider, &agent);
+        Ok(Program {
             args: std::iter::once(agent.exe.into())
                 .chain(stay.map(Into::into))
                 .chain(args.into_iter().map(Into::into))
                 .collect(),
             path: agent.path,
+        })
+    }
+
+    pub fn resume(task: &Task, session: &str) -> anyhow::Result<Program> {
+        let provider = task.provider.as_str();
+        let flag = match provider {
+            "claude" => "--resume",
+            "codex" => "resume",
+            _ => anyhow::bail!("Unknown agent"),
         };
-        self.start(task, window, &program)
+        let mut args = vec![flag.into(), session.into()];
+        args.extend(agents::choice(provider, &task.model, &task.effort));
+        Self::program(provider, args)
     }
 
     fn start(&self, task: &Task, window: Option<u32>, program: &Program) -> anyhow::Result<u32> {
@@ -255,22 +280,9 @@ impl Terminals {
                 return Ok(bound.pane);
             }
         }
-        let mut args = match task.provider.as_str() {
-            "claude" => ["--resume", session],
-            _ => ["resume", session],
-        }
-        .map(str::to_owned)
-        .to_vec();
-        args.extend(agents::choice(&task.provider, &task.model, &task.effort));
-        let pane = self.open(task, Some(window), args)?;
-        let bound = Bound {
-            pane,
-            turns: 0,
-            agent: agent_of(&task.provider),
-            own: true,
-            follow: false,
-        };
-        all.insert(id, bound);
+        let program = Self::resume(task, session)?;
+        let pane = self.start(task, Some(window), &program)?;
+        all.insert(id, Bound::resumed(pane, &task.provider));
         Ok(pane)
     }
 

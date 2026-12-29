@@ -29,6 +29,8 @@ mod projects;
 mod queue;
 mod recovery;
 mod run_control;
+#[cfg(target_os = "macos")]
+mod saved_agents;
 mod saved_queue;
 mod storage;
 #[cfg(target_os = "macos")]
@@ -1038,14 +1040,8 @@ fn run() -> anyhow::Result<()> {
     }
     #[cfg(target_os = "macos")]
     launch::install_zsh_marks(&profile);
-    let (recovery, registry) = Recovery::load(&profile)?;
-    let registry = Arc::new(registry);
     let runner = queue::Runner::default();
-    #[cfg(target_os = "macos")]
-    runner.use_terminals(task_terminal::Terminals::new(
-        registry.clone(),
-        usage::Sources::from_env(&profile),
-    ));
+    let (recovery, registry) = Recovery::load(&profile, &runner)?;
     tauri::Builder::default()
         .manage(runner)
         .manage(drops::Drops::default())

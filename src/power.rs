@@ -1,4 +1,4 @@
-//! One idle-sleep request per dedicated runner thread.
+//! One idle-sleep request on the thread that watches work.
 use anyhow::Result;
 
 // The callback deliberately lacks Send and Sync. Windows execution state
@@ -8,7 +8,18 @@ type Release = Box<dyn FnOnce() -> bool>;
 #[must_use = "keep the guard alive for the duration of the run"]
 pub struct Awake(Option<Release>);
 
-pub fn acquire(enabled: bool) -> Result<Awake> {
+pub fn update(awake: &mut Option<Awake>, busy: bool) {
+    if !busy {
+        *awake = None;
+    } else if awake.is_none() {
+        match acquire(true) {
+            Ok(guard) => *awake = Some(guard),
+            Err(error) => eprintln!("Could not prevent idle sleep: {error}"),
+        }
+    }
+}
+
+fn acquire(enabled: bool) -> Result<Awake> {
     let guard = acquire_with(enabled, native::request)?;
     #[cfg(all(debug_assertions, not(test)))]
     if guard.0.is_some() {
@@ -138,6 +149,23 @@ mod tests {
     fn opt_out_skips_request_and_failure_propagates() {
         drop(acquire_with(false, || panic!("unexpected request")).unwrap());
         assert!(acquire_with(true, || anyhow::bail!("refused")).is_err());
+    }
+
+    #[test]
+    fn consecutive_busy_checks_keep_the_same_request_until_idle() {
+        let calls = Rc::new(Cell::new(0));
+        let observed = calls.clone();
+        let mut awake = Some(Awake(Some(Box::new(move || {
+            calls.set(calls.get() + 1);
+            true
+        }))));
+        update(&mut awake, true);
+        update(&mut awake, true);
+        assert_eq!(observed.get(), 0);
+        update(&mut awake, false);
+        update(&mut awake, false);
+        assert_eq!(observed.get(), 1);
+        assert!(awake.is_none());
     }
 
     #[test]

@@ -535,6 +535,7 @@ fn a_terminal_with_no_work_holds_nothing_back() -> Result<()> {
         thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(registry.work(mine).unwrap().turns, 1);
+    assert!(!registry.has_work());
     let work = page.join(mine)?;
     page.shows(work, "open", "")?;
     stays(&page, work, |row| row["status"] == "open")?;
@@ -1319,5 +1320,139 @@ fn installed_agents_end_their_command_when_stopped() -> Result<()> {
         // Codex drops what it left behind after a minute, so this is short.
         wait(sleep, false, 40)?;
     }
+    page.end(&registry)
+}
+
+#[test]
+fn keep_awake_follows_work_across_the_whole_chain() -> Result<()> {
+    let (page, registry) = page("power")?;
+    let runner = &page.runner;
+    let needed = || runner.needs_power(&registry);
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    until("first shell prompt", || !needed())?;
+
+    let pane = registry.list(1)?.active;
+    registry.press(pane, "sleep 30\r");
+    until("terminal command", needed)?;
+    runner.keep_awake.store(false, Ordering::Relaxed);
+    assert!(!needed());
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    assert!(needed());
+    registry.press(pane, "\x03");
+    until("idle shell", || !needed())?;
+
+    let first = page.add("until [ -e go ]; do sleep 0.05; done", &[])?;
+    let next = page.add("until [ -e end ]; do sleep 0.05; done", &[first])?;
+    page.run(&[first, next], Some(now() + 1000))?;
+    assert!(needed());
+    page.becomes(first, "running")?;
+    assert!(needed());
+    std::fs::write(page.dir.join("go"), "")?;
+    until("next task", || {
+        assert!(needed());
+        page.row(next).is_ok_and(|row| row["status"] == "running")
+    })?;
+    runner.keep_awake.store(false, Ordering::Relaxed);
+    assert!(!needed());
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    assert!(needed());
+    std::fs::write(page.dir.join("end"), "")?;
+    page.becomes(next, "done")?;
+    until("finished chain", || !needed())?;
+    page.end(&registry)
+}
+
+#[test]
+fn keep_awake_while_a_joined_terminal_hands_off_to_a_task() -> Result<()> {
+    let (page, registry) = page("power-joined")?;
+    let runner = &page.runner;
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    let pane = registry.list(1)?.active;
+    until("first prompt", || !runner.needs_power(&registry))?;
+    registry.press(
+        pane,
+        "printf '\\033]133;C\\007'; read -r answer; printf '\\033]133;D;0\\007'\r",
+    );
+    until("command started", || {
+        registry
+            .work(pane)
+            .is_some_and(|w| w.now == crate::session::Now::Working)
+    })?;
+    let first = page.join(pane)?;
+    page.becomes(first, "running")?;
+    let next = page.add("until [ -e end ]; do sleep 0.05; done", &[first])?;
+    page.run(&[next], None)?;
+    registry.press(pane, "done\r");
+    until("command ended", || {
+        registry
+            .work(pane)
+            .is_some_and(|w| w.now == crate::session::Now::Rest)
+    })?;
+    until("successor running", || {
+        assert!(
+            runner.needs_power(&registry),
+            "sleep allowed during terminal handoff"
+        );
+        page.row(next).is_ok_and(|row| row["status"] == "running")
+    })?;
+    std::fs::write(page.dir.join("end"), "")?;
+    until("chain finished", || !runner.needs_power(&registry))?;
+    page.end(&registry)
+}
+
+#[test]
+fn keep_awake_until_the_dispatcher_checks_a_due_task() -> Result<()> {
+    let (page, registry) = page("power-due")?;
+    let runner = &page.runner;
+    runner.keep_awake.store(true, Ordering::Relaxed);
+    let idle = page.join(registry.list(1)?.active)?;
+    page.becomes(idle, "open")?;
+    until("idle terminal", || !runner.needs_power(&registry))?;
+    let task = page.add("until [ -e end ]; do sleep 0.05; done", &[])?;
+    page.run(&[task], Some(now() + 1200))?;
+    until("scheduled task started", || {
+        assert!(runner.needs_power(&registry), "sleep allowed at start time");
+        page.row(task).is_ok_and(|row| row["status"] == "running")
+    })?;
+    std::fs::write(page.dir.join("end"), "")?;
+    page.becomes(task, "done")?;
+    until("idle terminal again", || !runner.needs_power(&registry))?;
+    page.end(&registry)
+}
+
+#[test]
+fn keep_awake_for_a_working_child_while_the_agent_waits() -> Result<()> {
+    let (page, registry) = page("power-child")?;
+    let pane = registry.list(1)?.active;
+    until("first prompt", || !registry.has_work())?;
+    let reports = "printf '\\033]7501;state=blocked:app=claude-code\\007\\033]7501;state=working:id=child\\007'";
+    registry.press(pane, &format!("{reports}; read -r answer\r"));
+    until("working child", || {
+        registry.list(1).unwrap().sessions[0].working == Some(true)
+    })?;
+    assert_eq!(
+        registry.work(pane).unwrap().now,
+        crate::session::Now::Blocked
+    );
+    assert!(registry.has_work());
+    registry.press(pane, "ok\rprintf '\\033]7501;state=done:id=child\\007'\r");
+    until("only the blocked agent remains", || !registry.has_work())?;
+    page.end(&registry)
+}
+
+#[test]
+fn keep_awake_for_a_background_job_beside_an_idle_agent() -> Result<()> {
+    let (page, registry) = page("power-background")?;
+    let pane = registry.list(1)?.active;
+    until("first prompt", || !registry.has_work())?;
+    let background = "until [ -f finished ]; do sleep 0.05; done &";
+    let agent = "sh -c 'printf \"\\033]7501;state=idle:app=claude-code\\007\"; read answer'";
+    registry.press(pane, &format!("{background} {agent}\r"));
+    until("idle agent", || {
+        registry.work(pane).is_some_and(|w| w.agent.is_some())
+    })?;
+    assert!(registry.has_work());
+    std::fs::write(page.dir.join("finished"), "")?;
+    until("only the idle agent remains", || !registry.has_work())?;
     page.end(&registry)
 }

@@ -161,6 +161,17 @@ async fn session_busy(window: tauri::WebviewWindow, ids: Vec<u32>) -> Result<boo
         .map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn set_keep_awake(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    authorize(&window)?;
+    window
+        .state::<queue::Runner>()
+        .keep_awake
+        .store(enabled, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
 /// True when Quit would end a shell that is busy or a task, in any window. A
 /// window that cannot be read counts as busy.
 fn quit_ends_work(app: &tauri::AppHandle) -> bool {
@@ -1063,6 +1074,8 @@ fn run() -> anyhow::Result<()> {
             project_list,
             session_titles,
             session_busy,
+            #[cfg(target_os = "macos")]
+            set_keep_awake,
             open_link,
             usage_read,
             agent_replies,
@@ -1114,6 +1127,20 @@ fn run() -> anyhow::Result<()> {
                 && std::env::var_os("CANOPY_OBSERVE").as_deref() == Some(std::ffi::OsStr::new("1"))
             {
                 observe_fixture(app.handle().clone());
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                thread::spawn(move || {
+                    let mut awake = None;
+                    loop {
+                        let busy = handle
+                            .state::<queue::Runner>()
+                            .needs_power(&handle.state::<Arc<Registry>>());
+                        power::update(&mut awake, busy);
+                        thread::sleep(Duration::from_millis(500));
+                    }
+                });
             }
             let handle = app.handle().clone();
             #[cfg(target_os = "macos")]

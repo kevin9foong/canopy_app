@@ -39,6 +39,7 @@ test("each stored field of a wrong type or an unknown name gets its default", ()
     fontSize: [7],
     cursor: [],
     cursorBlink: [true],
+    keepAwake: [true],
     optionIsMeta: [true],
     screenReader: [true],
   };

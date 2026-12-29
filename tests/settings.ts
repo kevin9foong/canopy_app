@@ -76,6 +76,18 @@ export async function settings(
     true,
   );
 
+  const awake = dialog.getByRole("switch", { name: "Keep Mac awake" });
+  assert.equal(await awake.isChecked(), true);
+  await awake.uncheck();
+  assert.equal((await stored()).keepAwake, false);
+  await page.reload();
+  await focused(1);
+  await press("Meta+Comma");
+  assert.equal(await awake.isChecked(), false);
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  assert.equal(await awake.isChecked(), true);
+  assert.equal(await stored(), null);
+
   // Each change shows in the terminal behind the dialog.
   await theme("Light").check();
   assert.equal(await palette(), "light");
@@ -95,6 +107,7 @@ export async function settings(
     fontSize: 16,
     cursor: "bar",
     cursorBlink: false,
+    keepAwake: true,
     optionIsMeta: true,
     screenReader: false,
   });
@@ -118,7 +131,7 @@ export async function settings(
   const blink = dialog.getByRole("switch", { name: "Blink the cursor" });
   assert.equal(await blink.isChecked(), true);
   assert.equal(await dialog.getByRole("checkbox").count(), 0);
-  assert.equal(await dialog.getByRole("switch").count(), 3);
+  assert.equal(await dialog.getByRole("switch").count(), 4);
   const rights = await dialog.evaluate((node) =>
     [
       ...node.querySelectorAll('[role="switch"], .settings-stepper, select'),
@@ -216,12 +229,18 @@ export async function settings(
   await other.keyboard.press("Meta+Comma");
   await far.getByRole("radio", { name: "Dark", exact: true }).check();
   await far.getByRole("button", { name: "Larger font" }).click();
+  const farPower = far.getByRole("switch", { name: "Keep Mac awake" });
+  await farPower.uncheck();
   await page.waitForFunction(
     () => document.documentElement.dataset.palette === undefined,
   );
-  assert.equal(await style(1, "fontSize"), "17px");
   await page.bringToFront();
   await press("Meta+Comma");
+  await dialog
+    .locator('[aria-describedby="settings-power"]:not(:checked)')
+    .waitFor();
+  assert.equal(await style(1, "fontSize"), "17px");
+  await awake.check();
   await dialog.getByLabel("Blink the cursor").check();
   assert.deepEqual(
     (({ theme, fontSize, cursorBlink }) => [theme, fontSize, cursorBlink])(
@@ -512,6 +531,7 @@ export async function settings(
   await press("Control+Comma");
   await dialog.waitFor();
   assert.equal(await dialog.getByLabel("Use Option as Meta").count(), 0);
+  assert.equal(await awake.count(), 0);
   // Windows has each setting in Settings only, as macOS has. Keyboard
   // shortcuts keeps the one button that is about the keys.
   await reader.check();

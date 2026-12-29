@@ -84,6 +84,11 @@ struct Work {
     problems: BTreeMap<Id, String>,
     driver: Option<JoinHandle<()>>,
     driving: bool,
+    /// A scheduled start remains pending until dispatch checks its deadline.
+    checked_at: i64,
+    // A task just finished. Its successor may start on the next pass,
+    // even if all other live tasks are idle terminals.
+    handoff: bool,
     stopped: bool,
     /// A thread looks for more work in the terminals of tasks.
     #[cfg(target_os = "macos")]
@@ -119,9 +124,15 @@ impl Shared {
     /// Tasks run or wait for their time. A terminal where nothing goes on can
     /// stay so for days.
     fn busy(&self, work: &Work) -> bool {
-        let time = now();
-        work.waiting.iter().any(|(_, at)| *at > time)
-            || work.live.iter().any(|(id, live)| !self.rests(*id, live))
+        work.handoff
+            || work.waiting.iter().any(|(_, at)| *at > work.checked_at)
+            || work.live.iter().any(|(_id, _live)| {
+                #[cfg(target_os = "macos")]
+                if let Some(terminals) = self.terminals.get() {
+                    return !_live.followed || !terminals.waiting_for_turn(*_id);
+                }
+                true
+            })
             || work.driving && work.live.is_empty()
     }
 
@@ -196,6 +207,8 @@ pub struct Now {
 /// while other tasks run.
 #[derive(Default)]
 pub struct Runner {
+    #[cfg(target_os = "macos")]
+    pub keep_awake: AtomicBool,
     pub(crate) owners: Mutex<BTreeMap<String, u32>>,
     initialized: Mutex<bool>,
     shared: Arc<Shared>,
@@ -752,6 +765,7 @@ fn work_on(
     .unwrap_or_else(|_| Err(anyhow::anyhow!("The task stopped without a result")));
     let mut work = shared.work.lock().unwrap();
     work.live.remove(&task);
+    work.handoff = !work.stopped && !work.waiting.is_empty();
     if let Err(error) = result {
         work.problems.insert(task, format!("{error:#}"));
         #[cfg(target_os = "macos")]
@@ -902,8 +916,11 @@ fn wake(shared: &Arc<Shared>, path: &Path, work: &mut Work) {
 /// one that failed stays in the queue, and the next request looks again.
 fn dispatch(shared: Arc<Shared>, path: PathBuf) {
     let mut work = shared.work.lock().unwrap();
+    // macOS shares one request with all terminals in the app loop.
+    #[cfg(not(target_os = "macos"))]
     let mut awake = None;
     'pass: loop {
+        work.handoff = false;
         if work.stopped {
             work.waiting.clear();
             for live in work.live.values() {
@@ -915,12 +932,11 @@ fn dispatch(shared: Arc<Shared>, path: PathBuf) {
             work = shared.changed.wait(work).unwrap();
             continue;
         }
-        let busy = shared.busy(&work);
-        if busy != awake.is_some() {
-            awake = busy.then(|| crate::power::acquire(true));
-        }
+        #[cfg(not(target_os = "macos"))]
+        crate::power::update(&mut awake, shared.busy(&work));
         // One time for the whole pass, so a task cannot become due unseen.
         let time = now();
+        work.checked_at = time;
         match Store::open(&path) {
             Ok(db) => {
                 let behind = behind(&db, &work, &shared, time);
@@ -1079,6 +1095,11 @@ impl Runner {
     /// True while tasks run or wait for their time. Quit asks then.
     pub fn active(&self) -> bool {
         self.shared.busy(&self.shared.work.lock().unwrap())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn needs_power(&self, registry: &crate::Registry) -> bool {
+        self.keep_awake.load(Ordering::Relaxed) && (self.active() || registry.has_work())
     }
 
     pub fn shutdown(&self) {

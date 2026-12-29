@@ -90,6 +90,11 @@ impl Status {
         self.any(State::Working)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn has_agent(&self) -> bool {
+        self.agent.is_some()
+    }
+
     /// How long the shell has run its command.
     #[cfg(unix)]
     pub(super) fn command(&self) -> Option<Duration> {

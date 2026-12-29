@@ -62,8 +62,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   // An option that is on or off applies at once, so it is a switch. It sits
   // at the right, where each other control is.
   const toggle = (
-    key: "cursorBlink" | "optionIsMeta" | "screenReader",
+    key: "cursorBlink" | "optionIsMeta" | "screenReader" | "keepAwake",
     label: string,
+    description?: string,
   ) => (
     <label className="settings-row">
       {label}
@@ -71,6 +72,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         type="checkbox"
         role="switch"
         className="settings-switch"
+        aria-describedby={description}
         checked={settings[key]}
         onChange={(event) => change({ [key]: event.currentTarget.checked })}
       />
@@ -225,6 +227,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           </div>
           {toggle("cursorBlink", "Blink the cursor")}
         </section>
+        {mac && (
+          <section>
+            <h3>Power</h3>
+            {toggle("keepAwake", "Keep Mac awake", "settings-power")}
+            <p id="settings-power">
+              Covers scheduled tasks, entire task chains and running terminal
+              commands. To close the lid, connect power, an external display, a
+              keyboard and a mouse.
+            </p>
+          </section>
+        )}
         {mac && (
           <section>
             <h3>Keyboard</h3>

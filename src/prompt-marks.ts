@@ -7,6 +7,13 @@ const limit = 1000;
 const field = /^[❯›](\s|$)/;
 const printed = /^[❯›]\s\S/;
 
+// Codex keeps the prompt of the turn in view on its first row, and a click on
+// it goes to that prompt. Past the prompt, the one before takes the row.
+const clickFirstRow = "\x1b[<0;6;1M\x1b[<0;6;1m";
+const wheelUp = "\x1b[<64;6;2M".repeat(3);
+/** How long Codex gets to draw after the wheel. */
+const drawTime = 400;
+
 type Agent = "claude-code" | "codex";
 // How a person goes to another prompt in an agent that has the whole screen.
 // Canopy cannot: only the agent has the rows above that screen.
@@ -93,6 +100,18 @@ export function promptMarks(term: Terminal) {
     if (turns.length > limit) turns.shift()?.dispose();
   }
 
+  /** A prompt that an agent printed on a row of the screen. */
+  const onScreen = (row: number) =>
+    printed.test(text(term.buffer.active.baseY + row));
+
+  /** Codex has the whole screen and takes the pointer. */
+  const codexScreen = () =>
+    agent === "codex" &&
+    term.buffer.active.type === "alternate" &&
+    term.modes.mouseTrackingMode !== "none";
+
+  let reaching = false;
+
   const live = (all: IMarker[]) =>
     all.filter((mark) => !mark.isDisposed).map((mark) => mark.line);
 
@@ -110,11 +129,26 @@ export function promptMarks(term: Terminal) {
     for (const start of turns.map((mark) => mark.line).sort((a, b) => a - b)) {
       if (start < end) continue;
       end = Math.min(last + 1, ...shell.filter((line) => line > start));
-      for (let line = Math.max(start, 0); line < end; line++)
-        if (printed.test(buffer.getLine(line)!.translateToString(false, 0, 3)))
-          rows.push(line);
+      const cell = buffer.getNullCell();
+      for (let line = Math.max(start, 0); line < end; line++) {
+        const row = buffer.getLine(line)!;
+        // This runs while an agent prints. Most rows end at the first cell.
+        if (!/[❯›]/.test(row.getCell(0, cell)!.getChars())) continue;
+        if (printed.test(row.translateToString(false, 0, 3))) rows.push(line);
+      }
     }
     return rows;
+  }
+
+  // Marker lines move with xterm's buffer. Cursor movement can also place a
+  // newer prompt above an older one.
+  function reachable() {
+    const { baseY } = term.buffer.active;
+    const inBuffer = (line: number) => line >= 0 && line <= baseY;
+    return {
+      shell: live(marks).filter(inBuffer),
+      agent: agentPrompts(baseY).filter(inBuffer),
+    };
   }
 
   function clear() {
@@ -150,12 +184,8 @@ export function promptMarks(term: Terminal) {
       const buffer = term.buffer.active;
       if (buffer.type !== "normal") return;
       const { baseY, viewportY } = buffer;
-
-      // Marker lines move with xterm's buffer. Cursor movement can also
-      // place a newer prompt above an older one.
-      const lines = [...live(marks), ...agentPrompts(baseY)].filter(
-        (line) => line >= 0 && line <= baseY,
-      );
+      const { shell, agent } = reachable();
+      const lines = [...shell, ...agent];
       const target =
         direction === -1
           ? Math.max(...lines.filter((line) => line < viewportY))
@@ -165,6 +195,58 @@ export function promptMarks(term: Terminal) {
       if (target < 0) return false;
       term.scrollToLine(target);
       return true;
+    },
+    /** The prompt of the running agent that `jump(-1)` goes to, or "" when
+     * the agent shows its words itself. Undefined: there is none. */
+    earlier(): string | undefined {
+      if (codexScreen()) return onScreen(0) || onScreen(1) ? "" : undefined;
+      const { type, viewportY } = term.buffer.active;
+      if (!agent || type !== "normal") return;
+      const lines = reachable();
+      const above = (all: number[]) =>
+        Math.max(-1, ...all.filter((line) => line < viewportY));
+      const line = above(lines.agent);
+      if (line < 0 || line < above(lines.shell)) return;
+      return text(line).slice(1).trim();
+    },
+    /** Go to the previous prompt in Codex when it has the whole screen, as
+     * the pointer does it. Undefined: another program has the screen. */
+    reach(send: (data: string) => void): Promise<boolean> | undefined {
+      if (!codexScreen()) return;
+      const click = () => {
+        send(clickFirstRow);
+        return true;
+      };
+      if (onScreen(0)) return Promise.resolve(click());
+      // A key that repeats does not start a second one.
+      if (reaching) return Promise.resolve(true);
+      reaching = true;
+      send(wheelUp);
+      return new Promise((done) => {
+        const end = (found: boolean) => {
+          reaching = false;
+          clearTimeout(late);
+          drew.dispose();
+          done(found);
+        };
+        const late = setTimeout(() => end(false), drawTime);
+        const drew = term.onWriteParsed(() => {
+          if (codexScreen() && onScreen(0)) end(click());
+        });
+      });
+    },
+    /** Draw the terminal again from the start. The marks go. The agent that
+     * runs stays, and its talk can then start at the first row. */
+    redraw(reset: () => void) {
+      const was = agent;
+      const talked = was && turns.length > 0;
+      clear();
+      reset();
+      agent = was;
+      const mark = talked && term.registerMarker();
+      if (!mark) return;
+      mark.dispose();
+      turns.push(mark);
     },
     /** What to do in a program that has the whole screen, where `jump` finds
      * nothing. Undefined: Canopy does not know the program. */

@@ -413,3 +413,81 @@ test("a full-screen agent has its own way to a prompt, until it goes", async () 
   await write(term, "\x1b[?1049l" + says("codex"));
   expect(prompts.ownFind(true)).toBeUndefined();
 });
+
+test("the prompt above the view is named while its agent runs", async () => {
+  const says = "\x1b]7501;state=working:app=claude-code\x07";
+  const { term, prompts } = await terminal(
+    shellPrompt + run("claude") + typed("fix the login") + says + long,
+  );
+  expect(prompts.earlier()).toBe("fix the login");
+  await write(term, typed("add a test") + says);
+  // The newest prompt is in view, so the one before is above it.
+  expect(prompts.earlier()).toBe("fix the login");
+  await write(term, long);
+  expect(prompts.earlier()).toBe("add a test");
+  prompts.jump(-1);
+  expect(prompts.earlier()).toBe("fix the login");
+  prompts.jump(-1);
+  expect(prompts.earlier()).toBeUndefined();
+  term.scrollToBottom();
+  await write(term, shellPrompt);
+  expect(prompts.earlier()).toBeUndefined();
+});
+
+test("a terminal that is drawn again keeps the prompts of its agent", async () => {
+  const says = "\x1b]7501;state=working:app=claude-code\x07";
+  const { term, prompts, walk } = await terminal(typed("first") + says + long);
+  prompts.redraw(() => term.reset());
+  await write(term, "❯ first" + long + "\r\n❯ second" + long);
+  expect(prompts.earlier()).toBe("second");
+  expect(walk(-1)).toEqual(["❯ second", "❯ first"]);
+  // With no agent, a row that looks like a prompt is output.
+  await write(term, shellPrompt);
+  prompts.redraw(() => term.reset());
+  await write(term, "❯ first" + long);
+  expect(walk(-1)).toEqual([]);
+});
+
+const click = "\x1b[<0;6;1M\x1b[<0;6;1m";
+const wheel = "\x1b[<64;6;2M".repeat(3);
+const codexScreen = (first: string) =>
+  "\x1b[?1049h\x1b[?1000;1006h\x1b]7501;state=idle:app=codex\x07\x1b[H\x1b[2J" +
+  first;
+
+test("Codex with the whole screen goes to the prompt on its first row", async () => {
+  const { term, prompts } = await terminal(codexScreen("› first\r\n  60"));
+  const sent: string[] = [];
+  const reach = () => prompts.reach((data) => sent.push(data));
+  expect(prompts.earlier()).toBe("");
+  expect(await reach()).toBe(true);
+  expect(sent).toEqual([click]);
+
+  // It leaves a blank row above the prompt that it went to. The wheel brings
+  // the one before to the first row.
+  await write(term, "\x1b[H\x1b[2J\r\n› second");
+  expect(prompts.earlier()).toBe("");
+  const reached = reach();
+  expect(await reach()).toBe(true);
+  expect(sent.splice(0)).toEqual([click, wheel]);
+  await write(term, "\x1b[H\x1b[2J› first");
+  expect(await reached).toBe(true);
+  expect(sent.splice(0)).toEqual([click]);
+
+  // Above the first prompt is only the name of Codex.
+  await write(term, "\x1b[H\x1b[2J  OpenAI Codex\r\n\r\n› first");
+  expect(prompts.earlier()).toBeUndefined();
+  expect(await reach()).toBe(false);
+  expect(sent).toEqual([wheel]);
+});
+
+test("only Codex gets the pointer, and only when it takes it", async () => {
+  const { term, prompts } = await terminal(codexScreen("› first"));
+  const none = () => {
+    throw Error("sent");
+  };
+  await write(term, "\x1b[?1000l");
+  expect(prompts.reach(none)).toBeUndefined();
+  expect(prompts.earlier()).toBeUndefined();
+  await write(term, "\x1b[?1000h\x1b]7501;state=idle:app=claude-code\x07");
+  expect(prompts.reach(none)).toBeUndefined();
+});

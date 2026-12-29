@@ -207,12 +207,13 @@ main {
 .terminal-stopped button[aria-disabled="true"] {
   opacity: 0.6;
 }
-/* The way back to the newest output, while the view is above it. */
+/* The ways out of the view: up to the prompt that a person sent before, and
+   back down to the newest output. */
+.to-prompt,
 .to-newest {
   position: absolute;
   z-index: 4;
   right: 20px;
-  bottom: 8px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -225,9 +226,29 @@ main {
   border-radius: 13px;
   box-shadow: 0 6px 18px #0006;
 }
-:root[data-palette="light"] .to-newest {
+.to-prompt {
+  top: 8px;
+  max-width: min(320px, 45%);
+}
+.to-newest {
+  bottom: 8px;
+}
+.to-prompt span {
+  overflow: hidden;
+  padding-left: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow pane keeps its words for the output. */
+@container terminal (width < 420px) {
+  .to-prompt span {
+    display: none;
+  }
+}
+:root[data-palette="light"] :is(.to-prompt, .to-newest) {
   box-shadow: 0 6px 18px #0003;
 }
+.to-prompt:hover,
 .to-newest:hover {
   border-color: var(--control);
 }
@@ -235,7 +256,9 @@ main {
   padding-left: 12px;
   color: var(--accent);
 }
+.to-prompt svg,
 .to-newest svg {
+  flex: none;
   width: 14px;
   height: 14px;
   stroke: currentColor;

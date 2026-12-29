@@ -2205,7 +2205,9 @@ fn chains_that_take_turns_wait_for_the_ones_that_already_run_or_wait() -> Result
     let b = page.chain("b", &["echo b1 >>../trace"])?;
     let c = page.chain("c", &["echo c1 >>../trace"])?;
     let d = page.chain("d", &["echo d1 >>../trace"])?;
-    let other = page.chain_of("Other", "other", &[WAIT])?;
+    // Other can finish at any point after go, so keep it out of the turn order trace.
+    let wait = "until [ -e ../go ]; do sleep 0.02; done";
+    let other = page.chain_of("Other", "other", &[wait])?;
     // These start without turns: one from a run of all, one for later.
     page.start(&[&a[..], &other].concat(), None, Some(false))?;
     page.start(&d, Some(now() + 3_000), Some(false))?;
@@ -2218,9 +2220,9 @@ fn chains_that_take_turns_wait_for_the_ones_that_already_run_or_wait() -> Result
     thread::sleep(std::time::Duration::from_millis(3_100));
     assert_eq!(page.states()?[&(d[0] as u64)], "queued");
     std::fs::write(page.dir.join("go"), "")?;
-    page.settle()?;
-    let trace = page.trace().replacen("wait ", "", 1);
-    assert_eq!(trace, "wait a2 d1 b1 c1");
+    let ended = page.settle()?;
+    assert_eq!(ended[&(other[0] as u64)], "done");
+    assert_eq!(page.trace(), "wait a2 d1 b1 c1");
     Ok(())
 }
 

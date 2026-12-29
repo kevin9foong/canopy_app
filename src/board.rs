@@ -131,24 +131,45 @@ pub struct SuggestionsV1 {
     pub items: Vec<SuggestionV1>,
 }
 
+/// The words go into the arguments of an agent.
+fn is_word(text: &str, others: &str) -> bool {
+    text.len() <= 256
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || others.contains(c))
+}
+
+/// A task can keep this name of a model.
+pub fn is_model(name: &str) -> bool {
+    is_word(name, "-_.:/@[]")
+}
+
 /// A model that an agent can use for a task.
 #[cfg(any(test, target_os = "macos"))]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(TS))]
 pub struct ModelV1 {
-    /// Empty for the model that the person set in the agent.
     pub id: String,
     pub name: String,
     /// The agent lists it apart from the models that it recommends.
     pub other: bool,
     /// From the least to the most.
     pub efforts: Vec<String>,
-    /// The effort to choose with this model. Without one, the agent itself
-    /// changes an effort in its settings that the model does not have.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub effort: Option<String>,
+}
+
+/// The models of an agent, and what it uses for a task that does not say.
+#[cfg(any(test, target_os = "macos"))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(TS))]
+pub struct ModelsV1 {
+    pub models: Vec<ModelV1>,
+    /// One of the models. Empty when the agent does not say.
+    pub model: String,
+    /// What the agent uses with that model. Empty when it does not say, or
+    /// when the model has no efforts.
+    pub effort: String,
 }
 
 impl From<ImageV1> for Image {
@@ -178,13 +199,7 @@ impl TryFrom<DraftV1> for Task {
             "The text is too long, or has a character that cannot be saved"
         );
         // They go to the command line of the agent.
-        let is_word = |text: &str, others: &str| {
-            text.len() <= 256
-                && text
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || others.contains(c))
-        };
-        ensure!(is_word(&d.model, "-_.:/@[]"), "Choose another model");
+        ensure!(is_model(&d.model), "Choose another model");
         ensure!(is_word(&d.effort, "-_"), "Choose another effort");
         ensure!(d.images.len() <= 20, "A task takes up to 20 images");
         let target = match d.mode.as_str() {
@@ -419,6 +434,7 @@ fn board_bindings_match() {
         SuggestionV1::decl(),
         SuggestionsV1::decl(),
         ModelV1::decl(),
+        ModelsV1::decl(),
     ] {
         source.push_str(&format!("export {decl}\n"));
     }

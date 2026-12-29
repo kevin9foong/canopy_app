@@ -155,7 +155,8 @@ export const sessions: SessionManager = {
   checkFolder: (path) => invoke("check_folder", { path }),
   listFolders: (path) => invoke("list_folders", { path }),
   suggest: (provider, cwd, text) => invoke("suggest", { provider, cwd, text }),
-  listModels: (provider, cwd) => invoke("agent_models", { provider, cwd }),
+  listModels: (provider, cwd, model) =>
+    invoke("agent_models", { provider, cwd, model }),
   taskImages: {
     save: async (image) =>
       invoke("save_task_image", new Uint8Array(await image.arrayBuffer())),

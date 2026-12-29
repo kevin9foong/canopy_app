@@ -306,17 +306,19 @@ async fn suggest(
         .map_err(|e| format!("{e:#}"))
 }
 
-/// The models that an agent can use for a task in this folder.
+/// The models that an agent can use for a task in this folder, and what it uses
+/// for one that says only this model, or nothing.
 #[cfg(target_os = "macos")]
 #[tauri::command]
 async fn agent_models(
     window: tauri::WebviewWindow,
     provider: String,
     cwd: String,
-) -> Result<Vec<board::ModelV1>, String> {
+    model: String,
+) -> Result<board::ModelsV1, String> {
     authorize(&window)?;
     let profile = window.state::<PathBuf>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || suggest::models(&profile, &provider, &cwd))
+    tauri::async_runtime::spawn_blocking(move || suggest::models(&profile, &provider, &cwd, &model))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))

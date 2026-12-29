@@ -3,7 +3,7 @@
 //! command as it does in a terminal.
 use crate::{
     agents::{self, Agent},
-    board::{ModelV1, SuggestionV1, SuggestionsV1},
+    board::{is_model, ModelV1, ModelsV1, SuggestionV1, SuggestionsV1},
     files::{folder_problem, typed_folder},
 };
 use anyhow::{bail, ensure, Result};
@@ -104,34 +104,21 @@ fn rank(all: &[(String, String)], typed: &str, text: impl Fn(&str) -> String) ->
         .collect()
 }
 
-/// What an agent can list about itself.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum About {
-    Skills,
-    Models,
-}
-
-/// Asks the agent. No model runs.
-fn ask(provider: &str, agent: &Agent, cwd: &Path, about: About) -> Result<Value> {
-    match (provider, about) {
-        ("claude", _) => agents::ask_claude(agent, cwd, json!({"subtype": "initialize"})),
-        (_, About::Skills) => agents::ask_codex(agent, cwd, "skills/list", json!({"cwds": [cwd]})),
-        (_, About::Models) => agents::ask_codex(agent, cwd, "model/list", json!({})),
+/// Asks the agent for its skills. No model runs.
+fn ask(provider: &str, agent: &Agent, cwd: &Path) -> Result<Value> {
+    match provider {
+        "claude" => agents::ask_claude(agent, cwd, &[], json!({"subtype": "initialize"})),
+        _ => agents::ask_codex(agent, cwd, "skills/list", json!({"cwds": [cwd]})),
     }
 }
 
 /// The last answer in a folder. It is asked again after a minute, for a new
 /// skill.
-fn told(provider: &str, cwd: &Path, about: About) -> Result<Arc<Value>> {
+fn told(provider: &str, cwd: &Path) -> Result<Arc<Value>> {
     type Answer = Arc<Mutex<Option<(Instant, Arc<Value>)>>>;
-    type Known = HashMap<(String, About, PathBuf), Answer>;
+    type Known = HashMap<(String, PathBuf), Answer>;
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-    // Claude Code tells all of it at once.
-    let about = match provider {
-        "claude" => About::Skills,
-        _ => about,
-    };
-    let key = (provider.to_owned(), about, cwd.to_owned());
+    let key = (provider.to_owned(), cwd.to_owned());
     let answer = {
         let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
         known
@@ -148,7 +135,7 @@ fn told(provider: &str, cwd: &Path, about: About) -> Result<Arc<Value>> {
             return Ok(told.clone());
         }
     }
-    let told = Arc::new(ask(provider, &agents::find(provider)?, cwd, about)?);
+    let told = Arc::new(ask(provider, &agents::find(provider)?, cwd)?);
     *answer = Some((Instant::now(), told.clone()));
     Ok(told)
 }
@@ -158,7 +145,7 @@ fn list(value: &Value) -> impl Iterator<Item = &Value> {
 }
 
 fn skills(provider: &str, cwd: &Path) -> Result<Vec<(String, String)>> {
-    skills_in(provider, &*told(provider, cwd, About::Skills)?)
+    skills_in(provider, &*told(provider, cwd)?)
 }
 
 fn skills_in(provider: &str, answer: &Value) -> Result<Vec<(String, String)>> {
@@ -184,71 +171,127 @@ fn skills_in(provider: &str, answer: &Value) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
-/// The models that an agent has for this person, in its own order. The first
-/// one stands for the settings of the agent.
-pub fn models(profile: &Path, provider: &str, cwd: &str) -> Result<Vec<ModelV1>> {
-    let cwd = place(profile, cwd)?;
-    models_in(provider, &*told(provider, &cwd, About::Models)?)
+/// The models that an agent has for this person, in its own order, and what it
+/// uses in this folder for a task that says only `model`, or nothing. A task
+/// keeps the answer, so it is never an old one.
+pub fn models(profile: &Path, provider: &str, cwd: &str, model: &str) -> Result<ModelsV1> {
+    let cwd = &place(profile, cwd)?;
+    let agent = &agents::find(provider)?;
+    let (listed, settings) = thread::scope(|scope| {
+        // An agent of an earlier version can list its models and not answer
+        // this one.
+        let settings = scope.spawn(|| match provider {
+            "claude" => agents::ask_claude(
+                agent,
+                cwd,
+                &agents::choice(provider, model, ""),
+                json!({"subtype": "get_settings"}),
+            ),
+            _ => agents::ask_codex(agent, cwd, "config/read", json!({"cwd": cwd})),
+        });
+        let listed = match provider {
+            "claude" => ask(provider, agent, cwd),
+            _ => agents::ask_codex(agent, cwd, "model/list", json!({})),
+        };
+        (listed, settings.join())
+    });
+    let settings = settings.ok().and_then(Result::ok).unwrap_or_default();
+    models_in(provider, &listed?, &settings, model)
 }
 
-fn models_in(provider: &str, answer: &Value) -> Result<Vec<ModelV1>> {
-    let word = |value: &Value| value.as_str().map(str::to_owned);
-    let mut models: Vec<_> = if provider == "claude" {
-        list(&answer["models"])
-            .filter_map(|model| {
-                Some(ModelV1 {
-                    id: word(&model["value"])?,
-                    name: word(&model["displayName"])?,
-                    other: model["overflow"] == true,
-                    efforts: list(&model["supportedEffortLevels"])
-                        .filter_map(word)
-                        .collect(),
-                    effort: None,
-                })
-            })
-            .collect()
+fn models_in(provider: &str, listed: &Value, settings: &Value, asked: &str) -> Result<ModelsV1> {
+    let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let claude = provider == "claude";
+    let (all, id, efforts) = if claude {
+        ("models", "value", "supportedEffortLevels")
     } else {
-        list(&answer["data"])
-            .filter(|model| model["hidden"] != true)
-            .filter_map(|model| {
-                Some(ModelV1 {
-                    id: word(&model["model"])?,
-                    name: word(&model["displayName"])?,
-                    other: false,
-                    efforts: list(&model["supportedReasoningEfforts"])
-                        .filter_map(|effort| word(&effort["reasoningEffort"]))
-                        .collect(),
-                    effort: word(&model["defaultReasoningEffort"]),
+        ("data", "model", "supportedReasoningEfforts")
+    };
+    // The first entry of Claude Code stands for its own choice, which is also
+    // in the list by its name.
+    let own = |model: &Value| claude && model[id] == "default";
+    let entries: Vec<_> = list(&listed[all]).collect();
+    let efforts_of = |model: &Value| -> Vec<String> {
+        list(&model[efforts])
+            .map(|effort| {
+                word(if claude {
+                    effort
+                } else {
+                    &effort["reasoningEffort"]
                 })
             })
             .collect()
     };
+    let mut models: Vec<_> = entries
+        .iter()
+        .filter(|model| !own(model) && model["hidden"] != true)
+        .map(|model| ModelV1 {
+            id: word(&model[id]),
+            name: word(&model["displayName"]),
+            other: model["overflow"] == true,
+            efforts: efforts_of(model),
+        })
+        .collect();
     ensure!(
         !models.is_empty(),
         "{} did not list its models",
         agents::name(provider)
     );
-    // Claude Code lowers an effort that the model does not have. Codex can
-    // refuse it, and the person can have any model there, so only the efforts
-    // of all its models are safe.
-    let own = models.iter().position(|model| model.id == "default");
-    let efforts = match own {
-        Some(at) => models.remove(at).efforts,
-        None => {
-            let mut common = models[0].efforts.clone();
-            common.retain(|effort| models.iter().all(|m| m.efforts.contains(effort)));
-            common
+
+    let used = &settings[if claude { "applied" } else { "config" }];
+    let mut model = asked.to_owned();
+    if model.is_empty() {
+        model = word(&used["model"]);
+        if claude {
+            // It says the full name of a model that it lists by a short one.
+            let listed = entries
+                .iter()
+                .find(|entry| !own(entry) && entry["resolvedModel"] == used["model"]);
+            model = listed.map_or(model, |entry| word(&entry[id]));
+        } else if model.is_empty() && used.is_object() {
+            let first = entries.iter().find(|entry| entry["isDefault"] == true);
+            model = first.map_or(model, |entry| word(&entry[id]));
         }
-    };
-    let default = ModelV1 {
-        id: String::new(),
-        name: "Default".into(),
-        other: false,
-        efforts,
-        effort: None,
-    };
-    models.insert(0, default);
-    Ok(models)
+    }
+    if !is_model(&model) {
+        model.clear();
+    }
+    let entry = entries.iter().find(|entry| entry[id] == *model);
+    let mut effort = word(
+        &used[if claude {
+            "effort"
+        } else {
+            "model_reasoning_effort"
+        }],
+    );
+    if let Some(entry) = entry.filter(|_| !claude && used.is_object()) {
+        // Codex can start with an effort that the model does not have.
+        if !efforts_of(entry).contains(&effort) {
+            effort = word(&entry["defaultReasoningEffort"]);
+        }
+    }
+    // The person can use a model that the agent does not list.
+    if !model.is_empty() && !models.iter().any(|listed| listed.id == model) {
+        let like = entry.or_else(|| entries.iter().find(|entry| own(entry)));
+        let mut efforts = like.map(|entry| efforts_of(entry)).unwrap_or_default();
+        if efforts.is_empty() && !effort.is_empty() {
+            efforts.push(effort.clone());
+        }
+        models.push(ModelV1 {
+            name: entry.map_or(model.clone(), |entry| word(&entry["displayName"])),
+            id: model.clone(),
+            other: false,
+            efforts,
+        });
+    }
+    if model.is_empty() {
+        effort.clear();
+    }
+    Ok(ModelsV1 {
+        models,
+        model,
+        effort,
+    })
 }
 
 /// The files of a repository that Git does not ignore. In another folder,
@@ -398,64 +441,111 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    fn found(models: &[(&str, &str, bool, &[&str])], model: &str, effort: &str) -> ModelsV1 {
+        ModelsV1 {
+            models: models
+                .iter()
+                .map(|(id, name, other, efforts)| ModelV1 {
+                    id: (*id).into(),
+                    name: (*name).into(),
+                    other: *other,
+                    efforts: efforts.iter().map(|e| (*e).to_owned()).collect(),
+                })
+                .collect(),
+            model: model.into(),
+            effort: effort.into(),
+        }
+    }
+
     #[test]
-    fn each_agent_lists_its_own_models_after_the_one_in_its_settings() {
-        let model = |id: &str, name: &str, other: bool, efforts: &[&str]| ModelV1 {
-            id: id.into(),
-            name: name.into(),
-            other,
-            efforts: efforts.iter().map(|e| (*e).to_owned()).collect(),
-            effort: None,
-        };
-        let claude = json!({"models": [
-            {"value": "default", "displayName": "Default (recommended)",
+    fn claude_code_says_which_of_its_models_it_uses() {
+        let listed = json!({"models": [
+            {"value": "default", "resolvedModel": "claude-opus-9",
+                "displayName": "Default (recommended)", "supportedEffortLevels": ["low", "xhigh"]},
+            {"value": "opus", "resolvedModel": "claude-opus-9", "displayName": "Opus 9",
                 "supportedEffortLevels": ["low", "xhigh"]},
-            {"value": "opus", "displayName": "Opus 9", "supportedEffortLevels": ["low", "xhigh"]},
-            {"value": "claude-haiku-1", "displayName": "Haiku 1", "overflow": true},
+            {"value": "claude-haiku-1", "resolvedModel": "claude-haiku-1",
+                "displayName": "Haiku 1", "overflow": true},
         ]});
+        let opus = ("opus", "Opus 9", false, &["low", "xhigh"][..]);
+        let haiku = ("claude-haiku-1", "Haiku 1", true, &[][..]);
+        let ask = |applied: Value, asked: &str| {
+            models_in("claude", &listed, &json!({"applied": applied}), asked).unwrap()
+        };
         assert_eq!(
-            models_in("claude", &claude).unwrap(),
-            [
-                model("", "Default", false, &["low", "xhigh"]),
-                model("opus", "Opus 9", false, &["low", "xhigh"]),
-                model("claude-haiku-1", "Haiku 1", true, &[]),
-            ]
+            ask(json!({"model": "claude-opus-9", "effort": "low"}), ""),
+            found(&[opus, haiku], "opus", "low")
         );
+        assert_eq!(
+            ask(
+                json!({"model": "claude-haiku-1", "effort": null}),
+                "claude-haiku-1"
+            ),
+            found(&[opus, haiku], "claude-haiku-1", "")
+        );
+        // The settings can have a model that is not in the list.
+        assert_eq!(
+            ask(json!({"model": "mine", "effort": "low"}), ""),
+            found(
+                &[opus, haiku, ("mine", "mine", false, &["low", "xhigh"])],
+                "mine",
+                "low"
+            )
+        );
+        // An earlier version does not say what it uses. A task cannot keep a
+        // name with a space.
+        for applied in [json!(null), json!({"model": "my model", "effort": "low"})] {
+            assert_eq!(ask(applied, ""), found(&[opus, haiku], "", ""));
+        }
+    }
+
+    #[test]
+    fn codex_says_which_of_its_models_it_uses() {
         let levels =
             |all: &[&str]| -> Value { all.iter().map(|e| json!({"reasoningEffort": e})).collect() };
-        let codex = json!({"data": [
-            {"model": "gpt-a", "displayName": "GPT-A", "hidden": false,
+        let listed = json!({"data": [
+            {"model": "gpt-a", "displayName": "GPT-A", "hidden": false, "isDefault": true,
+                "defaultReasoningEffort": "low",
                 "supportedReasoningEfforts": levels(&["low", "high", "ultra"])},
             {"model": "gpt-b", "displayName": "GPT-B", "hidden": false,
                 "defaultReasoningEffort": "high",
                 "supportedReasoningEfforts": levels(&["low", "high"])},
             {"model": "gpt-c", "displayName": "GPT-C", "hidden": true,
-                "supportedReasoningEfforts": []},
+                "defaultReasoningEffort": "low", "supportedReasoningEfforts": levels(&["low"])},
         ]});
-        // The settings of Codex can have any model, so its default has only
-        // the efforts of all of them.
+        let a = ("gpt-a", "GPT-A", false, &["low", "high", "ultra"][..]);
+        let b = ("gpt-b", "GPT-B", false, &["low", "high"][..]);
+        let ask = |config: Value, asked: &str| {
+            models_in("codex", &listed, &json!({"config": config}), asked).unwrap()
+        };
+        let ultra = json!({"model": "gpt-a", "model_reasoning_effort": "ultra"});
+        assert_eq!(ask(ultra.clone(), ""), found(&[a, b], "gpt-a", "ultra"));
+        // The other model does not have that effort.
+        assert_eq!(ask(ultra, "gpt-b"), found(&[a, b], "gpt-b", "high"));
+        assert_eq!(ask(json!({}), ""), found(&[a, b], "gpt-a", "low"));
         assert_eq!(
-            models_in("codex", &codex).unwrap(),
-            [
-                model("", "Default", false, &["low", "high"]),
-                model("gpt-a", "GPT-A", false, &["low", "high", "ultra"]),
-                ModelV1 {
-                    effort: Some("high".into()),
-                    ..model("gpt-b", "GPT-B", false, &["low", "high"])
-                },
-            ]
+            ask(json!({"model": "gpt-c"}), ""),
+            found(&[a, b, ("gpt-c", "GPT-C", false, &["low"])], "gpt-c", "low")
         );
-        assert!(models_in("codex", &json!({"data": []})).is_err());
+        assert_eq!(ask(json!(null), ""), found(&[a, b], "", ""));
+        assert!(models_in("codex", &json!({"data": []}), &json!({}), "").is_err());
     }
 
     #[test]
     #[ignore]
-    fn installed_agents_list_their_models() {
+    fn installed_agents_say_which_model_they_use() {
         let dir = folder("installed");
         for provider in ["claude", "codex"] {
-            let found = models(&dir, provider, dir.to_str().unwrap()).unwrap();
-            assert!(found.len() > 1 && found[0].id.is_empty(), "{found:?}");
-            assert!(found[0].efforts.contains(&"high".to_owned()), "{found:?}");
+            let ask = |model: &str| models(&dir, provider, dir.to_str().unwrap(), model).unwrap();
+            let own = ask("");
+            println!("{provider}: {} {}", own.model, own.effort);
+            assert!(!own.model.is_empty() && !own.effort.is_empty(), "{own:?}");
+            for model in own.models.iter().filter(|model| !model.other) {
+                let one = ask(&model.id);
+                println!("  {} {}", one.model, one.effort);
+                assert_eq!(one.model, model.id);
+                assert!(model.efforts.contains(&one.effort), "{one:?}");
+            }
         }
         fs::remove_dir_all(dir).unwrap();
     }
@@ -480,18 +570,14 @@ mod tests {
             r#"{"type":"control_response","response":{"response":{"commands":[{"name":"fix","description":"Fixes."}]}}}"#,
         );
         assert_eq!(
-            skills_in(
-                "claude",
-                &ask("claude", &agent, &dir, About::Skills).unwrap()
-            )
-            .unwrap(),
+            skills_in("claude", &ask("claude", &agent, &dir).unwrap()).unwrap(),
             [("fix".to_owned(), "Fixes.".to_owned())]
         );
         let agent = answer(
             r#"{"id":1,"result":{"data":[{"skills":[{"name":"a","enabled":false},{"name":"b","description":"B"}]}]}}"#,
         );
         assert_eq!(
-            skills_in("codex", &ask("codex", &agent, &dir, About::Skills).unwrap()).unwrap(),
+            skills_in("codex", &ask("codex", &agent, &dir).unwrap()).unwrap(),
             [("b".to_owned(), "B".to_owned())]
         );
         fs::remove_dir_all(dir).unwrap();

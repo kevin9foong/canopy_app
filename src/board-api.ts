@@ -28,11 +28,7 @@ export type SuggestionsV1 = {
  * The end of the text that a suggestion replaces.
  */
 word: string, items: Array<SuggestionV1>, };
-export type ModelV1 = { 
-/**
- * Empty for the model that the person set in the agent.
- */
-id: string, name: string, 
+export type ModelV1 = { id: string, name: string, 
 /**
  * The agent lists it apart from the models that it recommends.
  */
@@ -40,9 +36,14 @@ other: boolean,
 /**
  * From the least to the most.
  */
-efforts: Array<string>, 
+efforts: Array<string>, };
+export type ModelsV1 = { models: Array<ModelV1>, 
 /**
- * The effort to choose with this model. Without one, the agent itself
- * changes an effort in its settings that the model does not have.
+ * One of the models. Empty when the agent does not say.
  */
-effort?: string, };
+model: string, 
+/**
+ * What the agent uses with that model. Empty when it does not say, or
+ * when the model has no efforts.
+ */
+effort: string, };

@@ -69,7 +69,7 @@ fn ask(provider: &str, cwd: &Path) -> Result<Vec<LimitV1>> {
     if provider == "claude" {
         // Without `skip_behaviors` Claude Code also studies every session log.
         let request = json!({"subtype": "get_usage", "skip_behaviors": true});
-        of_claude(&agents::ask_claude(&agent, cwd, request)?)
+        of_claude(&agents::ask_claude(&agent, cwd, &[], request)?)
     } else {
         let params = json!({"excludeResetCreditDetails": true});
         of_codex(&agents::ask_codex(

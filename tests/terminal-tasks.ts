@@ -80,8 +80,20 @@ export async function terminalTasks(
   await tasks.getByText("No tasks in Atlas yet").waitFor();
   await tasks.getByLabel("Project").selectOption("Canopy");
 
+  await desk(
+    "output",
+    2,
+    "\r\n\x1b]133;A\x07% npm test\r\n\x1b]133;C\x0712 passed\r\n\x1b]133;A\x07% ",
+  );
+  await card("server logs, ready").click();
+  const logs = panel("server logs");
+  await logs.getByText("% npm test").waitFor();
+  await logs.getByText("12 passed").waitFor();
+  await capture("detail-shell");
+
   // A terminal has the states and the panel of a task, and a press on its
   // button lands in it. The terminal in view gets the keyboard too.
+  await desk("output", 3, "\r\n❯ Keep the session cookie after login.\r\n");
   await desk("work", 3, {
     working: true,
     agent: "claude",
@@ -92,6 +104,32 @@ export async function terminalTasks(
   await login.getByText("Editing login.tsx").waitFor();
   await login.getByText("The agent ends its turn").waitFor();
   assert.equal(await button("Edit", login).count(), 0);
+  await login
+    .locator("pre")
+    .filter({ hasText: "Keep the session cookie after login." })
+    .waitFor();
+  await capture("detail-running");
+  await button("Remove", login).click();
+  const question = page.getByRole("dialog", {
+    name: "Close “Fix the login page”?",
+  });
+  await question.waitFor();
+  await capture("detail-close-tab");
+  await button("Cancel", question).click();
+  await login.waitFor();
+  assert.equal(await terminals.count(), 2);
+  await desk(
+    "output",
+    3,
+    "⏺ Fixed the session cookie. All 12 login tests pass.\r\n\r\n❯ ",
+  );
+  await desk("done", 3);
+  await login.locator(".panel-state[data-phase=done]").waitFor();
+  await login
+    .getByText("Fixed the session cookie. All 12 login tests pass.")
+    .waitFor();
+  await capture("detail-done");
+  await desk("work", 3, { working: true });
   await desk("bell", 3, "asks");
   await login.getByText("Waits for your answer").waitFor();
   await button("Show terminal", login).click();
@@ -307,6 +345,54 @@ export async function terminalTasks(
   await tab(behind).waitFor();
   assert.ok(await menu.isVisible(), "The menu closed");
   await press("Escape");
+
+  // A background terminal closes without switching away from Tasks.
+  const running = await desk("openBehind", "Build release", "Canopy");
+  await desk("work", running, { working: true });
+  await footer.click();
+  await tasks.getByLabel("Project").selectOption("Canopy");
+  await card("Build release, running").click();
+  await button("Remove", panel("Build release")).click();
+  await button(
+    "Close tab",
+    page.getByRole("dialog", { name: "Close “Build release”?" }),
+  ).click();
+  await tasks
+    .locator(`[data-step="-${running}"]`)
+    .waitFor({ state: "detached" });
+  assert.ok(!(await desk("state")).sessions.some((s) => s.id === running));
+  assert.equal(await active(), here);
+  await back();
+
+  // As in the tab strip, an idle shell closes without a question.
+  const idle = await desk("openBehind", "Idle shell", "Canopy");
+  await desk("idle", idle);
+  await footer.click();
+  await card("Idle shell, ready").click();
+  await button("Remove", panel("Idle shell")).click();
+  await panel("Idle shell").waitFor({ state: "detached" });
+  assert.ok(!(await desk("state")).sessions.some((s) => s.id === idle));
+  await back();
+
+  // A split loses only the selected pane.
+  const sibling = await desk("restoreBeside");
+  await desk("title", sibling, "Split build");
+  await footer.click();
+  await card("Split build, ready").click();
+  await button("Remove", panel("Split build")).click();
+  const paneQuestion = page.getByRole("dialog", {
+    name: "Close the pane “Split build”?",
+  });
+  await paneQuestion.waitFor();
+  await capture("detail-close-pane");
+  await button("Close pane", paneQuestion).click();
+  await tasks
+    .locator(`[data-step="-${sibling}"]`)
+    .waitFor({ state: "detached" });
+  assert.ok(!(await desk("state")).sessions.some((s) => s.id === sibling));
+  assert.equal(await active(), here);
+  await back();
+  await focused(here);
 
   await page.setViewportSize(size!);
   console.log("Browser passed terminals and tasks as one kind of step");

@@ -294,6 +294,18 @@ for (const [name, data, sign] of [
   const rows = asked.map((text) => sign + text);
   const newest = [...rows].reverse();
 
+  test(`${name}: latest turn`, async () => {
+    const { prompts } = await terminal(data);
+    const answer = name === "Codex" ? 5 : 4;
+    expect(prompts.details(true).result).toMatch(
+      new RegExp(
+        `^Answer ${answer} starts here.*End of answer ${answer}\\.$`,
+        "s",
+      ),
+    );
+    expect(prompts.details(true).prompt).toBe(asked[3]);
+  });
+
   test(`${name}: jumps go to the first row of each prompt`, async () => {
     const { term, prompts, walk } = await terminal(data);
     expect(walk(-1)).toEqual(newest);
@@ -334,6 +346,31 @@ for (const [name, data, sign] of [
     expect(walk(-1)).toEqual(["% build", ...newest, "% agent"]);
   });
 }
+
+test("Tasks reads only the last marked command and its completed output", async () => {
+  const { term, prompts } = await terminal(
+    shellPrompt + run("first") + "old" + shellPrompt + run("build"),
+  );
+  expect(prompts.details(false)).toMatchObject({
+    prompt: "% build",
+    result: undefined,
+  });
+  await write(term, "passed" + shellPrompt + "unsent");
+  expect(prompts.details(false)).toMatchObject({
+    prompt: "% build",
+    result: "passed",
+  });
+  prompts.clear();
+  expect(prompts.details(false)).toEqual({});
+});
+
+test("Tasks skips the input field and keeps a reply after its prompt scrolls away", async () => {
+  const { prompts } = await terminal("• All tests passed.\r\n\r\n› unsent");
+  expect(prompts.details(true)).toEqual({
+    result: "All tests passed.",
+    prompt: undefined,
+  });
+});
 
 const working = "\x1b]7501;state=working:app=agent\x07";
 const long = "\r\nwork".repeat(20);

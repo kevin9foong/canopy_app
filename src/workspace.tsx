@@ -1,3 +1,4 @@
+import type { ReadTurn } from "./terminal-details";
 import { Board, TasksButton, loadSeen } from "./board";
 import { createPortal, flushSync } from "react-dom";
 import { createRef } from "react";
@@ -248,6 +249,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   };
   // A project was just made, and the sidebar has to show it.
   const made = useRef(false);
+  const [watching, setWatching] = useState<number>();
   const [board, setBoard] = useState<{
     initialText?: string;
     hidden?: boolean;
@@ -495,6 +497,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
           client: ReturnType<SessionManager["client"]>;
           selection: React.RefObject<(() => string) | null>;
           menu: React.RefObject<MenuActions | null>;
+          turn: React.RefObject<ReadTurn | null>;
           screen: React.RefObject<((all?: boolean) => ScreenText) | null>;
           focus: React.RefObject<(() => void) | null>;
           typing: React.RefObject<Typing | null>;
@@ -503,6 +506,11 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       >(),
     [manager],
   );
+  const readTerminalTurn = useCallback(
+    (id: number) => (agent: boolean) =>
+      views.get(id)?.turn.current?.(agent) ?? {},
+    [views],
+  );
   const view = (id: number) => {
     let item = views.get(id);
     if (!item) {
@@ -510,6 +518,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         client: manager.client(id),
         selection: createRef<() => string>(),
         menu: createRef<MenuActions>(),
+        turn: createRef<ReadTurn>(),
         screen: createRef<(all?: boolean) => ScreenText>(),
         focus: createRef<() => void>(),
         typing: createRef<Typing>(),
@@ -1084,6 +1093,27 @@ export function Workspace({ manager }: { manager: SessionManager }) {
       },
     );
   };
+  // Tasks can close a pane in a background tab. Find its own group
+  // without switching tabs or giving the terminal the keyboard.
+  const closeTerminal = (target: number) => {
+    const group = groups.find((g) => g.ids.includes(target));
+    if (!group || switching) return;
+    // Nothing is running in an ended session, so there is nothing to confirm.
+    if (catalog?.sessions.find((s) => s.id === target)?.ended)
+      void apply({ kind: "close", id: target });
+    // The only pane of a tab takes the tab with it.
+    else
+      close(
+        [target],
+        group.ids.length === 1 ? quoted(group) : undefined,
+        // A tab of several panes has one name, so the question takes what
+        // this pane reports.
+        tabLabel(
+          titles.find((title) => title.id === target),
+          "",
+        ).label,
+      );
+  };
   const choose = (action: PaneAction, target = active) => {
     setMenu(undefined);
     if (!group || !target || !group.ids.includes(target) || switching) {
@@ -1103,23 +1133,8 @@ export function Workspace({ manager }: { manager: SessionManager }) {
     else if (action === "paste") view(target).menu.current?.paste();
     else if (action === "rename") renameGroup(group);
     else if (action === "preview") showScreen(target);
-    else if (action === "close") {
-      // Nothing is running in an ended session, so there is nothing to confirm.
-      if (catalog?.sessions.find((s) => s.id === target)?.ended)
-        void apply({ kind: "close", id: target });
-      // The only pane of a tab takes the tab with it.
-      else
-        close(
-          [target],
-          group.ids.length === 1 ? quoted(group) : undefined,
-          // A tab of several panes has one name, so the question takes what
-          // this pane reports.
-          tabLabel(
-            titles.find((title) => title.id === target),
-            "",
-          ).label,
-        );
-    } else if (action === "zoom") {
+    else if (action === "close") closeTerminal(target);
+    else if (action === "zoom") {
       if (group.ids.length < 2) return;
       if (target !== active) {
         void change(target, undefined, active, true);
@@ -2251,6 +2266,9 @@ export function Workspace({ manager }: { manager: SessionManager }) {
         folder={at && here?.folders[at.folder]}
         at={board.at}
         terminals={openTerminals.current}
+        closeTerminal={closeTerminal}
+        watchTerminal={setWatching}
+        readTurn={readTerminalTurn}
         showTerminal={(id) => {
           // The page goes first, so that the terminal can take the keyboard.
           flushSync(() => setBoard({ hidden: true }));
@@ -2398,6 +2416,7 @@ export function Workspace({ manager }: { manager: SessionManager }) {
   // session goes away: its scroll position, selection and pictures stay
   // when the person visits another tab or zooms another pane.
   for (const id of inView) kept.add(id);
+  if (watching !== undefined) kept.add(watching);
   for (const id of kept)
     if (!rawGroups.some((g) => g.ids.includes(id))) kept.delete(id);
   // The title of the window says what the row of the tab says.
@@ -2558,12 +2577,13 @@ export function Workspace({ manager }: { manager: SessionManager }) {
                   footerHost={footer}
                   switching={switching}
                   close={native && (() => void apply({ kind: "close", id }))}
-                  shown={inView.includes(id)}
+                  shown={inView.includes(id) || watching === id}
                   bell={() => ring(id)}
                   askQuit={askQuit}
                   askPaste={askPaste}
                   readSelection={view(id).selection}
                   menuActions={view(id).menu}
+                  readTurn={view(id).turn}
                   readScreen={view(id).screen}
                   focusTerminal={view(id).focus}
                   typing={view(id).typing}

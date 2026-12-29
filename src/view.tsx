@@ -1,3 +1,4 @@
+import type { ReadTurn } from "./terminal-details";
 import { darkTheme, isLightPalette, lightTheme } from "./palette";
 import {
   chosenColours,
@@ -102,6 +103,7 @@ export function App({
   typing,
   readSelection,
   menuActions,
+  readTurn,
   readScreen,
   focused = true,
   screenReader = false,
@@ -128,6 +130,7 @@ export function App({
   shown?: boolean;
   readSelection?: RefObject<(() => string) | null>;
   menuActions?: RefObject<MenuActions | null>;
+  readTurn?: RefObject<ReadTurn | null>;
   /** Reads what Preview shows, or all the output that is near. */
   readScreen?: RefObject<((all?: boolean) => ScreenText) | null>;
   focusTerminal?: RefObject<(() => void) | null>;
@@ -582,6 +585,14 @@ export function App({
     };
     window.addEventListener(settingsEvent, applySettings);
     if (readSelection) readSelection.current = () => term.getSelection();
+    // The panel can stay open long after the terminal stops printing.
+    let cached: { agent: boolean; details: ReturnType<ReadTurn> } | undefined;
+    if (readTurn)
+      readTurn.current = (agent) => {
+        if (cached?.agent !== agent)
+          cached = { agent, details: prompts.details(agent) };
+        return cached.details;
+      };
     if (readScreen)
       readScreen.current = (all) => {
         const buffer = term.buffer.active;
@@ -1034,6 +1045,7 @@ export function App({
         case "terminal.clear":
           taken();
           prompts.clearTerminal();
+          cached = undefined;
           return;
         case "terminal.scroll-top":
           taken();
@@ -1086,6 +1098,7 @@ export function App({
           if (!active) return;
           await new Promise<void>((done) => term.write(bytes, done));
         }
+        cached = undefined;
         if (!ready && active) {
           ready = true;
           drawn();
@@ -1146,6 +1159,7 @@ export function App({
       input.dispose();
       if (readSelection) readSelection.current = null;
       if (menuActions) menuActions.current = null;
+      if (readTurn) readTurn.current = null;
       if (readScreen) readScreen.current = null;
       if (focusTerminal) focusTerminal.current = null;
       if (typing) typing.current = null;
@@ -1184,6 +1198,7 @@ export function App({
     typing,
     readSelection,
     menuActions,
+    readTurn,
     readScreen,
     views,
   ]);

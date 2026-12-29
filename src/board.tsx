@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { ReadTurn } from "./terminal-details";
 import { flushSync } from "react-dom";
 import type { BoardActionV1, CardV1, DraftV1 } from "./board-api";
 import type { SessionManager } from "./client";
@@ -82,6 +83,9 @@ type BoardProps = Pick<
   /** Open the page at this task. A new object asks again. */
   at?: { project: string; task: number };
   terminals: OpenTerminal[];
+  closeTerminal: (id: number) => void;
+  watchTerminal: (id?: number) => void;
+  readTurn: (id: number) => ReadTurn;
   showTerminal: (id: number) => void;
   /** Read the terminals again now. */
   lookAtTerminals: () => Promise<void>;
@@ -620,6 +624,9 @@ export function Board({
   initialText,
   at,
   terminals,
+  closeTerminal,
+  watchTerminal,
+  readTurn,
   showTerminal,
   lookAtTerminals,
   openLink,
@@ -867,6 +874,18 @@ export function Board({
     (s) => s.activity?.status === "missed",
   );
   const step = selected === undefined ? undefined : all.get(selected);
+  const watched =
+    visibleBoard && !edit && step && isTerminal(step.card.draft)
+      ? step.terminal
+      : undefined;
+  useLayoutEffect(() => {
+    watchTerminal(watched);
+    return () => watchTerminal(undefined);
+  }, [watched, watchTerminal]);
+  const turn = useMemo(
+    () => (watched === undefined ? undefined : readTurn(watched)),
+    [readTurn, watched],
+  );
   // One button is filled, and it is the next step. A task that you stopped, or
   // did not start yet, is not that while another one needs you or runs. A form,
   // and the panel of a task that can run, have a filled button of their own.
@@ -2451,6 +2470,7 @@ export function Board({
               restarts={restarting.has(step.card.id)}
               request={progress}
               readImage={taskImages?.read}
+              readTurn={turn}
               openTerminal={
                 queue && currentPlatform() === "mac"
                   ? () => void openTerminal(step)
@@ -2461,7 +2481,14 @@ export function Board({
               openLink={openLink}
               close={() => setSelected(undefined)}
               actions={(resume) =>
-                step.card.id > 0 && (
+                step.card.id < 0 ? (
+                  <button
+                    title="Close this terminal and remove it from Tasks"
+                    onClick={() => closeTerminal(-step.card.id)}
+                  >
+                    Remove
+                  </button>
+                ) : (
                   <>
                     {actionsFor(step)}
                     {step.phase === "done" && !isTerminal(step.card.draft) && (

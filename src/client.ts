@@ -4,6 +4,8 @@ export type Client = ((request: RequestV1) => Promise<ReplyV1>) & {
   waitOutput?: (after: number) => Promise<boolean>;
 };
 export const desktop: Client = (request) => invoke("terminal", { request });
+export const setKeepAwake = (enabled: boolean) =>
+  invoke<void>("set_keep_awake", { enabled });
 import type { CatalogV1 } from "./catalog";
 
 import type { ActionV1, WindowStateV1 } from "./layout";

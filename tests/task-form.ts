@@ -109,11 +109,40 @@ export async function taskForm(
     const effort = form.getByLabel("Effort", { exact: true });
     const names = (list: typeof model) =>
       list.locator("option:not(:disabled)").allTextContents();
-    await model.getByText("Sonnet 5.6").waitFor({ state: "attached" });
-    assert.deepEqual(
-      [await model.inputValue(), await effort.inputValue()],
-      ["", ""],
-    );
+    const shows = async (...both: string[]) => {
+      // The agent answers again for another folder or model.
+      await form
+        .locator(".task-model option", { hasText: "Loading…" })
+        .first()
+        .waitFor({ state: "detached" });
+      assert.deepEqual(
+        [await model.inputValue(), await effort.inputValue()],
+        both,
+      );
+    };
+    // A new task shows what the agent uses in its folder, by name.
+    const place = form.getByLabel("Folder", { exact: true });
+    const at = await place.inputValue();
+    await place.fill("/work/site");
+    await place.blur();
+    await model.locator('option[value="haiku"]:checked').waitFor({
+      state: "attached",
+    });
+    await shows("haiku", "low");
+    await place.fill("/work/canopy");
+    await place.blur();
+    await model.locator('option[value="opus"]:checked').waitFor({
+      state: "attached",
+    });
+    await shows("opus", "low");
+    assert(!(await names(model)).includes("Default"));
+    assert(!(await names(effort)).includes("Default"));
+    await capture("task-model-own");
+    await place.fill(at);
+    await place.blur();
+    // Another model comes with its own effort, until the person chooses one.
+    await model.selectOption("Fable 5.2");
+    await shows("fable", "high");
     assert.deepEqual(await model.locator("optgroup option").allTextContents(), [
       "Opus 5.5",
       "Haiku 4.5",
@@ -124,13 +153,11 @@ export async function taskForm(
     // Each agent keeps its own choice, and a command has none.
     await form.getByText("Codex", { exact: true }).click();
     await model.getByText("GPT-6.2-Sol").waitFor({ state: "attached" });
-    assert.equal(await model.inputValue(), "");
-    await model.selectOption("GPT-6.2-Sol");
-    assert.equal(await effort.inputValue(), "medium");
+    await shows("gpt-6.2-sol", "medium");
     await effort.selectOption("Ultra");
     // The other model does not have this effort.
     await model.selectOption("GPT-6-Luna");
-    assert.equal(await effort.inputValue(), "medium");
+    await shows("gpt-6-luna", "medium");
     assert(!(await names(effort)).includes("Ultra"));
     await form.getByText("Command", { exact: true }).click();
     await model.waitFor({ state: "detached" });
@@ -159,14 +186,12 @@ export async function taskForm(
       .waitFor();
     await capture("task-model-error");
     assert.equal(await kept.inputValue(), "sonnet");
-    await kept.selectOption("Default");
     assert.equal(
       await edit.getByLabel("Effort", { exact: true }).inputValue(),
       "xhigh",
     );
     await page.evaluate(() => void (window.agents.modelless = false));
     await button("Cancel", edit).click();
-    await button("Discard", edit).click();
     await button("Edit", task).click();
     await kept.getByText("Haiku 4.5").waitFor({ state: "attached" });
     // An older model has no efforts at all.
@@ -176,6 +201,35 @@ export async function taskForm(
     await button("Cancel", edit).click();
     await button("Discard", edit).click();
     await button("Remove", task).click();
+    // A person who chooses nothing gets a task with what the form showed.
+    await button("New task").click();
+    await shows("haiku", "low");
+    await form.locator('textarea[name="instruction"]').fill("Sort the names");
+    await button("Save task", form).click();
+    await form.waitFor({ state: "detached" });
+    const both = () =>
+      page.evaluate(() => {
+        const { model, effort } = window.agents.saved(window.agents.newest());
+        return [model, effort];
+      });
+    assert.deepEqual(await both(), ["haiku", "low"]);
+    // A task that was saved without a model stays without one when the person
+    // changes something else.
+    const older = panel("Sort the names");
+    await page.evaluate(() => {
+      const draft = window.agents.saved(window.agents.newest());
+      delete draft.model;
+      delete draft.effort;
+    });
+    await button("Edit", older).click();
+    await edit.locator('.task-model option[value="haiku"]:checked').waitFor({
+      state: "attached",
+    });
+    await edit.locator('textarea[name="instruction"]').fill("Sort the names!");
+    await button("Save task", edit).click();
+    await edit.waitFor({ state: "detached" });
+    assert.deepEqual(await both(), [undefined, undefined]);
+    await button("Remove", panel("Sort the names!")).click();
     await page.reload();
     await page.getByRole("button", { name: /^Tasks/ }).click();
     await button("New task").click();

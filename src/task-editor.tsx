@@ -19,7 +19,13 @@ import {
   swapWord,
   type TaskImages,
 } from "./task-images";
-import { ModelFields, type ListModels, type ModelChoice } from "./task-model";
+import {
+  ModelFields,
+  useModels,
+  withOwn,
+  type ListModels,
+  type ModelChoice,
+} from "./task-model";
 import { SureButton } from "./sure-button";
 import { useSuggestions, type Suggest } from "./task-suggest";
 
@@ -368,6 +374,30 @@ export function TaskEditor({
   const start = old?.cwd || source?.cwd || here || places[0] || "~";
   const [home, setHome] = useState(() => isHome(start));
 
+  // The folder that the agent is asked about. It follows the field once the
+  // person is done with it.
+  const [place, setPlace] = useState(start.trim());
+  const picksModel = provider !== "shell" && currentPlatform() === "mac";
+  const chosenModel = choices[provider] ?? {};
+  const agentModels = useModels(
+    picksModel ? listModels : undefined,
+    provider,
+    place,
+    chosenModel.model,
+  );
+  /** The task keeps the model and the effort that the form shows. A saved task
+   * without them goes on without them, until the person chooses one. */
+  function withShown(draft: DraftV1): DraftV1 {
+    const { model, effort } = card?.draft ?? {};
+    const same =
+      card?.draft.provider === draft.provider &&
+      model === draft.model &&
+      effort === draft.effort;
+    // Another folder can have other settings, and nobody saw those yet.
+    if (same || draft.cwd !== place) return draft;
+    return { ...draft, ...withOwn(draft, agentModels.own) };
+  }
+
   // A person who changes a prompt mostly adds to it.
   useLayoutEffect(() => {
     const field = prompt.current!;
@@ -395,7 +425,9 @@ export function TaskEditor({
   async function checkFolder(wait = 0) {
     const turn = ++checked.current;
     await new Promise((done) => setTimeout(done, wait));
-    if (turn !== checked.current || !check) return;
+    if (turn !== checked.current) return;
+    setPlace(cwd.current!.value.trim());
+    if (!check) return;
     const problem = await check(cwd.current!.value.trim()).catch(() => "");
     if (turn === checked.current) setFolderError(problem);
   }
@@ -508,7 +540,7 @@ export function TaskEditor({
   }
   async function submit(then?: Then) {
     if (busy || adding || picking) return;
-    const draft = read();
+    const draft = withShown(read());
     if (!draft.instruction.trim()) {
       setError(agent ? "Say what the agent should do." : "Enter a command.");
       prompt.current?.focus();
@@ -719,11 +751,10 @@ export function TaskEditor({
             ))}
           </fieldset>
         )}
-        {agent && listModels && currentPlatform() === "mac" && (
+        {picksModel && listModels && (
           <ModelFields
-            key={provider}
-            choice={choices[provider] ?? {}}
-            list={() => listModels(provider, cwd.current!.value.trim())}
+            choice={chosenModel}
+            from={agentModels}
             choose={(choice) => {
               setChoices({ ...choices, [provider]: choice });
               touch({ choice });

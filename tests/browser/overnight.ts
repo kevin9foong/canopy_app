@@ -471,7 +471,7 @@ export function overnight(
         ? "This folder does not exist. Choose another one."
         : "",
     listFolders: createFolders(),
-    async listModels(provider) {
+    async listModels(provider, cwd, asked) {
       if (agents.modelless) throw Error("Claude Code is not installed.");
       const usual = ["low", "medium", "high", "xhigh", "max"];
       const model = (id: string, name: string, efforts = usual) => ({
@@ -480,24 +480,34 @@ export function overnight(
         other: false,
         efforts,
       });
-      return provider === "claude"
-        ? [
-            model("", "Default"),
+      // Another folder and another model can each have their own settings.
+      if (provider === "claude") {
+        const own = asked || (cwd === "/work/site" ? "haiku" : "opus");
+        const efforts: Record<string, string> = {
+          fable: "high",
+          "claude-haiku-4-5": "",
+        };
+        return {
+          model: own,
+          effort: efforts[own] ?? "low",
+          models: [
             model("opus", "Opus 5.6"),
             model("fable", "Fable 5.2"),
             model("sonnet", "Sonnet 5.6"),
             model("haiku", "Haiku 5.5"),
             { ...model("claude-opus-5-5", "Opus 5.5"), other: true },
             { ...model("claude-haiku-4-5", "Haiku 4.5", []), other: true },
-          ]
-        : [
-            model("", "Default"),
-            {
-              ...model("gpt-6.2-sol", "GPT-6.2-Sol", [...usual, "ultra"]),
-              effort: "medium",
-            },
-            { ...model("gpt-6-luna", "GPT-6-Luna"), effort: "medium" },
-          ];
+          ],
+        };
+      }
+      return {
+        model: asked || "gpt-6.2-sol",
+        effort: "medium",
+        models: [
+          model("gpt-6.2-sol", "GPT-6.2-Sol", [...usual, "ultra"]),
+          model("gpt-6-luna", "GPT-6-Luna"),
+        ],
+      };
     },
     async suggest(provider, _cwd, text) {
       const word = /\S*$/.exec(text)![0];

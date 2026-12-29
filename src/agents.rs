@@ -209,23 +209,28 @@ fn ask(provider: &str, agent: &Agent, cwd: &Path, args: &[&str], input: &[Value]
 
 /// Asks Claude Code about itself. No model runs. A question must not start
 /// the hooks or the MCP servers of the person.
-pub fn ask_claude(agent: &Agent, cwd: &Path, request: Value) -> Result<Value> {
+pub fn ask_claude(agent: &Agent, cwd: &Path, more: &[String], request: Value) -> Result<Value> {
+    let args = [
+        "-p",
+        "--verbose",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ];
+    let args: Vec<_> = args
+        .into_iter()
+        .chain(more.iter().map(|arg| &**arg))
+        .collect();
     let mut answer = ask(
         "claude",
         agent,
         cwd,
-        &[
-            "-p",
-            "--verbose",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--no-session-persistence",
-            "--strict-mcp-config",
-            "--settings",
-            r#"{"disableAllHooks":true}"#,
-        ],
+        &args,
         &[json!({"type": "control_request", "request_id": "1", "request": request})],
     )?;
     Ok(answer["response"]["response"].take())

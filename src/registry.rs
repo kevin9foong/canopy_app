@@ -1322,16 +1322,41 @@ impl Registry {
         Ok(entry.and_then(|entry| entry.session.as_ref()?.cwd()))
     }
 
-    /// The process group that has the terminal of a pane of this window.
+    /// Resolve a marker only in the live program of this pane.
     #[cfg(target_os = "macos")]
-    pub fn foreground(&self, window: u32, id: u32) -> Result<Option<i32>> {
+    pub fn pasted_image(
+        &self,
+        window: u32,
+        id: u32,
+        number: u32,
+        profile: &Path,
+    ) -> Result<PathBuf> {
         let entry = {
             let state = self.state.lock().unwrap();
             ensure!(state.window(window)?.owns(id), "pane is not in this window");
             state.sessions.get(&id).cloned()
         };
         // Read the session only after releasing the registry lock.
-        Ok(entry.and_then(|entry| entry.session.as_ref()?.foreground()))
+        let session = entry
+            .as_ref()
+            .and_then(|entry| entry.session.as_ref())
+            .context("no program runs in this pane")?;
+        let group = session
+            .foreground()
+            .context("no program runs in this pane")?;
+        if crate::codex_images::is_codex(group) {
+            return session
+                .codex_paste(group, number)
+                .context("Codex image not found")?
+                .find(&std::env::temp_dir());
+        }
+        let sources = crate::usage::Sources::from_env(profile).context("no home folder")?;
+        crate::claude_images::find(
+            &sources.claude,
+            &crate::claude_images::folder(),
+            group,
+            number,
+        )
     }
 
     /// True when one of these sessions of the window can lose work if it

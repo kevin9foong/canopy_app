@@ -7,6 +7,8 @@ mod board;
 mod catalog;
 #[cfg(target_os = "macos")]
 mod claude_images;
+#[cfg(target_os = "macos")]
+mod codex_images;
 #[cfg(windows)]
 mod codex_process;
 #[cfg(windows)]
@@ -612,16 +614,12 @@ async fn pasted_image(
     number: u32,
 ) -> Result<String, String> {
     let owner = authorize(&window)?;
-    let group = window
-        .state::<Arc<Registry>>()
-        .foreground(owner, id)
-        .map_err(|e| e.to_string())?
-        .ok_or("no program runs in this pane")?;
+    let registry = window.state::<Arc<Registry>>().inner().clone();
     let profile = window.state::<PathBuf>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         use anyhow::Context;
-        let sources = usage::Sources::from_env(&profile).ok_or("no home folder")?;
-        claude_images::find(&sources.claude, &claude_images::folder(), group, number)
+        registry
+            .pasted_image(owner, id, number, &profile)
             .and_then(|path| Ok(path.to_str().context("not a readable path")?.to_owned()))
             .map_err(|e| e.to_string())
     })

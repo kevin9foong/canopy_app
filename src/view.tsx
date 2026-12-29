@@ -374,7 +374,7 @@ export function App({
       return { first, rows };
     };
     // A path to a document or an image opens in Preview the same way, and so
-    // does the marker of an image that you pasted into Claude Code.
+    // does the marker of an image that you pasted into Claude Code or Codex.
     term.registerLinkProvider({
       provideLinks(row, done) {
         if (!term.buffer.active.getLine(row - 1)) return done(undefined);
